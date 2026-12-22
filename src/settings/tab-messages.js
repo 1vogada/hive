@@ -2,7 +2,7 @@ import { $, QUICK } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojiGlyph } from "../ui/emoji-packs.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 import { emojiNames, openEmojiPicker, qrForget, quickRow, setQr } from "../ui/emoji-picker.js";
 import { prefs } from "./prefs.js";
 import { resetLook, setLook } from "./appearance.js";
@@ -62,8 +62,7 @@ function usQuickReact(el) {
     return true;
   };
   const choose = (i, b) => {
-    const r = b.getBoundingClientRect();
-    openEmojiPicker(r.left, r.bottom + 4, { title: `Quick reaction ${i + 1}`, pick: (e) => {
+    openEmojiPicker(b, { title: `Quick reaction ${i + 1}`, pick: (e) => {
       const p = prefs.qr.picks.slice(), at = p.indexOf(e);
       if (at >= 0) p[at] = p[i]; // already in the row: the two swap
       p[i] = e;

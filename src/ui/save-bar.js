@@ -1,9 +1,9 @@
 import { DEMO } from "../core/constants.js";
 import { store } from "../core/helpers.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
 import { sendMeta } from "../server/lifecycle.js";
 import { quietError } from "../server/role-picker.js";
-import { mkEl } from "../server/settings-dialog.js";
 
 // ---------- the save bar: a form's commit buttons (Save, Apply, Create…) in a bar that never scrolls away ----------
 // saveBar(save, {before, dirty, discard, root, track}) → <div class="row end sticky save-bar">. style.css keeps it at

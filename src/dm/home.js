@@ -1,23 +1,19 @@
-import { P } from "../shared/governance.js";
-import { chanOf } from "../shared/gov-rules.js";
 import { $, DEMO } from "../core/constants.js";
 import { clearHash, colorFor, initials, isTouch, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
-import { sendGov } from "../ui/save-bar.js";
 import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { setIcon, setIconText } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
 import { account } from "../account/accounts.js";
 import { accountDialog } from "../account/server-list.js";
 import { muted } from "../features/gifs.js";
 import { createServer, sendMeta } from "../server/lifecycle.js";
-import { iCan, isOwner } from "../server/governance.js";
 import { rotateKey } from "../protected/wraps.js";
-import { fmtDate, memberAvatar, mkEl, renderServerBanner, uidTag } from "../server/settings-dialog.js";
-import { openProfile } from "../people/profile-card.js";
-import { avatarRef, dispName, rosterOf } from "../people/profiles.js";
-import { myNick, myNickItems, myNickSet, myNickSync } from "../people/nicknames.js";
+import { memberAvatar, renderServerBanner, uidTag } from "../server/settings-dialog.js";
+import { avatarRef, dispName } from "../people/profiles.js";
+import { myNick, myNickSet, myNickSync } from "../people/nicknames.js";
 import { paintImg } from "../people/pictures.js";
 import { boxFor } from "../chat/incoming.js";
 import { snippet } from "../chat/files.js";
@@ -26,20 +22,16 @@ import { cur, renderAll, renderSide, unreadOf } from "../render/render.js";
 import { sideDrag } from "../render/sidebar.js";
 import { applyPaneWidths } from "../render/panes.js";
 import { markRead, navNote, openServer } from "../ui/navigation.js";
-import { openMenu } from "../ui/menus.js";
+import { dmMenu, dmViewOnce, friendMenu, homeMenu } from "../menus/dm.js";
 import { setCompose } from "../chat/actions.js";
 import { submitComposer } from "../chat/sending.js";
 import { curThread } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
-import { canManageServer, RECEIPTS, receiptsMenu, receiptsMode } from "../chat/delivery.js";
 import { prefs, savePrefs } from "../settings/prefs.js";
 import { customLine } from "../settings/status.js";
-import { levelMenuItem, mentionsOf, setLevel } from "../settings/notify-levels.js";
+import { mentionsOf } from "../settings/notify-levels.js";
 import { quickResults } from "../ui/quick-switcher.js";
 import { closeUserSettings, openUserSettings, usBtn, usH, usHr, usP, usRadios, usRow } from "../settings/page.js";
-import { pvMenuItem } from "../settings/chatbox.js";
-import { chanTtl, fmtTtl, ttlMenuSteps } from "../features/disappearing.js";
-import { VO_DEF } from "../features/view-once.js";
 import { stashDraft } from "../composer/drafts.js";
 import {
   DM, DM_FROM, FR_FROM, friendsList, normSocial, peerOf, pendingIn, SOCIAL_KEY, socialApply, socialSync,
@@ -54,13 +46,10 @@ import {
 } from "./names.js";
 import { inboxSend, inboxStart } from "./inbox.js";
 import {
-  dirPublish, friendAccept, friendAdd, friendBlock, friendByName, friendDrop, friendItems, friendUnblock, socialDo,
+  dirPublish, friendAccept, friendAdd, friendBlock, friendByName, friendDrop, friendUnblock, socialDo,
 } from "./friend-actions.js";
-import {
-  groupAddFlow, groupCreate, groupCreateFlow, groupInvite, groupLeave, groupRemove, groupRename,
-} from "./groups.js";
+import { groupCreate, groupCreateFlow, groupInvite, groupLeave, groupRemove, groupRename } from "./groups.js";
 import { notesDraw, notesLeave, openNotes } from "../notes/view.js";
-import { splitItem } from "../features/split.js";
 
 // --- Home: the button on the rail, the DM list, the friends page, the DM header
 export function openHome() {
@@ -183,23 +172,11 @@ function dmBubbleOut(b) {
   b.addEventListener("animationend", (e) => { if (e.target === b) gone(); });
   setTimeout(gone, 600); // no animation ran (hidden tab, animations off)
 }
-function dmMarkRead(s) {
+export function dmMarkRead(s) {
   const ch = dmChan(s);
   if (ch) markSeen(s, ch); // the read marker: a reload doesn't count them again (dmLoad)
   markRead(s);
   homeSoon();
-}
-// right-click / long-press on a bubble (homeContextAt)
-function dmBubbleMenu(s, x, y) {
-  const one = s.dm.kind === "dm", quiet = muted.server(s.id);
-  openMenu(x, y, [
-    { title: dmTitle(s) },
-    { label: "Mark as read", icon: "✓", run: () => dmMarkRead(s) },
-    { label: quiet ? "Unmute" : "Mute", icon: quiet ? "🔔" : "🔕", run: () => { setLevel("s", s.id, quiet ? "all" : "none"); toast(`${dmTitle(s)}: ${quiet ? "unmuted" : "muted"}`); } },
-    "-",
-    one ? { label: "Close conversation", icon: "✕", run: () => dmClose(s) } : { label: "Leave group", icon: "⎋", danger: true, run: () => groupLeave(s) },
-    { label: "More…", icon: "⋯", run: () => dmMenu(s, x, y) },
-  ], null, "dm");
 }
 // renderSide's hook: the DM list instead of channels while Home is open
 export function homeSide() {
@@ -239,62 +216,12 @@ function dmRow(s) {
   li.onclick = () => { openServer(s.id); $("app").classList.remove("show-side"); };
   return li;
 }
-// contextAt's hook (right-click on the DM list, the side head while Home is open)
-export function homeContextAt(target, x, y) {
+// contextAt's hook (right-click on the DM list, the side head while Home is open): the menu it opened, or null
+export function homeContextAt(target, at) {
   const bub = target.closest(".dm-bubble[data-dm]"); // an unread-DM bubble on the rail
-  if (bub) { const s = S.servers.get(bub.dataset.dm); if (s && s.dm) dmBubbleMenu(s, x, y); return true; }
-  if (!S.home) return false;
-  const li = target.closest(".channel-list li");
-  if (li && li.dataset.dm) { const s = S.servers.get(li.dataset.dm); if (s) dmMenu(s, x, y); return true; }
-  if (target.closest(".channel-list") || target.closest(".server-title")) { homeMenu(x, y); return true; }
-  return false;
-}
-export function homeMenu(x, y) {
-  openMenu(x, y, [
-    { title: "Direct messages" },
-    { label: "Add friend", icon: "➕", run: () => { openHome(); DM.tab = "add"; homeDraw(); } },
-    { label: "New group DM…", icon: "👥", run: groupCreateFlow },
-    { label: "Privacy: who can message you…", icon: "🔒", run: () => openUserSettings("privacy", "Who can send you direct messages") },
-  ]);
-}
-export function dmMenu(s, x, y) {
-  const ch = dmChan(s), one = s.dm.kind === "dm", ttl = ch ? chanTtl(s, ch) : 0;
-  const items = [{ title: dmTitle(s) }];
-  if (one) {
-    const r = peerOf(s.dm.uid), ro = rosterOf(s, s.dm.uid);
-    items.push({ label: "View profile", icon: "👤", run: () => openProfile(s, s.dm.uid, peerName(s.dm.uid)) });
-    items.push(...friendItems(s.dm.uid, peerName(s.dm.uid), (ro && ro.ek) || (r && r.ek)));
-    items.push(...myNickItems(s.dm.uid, peerName(s.dm.uid, true))); // a private nickname (only I see it)
-  } else {
-    if (isOwner(s)) items.push({ label: "Rename group…", icon: "✎", run: () => groupRename(s) }, { label: "Add people…", icon: "➕", run: () => groupAddFlow(s) });
-    const others = groupMembers(s).filter((r) => r.uid !== s.me);
-    if (isOwner(s) && others.length) items.push({ label: "Remove someone…", icon: "👢", run: () => openMenu(x, y, [{ title: "Remove from " + s.name }, ...others.map((r) => ({ label: r.name, icon: "👢", danger: true, run: () => groupRemove(s, r.uid) }))]) });
-  }
-  items.push("-", splitItem(s, ch), levelMenuItem("s", s, s.id, x, y), pvMenuItem(s)); // (chat box settings)
-  if (ch && (one || iCan(s, P.MANAGE_CHANNELS, ch))) items.push({ label: `Disappearing messages: ${ttl ? fmtTtl(ttl) : "off"}…`, icon: "⏱", run: () => dmTtlMenu(s, x, y) });
-  if (ch && (one || iCan(s, P.MANAGE_CHANNELS, ch))) { // the AI helper here (AI modes)
-    const on = (chanOf(s.g, ch) || {}).aiHelper === true;
-    items.push({ label: on ? "AI helper: allowed (turn off)" : "AI helper: off (allow it)", icon: "sparkle", run: () => withFeedback(null, () => sendGov(s, { k: "channel-settings", id: ch, aiHelper: !on }),
-      { done: on ? "AI helper off here" : "AI helper allowed here: drafts with your own AI key, recent messages can go along as context", fail: "Not changed" }) });
-  }
-  if (canManageServer(s, s.me)) {
-    items.push({ label: `Message receipts: ${RECEIPTS[receiptsMode(s)]}${s.vo ? " (view-once)" : ""}…`, icon: "✓", run: () => receiptsMenu(s, x, y) });
-    items.push({ label: s.vo ? "Turn off view-once mode" : "Turn on view-once mode", icon: "👁", run: () => dmViewOnce(s, !s.vo) });
-  }
-  if (one) { const k = dmkState(s); items.push({ label: k.on ? "Message keys: changing, last on " + fmtDate(k.at) : "Message keys: change once you both use the newest Hive", icon: "🔑", run: () => toast(k.on ? "This conversation gets a new key every day you both use it. A stolen key can't open what was sent under the others." : "Both of you need to open the newest Hive once. Until then this conversation keeps its first key.", { ms: 9000 }) }); }
-  items.push("-", one ? { label: "Close conversation", icon: "✕", run: () => dmClose(s) } : { label: "Leave group", icon: "⎋", danger: true, run: () => groupLeave(s) });
-  openMenu(x, y, items.filter(Boolean), null, "dm");
-}
-function dmTtlMenu(s, x, y) {
-  const ch = dmChan(s), now = chanTtl(s, ch);
-  openMenu(x, y, [{ title: "Disappearing messages" }, ...ttlMenuSteps(now).map((v) => ({ label: (v === now ? "✓ " : "   ") + (v ? fmtTtl(v) : "Off"), icon: "⏱", run: () => {
-    if (v === now) return;
-    withFeedback(null, () => sendGov(s, { k: "channel-settings", id: ch, ttl: v }), { done: v ? `New messages disappear after ${fmtTtl(v)}` : "Disappearing messages are off", fail: "Not changed" });
-  } }))]);
-}
-function dmViewOnce(s, on) {
-  return withFeedback(null, () => sendGov(s, on ? { k: "server-setting", key: "viewonce", value: "on", grace: VO_DEF.grace, max: VO_DEF.max } : { k: "server-setting", key: "viewonce", value: "off" }),
-    { done: on ? "View-once mode is on: messages disappear once they're seen" : "View-once mode is off for new messages", fail: "Not changed" });
+  const li = bub || (S.home && target.closest(".channel-list li[data-dm]")), s = li && S.servers.get(li.dataset.dm);
+  if (li) return s && s.dm ? dmMenu(s, at) : null;
+  return S.home && (target.closest(".channel-list") || target.closest(".server-title")) ? homeMenu(at) : null;
 }
 // renderHead's hook: Home's header, the friends page or a DM's name; restores the server look outside Home
 export function homeHead(s, c) {
@@ -378,12 +305,12 @@ function friendRow(r) {
   if (r.blk) acts.append(act("↺", "Unblock", () => socialDo(null, () => friendUnblock(uid))));
   else if (r.st === "in") acts.append(act("✓", "Accept", () => socialDo(null, () => friendAccept(uid), { fail: "Not accepted" }), "ok"), act("✕", "Ignore", () => socialDo(null, () => friendDrop(uid, "decline")), "no"));
   else if (r.st === "out") acts.append(act("✕", "Cancel request", () => socialDo(null, () => friendDrop(uid, "cancel"), { fail: "Not cancelled" }), "no"));
-  else acts.append(act("💬", "Message", () => dmOpenWith(uid)), act("⋯", "More", (e) => { const b = e.currentTarget.getBoundingClientRect(); openMenu(b.left, b.bottom + 4, [{ title: name }, ...friendItems(uid, name, r.ek)], null, "friend"); }));
+  else acts.append(act("💬", "Message", () => dmOpenWith(uid)), act("⋯", "More", (e) => friendMenu(uid, e.currentTarget)));
   const text = mkEl("div", { class: "fr-text" }, mkEl("div", { class: "fr-name" }, name, mkEl("span", { class: "fr-tag", text: uidTag(uid) })), mkEl("div", { class: "fr-sub", text: st }));
   if (pres && pres.cs && !r.blk && r.st === "friend") text.append(customLine(pres.cs));
   const li = mkEl("li", { class: "fr-row", "data-uid": uid }, peerAvatarEl(uid, "avatar"), text, acts);
   if (r.st === "friend" && !r.blk) { li.onclick = () => dmOpenWith(uid); li.tabIndex = 0; li.onkeydown = (e) => { if (e.key === "Enter") dmOpenWith(uid); }; }
-  li.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); openMenu(e.clientX, e.clientY, [{ title: name }, r.st === "friend" && !r.blk && { label: "Message", icon: "💬", run: () => dmOpenWith(uid) }, ...friendItems(uid, name, r.ek)].filter(Boolean), null, "friend"); };
+  li.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); friendMenu(uid, { x: e.clientX, y: e.clientY }); };
   return li;
 }
 function homeAdd(body) {

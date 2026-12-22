@@ -3,10 +3,10 @@ import { colorFor, initials, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { EMOJI_PACKS, emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
+import { resetMenuSections, setMenusGrouped } from "../kit/menu-parts.js";
 import { applyTheme, msPers, setEmojiMine, setEmojiStyle, setTheme, themeName } from "./sound-theme.js";
 import { fmtShort, fmtTime } from "../render/message.js";
-import { resetMenuSections, setMenusGrouped } from "../ui/grouped-menus.js";
 import { prefs, savePrefs, setIconMode } from "./prefs.js";
 import { setLook } from "./appearance.js";
 import {
@@ -131,7 +131,7 @@ export function setWall(patch, save = true) {
   applyTheme();
 }
 // [value, label] for the theme pickers outside the settings page
-export function themeChoices() {
+function themeChoices() {
   return [...HiveTheme.PRESET_ORDER.map((k) => [k, k === "system" ? "Match my system" : HiveTheme.PRESETS[k].name]),
     ...prefs.themes.map((x) => ["c:" + x.id, x.name + " (yours)"])];
 }

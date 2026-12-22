@@ -7,9 +7,10 @@ import { colorFor, initials, store, toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
 import { netBraked, netBrakeText } from "../core/transport.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { iCan, isOwner } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { CS, openChannelSettings, renderChannelSettings } from "../channels/settings.js";
 import { canSee } from "../channels/private.js";
 import { memberGroups, memberRow } from "../server/member-list.js";
@@ -138,14 +139,12 @@ function chanAccLink(s, x) {
     if (x.link === "perms") { CS.target = { t: "m", tid: x.uid }; CS.draft = null; renderChannelSettings(); } // their override, open
   };
 }
-// the member menu's and the profile ⋯ menu's item (a disabled one says why; with a link it opens that settings tab)
-export function chanAccItems(s, uid) {
+// in a member's menu. One that can't be done here says why, and opens the settings where it can
+menuAdd("member", "edit", { id: "chan-access", name: "Add to or remove from this channel", icon: "user-plus", at: 50, make: ({ s, uid }) => {
   const x = chanAccOf(s, uid);
-  if (!x || (x.why && !x.link)) return []; // the owner / Administrators: only the hover button says why
-  const ico = x.add ? "user-plus" : "user-minus";
-  return [x.why ? { label: x.label, icon: ico, disabled: true, tip: x.why + " (click to open it)", run: chanAccLink(s, x) }
-    : { label: x.label + "…", icon: ico, danger: !x.add, run: () => chanAccFlow(s, uid) }];
-}
+  if (!x || (x.why && !x.link)) return null; // the owner / Administrators: only the hover button says why
+  return { label: x.label, icon: x.add ? "user-plus" : "user-minus", ...(x.why ? { hint: x.why, run: chanAccLink(s, x) } : { run: () => chanAccFlow(s, uid) }) };
+} });
 // the hover / focus button on a member list row (renderMembers)
 function chanAccBtn(s, uid) {
   const x = chanAccOf(s, uid);
@@ -184,7 +183,7 @@ async function chanAccFlow(s, uid) {
     fb: x.add ? { busy: "Adding…", done: "Added", fail: "Not added" } : { busy: "Removing…", done: "Removed", fail: "Not removed" },
   });
 }
-if (DEMO) window.hiveChanAcc = { chanAccOf, chanAccSees, chanAccItems, chanAccFlow }; // test handle
+if (DEMO) window.hiveChanAcc = { chanAccOf, chanAccSees, chanAccFlow }; // test handle
 
 export function renderTyping() {
   const s = cur();
@@ -209,14 +208,18 @@ export function renderStatus() {
   else { dot.className = "dot wait"; txt.textContent = "connecting…"; }
 }
 
+// my picture as this server knows it, in el: the bar at the bottom left, menus and settings
+export function paintMe(el) {
+  el.textContent = initials(S.name || "?");
+  el.style.background = colorFor(S.name || "?");
+  el.classList.remove("has-img");
+  const s = cur();
+  paintImg(el, s || [...S.servers.values()][0] || null, (s && avatarRef(s, s.me)) || profileLocal().av);
+  return el;
+}
 export function renderMe() {
   $("meName").textContent = S.name || "set your name";
-  const av = $("meAvatar");
-  av.textContent = initials(S.name || "?");
-  av.style.background = colorFor(S.name || "?");
-  av.classList.remove("has-img");
-  const s = cur();
-  paintImg(av, s || [...S.servers.values()][0] || null, (s && avatarRef(s, s.me)) || profileLocal().av);
+  paintMe($("meAvatar"));
   renderBell();
   renderMyStatus();
 }

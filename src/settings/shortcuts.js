@@ -1,15 +1,15 @@
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
+import { closeMenu, menuEl } from "../kit/menu.js";
 import { sideGroups } from "../server/lifecycle.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { markSeen } from "../chat/read-markers.js";
 import { cur } from "../render/render.js";
 import { sideDrag } from "../render/sidebar.js";
 import { toggleSide, updateSideBtn } from "../render/panes.js";
 import { renderLog } from "../render/log.js";
 import { markRead, openChannel, openServer } from "../ui/navigation.js";
-import { closeMenu, menuEl } from "../ui/menus.js";
 import { KEY_ACTS, keyCombo, keyParts, keyRefused, normKeys } from "./keys.js";
 import { cfDialog, elt, prefs, savePrefs } from "./prefs.js";
 import { railOrder } from "../ui/server-folders.js";
@@ -62,7 +62,9 @@ const keyOf = (id) => prefs.keys[id] ?? KEY_ACTS.find((a) => a[0] === id)[1];
 // is this key press the shortcut for id?
 export function keyHit(e, id) { const k = keyOf(id); return !!k && keyCombo(e) === k; }
 // " (Ctrl+K)" for a menu or a tooltip, "" when it's off
-export function keyHint(id) { const k = keyOf(id); return k ? " (" + keyParts(k, KEY_MAC).join("+") + ")" : ""; }
+export function keyHint(id) { const k = keyText(id); return k ? " (" + k + ")" : ""; }
+// "Ctrl+K" on its own, for the right side of a menu
+export function keyText(id) { const k = keyOf(id); return k ? keyParts(k, KEY_MAC).join("+") : ""; }
 const keyEls = (k) => keyParts(k, KEY_MAC).flatMap((t, i) => (i ? [" + ", elt("kbd", { textContent: t })] : [elt("kbd", { textContent: t })]));
 // what can't be changed: [keys, note, what]
 const KEYS_FIXED = [

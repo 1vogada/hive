@@ -4,9 +4,11 @@ import { rand, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { emojify, oneEmoji } from "../ui/emoji-packs.js";
+import { mkEl } from "../kit/el.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { iCan } from "./governance.js";
 import { nameOf } from "./rekey.js";
-import { mkEl, renderServerSettings, rosterAll, SD, srvCard } from "./settings-dialog.js";
+import { renderServerSettings, rosterAll, SD, srvCard } from "./settings-dialog.js";
 import { dispName } from "../people/profiles.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { openEmojiPicker } from "../ui/emoji-picker.js";
@@ -14,7 +16,7 @@ import { openEmojiPicker } from "../ui/emoji-picker.js";
 // ---------- badges ----------
 // Small marks a server gives to people: "🏆 Winner 2026", "🌱 New here". They show after the name in messages and in the
 // member list (the first BADGE_SHOW), and with their names on the profile card. Only a picture: a badge gives no rights.
-// Server settings → Badges, or a member's menu → Badges…; Manage server. In the signed settings log:
+// Server settings → Badges, or a member's menu → Badges ▸; Manage server. In the signed settings log:
 //   {k:"server-setting", key:"badge", value:{id, e: emoji, n: name}}        makes or changes one; n "" deletes it
 //   {k:"server-setting", key:"badge-give", value:{id, u: uid, on: bool}}    gives it to someone, or takes it back
 // g.badges: id -> {id, e, n}; g.badgeOf: uid -> [ids] (made on first use: replays start fresh). Older apps ignore both.
@@ -53,10 +55,14 @@ export function badgeMarks(s, uid) {
 export const badgeChip = (b) => mkEl("span", { class: "chip bdg-chip" }, mkEl("span", { class: "bdg", text: b.e }), " " + b.n);
 const badgeSend = (s, key, value) => sendGov(s, { k: "server-setting", key, value });
 
-// a member's menu
-export function badgeItems(s, uid) {
-  return s && s.g && s.g.secured && UID_RE.test(uid || "") && iCan(s, P.MANAGE_SERVER) && badgeList(s).length ? [{ label: "Badges…", icon: "tag", run: () => badgeGive(s, uid) }] : [];
-}
+// a member's menu: a tick box per badge, sent right away
+menuAdd("member", "edit", { id: "badges", name: "Badges", icon: "medal", at: 40, make: ({ s, uid, signed }) => signed && s.g && s.g.secured && iCan(s, P.MANAGE_SERVER) && badgeList(s).length > 0 && {
+  value: String(badgesOf(s, uid).length || ""), search: badgeList(s).length > 9 && "Search badges",
+  sub: () => badgeList(s).map((b) => ({ id: b.id, label: b.n, pic: () => mkEl("span", { class: "mn-emo", text: b.e }), check: badgesOf(s, uid).includes(b), keep: true, run: () => {
+    const on = !badgesOf(s, uid).includes(b);
+    return withFeedback(null, () => badgeSend(s, "badge-give", { id: b.id, u: uid, on }), { done: on ? `Gave ${b.n}` : `Took ${b.n} back`, fail: "Not saved" });
+  } })),
+} });
 const badgeDlg = (title, ...kids) => {
   const dlg = mkEl("dialog", { class: "mf-dlg bdg-dlg", "aria-label": title }), close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
   dlg.oncancel = (e) => { e.preventDefault(); close(); };
@@ -65,17 +71,6 @@ const badgeDlg = (title, ...kids) => {
   dlg.showModal();
   return { form: dlg.firstChild, close };
 };
-// which badges someone has: each tick is sent right away
-function badgeGive(s, uid) {
-  const { form, close } = badgeDlg(`Badges of ${nameOf(s, uid)}`, badgeList(s).map((b) => mkEl("label", { class: "check" },
-    mkEl("input", { type: "checkbox", checked: badgesOf(s, uid).includes(b), onchange: async (e) => {
-      const box = e.target, on = box.checked;
-      if (!(await withFeedback(null, () => badgeSend(s, "badge-give", { id: b.id, u: uid, on }), { done: on ? `Gave ${b.n}` : `Took ${b.n} back`, fail: "Not saved" }))) box.checked = !on;
-    } }), badgeChip(b))));
-  form.onsubmit = (e) => { e.preventDefault(); close(); if (SD.s === s) renderServerSettings(); };
-  form.append(mkEl("div", { class: "row end" }, mkEl("button", { type: "submit", class: "primary", text: "Done" })));
-  emojify(form);
-}
 // who has a badge
 function badgePeople(s, b) {
   const list = mkEl("div", { class: "bdg-people" }), q = mkEl("input", { type: "search", placeholder: "Search members", "aria-label": "Search members", oninput: () => draw() });
@@ -95,8 +90,7 @@ function badgePeople(s, b) {
 function badgeEdit(s, old = null) {
   let e = old ? old.e : "🏆";
   const pic = mkEl("button", { type: "button", class: "bdg-pick", "aria-label": "Pick the emoji", title: "Pick the emoji", onclick: () => {
-    const r = pic.getBoundingClientRect();
-    openEmojiPicker(r.left, r.bottom + 4, { title: "Badge", pick: (x) => { const one = oneEmoji(x); if (!one) return toast("Pick a standard emoji for a badge"); e = one; show(); } });
+    openEmojiPicker(pic, { title: "Badge", pick: (x) => { const one = oneEmoji(x); if (!one) return toast("Pick a standard emoji for a badge"); e = one; show(); } });
   } });
   const show = () => { pic.textContent = e; emojify(pic); };
   show();

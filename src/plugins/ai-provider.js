@@ -1,7 +1,7 @@
 import { chanOf } from "../shared/gov-rules.js";
 import { DEMO } from "../core/constants.js";
 import { GUEST, store, toast } from "../core/helpers.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 import { chanAi } from "../server/ai-modes.js";
 import { curThread, T } from "../threads/rules.js";
 import { openUserSettings, usBtn, usH, usHr, usId, usP, usRenderSection, usRow, usSelect } from "../settings/page.js";

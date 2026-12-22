@@ -2,9 +2,10 @@ import { LONG_MAX } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { openChannel, openServer } from "../ui/navigation.js";
-import { openMenu } from "../ui/menus.js";
 import { openUserSettings } from "../settings/page.js";
 import { cbAnchor } from "../composer/drawer.js";
 import { draftHere } from "../composer/drafts.js";
@@ -115,22 +116,23 @@ export function plToolbar() {
   if (!b) {
     if (!list.length) return;
     b = mkEl("button", { type: "button", class: "icon-btn", id: "plToolbarBtn", title: "Plugins", "aria-label": "Plugins", ico: "puzzle" });
-    b.onclick = () => { const rr = b.getBoundingClientRect(); plToolbarMenu(rr.left, rr.bottom + 4); };
+    b.onclick = () => plToolbarMenu(b);
     const anchor = $("dmMenuBtn");
     if (anchor) anchor.before(b); else return;
   }
   b.hidden = !list.length;
 }
-function plToolbarMenu(x, y) {
-  const items = [];
-  for (const r of PL.run.values()) {
+// one part per plugin: its window, its panel and what it draws on the chat, each on or off
+function plToolbarMenu(at) {
+  const items = () => [...[...PL.run.values()].flatMap((r) => {
     const nm = r.man.name + (r.sid ? " (server)" : "");
-    if (plGranted(r, "ui:pip")) items.push({ label: r.pip ? `Close ${nm}` : `${nm}: floating window`, icon: "pip", run: () => (r.pip ? plCloseSurface(r, "pip") : plOpenPip(r)) });
-    if (plGranted(r, "ui:panel")) items.push({ label: r.panel ? `Close ${nm} panel` : `${nm}: panel`, icon: "list", run: () => (r.panel ? plCloseSurface(r, "panel") : plOpenPanel(r, "panel")) });
-    if (!r.sid && plGranted(r, "ui:overlay")) items.push({ label: plOvOff(r) ? `Show ${nm} on the chat` : `Hide ${nm}`, icon: "eye", run: () => plOvSetOff(r.key, !plOvOff(r)) }); // (ui:overlay)
-  }
-  items.push("-", { label: "Plugin settings", icon: "gear", run: () => openUserSettings("plugins") });
-  openMenu(x, y, items, $("plToolbarBtn"), "plugin");
+    const sw = (label, icon, on, set) => ({ label, icon, on, set, tip: `${nm}: ${label.toLowerCase()}` });
+    const l = [plGranted(r, "ui:pip") && sw("Floating window", "pip", !!r.pip, (on) => (on ? plOpenPip(r) : plCloseSurface(r, "pip"))),
+      plGranted(r, "ui:panel") && sw("Panel beside the chat", "list", !!r.panel, (on) => (on ? plOpenPanel(r, "panel") : plCloseSurface(r, "panel"))),
+      !r.sid && plGranted(r, "ui:overlay") && sw("On the chat", "eye", !plOvOff(r), (on) => plOvSetOff(r.key, !on))].filter(Boolean); // (ui:overlay)
+    return l.length ? [{ title: nm }, ...l] : [];
+  }), "-", { label: "Plugin settings", icon: "gear", run: () => openUserSettings("plugins") }];
+  openMenu(at, items, { kind: "plugin", label: "Plugins", align: "end", head: { title: "Plugins", icon: "puzzle" } });
 }
 // the 🧩 button in the message box: the plugins' message box entries
 export function plComposerBtn() {
@@ -140,7 +142,7 @@ export function plComposerBtn() {
   const any = [...PL.run.values()].some((r) => [...r.actions.values()].some((a) => a.where === "composer" && !a.pin) && plGranted(r, "ui:composer"));
   if (!b && any) {
     b = mkEl("button", { type: "button", class: "icon-btn", id: "plComposerBtn", title: "Plugins", "aria-label": "Plugin actions", ico: "puzzle" });
-    b.onclick = () => { const rr = cbAnchor(b).getBoundingClientRect(); plComposerMenu(rr.left, rr.top - 8); };
+    b.onclick = () => plComposerMenu(cbAnchor(b));
     box.append(b); // cbFit puts it in the bar or the drawer (composer drawer)
   }
   if (b) b.hidden = !any;
@@ -185,8 +187,9 @@ export function plComposerWin(r, fr) {
   if (fr && fr.surface !== "background" && navigator.userActivation && navigator.userActivation.isActive && fr.doc.activeElement === fr.f) return { k: "main", here: draftHere("main"), until: Date.now() };
   return null;
 }
-// hook in channelMenu: the plugins' channel menu entries (ui:banner); picking one opens that channel first
-export function pluginChanItems(s, chId) {
+// a channel's menu: the plugins' entries (ui:banner); picking one opens that channel first
+menuAdd("channel", "plugin", { id: "plugins", name: "Plugin entries", icon: "puzzle", at: 10, make: ({ s, chId }) => pluginChanItems(s, chId) });
+function pluginChanItems(s, chId) {
   if (!PL.run.size) return [];
   const out = [];
   for (const r of PL.run.values()) {
@@ -194,7 +197,7 @@ export function pluginChanItems(s, chId) {
     if (!plGranted(r, "ui:banner")) continue;
     for (const a of r.actions.values()) {
       if (a.where !== "channel") continue;
-      out.push({ label: `${a.label} · ${r.man.name}${r.sid ? " (server)" : ""}`, icon: a.icon, group: "plugin", run: async () => {
+      out.push({ label: a.label, hint: r.man.name + (r.sid ? " (server)" : ""), icon: a.icon || "puzzle", run: async () => {
         if (S.current !== s.id || S.home) await openServer(s.id, chId);
         else if (s.current !== chId) await openChannel(s, chId);
         if (S.current !== s.id || s.current !== chId || PL.run.get(r.key) !== r || !plGranted(r, "ui:banner")) return;

@@ -1,8 +1,8 @@
 import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
+import { mkEl } from "../kit/el.js";
 import { iCan } from "../server/governance.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { cur } from "../render/render.js";
 import { setCompose } from "../chat/actions.js";
 import { curThread, T } from "../threads/rules.js";

@@ -1,6 +1,6 @@
 import { store, toast } from "../core/helpers.js";
 import { saveBar } from "../ui/save-bar.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { usP, usRefresh, usSelect } from "../settings/page.js";
 import {

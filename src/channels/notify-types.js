@@ -4,12 +4,12 @@ import { $ } from "../core/constants.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { icon, setIcon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { can } from "../server/governance.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { isPostChan } from "./forums.js";
 import { chanHeadExtras, nsfwBlocked } from "./options.js";
 import { mentionsMe } from "../chat/incoming.js";
-import { openMenu } from "../ui/menus.js";
 import { curThread, T, threadUnreadIn } from "../threads/rules.js";
 import { closeThread, renderThreadHead, renderThreadsBtn } from "../threads/panel.js";
 import { prefs } from "../settings/prefs.js";
@@ -56,15 +56,8 @@ export function shouldNotify(s, chId, msg, { participant = true } = {}) {
   const level = notifLevel(s, chId);
   return level === "all" || (level === "mentions" && ping);
 }
-export function channelModeMenu(s, chId, x, y) {
-  const c = s.channels.get(chId);
-  if (!c) return;
-  const now = channelMode(s, chId);
-  openMenu(x, y, [
-    { title: `Notification type for #${c.name}` },
-    ...CH_MODES.map((k) => ({ label: MODE_INFO[k].choice, icon: now === k ? "✓" : "", run: () => setChannelModeFlow(s, chId, k) })),
-  ], $("channelList").querySelector(`li[data-channel="${CSS.escape(chId)}"]`));
-}
+menuAdd("channel", "edit", { id: "type", name: "Notification type", icon: "megaphone", at: 50, make: ({ s, chId }) => canManageChannel(s, s.me) && { hint: "For everyone in it", value: MODE_INFO[channelMode(s, chId)].label,
+  sub: () => CH_MODES.map((k) => ({ label: MODE_INFO[k].label, hint: MODE_INFO[k].choice.replace(/^\w+:? ?/, "").replace(/^\((.*)\)$/, "$1").replace(/^./, (x) => x.toUpperCase()), icon: MODE_INFO[k].icon || "bell", picked: channelMode(s, chId) === k, run: () => setChannelModeFlow(s, chId, k) })) } });
 function setChannelModeFlow(s, chId, mode) {
   const c = s.channels.get(chId);
   if (!c || channelMode(s, chId) === mode || !canManageChannel(s, s.me)) return;

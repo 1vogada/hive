@@ -5,6 +5,8 @@ import { channelSlug, store, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { dbRpc, demoRows } from "../core/transport.js";
 import { S } from "../core/state.js";
+import { closeMenu } from "../kit/menu.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { createServer } from "../server/lifecycle.js";
 import { iCan } from "../server/governance.js";
 import { quietError } from "../server/role-picker.js";
@@ -13,7 +15,6 @@ import { updateTitle } from "../chat/notifications.js";
 import { renderRail, renderSide } from "../render/render.js";
 import { renderHead, scheduleRender } from "../render/log.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
-import { closeMenu } from "../ui/menus.js";
 import { cancelCompose } from "../chat/actions.js";
 import { joinSecret } from "../chat/flows.js";
 import { curThread, T, threadsIn } from "../threads/rules.js";
@@ -133,6 +134,7 @@ function clearUpto(s, chId) {
   return top;
 }
 // right-click / settings / "/clear": the confirm dialog, then clearChannel
+menuAdd("channel", "danger", { id: "clear", name: "Clear channel", icon: "broom", at: 80, make: ({ s, chId }) => mayClear(s, chId) && { danger: true, hint: "Deletes its messages for everyone", run: () => clearChannelFlow(s, chId) } });
 export async function clearChannelFlow(s, chId) {
   closeMenu();
   const c = s && s.channels.get(chId);

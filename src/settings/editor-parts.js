@@ -1,4 +1,4 @@
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 import { usBtn, usId, usRange, usSelect, usSwitch } from "./page.js";
 
 // --- the theme editor's rows: one builder for each kind of control, so every section (Colours, Scrollbars, Effects,

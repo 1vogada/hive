@@ -1,10 +1,10 @@
 import { P, permsIn } from "../shared/governance.js";
 import { withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
+import { mkEl } from "../kit/el.js";
 import { iCan, isOwner, rolesOf } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { quietError } from "./role-picker.js";
-import { mkEl } from "./settings-dialog.js";
 import { memberRoleWhy } from "./members.js";
 import { nowSrv } from "../features/disappearing.js";
 

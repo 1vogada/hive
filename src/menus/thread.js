@@ -1,0 +1,29 @@
+import { copy } from "../core/helpers.js";
+import { menuAdd, menuKind, openKind } from "../kit/menu-parts.js";
+import { postTagsList, taggable } from "../channels/forums.js";
+import { threadArchived } from "../channels/options.js";
+import { canCloseThread, canRenameThread, curThread, fmtAgo, threadCount, threadLastAt } from "../threads/rules.js";
+import { renameThreadFlow, setThreadClosed } from "../threads/sending.js";
+import { closeThread, openThread } from "../threads/panel.js";
+import { msgLinkUrl } from "../chat/message-links.js";
+
+// ---------- a thread's menu ----------
+// Right-click a thread: its bar under a message, its row in the list of threads, the name on top of the thread panel, or a
+// post in a forum or media channel. c: {s, t}
+export const threadSub = (s, t) => {
+  const n = threadCount(t);
+  return [t.box.loaded && `${n}${t.box.more ? "+" : ""} message${n === 1 && !t.box.more ? "" : "s"}`, fmtAgo(threadLastAt(t)), t.closed ? "closed" : threadArchived(s, t) && "archived"].filter(Boolean).join(" · ");
+};
+export const threadIcon = (s, t) => (t.closed ? "lock" : threadArchived(s, t) ? "archive" : "thread");
+export const threadMenu = (s, t, at) => (t && !t.stub && !t.lost && !t.gone ? openKind("thread", at, { s, t }) : null);
+menuKind("thread", { name: "Thread", where: "Right-click a thread or a post", quick: [], open: ["main", "edit"], head: ({ s, t }) => ({ title: t.name, sub: threadSub(s, t), icon: threadIcon(s, t) }) });
+menuAdd("thread", "main", { id: "open", name: "Open thread", icon: "thread", at: 10, make: ({ s, t }) => (curThread() === t ? { label: "Close the panel", icon: "x", run: () => closeThread() } : { run: () => openThread(s, t.id) }) });
+menuAdd("thread", "edit", [
+  { id: "rename", name: "Rename", icon: "edit", at: 10, make: ({ s, t }) => canRenameThread(s, t, s.me) && { run: () => renameThreadFlow(s, t) } },
+  { id: "tags", name: "Tags", icon: "tag", at: 20, make: ({ s, t }) => taggable(s, t) && { value: String((t.tags || []).length || ""), sub: () => postTagsList(s, t) } },
+  { id: "close", name: "Close thread", icon: "lock", at: 30, make: ({ s, t }) => { const shut = t.closed || threadArchived(s, t); return canCloseThread(s, t, s.me) && { label: shut ? "Reopen thread" : "Close thread", icon: shut ? "unlock" : "lock", hint: shut ? "" : "People can still read it", run: () => setThreadClosed(s, t, !shut) }; } },
+]);
+menuAdd("thread", "share", [
+  { id: "link", name: "Copy link", icon: "link", at: 10, make: ({ s, t }) => t.ref && { run: () => copy(msgLinkUrl(s.id, t.chId, t.ref), "Link copied. It only works for people in this server") } },
+  { id: "copy-name", name: "Copy name", icon: "copy", at: 20, make: ({ t }) => ({ run: () => copy(t.name, "Copied") }) },
+]);

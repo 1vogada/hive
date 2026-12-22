@@ -1,7 +1,7 @@
 import { $, DEMO } from "../core/constants.js";
+import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
 import { quietError } from "../server/role-picker.js";
-import { mkEl } from "../server/settings-dialog.js";
-import { openMenu } from "../ui/menus.js";
 import { prefs } from "../settings/prefs.js";
 import { cbAnchor } from "../composer/drawer.js";
 import { nowSrv } from "./disappearing.js";
@@ -41,14 +41,11 @@ export function mfxSet(k, v) {
   b.title = v ? `Your next message comes with ${MFX[v][0].toLowerCase()}. Click to change` : "Send with an effect (or type /effect)";
 }
 function mfxMenu(k, b) {
-  const r = cbAnchor(b).getBoundingClientRect(), now = mfxNext[k];
-  const pick = (v) => { mfxSet(k, v); if (v) mfxPlay(v, k === "thread"); $(CMP[k].ta).focus(); };
-  openMenu(r.left, r.top - 4, [
-    { title: "Effect for your next message" },
-    ...Object.entries(MFX).map(([v, [name, e]]) => ({ label: name, icon: now === v ? "✓" : e, run: () => pick(v) })),
-    now && "-",
-    now && { label: "No effect", icon: "✕", run: () => pick("") },
-  ]);
+  const now = mfxNext[k], pick = (v) => () => { mfxSet(k, v); if (v) mfxPlay(v, k === "thread"); $(CMP[k].ta).focus(); };
+  openMenu(cbAnchor(b), [
+    ...Object.entries(MFX).map(([v, [name, e]]) => ({ label: name, pic: () => mkEl("span", { class: "mn-emo", text: e }), picked: now === v, run: pick(v) })),
+    "-", { label: "No effect", icon: "x", picked: !now, run: pick("") },
+  ], { kind: "effect", side: "top", head: { title: "Effect for your next message", sub: "Plays when it arrives", icon: "party" } });
 }
 export function wireMfx() {
   for (const k of ["main", "thread"]) {

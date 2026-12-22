@@ -1,0 +1,27 @@
+import { icon, iconText } from "../ui/icons.js";
+
+// ---------- the kit ----------
+// src/kit/ is what every menu, dialog, settings page and panel in Hive is built from (docs/menu-style.md):
+//   el.js       mkEl: one element with its props, icon and children
+//   float.js    where something that floats goes (next to a button, at a click) and what it's attached to
+//   menu.js     menus: right-click menus, button menus, submenus, and bottom sheets on a phone
+//   menu-rows.js   what a menu can hold: actions, switches, choices, sliders, tiles, emoji...
+//   menu-parts.js  the menus of a message, channel, server, person...: every feature adds its own entries
+// Nothing in here knows about servers or messages: a menu gets its words and what they do from whoever opens it.
+export function mkEl(tag, props = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k === "class") n.className = v;
+    else if (k === "text") n.textContent = v;
+    else if (k === "itext") n.append(...iconText(v)); // "🔒 Locked": the glyph becomes a UI icon
+    else if (k === "ico") continue; // a UI icon first (below)
+    else if (k === "style") n.style.cssText = v;
+    else if (k.startsWith("on")) n[k] = v;
+    else if (k in n && typeof v !== "string") n[k] = v;
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  n.append(...kids.flat().filter((x) => x != null && x !== false));
+  if (props.ico) n.prepend(icon(props.ico), ...(n.textContent ? [" "] : []));
+  return n;
+}

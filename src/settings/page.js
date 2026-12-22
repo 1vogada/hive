@@ -1,9 +1,9 @@
 import { $ } from "../core/constants.js";
 import { copy, rangeFill, store } from "../core/helpers.js";
+import { mkEl } from "../kit/el.js";
+import { closeMenu } from "../kit/menu.js";
 import { account } from "../account/accounts.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { phoneLayout } from "../render/panes.js";
-import { closeMenu } from "../ui/menus.js";
 import { usKeybinds } from "./shortcuts.js";
 import { drawFrame, frameFocus, frameSection, settingsDialog, typingIn } from "./frame.js";
 import { setFlash, usFindEntries } from "./search.js";

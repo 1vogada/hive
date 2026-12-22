@@ -2,10 +2,11 @@ import { clean } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
 import { initials, rand, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
+import { closeMenu, openMenu } from "../kit/menu.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { saveServers } from "../features/gifs.js";
 import { renderRail, unreadOf } from "../render/render.js";
 import { markRead } from "./navigation.js";
-import { closeMenu, openMenu } from "./menus.js";
 import { cfDialog, elt, prefs, savePrefs } from "../settings/prefs.js";
 
 // ---------- server folders ----------
@@ -15,6 +16,7 @@ import { cfDialog, elt, prefs, savePrefs } from "../settings/prefs.js";
 // top/bottom edge of anything to put it before/after (outside a folder = out of the folder).
 // Folders that only hold servers this browser doesn't know are kept for the other devices.
 const FOLDER_COLORS = ["#5865f2", "#3ba55d", "#faa61a", "#ed4245", "#eb459e", "#9b59b6", "#1abc9c", "#b7791f"];
+const COLOR_NAMES = ["Blue", "Green", "Orange", "Red", "Pink", "Purple", "Teal", "Brown"];
 export let railDrag = null, railDragEndedAt = 0;
 const folderById = (fid) => prefs.folders.find((f) => f.id === fid) || null;
 function folderOf(id) { return prefs.folders.find((f) => f.ids.includes(id)) || null; }
@@ -103,32 +105,31 @@ export function folderEl(f, ids, button) {
   if (f.open) for (const id of ids) wrap.append(button(id));
   return wrap;
 }
-export function folderMenu(fid, x, y) {
+export function folderMenu(fid, at) {
   const f = folderById(fid);
-  if (!f) return;
-  const servers = f.ids.map((id) => S.servers.get(id)).filter(Boolean);
-  openMenu(x, y, [
-    { title: f.name || "Folder" },
-    { label: f.open ? "Collapse folder" : "Expand folder", icon: f.open ? "▾" : "▸", run: () => { f.open = !f.open; savePrefs(); renderRail(); } },
-    servers.some((s) => unreadOf(s)) && { label: "Mark all as read", icon: "✓", run: () => servers.forEach((s) => markRead(s)) },
-    { label: "Folder name and color…", icon: "🎨", run: () => folderDialog(f) },
+  if (!f) return null;
+  const servers = f.ids.map((id) => S.servers.get(id)).filter(Boolean), n = servers.reduce((k, s) => k + unreadOf(s), 0);
+  const color = (c) => { f.color = c; savePrefs(); renderRail(); };
+  return openMenu(at, [
+    n > 0 && { label: "Mark all as read", icon: "check", value: `${n} new`, run: () => servers.forEach((s) => markRead(s)) },
+    { label: f.open ? "Collapse folder" : "Expand folder", icon: f.open ? "chevup" : "chevdown", run: () => { f.open = !f.open; savePrefs(); renderRail(); } },
     "-",
-    { label: "Ungroup folder", icon: "⇱", run: () => { prefs.folders = prefs.folders.filter((x) => x !== f); savePrefs(); renderRail(); } },
-  ], $("serverList").querySelector(`.folder-btn[data-folder="${CSS.escape(fid)}"]`));
+    { label: "Color", icon: "palette", swatches: FOLDER_COLORS.map((c, i) => [c, c, COLOR_NAMES[i]]), value: f.color, pick: color },
+    { label: "Name and any color", icon: "edit", run: () => folderDialog(f) },
+    "-",
+    { label: "Take the servers out", icon: "folder-out", hint: "The folder goes, the servers stay", run: () => { prefs.folders = prefs.folders.filter((x) => x !== f); savePrefs(); renderRail(); } },
+  ], { kind: "folder", label: "Folder", owner: $("serverList").querySelector(`.folder-btn[data-folder="${CSS.escape(fid)}"]`),
+    head: { title: f.name || "Folder", sub: servers.map((s) => s.name).join(", "), icon: "folder", color: f.color } });
 }
 // in the server menu: folders without dragging (touch, keyboard)
-export function folderMenuItem(s, x, y) {
-  const inF = folderOf(s.id);
-  return { label: inF ? "Folder…" : "Add to folder…", icon: "🗂", run: () => openMenu(x, y, [
-    { title: `Folder for ${s.name}` },
-    inF && { label: "Remove from folder", icon: "⇱", run: () => dropServer(s.id, { kind: "folder", fid: inF.id, zone: "after" }) },
-    ...prefs.folders.filter((f) => f !== inF && f.ids.some((id) => S.servers.has(id))).map((f) => ({
-      label: f.name || f.ids.map((id) => (S.servers.get(id) || {}).name).filter(Boolean).join(", "), icon: "🗂",
-      run: () => dropServer(s.id, { kind: "folder", fid: f.id, zone: "into" }),
-    })),
-    !inF && { label: "New folder", icon: "+", run: () => { dropServer(s.id, { kind: "new" }); const f = folderOf(s.id); if (f) folderDialog(f); } },
-  ]) };
-}
+menuAdd("server", "org", { id: "folder", name: "Folder", icon: "folder", at: 30, make: ({ s }) => {
+  const inF = folderOf(s.id), nameOfF = (f) => f.name || f.ids.map((id) => (S.servers.get(id) || {}).name).filter(Boolean).join(", ");
+  return { label: "Folder", value: inF ? nameOfF(inF) : "None", sub: () => [
+    { label: "No folder", picked: !inF, run: () => { if (inF) dropServer(s.id, { kind: "folder", fid: inF.id, zone: "after" }); } },
+    ...prefs.folders.filter((f) => f.ids.some((id) => S.servers.has(id))).map((f) => ({ label: nameOfF(f), dot: f.color, picked: f === inF, run: () => { if (f !== inF) dropServer(s.id, { kind: "folder", fid: f.id, zone: "into" }); } })),
+    "-", inF ? { label: "Name and color", icon: "edit", run: () => folderDialog(inF) } : { label: "New folder", icon: "plus", run: () => { dropServer(s.id, { kind: "new" }); const f = folderOf(s.id); if (f) folderDialog(f); } },
+  ] };
+} });
 function folderDialog(f) {
   const dlg = cfDialog("dlgFolder");
   const name = elt("input", { value: f.name, maxLength: 40, placeholder: "Folder name", autocomplete: "off" });

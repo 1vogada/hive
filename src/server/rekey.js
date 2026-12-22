@@ -4,6 +4,7 @@ import { INV_LABEL, normRole, normRoleList, selfable, setChan } from "../shared/
 import { b64u, channelSlug, store, toast, unb64u } from "../core/helpers.js";
 import { canon, ECDSA_SIG, ID, importPk } from "../core/identity.js";
 import { S } from "../core/state.js";
+import { redrawMenu } from "../kit/menu.js";
 import { prevIdentities } from "../account/vault.js";
 import { catName, leaveServer, sendMeta } from "./lifecycle.js";
 import { endSoon, modReason } from "./governance.js";
@@ -27,7 +28,6 @@ import { NICK_MAX } from "../people/nicknames.js";
 import { curChannel } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
 import { renderMe, renderMembers } from "../render/members.js";
-import { refreshSubMenu } from "../ui/menus.js";
 import { MODE_INFO } from "../channels/notify-types.js";
 import { fmtTtl } from "../features/disappearing.js";
 import { voNorm, voRecheck } from "../features/view-once.js";
@@ -253,7 +253,7 @@ export function govChanged(s) {
   clearPurge(s); // cleared channels: what was loaded before the clear was known goes
   encPurge(s); // encrypted open channels: plaintext rows after the switch go, encrypted ones held back come in
   if (s.dm) dmGovChanged(s); // DMs and groups: names in the list, a new key after someone left a group
-  refreshSubMenu(); // an open Roles ▸ submenu follows (member roles, hierarchy)
+  redrawMenu(); // an open menu follows (Roles ▸, who may do what)
 }
 export function serverGone(s) {
   if (s.gone || !S.servers.has(s.id)) return;

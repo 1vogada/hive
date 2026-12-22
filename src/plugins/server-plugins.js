@@ -5,9 +5,11 @@ import { store, toast } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
-import { fmtDate, mkEl, renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
+import { fmtDate, renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
 import { cur } from "../render/render.js";
 import { usHr, usIsOpen, usP, usRefresh, usSwitch } from "../settings/page.js";
 import {
@@ -397,6 +399,7 @@ function splMemberCard(s, e, redraw) {
       mkEl("button", { type: "button", text: "Permissions", "aria-label": `Permissions of ${man.name} in ${s.name}`, onclick: () => plPermManager({ key }) }),
       PL.stopped.get(key) && mkEl("button", { type: "button", text: "Start again", onclick: () => { PL.stopped.delete(key); splSync(); redraw(); } })));
 }
+menuAdd("server", "main", { id: "plugins", name: "Plugins in this server", icon: "puzzle", at: 60, make: ({ s }) => { const n = splList(s).length; return n > 0 && { value: String(n), run: () => splDialog(s) }; } });
 // Server menu → Plugins in this server
 export function splDialog(s) {
   const old = document.querySelector("dialog.spl-dlg");

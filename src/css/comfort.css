@@ -73,7 +73,6 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
     animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important;
   }
 }
-dialog#dlgLook { width: min(460px, calc(100vw - 24px)); }
 .cf-dlg .sep { height: 1px; background: var(--line); margin: 4px 0 12px; }
 .cf-field .cf-ctl { display: flex; align-items: center; gap: 8px; flex: none; }
 .cf-field > span:first-child { font-weight: 500; }

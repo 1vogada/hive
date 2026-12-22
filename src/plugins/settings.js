@@ -1,5 +1,5 @@
 import { withFeedback } from "../ui/feedback.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 import { usBtn, usH, usHr, usIsOpen, usP, usRefresh, usRow, usSwitch } from "../settings/page.js";
 import { PL, plDeclared, plIsOpt, plRecState, plReg, plSave, PLUGIN_BUILTIN_REG, PLUGIN_PERMS } from "./plugins.js";
 import { plFp } from "./manifests.js";

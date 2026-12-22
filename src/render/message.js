@@ -5,9 +5,11 @@ import { colorFor, initials, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { EMOJI_TEST, emojify, msgPack, ONLY_EMOJI } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { menuOwner } from "../kit/menu.js";
 import { renderGifs } from "../features/gifs.js";
 import { rpCard, rpOf } from "../server/role-picker.js";
-import { memberAvatar, mkEl } from "../server/settings-dialog.js";
+import { memberAvatar } from "../server/settings-dialog.js";
 import { isPostChan } from "../channels/forums.js";
 import { nsfwBlocked } from "../channels/options.js";
 import { badgeMarks } from "../server/badges.js";
@@ -21,8 +23,7 @@ import { renderFiles, snippet } from "../chat/files.js";
 import { curChannel } from "./render.js";
 import { renderTimer, scheduleRender } from "./log.js";
 import { fillText } from "./highlight.js";
-import { menuOwner } from "../ui/menus.js";
-import { emojiMenu, messageMenu } from "../ui/grouped-menus.js";
+import { emojiMenu, messageMenu } from "../menus/message.js";
 import { insertMention, react, startEdit, startReply } from "../chat/actions.js";
 import { canStartThread, threadOf } from "../threads/rules.js";
 import { startThreadFlow } from "../threads/sending.js";
@@ -237,12 +238,12 @@ export function appendMessage(s, box, m, logEl) {
     acts._fill = null;
     for (const [label, title, fn] of want) { const b = document.createElement("button"); b.append(icon(label)); b.title = title; b.setAttribute("aria-label", title); b.onclick = (e) => { e.stopPropagation(); fn(b); }; acts.append(b); }
   };
-  mk("😀", "React", (b) => { const r = b.getBoundingClientRect(); emojiMenu(s, m, r.left, r.bottom + 4); });
+  mk("😀", "React", (b) => emojiMenu(s, m, b));
   mk("↩", "Reply", () => startReply(m));
   if (mine && m.t && !dice && !crec && !m.wb) mk("✎", "Edit", () => startEdit(m)); // (a dice roll can't be edited)
   if (!m.th && !threadOf(s, m.id) && canStartThread(s, m.vch || s.current, s.me)) mk("🧵", "Start thread", () => startThreadFlow(s, m));
-  if (!m.th && !m.local && m.vch && issueMode(s, m.vch) && issueMayAny(s, m)) mk("issue", "Issue status", (b) => { const r = b.getBoundingClientRect(); issueMenu(s, m, r.left, r.bottom + 4); }); // (issue mode)
-  mk("⋯", "More", (b) => { const r = b.getBoundingClientRect(); messageMenu(s, m, r.left, r.bottom + 4); });
+  if (!m.th && !m.local && m.vch && issueMode(s, m.vch) && issueMayAny(s, m)) mk("issue", "Issue status", (b) => issueMenu(s, m, b)); // (issue mode)
+  mk("⋯", "More", (b) => messageMenu(s, m, b));
 
   if (m.local) localDecorate(s, m, row, body, acts);
   // (message style) the time at the end of the bubble: shown only by style.css while a theme puts it there

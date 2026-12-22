@@ -3,9 +3,10 @@ import { BOT_ABL, BOT_RATE_MAX, BOT_WORD_RE, botCfgWhy, botWordOf } from "../sha
 import { store, toast } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
 import { refusalText, saveBar, sendGov } from "../ui/save-bar.js";
+import { mkEl } from "../kit/el.js";
 import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
-import { fmtDate, memberAvatar, mkEl, renderServerSettings, SD, srvCard, uidTag } from "../server/settings-dialog.js";
+import { fmtDate, memberAvatar, renderServerSettings, SD, srvCard, uidTag } from "../server/settings-dialog.js";
 import { aiBots, chanAi } from "../server/ai-modes.js";
 import {
   BOT_ABL_INFO, BOT_AT, BOT_CMD_INFO, botCfgOf, botClone, botDefaults, botEvent, botSame, botSummary, botWordFor,

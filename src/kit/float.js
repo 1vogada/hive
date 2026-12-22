@@ -1,0 +1,95 @@
+// ---------- things that float ----------
+// placeFloat(el, at, o): puts el (position: fixed, already in the page) next to at, all of it on screen.
+//   at    {x, y} (a click), an element, or its box (getBoundingClientRect)
+//   side  "bottom" | "top" | "right" | "left": where it goes; the other side when there is no room and more over there
+//   align "start" | "end" | "center": along that side
+//   gap   px between the two; pad: px kept free along the window's edges
+// It never covers the button it belongs to: a long menu gets the height that is left, and scrolls. At a click it opens
+// towards the side with room, like the system's own menus. Returns the side it ended up on.
+const FLOAT_PAD = 8;
+const boxOf = (at) => {
+  if (at && at.getBoundingClientRect) return at.getBoundingClientRect();
+  if (at && at.width !== undefined) return at;
+  const x = (at && at.x) || 0, y = (at && at.y) || 0;
+  return { left: x, right: x, top: y, bottom: y, width: 0, height: 0, point: true };
+};
+export function placeFloat(el, at, { side = "bottom", align = "start", gap = null, pad = FLOAT_PAD, min = 160 } = {}) {
+  const r = boxOf(at), W = innerWidth, H = innerHeight, g = gap === null ? (r.point ? 0 : 6) : gap;
+  el.style.maxHeight = "";
+  const w = el.offsetWidth, h = el.offsetHeight;
+  const into = (v, size, max) => Math.max(pad, Math.min(v, max - pad - size));
+  let left, top;
+  if (side === "right" || side === "left") {
+    const right = W - pad - r.right - g, lft = r.left - g - pad;
+    if (side === "right" ? w > right && lft > right : w > lft && right > lft) side = side === "right" ? "left" : "right";
+    left = side === "right" ? r.right + g : r.left - g - w;
+    top = into(align === "end" ? r.bottom - h : align === "center" ? r.top + r.height / 2 - h / 2 : r.top, h, H);
+    left = into(left, w, W);
+  } else {
+    const below = H - pad - r.bottom - g, above = r.top - g - pad;
+    if (side === "bottom" ? h > below && above > below : h > above && below > above) side = side === "bottom" ? "top" : "bottom";
+    const room = side === "bottom" ? below : above;
+    if (r.point) {
+      // a click: over it when neither side has the room
+      top = h <= room ? (side === "bottom" ? r.bottom : r.top - h) : into(r.top, h, H);
+      left = r.left + w > W - pad && r.left - w >= pad ? r.left - w : into(r.left, w, W);
+    } else {
+      const fit = Math.min(h, Math.max(min, room));
+      if (fit < h) el.style.maxHeight = fit + "px";
+      top = into(side === "bottom" ? r.bottom + g : r.top - g - fit, fit, H);
+      left = into(align === "end" ? r.right - w : align === "center" ? r.left + r.width / 2 - w / 2 : r.left, w, W);
+    }
+  }
+  el.style.left = Math.round(left) + "px";
+  el.style.top = Math.round(top) + "px";
+  return side;
+}
+// where something new has to go to be seen and used: inside the open dialog on top (what is behind it takes no input), else the page
+export const floatHost = () => [...document.querySelectorAll("dialog[open]")].pop() || document.body;
+// is a mouse on its way from a to box r? (p inside the triangle from a to r's near side: a submenu stays open meanwhile)
+export function headingTo(p, a, r) {
+  const x = r.left >= a.x ? r.left : r.right <= a.x ? r.right : null;
+  if (x === null) return false;
+  const side = (ax, ay, bx, by) => (bx - ax) * (p.y - ay) - (by - ay) * (p.x - ax);
+  const d1 = side(a.x, a.y, x, r.top - 10), d2 = side(x, r.top - 10, x, r.bottom + 10), d3 = side(x, r.bottom + 10, a.x, a.y);
+  return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+}
+// what the person used last: "keys" or "pointer" (a menu opened with the keyboard starts on its first entry; opened with
+// a click nothing is marked yet)
+let lastInput = "pointer";
+export const byKeys = () => lastInput === "keys";
+addEventListener("pointerdown", () => { lastInput = "pointer"; }, true);
+addEventListener("keydown", (e) => { if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) lastInput = "keys"; }, true);
+// a bottom sheet goes away when it is dragged down: by its top anywhere, by its list (scroller()) when that is at the top
+export function dragDown(box, scroller, close) {
+  let x0 = 0, y0 = 0, t0 = 0, dy = 0, may = false, on = false;
+  box.addEventListener("touchstart", (e) => {
+    const t = e.touches[0], sc = scroller();
+    may = e.touches.length === 1 && !(e.target.closest && e.target.closest("input, textarea, select")) && !(sc && sc.contains(e.target) && sc.scrollTop > 0);
+    x0 = t.clientX; y0 = t.clientY; t0 = Date.now(); on = false; dy = 0;
+  }, { passive: true });
+  box.addEventListener("touchmove", (e) => {
+    if (!may) return;
+    const t = e.touches[0];
+    if (!on) {
+      const down = t.clientY - y0, over = Math.abs(t.clientX - x0);
+      if (down < -4 || over > 12) may = false;
+      if (down < 8 || over > down) return;
+      on = true; y0 = t.clientY; box.style.transition = "none";
+    }
+    dy = Math.max(0, t.clientY - y0);
+    if (e.cancelable) e.preventDefault();
+    box.style.translate = `0 ${dy}px`;
+  }, { passive: false });
+  const end = () => {
+    if (!on) return;
+    on = false;
+    const gone = dy > Math.min(150, box.offsetHeight * 0.35) || (dy > 24 && dy / Math.max(1, Date.now() - t0) > 0.5);
+    box.style.transition = "translate var(--m-in, 180ms) var(--m-ease, ease-out)";
+    box.style.translate = gone ? "0 100%" : "";
+    // (closed first: what fades out after it is where it was dragged to; a dialog that is used again starts at its place)
+    if (gone) setTimeout(() => { close(); box.style.transition = box.style.translate = ""; }, 170); else setTimeout(() => { box.style.transition = ""; }, 200);
+  };
+  box.addEventListener("touchend", end);
+  box.addEventListener("touchcancel", end);
+}

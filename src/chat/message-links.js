@@ -1,7 +1,8 @@
 import { $ } from "../core/constants.js";
-import { toast } from "../core/helpers.js";
+import { copy, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { canSee } from "../channels/private.js";
 import { boxFor, loadChannel, loadOlder } from "./incoming.js";
 import { jumpState } from "./read-markers.js";
@@ -104,3 +105,4 @@ export function msgLinkFromHash() {
   const m = location.hash.match(MSG_HASH);
   return m ? { sv: m[1], ch: m[2], id: m[3], th: m[4] || null } : null;
 }
+menuAdd("message", "share", { id: "msg-link", name: "Copy message link", icon: "link", at: 20, make: ({ s, m }) => ({ run: () => { const w = whereOf(s, m); copy(msgLinkUrl(s.id, w.ch, m.id, w.th), "Message link copied. It only works for people in this server"); } }) });

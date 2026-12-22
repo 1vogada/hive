@@ -4,7 +4,7 @@ import { store, toast } from "../core/helpers.js";
 import { saveBar } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { emojify, oneEmoji } from "../ui/emoji-packs.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 import { ALERT_COOLDOWN, askNotify, updateTitle } from "../chat/notifications.js";
 import { usPush } from "../chat/push.js";
 import { previewSound, setSoundName, setSoundOn, setSoundVol, soundPref, SOUNDS, uploadSound } from "./sound-theme.js";

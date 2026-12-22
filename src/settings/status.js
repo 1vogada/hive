@@ -5,11 +5,9 @@ import { saveBar } from "../ui/save-bar.js";
 import { PRES_RESIGN } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { emojify, oneEmoji } from "../ui/emoji-packs.js";
-import { editProfileDialog } from "../people/edit-profile.js";
 import { trackMe } from "../chat/live.js";
 import { fmtTime } from "../render/message.js";
 import { renderMe } from "../render/members.js";
-import { openMenu } from "../ui/menus.js";
 import { quietEnd } from "./quiet-hours.js";
 import { cfDialog, elt, normCustom, prefs, savePrefs, STATUSES } from "./prefs.js";
 
@@ -57,19 +55,7 @@ export function setStatus(st) {
   toast(st === "dnd" ? "Do not disturb: no notification popups or sounds" : st === "invisible" ? "Invisible: you show as offline, but can still read and send" : "Status: " + STATUSES[st]);
 }
 // " · quiet hours until 08:00" while they run (quiet hours)
-function quietNote() { const end = quietEnd(prefs.quiet); return end ? " · quiet hours until " + fmtTime(new Date(end)) : ""; }
-export function statusMenu(x, y) {
-  const it = (k, icon, hint) => ({ label: (prefs.status === k ? "✓ " : "   ") + STATUSES[k] + (hint ? " · " + hint : ""), icon, run: () => setStatus(k) });
-  openMenu(x, y, [
-    { label: "Edit profile…", icon: "👤", run: editProfileDialog },
-    "-",
-    { title: "Status" + quietNote() },
-    it("online", "st-online", "idle when away 10 min"), it("idle", "st-idle"), it("dnd", "st-dnd", "no popups or sounds"), it("invisible", "st-off", "appear offline"),
-    "-",
-    { label: prefs.custom ? "Edit custom status" : "Set a custom status", icon: "💬", run: customStatusDialog },
-    prefs.custom && { label: "Clear custom status", icon: "✕", run: () => setCustom(null) },
-  ]);
-}
+export function quietNote() { const end = quietEnd(prefs.quiet); return end ? " · quiet hours until " + fmtTime(new Date(end)) : ""; }
 // for the user area (bottom left): a status dot on the avatar and the custom status under the name
 export function renderMyStatus() {
   const av = $("meAvatar"), st = myStatus();
@@ -120,7 +106,7 @@ export function csUntil(key) {
   if (opt[0] === "today") { const d = new Date(); d.setHours(24, 0, 0, 0); return d.getTime(); }
   return opt[2] ? Date.now() + opt[2] : 0;
 }
-function customStatusDialog() {
+export function customStatusDialog() {
   const dlg = cfDialog("dlgStatus");
   const c = prefs.custom || { t: "", e: "", until: 0 };
   const emoji = elt("input", { className: "cs-emoji-in", value: c.e, maxLength: 16, placeholder: "🙂", autocomplete: "off" });

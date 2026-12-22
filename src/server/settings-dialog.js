@@ -6,7 +6,9 @@ import { withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
 import { S } from "../core/state.js";
-import { icon, iconText } from "../ui/icons.js";
+import { icon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { closeMenu } from "../kit/menu.js";
 import { iCan, isOwner } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { claimable, claimFlow, claimOpensAt, isCreator, mayClaim } from "./legacy-claim.js";
@@ -28,7 +30,6 @@ import { imgPicker } from "../people/edit-profile.js";
 import { cur } from "../render/render.js";
 import { phoneLayout } from "../render/panes.js";
 import { openServer } from "../ui/navigation.js";
-import { closeMenu } from "../ui/menus.js";
 import { srvReceipts } from "../chat/delivery.js";
 import { drawFrame, frameFocus, frameSection, settingsDialog, typingIn } from "../settings/frame.js";
 import { usId, usRow } from "../settings/page.js";
@@ -69,23 +70,6 @@ export const SRV_TABS = [
   { id: "bots", label: "Bots", render: (s, el) => srvBots(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // everyone sees them; Manage server changes them (bot settings)
   { id: "approvals", label: "Bot approvals", render: (s, el) => srvApprovals(s, el), show: (s) => baShow(s), badge: (s) => baCount(s), grp: "Bots & plugins" }, // what bots ask to change (bot approvals)
 ];
-export function mkEl(tag, props = {}, ...kids) {
-  const n = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (v == null || v === false) continue;
-    if (k === "class") n.className = v;
-    else if (k === "text") n.textContent = v;
-    else if (k === "itext") n.append(...iconText(v)); // "🔒 Locked": the glyph becomes a UI icon
-    else if (k === "ico") continue; // a UI icon first (below)
-    else if (k === "style") n.style.cssText = v;
-    else if (k.startsWith("on")) n[k] = v;
-    else if (k in n && typeof v !== "string") n[k] = v;
-    else n.setAttribute(k, v === true ? "" : v);
-  }
-  n.append(...kids.flat().filter((x) => x != null && x !== false));
-  if (props.ico) n.prepend(icon(props.ico), ...(n.textContent ? [" "] : []));
-  return n;
-}
 export const uidTag = (uid) => (uid ? "#" + uid.slice(0, 6) : "");
 export const fmtDate = (at) => (at ? new Date(at).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : "");
 // a safety number to compare in person: 8 groups of 5 digits from the uid (which is a hash of the key)
@@ -242,7 +226,7 @@ function srvOverview(s, el) {
   }
   if (isOwner(s)) {
     own.append(mkEl("div", { class: "row" },
-      mkEl("button", { type: "button", text: "Transfer ownership…", onclick: () => transferFlow(s) }),
+      mkEl("button", { type: "button", text: "Transfer ownership…", onclick: (e) => transferFlow(s, e.currentTarget) }),
       mkEl("button", { type: "button", class: "danger-fill", text: "Delete server…", onclick: () => deleteServerFlow(s) })));
   }
   el.append(srvSection("Ownership", own));

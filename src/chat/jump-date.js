@@ -1,7 +1,7 @@
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 import { isPostChan } from "../channels/forums.js";
 import { boxFor, loadBackTo, loadChannel } from "./incoming.js";
 import { cur } from "../render/render.js";

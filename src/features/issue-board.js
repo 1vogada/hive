@@ -4,14 +4,15 @@ import { withFeedback } from "../ui/feedback.js";
 import { S } from "../core/state.js";
 import { emojify, msgPack } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
-import { memberAvatar, mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
+import { memberAvatar } from "../server/settings-dialog.js";
 import { dispName } from "../people/profiles.js";
 import { boxFor, loadOlder } from "../chat/incoming.js";
 import { snippet } from "../chat/files.js";
 import { jumpState } from "../chat/read-markers.js";
 import { renderLog, scheduleRender } from "../render/log.js";
 import { fillText } from "../render/highlight.js";
-import { openMenu } from "../ui/menus.js";
 import { sendEvent } from "../chat/actions.js";
 import { loadThread, threadCount, threadOf } from "../threads/rules.js";
 import { openThread } from "../threads/panel.js";
@@ -156,7 +157,7 @@ function boardCard(s, c, box, m, i, nRe) {
   }
   if (i.task) foot.append(taskChip(s, i.task, i.st === "done" || i.st === "wontfix", issueMayGive(s, m) ? () => taskDialog(s, { m, key: null, text: snippet(m, 100), task: i.task }) : null));
   foot.append(mkEl("span", { class: "spacer" }), mkEl("button", { type: "button", class: "iss-card-btn iss-card-jump", title: "Show this message in the List", onclick: () => boardJump(s, c.id, m.id) }, icon("external"), mkEl("span", { text: "Jump" })));
-  const menu = mkEl("button", { type: "button", class: "iss-card-btn iss-card-menu", title: "Issue status", "aria-label": "Issue status", "aria-haspopup": "menu", onclick: (e) => boardMenuAt(s, m, e.currentTarget) }, icon("more"));
+  const menu = mkEl("button", { type: "button", class: "iss-card-btn iss-card-menu", title: "Issue status", "aria-label": "Issue status", "aria-haspopup": "menu", onclick: (e) => boardMenu(s, m, e.currentTarget, card) }, icon("more"));
   const card = mkEl("div", { class: "iss-card iss-" + i.st + (i.pend ? " pending" : ""), role: "listitem", tabindex: "0", "data-id": m.id, "aria-describedby": "issBoardHint",
     "aria-label": `${ISS_ST[i.st].label}: ${name}, ${fmtWhen(m.at)}: ${blk ? "message from someone you blocked" : snippet(m, 140)}` },
     mkEl("div", { class: "iss-card-head" }, av, mkEl("b", { class: "iss-card-who", text: name }), mkEl("span", { class: "iss-card-time", title: when.toLocaleString(), text: fmtWhen(m.at) }), menu),
@@ -180,28 +181,24 @@ function boardKeys(e, s, m, card) {
     e.preventDefault();
     const to = ISS_ORDER[k + (e.key === "ArrowLeft" ? -1 : 1)];
     if (to) { BOARD.focus = m.id; boardMove(s, m, to); }
-  } else if (e.key === "Enter" || e.key === " " || e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) { e.preventDefault(); boardMenuAt(s, m, card); }
+  } else if (e.key === "Enter" || e.key === " " || e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) { e.preventDefault(); boardMenu(s, m, card); }
 }
-function boardMenuAt(s, m, el) { const r = el.getBoundingClientRect(); boardMenu(s, m, r.left, r.bottom + 4, el); }
 // a card's menu: the other columns (ones I may not pick are greyed and say why), Not an issue, Archive, thread, jump
-function boardMenu(s, m, x, y, owner) {
+function boardMenu(s, m, at, owner = at) {
   const i = boardIssue(s, boxFor(s, m.vch), m);
   if (!i) return;
   ISS.last = { sv: s.id, ch: m.vch, id: m.id, at: Date.now() }; // /done right after picks this one (issue mode)
-  const items = [{ title: "Move to" }];
-  for (const k of ISS_ORDER) {
-    if (k === i.st) continue;
-    const why = boardWhyNot(s, m, k);
-    items.push({ label: ISS_ST[k].label, icon: ISS_ST[k].icon, disabled: !!why, tip: why, run: () => { BOARD.focus = m.id; boardMove(s, m, k); } });
-  }
-  const more = [];
-  if (issueMay(s, m, null)) more.push({ label: "Not an issue", icon: "✕", run: () => issueSet(s, m, null) });
-  if (issueMayGive(s, m)) more.push(issueGive(s, m, i));
-  if (issueMayArchive(s, m)) more.push({ label: "Archive", icon: "🗄", run: () => issueArchiveOne(s, m, false) });
   const t = threadOf(s, m.id);
-  if (t) more.push({ label: "Open thread", icon: "thread", run: () => openThread(s, t.id) });
-  more.push({ label: "Jump to message", icon: "external", run: () => boardJump(s, m.vch, m.id) });
-  openMenu(x, y, [...items, "-", ...more], owner);
+  openMenu(at, [
+    { title: "Column" },
+    ...ISS_ORDER.map((k) => ({ label: ISS_ST[k].label, icon: ISS_ST[k].icon, cls: "iss-" + k, picked: k === i.st, off: k === i.st ? "" : boardWhyNot(s, m, k), run: () => { if (k === i.st) return; BOARD.focus = m.id; boardMove(s, m, k); } })),
+    issueMay(s, m, null) && { label: "Not an issue", icon: "x", run: () => issueSet(s, m, null) },
+    "-",
+    issueMayGive(s, m) && issueGive(s, m, i),
+    t && { label: "Open thread", icon: "thread", run: () => openThread(s, t.id) },
+    { label: "Jump to message", icon: "external", run: () => boardJump(s, m.vch, m.id) },
+    issueMayArchive(s, m) && { label: "Archive", icon: "archive", hint: "Out of the board, under View archived", run: () => issueArchiveOne(s, m, false) },
+  ], { kind: "issue", label: "Issue", owner, head: { title: snippet(m, 60) || "Issue", sub: m.n, icon: "issue" } });
 }
 // move a card: refused with the reason, else shown at once and sent; back where it was if the send fails
 async function boardMove(s, m, st) {
@@ -271,7 +268,7 @@ function boardPointer(s, card, m) {
     if (e.target.closest("a")) return;
     e.preventDefault();
     if (BOARD.arm && BOARD.arm.touch) return; // a long-press picks the card up (let go without moving: the menu)
-    boardMenu(s, m, e.clientX, e.clientY, card);
+    boardMenu(s, m, { x: e.clientX, y: e.clientY }, card);
   });
   card.addEventListener("click", (e) => { if (Date.now() - BOARD.dropAt < 400) { e.preventDefault(); e.stopPropagation(); } }, true); // not the click that ends a drag
 }
@@ -334,7 +331,7 @@ function boardDragEnd(d, drop) {
   if (b) b.classList.remove("dragging");
   const to = drop && d.col ? d.col.dataset.st : null;
   if (to && to !== d.from) boardMove(d.s, d.m, to); // refused: it says why, and the card stays (snaps back)
-  else if (drop && d.touch && Math.hypot(d.x - d.x0, d.y - d.y0) < 10) boardMenuAt(d.s, d.m, d.card); // held and let go: the menu
+  else if (drop && d.touch && Math.hypot(d.x - d.x0, d.y - d.y0) < 10) boardMenu(d.s, d.m, d.card); // held and let go: the menu
   if (BOARD.dirty) { BOARD.dirty = false; scheduleRender(); }
 }
 if (DEMO) window.hiveBoard = { BOARD, issueBoardOn, issueSetView, boardMove, boardWhyNot, boardMenu }; // test handle

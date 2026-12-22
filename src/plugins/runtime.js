@@ -1,6 +1,6 @@
 import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 import { usRefresh } from "../settings/page.js";
 import { vtxSoon } from "../features/voice-transcripts.js";
 import {

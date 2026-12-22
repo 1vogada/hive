@@ -49,10 +49,6 @@ export function nameFromAccount() {
   if (S.name && !(GUEST && /^Guest-\d{4}$/.test(S.name))) return;
   setName(u);
 }
-export async function editName() {
-  const n = await ask({ title: "Your name", value: S.name, ok: "Save", max: 30 });
-  if (n && clean(n, 30)) setName(clean(n, 30));
-}
 
 // like: a server to start from (the server menu's "New server like this one…")
 export async function createFlow(like = null) {

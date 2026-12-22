@@ -1,23 +1,9 @@
-import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
-import { EMOJI_PACKS, PACK_KEYS } from "../ui/emoji-packs.js";
+import { PACK_KEYS } from "../ui/emoji-packs.js";
 import { iconsRefresh } from "../ui/icons.js";
-import { accountMenuItems } from "../account/server-list.js";
-import { editProfileDialog } from "../people/edit-profile.js";
-import { askNotify } from "../chat/notifications.js";
 import { renderLog } from "../render/log.js";
-import { openMenu } from "../ui/menus.js";
-import { editName } from "../chat/flows.js";
-import { openNews } from "../features/whats-new.js";
-import { prefs, STATUSES } from "./prefs.js";
-import { myStatus, statusMenu } from "./status.js";
-import { notifDialog } from "./notify-levels.js";
-import { quickSwitcher } from "../ui/quick-switcher.js";
-import { keyHint, shortcutSheet } from "./shortcuts.js";
-import { appearanceDialog } from "./appearance.js";
-import { openUserSettings } from "./page.js";
-import { installApp, isInstalledApp } from "../ui/install-app.js";
+import { prefs } from "./prefs.js";
 
 // ---------- sound, theme, settings ----------
 let audio = null;
@@ -76,7 +62,7 @@ export async function ding(force, which) {
     }
   } catch (e) { console.error(e); }
 }
-// the setters behind the sound menu and Settings → Sounds
+// the setters behind the sound list in my menu (menus/me.js) and Settings → Sounds
 export function previewSound(k) { unlockAudio(); setTimeout(() => ding(true, k), 50); }
 export function setSoundOn(on) {
   S.sound = on; store.set("hive-sound", on ? "1" : "0"); unlockAudio();
@@ -91,21 +77,6 @@ export function setSoundName(k) {
   return true;
 }
 export function setSoundVol(v) { store.set("hive-sound-vol", String(Math.min(1, Math.max(0, v)))); previewSound(); }
-function soundMenu(x, y) {
-  const name = soundPref.name, vol = Math.round(soundPref.vol * 100);
-  const pick = (k) => () => { if (!setSoundName(k)) uploadSound(); };
-  openMenu(x, y, [
-    { title: "Notification sound" },
-    { label: S.sound ? "Sounds on" : "Sounds off", icon: S.sound ? "🔊" : "🔈", run: () => setSoundOn(!S.sound) },
-    "-",
-    ...Object.entries(SOUNDS).map(([k, d]) => ({ label: (name === k ? "✓ " : "   ") + d.label, icon: k === "custom" ? "📁" : "♪", run: pick(k) })),
-    store.get("hive-sound-custom") && { label: "Upload a different sound…", icon: "⤒", run: uploadSound },
-    "-",
-    { title: `Volume ${vol}%` },
-    ...[25, 50, 75, 100].map((v) => ({ label: (vol === v ? "✓ " : "   ") + v + "%", icon: "", run: () => setSoundVol(v / 100) })),
-    { label: "Play it", icon: "▶", run: () => previewSound() },
-  ]);
-}
 // your own sound: a short audio file (mp3/ogg/wav, max 400 KB), kept in this browser only.
 // after: called once it is set
 export function uploadSound(after) {
@@ -162,45 +133,4 @@ export function setEmojiMine(on) {
   store.set("hive-emoji-mode", on ? "mine" : "sender");
   renderLog({ keep: true });
   toast(on ? "Showing all emoji in your style" : "Showing emoji as each sender chose");
-}
-// extra items for the ⚙ settings menu
-function comfortMenuItems() {
-  return [
-    { label: "Status: " + STATUSES[myStatus()] + "…", icon: "🟢", run: () => { const r = $("meAvatar").getBoundingClientRect(); statusMenu(r.left, r.top - 8); } },
-    { label: "Notification settings & keyword alerts…", icon: "🔔", run: notifDialog },
-    { label: "Appearance…", icon: "🎨", run: appearanceDialog },
-    { label: "Quick switcher" + keyHint("quick"), icon: "🔎", run: () => quickSwitcher() },
-    { label: "Keyboard shortcuts" + keyHint("list"), icon: "⌨", run: shortcutSheet },
-    { label: "What's new", icon: "✨", run: openNews },
-  ];
-}
-export function settingsMenu(x, y) {
-  const notif = "Notification" in window ? Notification.permission : "none";
-  const th = (v, label) => ({ label: (S.theme === v ? "✓ " : "   ") + label, icon: v === "dark" ? "🌙" : v === "light" ? "☀️" : "🖥", run: () => setTheme(v) });
-  openMenu(x, y, [
-    { title: S.name || "You" },
-    { label: "All settings…" + keyHint("settings"), icon: "⚙", run: () => openUserSettings() },
-    { label: "Edit profile…", icon: "👤", run: editProfileDialog },
-    { label: "Change my name", icon: "✎", run: editName },
-    "-",
-    { title: "Theme" },
-    th("system", "Match my system"), th("dark", "Dark"), th("light", "Light"),
-    !["system", "dark", "light"].includes(S.theme) && { label: "✓ " + themeName(S.theme), icon: "🎨", run: () => openUserSettings("appearance") },
-    { label: "   More themes and backgrounds…", icon: "🖼", run: () => openUserSettings("appearance") },
-    "-",
-    { title: "Emoji style" },
-    ...Object.entries(EMOJI_PACKS).map(([k, p]) => ({
-      label: (S.emoji === k ? "✓ " : "   ") + p.label, icon: k === "apple" ? "🍏" : k === "twitter" ? "🎮" : "🙂",
-      run: () => { setEmojiStyle(k); toast("Emoji style: " + p.label); },
-    })),
-    { title: "Other people's emoji" },
-    { label: (S.emojiMine ? "   " : "✓ ") + "Show emoji as each sender chose", icon: "👥", run: () => setEmojiMine(false) },
-    { label: (S.emojiMine ? "✓ " : "   ") + "Always use my emoji style", icon: "🙋", run: () => setEmojiMine(true) },
-    "-",
-    { label: `Notification sound: ${S.sound ? SOUNDS[soundPref.name].label.replace("…", "") : "off"}…`, icon: S.sound ? "🔊" : "🔈", run: () => setTimeout(() => soundMenu(x, y), 0) },
-    { label: notif === "granted" ? "Notifications: on" : notif === "denied" ? "Notifications: blocked" : "Turn on notifications", icon: notif === "granted" ? "🔔" : "🔕", run: askNotify },
-    ...comfortMenuItems(),
-    !isInstalledApp() && { label: "Install as an app…", icon: "download", run: installApp },
-    ...accountMenuItems(),
-  ]);
 }

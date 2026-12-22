@@ -1,14 +1,16 @@
 import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
 import { fillText } from "../render/highlight.js";
-import { openMenu } from "../ui/menus.js";
 import { prefs } from "./prefs.js";
 import { railOrder } from "../ui/server-folders.js";
 import { usH, usHr, usId, usP, usRadios, usRow, usSelect, usSwitch } from "./page.js";
 import { pvOn, setChat, setPv } from "./chatbox.js";
-import { CB_SLOTS, CB_SW, CBD, cbDragWire, cbLay, cbLayMove, cbName, cbSlotEls } from "../composer/drawer.js";
+import {
+  CB_SLOTS, CB_SW, CBD, cbDragWire, cbLay, cbLayMove, cbName, cbSlotEls, cbSlotItems,
+} from "../composer/drawer.js";
 import { mdPreview, togglePreview } from "../chat/extras.js";
 import { dmList, dmTitle } from "../dm/names.js";
 
@@ -27,14 +29,8 @@ function cbLayEditor() {
     else if (h === "dr" && side === "bar") move(id, "dr", null);
   };
   const menu = (t) => {
-    const id = t.dataset.slot, side = lists.bar.includes(id) ? "bar" : "dr", l = lists[side], i = l.indexOf(id), r = t.getBoundingClientRect();
-    openMenu(r.left, r.bottom + 4, [
-      { title: cbName(id, els().get(id)) },
-      side === "dr" ? { label: "Move to the bar", icon: "down", tip: "Ctrl+Shift+↓", run: () => how(id, "bar") }
-        : { label: "Move to the drawer", icon: "chevup", tip: "Ctrl+Shift+↑", run: () => how(id, "dr") },
-      { label: "Move left", icon: "back", tip: "Ctrl+Shift+←", disabled: i <= 0, run: i > 0 ? () => how(id, "left") : null },
-      { label: "Move right", icon: "→", tip: "Ctrl+Shift+→", disabled: i >= l.length - 1, run: i < l.length - 1 ? () => how(id, "right") : null },
-    ], t);
+    const id = t.dataset.slot, side = lists.bar.includes(id) ? "bar" : "dr", l = lists[side];
+    openMenu(t, cbSlotItems({ side, i: l.indexOf(id), n: l.length, move: (h) => how(id, h) }), { kind: "slot", owner: t, head: { title: cbName(id, els().get(id)), sub: side === "dr" ? "In the drawer (the ^ button)" : "In the bar", icon: (CB_SLOTS[id] && CB_SLOTS[id][3]) || "grip" } });
   };
   const ctx = {
     zones: () => [...wrap.querySelectorAll(".cb-lay-list")].map((z) => ({ side: z.dataset.side, el: z, items: [...z.querySelectorAll(".cb-tile")] })),

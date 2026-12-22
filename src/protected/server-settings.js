@@ -2,6 +2,7 @@ import { P } from "../shared/governance.js";
 import { copy, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
+import { mkEl } from "../kit/el.js";
 import { iCan, isOwner } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { locked, PROT, protAvailable, serverRpc, withWrite } from "./keys.js";
@@ -9,7 +10,7 @@ import { keyless, keyMembers, protectServer, rotateKey } from "./wraps.js";
 import { copyInvite, inviteLink, invQrNote, invTerms, qrDialog, revokeInvite, showInviteQr } from "./invites.js";
 import { grantJoin, joinWhy, openInviteDialog, openJoins } from "./invite-dialog.js";
 import {
-  fmtDate, memberAvatar, mkEl, refreshServerSettings, renderServerSettings, roleChip, SD, srvCard, srvSection, uidTag,
+  fmtDate, memberAvatar, refreshServerSettings, renderServerSettings, roleChip, SD, srvCard, srvSection, uidTag,
 } from "../server/settings-dialog.js";
 import { confirmBox } from "../ui/dialogs.js";
 

@@ -1,5 +1,5 @@
 import { toast } from "../core/helpers.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 import { usBtn, usH, usId, usP, usRow, usSelect, usSwitch } from "../settings/page.js";
 import { callsUrl } from "./core.js";
 import { callPrefs, canCall, saveCallPrefs, setDevice, setPtt } from "./room.js";

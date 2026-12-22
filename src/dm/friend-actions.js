@@ -5,19 +5,19 @@ import { b64u, hex, rand, store, unb64u } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { canon, ECDSA_SIG, ID, importPk } from "../core/identity.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { idVault } from "../account/vault.js";
 import { nameOf } from "../server/rekey.js";
 import { protAvailable, sleep } from "../protected/keys.js";
 import { quietError } from "../server/role-picker.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { rosterOf } from "../people/profiles.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { ensureName } from "../chat/flows.js";
-import { fonItem } from "./friend-online.js";
 import { prefs } from "../settings/prefs.js";
 import { DIR_PUB, DM, nowMs, peerOf, socialApply, socialSave } from "./friends.js";
-import { blockedBy, dmDbBlock, dmOpenFrom, tokOk } from "./direct.js";
+import { blockedBy, dmDbBlock, tokOk } from "./direct.js";
 import { peerName } from "./names.js";
 import { inboxSend, mfHashes } from "./inbox.js";
 import { groupReload } from "./groups.js";
@@ -109,25 +109,23 @@ export async function friendUnblock(uid) {
   if (r.ek) inboxSend(uid, r.ek, { k: "unblk", n: S.name }).catch((e) => console.error(e));
   return `${peerName(uid)} is unblocked`;
 }
-// the friend part of a menu about someone (member menu, profile card, DM menu)
-export function friendItems(uid, name, ek) {
-  const r = peerOf(uid), st = r ? r.st : "none", blk = !!(r && r.blk);
-  return [
-    !blk && st === "none" && { label: "Add friend", icon: "➕", run: () => socialDo(null, () => friendAdd(uid, ek || (r && r.ek), name, "server"), { done: "Friend request sent", fail: "Request not sent" }) },
-    !blk && st === "out" && { label: "Cancel friend request", icon: "✕", run: () => socialDo(null, () => friendDrop(uid, "cancel"), { fail: "Not cancelled" }) },
-    !blk && st === "in" && { label: "Accept friend request", icon: "✓", run: () => socialDo(null, () => friendAccept(uid), { fail: "Not accepted" }) },
-    !blk && st === "in" && { label: "Ignore friend request", icon: "✕", run: () => socialDo(null, () => friendDrop(uid, "decline")) },
-    !blk && st === "friend" && fonItem(uid, name), // (friend is online)
-    !blk && st === "friend" && { label: "Remove friend", icon: "➖", danger: true, run: () => friendDrop(uid, "remove") },
-    blk ? { label: "Unblock", icon: "↺", run: () => socialDo(null, () => friendUnblock(uid)) } : { label: "Block", icon: "⛔", danger: true, run: () => friendBlock(uid, name) },
-  ].filter(Boolean);
+// ---- the friend part of the menus about someone: a member's, a friend's and a direct message's (c: menus/member.js)
+// how it stands between us: "" (that's me, or not known yet) | "none" | "out" | "in" | "friend" | "blocked"
+export function friendSt(c) {
+  if (!DM.social || !c.signed || c.me) return "";
+  const r = peerOf(c.uid);
+  return !r ? "none" : r.blk ? "blocked" : r.st;
 }
-// memberMenu's hook
-export function socialMemberItems(s, uid, name) {
-  if (!DM.social || !UID_RE.test(uid || "") || uid === s.me) return [];
-  const r = rosterOf(s, uid);
-  return ["-", { label: "Message", icon: "💬", run: () => dmOpenFrom(s, uid) }, ...friendItems(uid, name, r && r.ek)];
-}
+menuAdd(["member", "friend", "dm"], "main", { id: "friend", name: "Add friend", icon: "user-plus", at: 60, make: (c) => ({
+  none: [{ run: () => socialDo(null, () => friendAdd(c.uid, c.ek, c.name, "server"), { done: "Friend request sent", fail: "Request not sent" }) }],
+  out: [{ label: "Cancel friend request", icon: "user-x", run: () => socialDo(null, () => friendDrop(c.uid, "cancel"), { fail: "Not cancelled" }) }],
+  in: [{ label: "Accept friend request", icon: "check", run: () => socialDo(null, () => friendAccept(c.uid), { fail: "Not accepted" }) },
+    { id: "friend-no", label: "Ignore friend request", icon: "x", run: () => socialDo(null, () => friendDrop(c.uid, "decline")) }],
+}[friendSt(c)]) });
+menuAdd(["member", "friend", "dm"], "danger", [
+  { id: "friend-drop", name: "Remove friend", icon: "user-minus", at: 10, make: (c) => friendSt(c) === "friend" && { danger: true, run: () => friendDrop(c.uid, "remove") } },
+  { id: "block", name: "Block", icon: "block", at: 20, make: (c) => { const st = friendSt(c); return st && (st === "blocked" ? { label: "Unblock", icon: "undo", run: () => socialDo(null, () => friendUnblock(c.uid)) } : { danger: true, run: () => friendBlock(c.uid, c.name) }); } },
+]);
 // the profile card's friend button
 export function friendCardBtn(s, uid, close) {
   const r = peerOf(uid), st = r ? r.st : "none";

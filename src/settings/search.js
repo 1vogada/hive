@@ -1,6 +1,7 @@
 import { $ } from "../core/constants.js";
 import { S } from "../core/state.js";
-import { mkEl, openServerSettings, renderServerSettings, SD, SRV_TABS } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
+import { openServerSettings, renderServerSettings, SD, SRV_TABS } from "../server/settings-dialog.js";
 import { CH_TABS, CS, openChannelSettings, renderChannelSettings } from "../channels/settings.js";
 import { cur, curChannel } from "../render/render.js";
 import { closeUserSettings, US_TABS, usGo, usId, usTabOf } from "./page.js";

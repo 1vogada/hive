@@ -1,9 +1,9 @@
 import { $ } from "../core/constants.js";
 import { store } from "../core/helpers.js";
 import { S } from "../core/state.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
 import { confirmBox } from "../ui/dialogs.js";
-import { openMenu } from "../ui/menus.js";
 import { fmtAgo } from "../threads/rules.js";
 import { usBtn, usId, usIsOpen, usP, usPill, usRefresh, usSelect, usSwitch } from "../settings/page.js";
 import { vtxSoon } from "../features/voice-transcripts.js";
@@ -258,7 +258,7 @@ export function plPrivacyDraw() {
     const anchor = $("plToolbarBtn") || $("dmMenuBtn");
     if (!anchor) return;
     b = mkEl("button", { type: "button", class: "pl-privacy", id: "plPrivacyBtn" }, mkEl("span", { class: "pl-privacy-dot", "aria-hidden": "true" }), mkEl("span", { class: "pl-privacy-text" }));
-    b.onclick = () => { const rr = b.getBoundingClientRect(); plPrivacyMenu(rr.left, rr.bottom + 4); };
+    b.onclick = () => plPrivacyMenu(b);
     anchor.before(b);
   }
   b.hidden = !live.length;
@@ -270,17 +270,17 @@ export function plPrivacyDraw() {
   b.classList.toggle("ai", live.some((x) => x.r.ai));
   PL.privT2 = setTimeout(plPrivacyDraw, 2000); // (goes out by itself once nothing was used for 15 s)
 }
-function plPrivacyMenu(x, y) {
-  const items = [{ title: "Plugins using your things now" }];
+function plPrivacyMenu(at) {
+  const items = [];
   for (const r of PL.run.values()) {
     const act = plActive(r);
     if (!act.length) continue;
     const nm = r.man.name + (r.sid ? " (server)" : "");
-    items.push({ label: `${nm}: ${act.join(", ")}`, icon: "puzzle", disabled: true, tip: "What it did in the last 15 seconds" });
-    items.push({ label: `Stop ${nm}`, icon: "stop", danger: true, run: () => plStop(r.key, "you stopped it") });
+    items.push({ note: `${nm}: ${act.join(", ")}`, icon: "puzzle" }, { label: `Stop ${nm}`, icon: "stop", danger: true, run: () => plStop(r.key, "you stopped it") });
   }
+  if (!items.length) items.push({ note: "Nothing was used in the last 15 seconds." });
   items.push("-", { label: "Permission manager", icon: "shield", run: () => plPermManager({ tab: "use" }) });
-  openMenu(x, y, items, $("plPrivacyBtn"), "plugin");
+  openMenu(at, items, { kind: "plugin", label: "Plugins using your things now", align: "end", head: { title: "Using your things now", sub: "In the last 15 seconds", icon: "eye" } });
 }
 
 // --- the permission manager: Settings → Plugins → Permission manager, a plugin card's Permissions, the dot's menu

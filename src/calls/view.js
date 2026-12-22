@@ -2,15 +2,17 @@ import { $, DEMO } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { muted } from "../features/gifs.js";
-import { memberAvatar, mkEl } from "../server/settings-dialog.js";
+import { memberAvatar } from "../server/settings-dialog.js";
 import { isVoiceChan } from "../channels/forums.js";
 import { dispName } from "../people/profiles.js";
 import { away } from "../chat/notifications.js";
 import { ding } from "../settings/sound-theme.js";
 import { cur, curChannel, renderSide } from "../render/render.js";
 import { openServer } from "../ui/navigation.js";
-import { openMenu } from "../ui/menus.js";
+import { memberMenu } from "../menus/member.js";
 import { inDnd, myStatus } from "../settings/status.js";
 import { openUserSettings } from "../settings/page.js";
 import { dmShown, dmTitle } from "../dm/names.js";
@@ -21,7 +23,7 @@ import {
   setScreen, setTalk, setVolume, speakingNow, volumeOf,
 } from "./room.js";
 import { sbDraw, sbOpen, sbToggle } from "./board.js";
-import { stageCrowd, stageHand, stageMenu } from "./stage.js";
+import { stageCrowd, stageHand } from "./stage.js";
 import { canPop, popDraw, popOpen, popTalking, popToggle, popWire } from "./popout.js";
 
 // ---------- calls: what you see ----------
@@ -49,17 +51,16 @@ export function callRows(s, chId) {
   return [...list.map((p) => {
     const li = mkEl("li", { class: "call-who", "data-call": p.id, title: dispName(s, p.uid, p.n) }, memberAvatar(dispName(s, p.uid, p.n), p.uid, "avatar xs", s), mkEl("span", { class: "name", text: dispName(s, p.uid, p.n) }), ...marks(p));
     li.onclick = () => openServer(s.id, chId);
-    li.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); personMenu(p, e.clientX, e.clientY); };
+    li.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); personMenu(s, p, { x: e.clientX, y: e.clientY }); };
     return li;
   }), ...(fans ? [mkEl("li", { class: "call-who fans", text: fans + " listening", onclick: () => openServer(s.id, chId) })] : [])];
 }
 export const marks = (p) => [p.sc && mkEl("span", { class: "call-mark live", ico: "monitor", title: "Sharing their screen" }), p.v && mkEl("span", { class: "call-mark", ico: "camera", title: "Camera on" }),
   p.df ? mkEl("span", { class: "call-mark off", ico: "headphones-off", title: "Deafened" }) : p.mu && mkEl("span", { class: "call-mark off", ico: "mic-off", title: "Muted" })].filter(Boolean);
-function personMenu(p, x, y) {
-  if (!CALL.me || p.id === CALL.me.id) return;
-  const v = volumeOf(p.uid), { s, ch } = CALL.me;
-  openMenu(x, y, [...stageMenu(s, ch, p), { title: "Volume, only for you" }, ...[100, 75, 50, 25, 0].map((n) => ({ label: (v === n ? "✓ " : "   ") + (n ? n + "%" : "Muted for me"), icon: "", run: () => setVolume(p.uid, n) }))]);
-}
+// someone in a call: their normal menu, and on top how loud they are for me and (on a stage) who may speak
+const personMenu = (s, p, at) => memberMenu(s, { s: p.uid, n: p.n }, at, { caller: p });
+menuAdd("member", "main", { id: "volume", name: "Volume in a call", icon: "volume", at: 5, make: ({ caller, uid }) => caller && CALL.me && caller.id !== CALL.me.id
+  && { label: "Volume, only for you", range: { min: 0, max: 100, step: 5, value: volumeOf(uid), def: 100, fmt: (v) => (v ? v + "%" : "Muted"), input: (v) => setVolume(uid, v) } } });
 
 // --- a DM's header: call, video call
 function callHeadBtns(s, c) {
@@ -92,7 +93,7 @@ function callPanel() {
   // tiles are kept while their person and kind stay, so a playing video isn't torn out of the page on every change
   const want = [];
   const list = mine && !people.some((p) => p.id === mine.id) ? [...people, meIn(mine)] : people;
-  stageCrowd(el, s, c.id, list, personMenu);
+  stageCrowd(el, s, c.id, list, (p, at) => personMenu(s, p, at));
   for (const p of list) {
     if (!callSpeaks(s, p.uid, c.id)) continue;
     if (mine && p.id === mine.id) Object.assign(p, { mu: mine.muted, df: mine.deaf, v: mine.cam, sc: mine.screen, h: mine.hand });
@@ -109,7 +110,7 @@ function callPanel() {
     if (!t) {
       t = mkEl("div", { class: "call-tile", "data-tile": key, "data-id": p.id }, mkEl("div", { class: "call-face" }), mkEl("div", { class: "call-name" }));
       t.onclick = () => { if (!t.querySelector("video")) return; V.big = V.big === key ? null : key; callPanel(); };
-      t.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); const now = callPeople(s, c.id).find((x) => x.id === p.id); if (now) personMenu(now, e.clientX, e.clientY); };
+      t.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); const now = callPeople(s, c.id).find((x) => x.id === p.id); if (now) personMenu(s, now, { x: e.clientX, y: e.clientY }); };
     }
     if (tiles.children[i] !== t) tiles.insertBefore(t, tiles.children[i] || null);
     tileDraw(s, mine, t, p, kind, key);

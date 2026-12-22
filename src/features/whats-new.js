@@ -1,8 +1,8 @@
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
+import { closeMenu } from "../kit/menu.js";
 import { cur } from "../render/render.js";
-import { closeMenu } from "../ui/menus.js";
 import { NEWS } from "./whats-new-list.js";
 import { cfDialog, prefs, savePrefs } from "../settings/prefs.js";
 import { openUserSettings } from "../settings/page.js";

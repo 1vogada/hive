@@ -1,5 +1,5 @@
 import { permsIn } from "../shared/governance.js";
-import { $, DEMO } from "../core/constants.js";
+import { DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { ID } from "../core/identity.js";
@@ -12,16 +12,14 @@ import { createServer, leaveServer, sendMeta } from "../server/lifecycle.js";
 import { openServerSettings, renderServerSettings, SD, SRV_TABS } from "../server/settings-dialog.js";
 import { CH_TABS, CS, openChannelSettings, renderChannelSettings } from "../channels/settings.js";
 import { updateTitle } from "../chat/notifications.js";
-import { applyTheme, settingsMenu } from "./sound-theme.js";
+import { applyTheme } from "./sound-theme.js";
 import { cur, curChannel, renderRail, renderSide } from "../render/render.js";
 import { renderLog } from "../render/log.js";
 import { joinSecret } from "../chat/flows.js";
 import { newsBar } from "../features/whats-new.js";
 import { applyIcons, normPrefs, prefs, PREFS_KEY, savePrefs } from "./prefs.js";
 import { lookAway, wireLookAway } from "./look-away.js";
-import {
-  activity, bumpActivity, myStatus, refreshStatus, renderMyStatus, setCustom, setStatus, statusMenu,
-} from "./status.js";
+import { activity, bumpActivity, myStatus, refreshStatus, renderMyStatus, setCustom, setStatus } from "./status.js";
 import { keywordHit, mentionsOf, notifLevel, setLevel } from "./notify-levels.js";
 import { dropServer, railLayout, wireRailDrag } from "../ui/server-folders.js";
 import { quickResults } from "../ui/quick-switcher.js";
@@ -193,15 +191,9 @@ export function applySynced(v) {
 // prefs keys newer than the first synced settings: missing from what an older Hive saves → this device's stay
 const NEWER_PREFS = ["dmFrom", "frFrom", "chat", "icons", "menus", "fx", "qr", "badge", "blur", "quiet", "fon", "news", "keys"];
 
-// called once from main(): the status menu and activity, shortcuts, Escape in dialogs, the look, dragging in the
+// called once from main(): activity, shortcuts, Escape in dialogs, the look, dragging in the
 // server rail, and saving these settings
 export function wireComfort() {
-  const av = $("meAvatar");
-  av.tabIndex = 0;
-  av.setAttribute("role", "button");
-  const openStatus = () => { const r = av.getBoundingClientRect(); statusMenu(r.left, r.top - 8); };
-  av.onclick = openStatus;
-  av.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); av.click(); } }; // a click, so a second press closes the menu (wireMenus)
   for (const ev of ["pointerdown", "keydown", "wheel", "touchstart"]) document.addEventListener(ev, bumpActivity, { capture: true, passive: true });
   let lastMove = 0;
   document.addEventListener("pointermove", () => { const n = Date.now(); if (n - lastMove > 5000) { lastMove = n; bumpActivity(); } }, { passive: true });
@@ -219,7 +211,7 @@ export function wireComfort() {
   // older mute flags become levels, quietly (not a change to upload over the account's settings)
   settingsSync.quiet++;
   try { collectMutes(); savePrefs(); } finally { settingsSync.quiet--; }
-  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { prefs, activity, myStatus, setStatus, setCustom, refreshStatus, notifLevel, setLevel, keywordHit, mentionsOf, quickResults, dropServer, railLayout, settingsSync, account, accountRpc, idVault, serverSync, identitySync, prevIdentities, pwKeys, rcKeys, ID, accountDialog, createServer, joinSecret, leaveServer, sendMeta, permsIn, openUserSettings, closeUserSettings, US, settingsMenu });
+  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { prefs, activity, myStatus, setStatus, setCustom, refreshStatus, notifLevel, setLevel, keywordHit, mentionsOf, quickResults, dropServer, railLayout, settingsSync, account, accountRpc, idVault, serverSync, identitySync, prevIdentities, pwKeys, rcKeys, ID, accountDialog, createServer, joinSecret, leaveServer, sendMeta, permsIn, openUserSettings, closeUserSettings, US });
   // (settings regroup) test handle: the pages, the search index and the jumps
   if (DEMO) window.hiveSettings = { US, US_TABS, US_ALIAS, US_FIND, SRV_TABS, SRV_FIND, CH_TABS, CH_FIND, SD, CS, prefs, usGo, usJump, setFlash, setFind, setNorm,
     usFindEntries, srvFindEntries, chFindEntries, openUserSettings, closeUserSettings, openServerSettings, openChannelSettings, renderServerSettings, renderChannelSettings, cur, curChannel };

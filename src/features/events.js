@@ -6,7 +6,7 @@ import { saveBar } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 import { canSee } from "../channels/private.js";
 import { dispName } from "../people/profiles.js";
 import { cur } from "../render/render.js";

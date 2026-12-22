@@ -5,6 +5,7 @@ import { rand, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { isOwner } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { quietError } from "./role-picker.js";
@@ -150,15 +151,13 @@ async function unwarnSend(s, uid, name, wid) {
   if (why) throw Object.assign(quietError(why), { plain: true });
   await sendGov(s, { k: "unwarn", uid, wid });
 }
-// member menu: Warn… and Warnings (n), for moderators
-export function warnItems(s, uid, name) {
-  if (!s || !s.g || s.dm || !s.g.secured || !UID_RE.test(uid || "")) return [];
-  const n = warnsOf(s, uid).length, mod = !!(permsIn(s.g, s.me, null, Date.now()) & WARN_PERMS);
-  return [
-    mayWarn(s, uid) && { label: `Warn ${name}…`, icon: "⚠", danger: true, run: () => warnFlow(s, uid, name) },
-    (mod || uid === s.me) && n > 0 && { label: `Warnings (${n})`, icon: "📋", run: () => openWarnings(s, uid) },
-  ].filter(Boolean);
-}
+// in a member's menu: Warn, and Warnings with how many
+menuAdd("member", "main", { id: "warnings", name: "Warnings", icon: "list", at: 90, make: ({ s, uid, me, signed }) => {
+  if (!s.g || s.dm || !s.g.secured || !signed) return null;
+  const n = warnsOf(s, uid).length;
+  return n > 0 && (me || !!(permsIn(s.g, s.me, null, Date.now()) & WARN_PERMS)) && { value: String(n), run: () => openWarnings(s, uid) };
+} });
+menuAdd("member", "mod", { id: "warn", name: "Warn", icon: "warn", at: 40, make: ({ s, uid, shown, signed }) => !!s.g && !s.dm && s.g.secured && signed && mayWarn(s, uid) && { danger: true, run: () => warnFlow(s, uid, shown) } });
 async function warnFlow(s, uid, name) {
   const pc = $("dlgProfile");
   if (pc && pc.open) pc.close();

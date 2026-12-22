@@ -18,6 +18,7 @@ import { openServer } from "../ui/navigation.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { nameFromAccount } from "../chat/flows.js";
 import { settingsSync } from "../settings/sync.js";
+import { openUserSettings } from "../settings/page.js";
 import { usLogout } from "../settings/tab-account.js";
 import { guestKeep, guestLeave } from "./setup.js";
 import { sessionEnded } from "./devices.js";
@@ -133,17 +134,16 @@ export async function signOut() {
   toast("Signed out");
   try { await accountRpc("hive_logout", { p_token: t }); } catch (e) { console.error(e); }
 }
-// for settingsMenu: spread into its items
+// in my own menu (menus/me.js): Account ▸
 export function accountMenuItems() {
-  if (GUEST && !account.token) return ["-", { title: "Guest: only in this tab" }, { label: "Keep it: make an account", icon: "👤", run: guestKeep }, { label: "Sign in (this tab only)", icon: "🔑", run: () => accountDialog("signin") }, { label: "Leave guest mode", icon: "⎋", run: guestLeave }];
-  if (!account.token) return ["-", { label: "Sign in or create account", icon: "👤", run: () => accountDialog("signin") }];
+  if (GUEST && !account.token) return [{ note: "You're a guest: this only lives in this tab.", icon: "info" }, { label: "Keep it: make an account", icon: "user-plus", run: guestKeep }, { label: "Sign in", hint: "In this tab only", icon: "key", run: () => accountDialog("signin") }, "-", { label: "Leave guest mode", icon: "logout", danger: true, run: guestLeave }];
+  if (!account.token) return [{ label: "Sign in", icon: "key", hint: "Your servers and settings on every device", run: () => accountDialog("signin") }, { label: "Create an account", icon: "user-plus", run: () => accountDialog("signup") }];
   return [
-    "-",
-    { title: "Signed in as " + account.user },
-    ...(idVault.key ? [] : [{ label: "Sync identity and servers…", icon: "🔐", run: () => accountDialog("signin", { reason: "Enter your password once on this device to keep your identity and server list in sync." }) }]),
-    { label: "Change password", icon: "🔑", run: () => accountDialog("change") },
-    ...(ACCF.manager ? [{ label: "Trusted accounts", icon: "🛡", run: trustDialog }] : ACCF.trusted ? [{ title: "Trusted account: bigger limits" }] : []),
-    { label: "Sign out", icon: "⎋", run: usLogout },
+    !idVault.key && { label: "Sync identity and servers", icon: "lock", hint: "Enter your password once on this device", run: () => accountDialog("signin", { reason: "Enter your password once on this device to keep your identity and server list in sync." }) },
+    { label: "Your account", icon: "user", run: () => openUserSettings("account") },
+    { label: "Change password", icon: "key", run: () => accountDialog("change") },
+    ACCF.manager ? { label: "Trusted accounts", icon: "shield", run: trustDialog } : ACCF.trusted && { note: "Trusted account: bigger limits.", icon: "shield" },
+    "-", { label: "Sign out", icon: "logout", danger: true, run: usLogout },
   ];
 }
 // v1 account -> v2, right after a v1 sign-in or recovery with the real password: a new recovery

@@ -1,7 +1,8 @@
 import { enc, MAX_FILE } from "../shared/basics.js";
 import { hex, rand, store, toast } from "../core/helpers.js";
+import { mkEl } from "../kit/el.js";
 import { account, accountRpc } from "./accounts.js";
-import { fmtDate, mkEl } from "../server/settings-dialog.js";
+import { fmtDate } from "../server/settings-dialog.js";
 import { fmtSize } from "../chat/files.js";
 
 // ---- trusted accounts and Hive managers (setup-trusted.sql)

@@ -1,6 +1,6 @@
 import { $ } from "../core/constants.js";
 import { S } from "../core/state.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 import { prefs } from "../settings/prefs.js";
 import { usBtn, usH, usId, usP, usRange, usRow, usSwitch } from "../settings/page.js";
 import { setWall, usAddWall, usPasteWall } from "../settings/tab-appearance.js";

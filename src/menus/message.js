@@ -1,0 +1,127 @@
+import { P } from "../shared/governance.js";
+import { $ } from "../core/constants.js";
+import { copy, toast } from "../core/helpers.js";
+import { mkEl } from "../kit/el.js";
+import { menuAsSheet, menuEl, menuShift } from "../kit/menu.js";
+import { menuAdd, menuFor, menuKind, openKind } from "../kit/menu-parts.js";
+import { gifFavs, gifUrlsIn, toggleGifFav } from "../features/gifs.js";
+import { iCan } from "../server/governance.js";
+import { rpOf } from "../server/role-picker.js";
+import { memberAvatar } from "../server/settings-dialog.js";
+import { dispName } from "../people/profiles.js";
+import { boxFor } from "../chat/incoming.js";
+import { copyImage, downloadFile, isImage, snippet } from "../chat/files.js";
+import { togglePin } from "../chat/read-markers.js";
+import { insertAtCaret } from "../composer/mentions.js";
+import { actsFill } from "../render/message.js";
+import { emojiChip, openEmojiPicker, quickRow } from "../ui/emoji-picker.js";
+import { personCtx, personHead } from "./member.js";
+import { deleteMessage, markUnreadFrom, react, startEdit, startReply } from "../chat/actions.js";
+import { canStartThread, curThread, threadOf } from "../threads/rules.js";
+import { startThreadFlow } from "../threads/sending.js";
+import { openThread } from "../threads/panel.js";
+import { localMenu } from "../chat/delivery.js";
+import { prefs } from "../settings/prefs.js";
+import { gtQuote } from "../settings/chatbox.js";
+import { ehOpen, ehVersions } from "../features/edit-history.js";
+import { crOf } from "../calls/record.js";
+import { diceOf } from "../features/dice.js";
+import { inSplit, logFor } from "../features/split.js";
+
+// ---------- a message's menu ----------
+// Right-click a message (a long press on a phone), or the ⋯ in its buttons. c: {s, m, ch: its channel, mine, mod (may I
+// delete and pin others' messages here), thread, row, link and gif and file: what was clicked in it, sel: the words of it
+// that are marked}. Other features' entries: menuAdd("message", ...) in features/issues.js, plugins/activity.js...
+const quotable = (c) => c.m.t && !c.m.wb && !diceOf(c.m) && !crOf(c.m) && !rpOf(c.m);
+function messageCtx(s, m, target) {
+  const ch = m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : m.vch || s.current;
+  const row = logFor(s, m).querySelector(`.msg[data-id="${CSS.escape(m.id)}"]`), at = (q) => (target && target.closest ? target.closest(q) : null);
+  const a = at("a[href]"), g = at(".files .gif img"), f = at(".files > *"), x = getSelection();
+  const inRow = x && !x.isCollapsed && row && row.contains(x.anchorNode) && row.contains(x.focusNode);
+  return {
+    s, m, ch, row, mine: m.s === s.me, mod: !!s.g && s.g.secured && iCan(s, P.MANAGE_MESSAGES, ch), thread: m.th ? null : threadOf(s, m.id),
+    link: a ? a.href : null, gif: g ? g.getAttribute("src") : null, file: (f && f._file) || null, sel: inRow ? x.toString().trim().slice(0, 2000) : "",
+  };
+}
+export function messageMenu(s, m, at, target = null) {
+  if (m.local) return localMenu(s, m, at);
+  const c = messageCtx(s, m, target);
+  if (c.row) actsFill(c.row); // (its buttons show while the menu is open: made now if they weren't yet)
+  return openKind("message", at, c);
+}
+export function emojiMenu(s, m, at) { openEmojiPicker(at, { title: "React", pick: (e) => react(s, m, e) }); }
+menuKind("message", {
+  name: "Message", where: "Right-click a message, or its ⋯", wide: false,
+  quick: ["reply", "edit", "thread", "forward", "copy"], open: ["main", "edit", "share"],
+  owner: (c) => c.row,
+  // on a phone the sheet covers the message: say which one it is
+  head: (c) => menuAsSheet() && { title: c.m.v ? dispName(c.s, c.m.s, c.m.n) : c.m.n, sub: snippet(c.m, 90) || "Message", pic: () => memberAvatar(c.m.n, c.m.s, "avatar", c.s) },
+  // Settings → Messages → Quick reactions
+  top: ({ s, m }) => [{ emojis: [...quickRow(s), "…"], label: "Quick reactions", mine: new Set([...(m.reacts || [])].filter(([, who]) => who.has(s.me)).map(([e]) => e)), pick: (e) => {
+    if (e !== "…") { react(s, m, e); return false; }
+    const r = menuEl.getBoundingClientRect();
+    emojiMenu(s, m, menuAsSheet() ? null : { x: r.left, y: r.top });
+    return true;
+  } }],
+});
+
+menuAdd("message", "main", [
+  { id: "reply", name: "Reply", icon: "reply", at: 10, make: ({ m }) => ({ run: () => startReply(m) }) },
+  { id: "thread", name: "Start a thread", short: "Thread", icon: "thread", at: 20, make: ({ s, m, thread, ch }) => (thread ? { label: "Open thread", value: thread.name, run: () => openThread(s, thread.id) }
+    : !m.th && canStartThread(s, ch, s.me) && { run: () => startThreadFlow(s, m) }) },
+  { id: "quote", name: "Quote the marked words", icon: "quote", at: 30, make: (c) => c.sel && { hint: c.sel.length > 60 ? c.sel.slice(0, 60) + "…" : c.sel, run: () => quoteIn(c, c.sel) } },
+  { id: "gt", name: "Quote as >>number", icon: "quote", at: 40, make: ({ m }) => prefs.chat.gt && { label: "Quote as >>" + m.id, run: () => gtQuote(m) } }, // greentext post link (chat box settings)
+  { id: "person", name: "The person who wrote it", icon: "user", at: 50, make: (c) => {
+    if (!c.m.v) return null;
+    const p = personCtx(c.s, c.m.s, c.m.n, inSplit(c.s, c.m) ? "split" : !!c.m.th);
+    return { label: p.me ? "You" : p.shown, pic: () => memberAvatar(c.m.n, c.m.s, "avatar", c.s), subHead: personHead(p), sub: () => menuFor("member", p, { plain: true }) };
+  } },
+  { id: "reacts", name: "Who reacted", icon: "smile", at: 60, make: ({ s, m }) => m.reacts && m.reacts.size > 0 && { label: "Reactions", value: String([...m.reacts.values()].reduce((n, who) => n + who.size, 0)), sub: () => reactsList(s, m) } },
+]);
+menuAdd("message", "notify", { id: "unread", name: "Mark unread from here", icon: "unread", at: 10, make: ({ s, m }) => !m.th && { run: () => markUnreadFrom(s, m) } });
+menuAdd("message", "org", [
+  { id: "pin", name: "Pin message", icon: "pin", at: 10, make: ({ s, m, mod, ch }) => !m.th && (mod || !s.g.secured) && { label: boxFor(s, ch).pins.has(m.id) ? "Unpin message" : "Pin message", run: () => togglePin(s, m) } },
+  // GIF favorites: the GIF that was right-clicked, else every GIF in the message
+  { id: "gif", name: "Add GIF to favorites", icon: "star", at: 40, make: ({ m, gif, row }) => {
+    const all = gifUrlsIn(m.t), list = gif && all.includes(gif) ? [gif] : all;
+    return list.map((u, i) => ({ label: (gifFavs.has(u) ? "Remove GIF from favorites" : "Add GIF to favorites") + (list.length > 1 ? ` (${i + 1})` : ""), icon: gifFavs.has(u) ? "star-fill" : "star", run: () => gifFav(u, row) }));
+  } },
+]);
+menuAdd("message", "edit", [
+  { id: "edit", name: "Edit message", short: "Edit", icon: "edit", at: 10, make: (c) => c.mine && quotable(c) && { run: () => startEdit(c.m) } },
+  { id: "history", name: "Edit history", icon: "history", at: 20, make: ({ s, m }) => m.edited && ehVersions(s, m).length > 0 && { value: String(ehVersions(s, m).length), run: () => ehOpen(s, m, m.th ? (curThread() || {}).box : null) } },
+]);
+menuAdd("message", "share", [
+  { id: "copy", name: "Copy text", short: "Copy", icon: "copy", at: 10, make: ({ m, sel }) => (sel ? { label: "Copy the marked words", run: () => copy(sel, "Copied") } : m.t && { run: () => copy(m.t, "Message copied") }) },
+  { id: "link-copy", name: "Copy link", icon: "link", at: 30, make: ({ link }) => link && { hint: shortUrl(link), run: () => copy(link, "Link copied") } },
+  { id: "link-open", name: "Open link", icon: "external", at: 31, make: ({ link }) => link && { run: () => window.open(link, "_blank", "noopener,noreferrer") } },
+  { id: "image", name: "Copy picture", icon: "image", at: 40, make: ({ s, m, file }) => { const f = pictureOf(m, file); return f && !m.vo && { run: () => copyImage(s, f) }; } },
+  { id: "save-file", name: "Save files", icon: "download", at: 50, make: ({ s, m, file }) => {
+    const l = m.files || [];
+    if (file || l.length === 1) return l.length && { label: "Save " + (file || l[0]).name, run: () => downloadFile(s, file || l[0]) };
+    return l.length > 1 && { label: "Save files", value: String(l.length), sub: () => [{ label: "Save all", icon: "download", run: () => l.forEach((f) => downloadFile(s, f)) }, "-", ...l.map((f) => ({ label: f.name, icon: isImage(f) ? "image" : "file", run: () => downloadFile(s, f) }))] };
+  } },
+]);
+menuAdd("message", "danger", { id: "delete", name: "Delete message", icon: "trash", at: 90, make: ({ s, m, mine, mod }) => (mine || mod) && { danger: true, tip: "Shift+click: delete without asking", run: () => deleteMessage(s, m, menuShift) } });
+
+const pictureOf = (m, file) => (file ? isImage(file) && file : (m.files || []).length === 1 && isImage(m.files[0]) && m.files[0]) || null;
+function shortUrl(u) { try { const x = new URL(u), t = x.host + (x.pathname === "/" ? "" : x.pathname); return t.length > 48 ? t.slice(0, 48) + "…" : t; } catch { return ""; } }
+async function gifFav(u, row) {
+  const im = row && [...row.querySelectorAll(".files .gif img")].find((el) => el.getAttribute("src") === u);
+  const now = await toggleGifFav({ url: u, preview: u, w: im ? im.naturalWidth : 0, h: im ? im.naturalHeight : 0, title: "" });
+  if (now != null) toast(now ? "Added to your GIF favorites" : "Removed from your GIF favorites");
+}
+// what was marked, as "> " lines in the message box it would be answered in
+function quoteIn({ s, m }, text) {
+  const ta = $(m.th ? "tText" : inSplit(s, m) ? "splitText" : "text");
+  if (ta.closest("form").hidden) return;
+  const before = ta.value.slice(0, ta.selectionStart ?? ta.value.length);
+  insertAtCaret((before && !before.endsWith("\n") ? "\n" : "") + text.split("\n").map((l) => "> " + l).join("\n") + "\n", ta);
+}
+// one line per reaction: the emoji and everyone who gave it; a click gives it too, or takes mine back
+function reactsList(s, m) {
+  return [...m.reacts].map(([e, who]) => {
+    const names = [...who].map(([uid, n]) => (uid === s.me ? "You" : dispName(s, uid, n)));
+    return { label: names.slice(0, 12).join(", ") + (names.length > 12 ? ` and ${names.length - 12} more` : ""), pic: () => mkEl("span", { class: "mn-emo" }, emojiChip(e)), value: String(who.size), cls: "wrap", tip: who.has(s.me) ? "Take yours back" : "React with it too", run: () => react(s, m, e) };
+  });
+}

@@ -7,9 +7,12 @@ import { toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
+import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { authAt, iCan } from "../server/governance.js";
 import { createInvite } from "../protected/invites.js";
-import { mkEl, srvSwitch } from "../server/settings-dialog.js";
+import { srvSwitch } from "../server/settings-dialog.js";
 import { isPostChan } from "../channels/forums.js";
 import { nsfwBlocked } from "../channels/options.js";
 import { dispName } from "../people/profiles.js";
@@ -18,7 +21,6 @@ import { snippet } from "../chat/files.js";
 import { cur, curChannel } from "../render/render.js";
 import { renderLog, scheduleRender } from "../render/log.js";
 import { confirmBox } from "../ui/dialogs.js";
-import { openMenu } from "../ui/menus.js";
 import { sendEvent, setCompose } from "../chat/actions.js";
 import { nowSrv } from "./disappearing.js";
 import { mfEl } from "../chat/extras.js";
@@ -137,31 +139,30 @@ export function issuePill(s, m, i) {
   const kids = [mkEl("i", { class: "iss-dot", "aria-hidden": "true" }), mkEl("span", { text: st.label }), i.arch ? mkEl("span", { class: "iss-arch-tag", text: "· archived" }) : null];
   if (!may) return mkEl("span", { class: "iss-pill iss-" + i.st, title: "Issue: " + st.label + (i.arch ? " (archived)" : "") }, ...kids);
   return mkEl("button", { type: "button", class: "iss-pill iss-" + i.st, title: "Issue: " + st.label + (i.arch ? " (archived)" : "") + " · click to change", "aria-haspopup": "menu",
-    onclick: (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); issueMenu(s, m, r.left, r.bottom + 4, e.currentTarget); } }, ...kids);
+    onclick: (e) => { e.stopPropagation(); issueMenu(s, m, e.currentTarget); } }, ...kids);
 }
-// the menu items: the statuses I may set (not the current one), Not an issue, Archive / Unarchive
+// the entries: the statuses (one I may not set says so), Not an issue, who has it, Archive / Unarchive
 function issueItems(s, m) {
   const i = issueOf(s, boxFor(s, m.vch), m), now = i ? i.st : null, out = [];
-  for (const k of ISS_ORDER) if (k !== now && issueMay(s, m, k)) out.push({ label: !now && k === "open" ? "Mark as issue (Open)" : ISS_ST[k].label, icon: ISS_ST[k].icon, run: () => issueSet(s, m, k) });
-  if (now && issueMay(s, m, null)) out.push({ label: "Not an issue", icon: "✕", run: () => issueSet(s, m, null) });
-  if (now && issueMayGive(s, m)) out.push(issueGive(s, m, i));
-  if (now && issueMayArchive(s, m)) out.push("-", { label: i.arch ? "Unarchive" : "Archive", icon: "🗄", run: () => issueArchiveOne(s, m, i.arch) });
-  return out;
+  for (const k of ISS_ORDER) if (k === now || issueMay(s, m, k)) out.push({ label: ISS_ST[k].label, icon: ISS_ST[k].icon, cls: "iss-" + k, ...(now ? { picked: k === now } : {}), run: () => (k === now ? null : issueSet(s, m, k)) });
+  if (now && issueMay(s, m, null)) out.push({ label: "Not an issue", icon: "x", run: () => issueSet(s, m, null) });
+  const more = [now && issueMayGive(s, m) && issueGive(s, m, i), now && issueMayArchive(s, m) && { label: i.arch ? "Unarchive" : "Archive", icon: "archive", hint: i.arch ? "" : "Out of the channel, under View archived", run: () => issueArchiveOne(s, m, i.arch) }].filter(Boolean);
+  return more.length ? [...out, "-", ...more] : out;
 }
 // the menu item that gives an issue to someone (tasks)
 export const issueGive = (s, m, i) => ({ label: i.task ? "Change person or day…" : "Give to someone…", icon: "user-plus", run: () => taskDialog(s, { m, key: null, text: snippet(m, 100), task: i.task }) });
-export function issueMenu(s, m, x, y, owner) {
+const issueNow = (s, m) => { const i = issueOf(s, boxFor(s, m.vch), m); return i ? ISS_ST[i.st].label + (i.arch ? ", archived" : "") : ""; };
+export function issueMenu(s, m, at) {
   ISS.last = { sv: s.id, ch: m.vch, id: m.id, at: Date.now() };
-  const items = issueItems(s, m);
-  if (!items.length) return toast("Only the person who posted it, the person it was given to, or someone with Manage messages, can change this issue");
-  openMenu(x, y, [{ title: "Issue status" }, ...items], owner);
+  if (!issueMayAny(s, m)) return toast("Only the person who posted it, the person it was given to, or someone with Manage messages, can change this issue");
+  return openMenu(at, () => issueItems(s, m), { kind: "issue", label: "Issue status", head: { title: "Issue status", sub: snippet(m, 60), icon: "issue" } });
 }
-// messageMenu's part: Issue status ▸
-export function issueMsgMenu(s, m) {
-  if (m.th || m.local || !m.vch || !issueMode(s, m.vch)) return [];
-  ISS.last = { sv: s.id, ch: m.vch, id: m.id, at: Date.now() };
-  return issueItems(s, m).length ? [{ label: "Issue status", icon: "issue", sub: () => issueItems(s, m) }] : [];
-}
+// in a message's menu: Issue status ▸
+menuAdd("message", "org", { id: "issue", name: "Issue status", icon: "issue", at: 20, make: ({ s, m }) => {
+  if (m.th || !m.vch || !issueMode(s, m.vch) || !issueMayAny(s, m)) return null;
+  const now = issueNow(s, m);
+  return { label: now ? "Issue status" : "Mark as an issue", value: now, sub: () => { ISS.last = { sv: s.id, ch: m.vch, id: m.id, at: Date.now() }; return issueItems(s, m); } };
+} });
 export async function issueSet(s, m, st) {
   if (!issueMay(s, m, st)) return toast(st === "doing" ? "Only people with Manage messages can mark an issue In progress" : "You can't change this issue's status");
   await withFeedback(null, () => sendEvent(s, m.vch, { k: "issue", ref: m.id, st }),

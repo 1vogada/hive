@@ -2,7 +2,7 @@ import { enc } from "../shared/basics.js";
 import { hex, store } from "../core/helpers.js";
 import { sha256hex } from "../core/crypto.js";
 import { icon } from "../ui/icons.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 import { PL, plLine, PLUGIN_BUILTIN_REG, PLUGIN_MAX_CODE, PLUGIN_MAX_MANIFEST, PLUGIN_SANDBOX } from "./plugins.js";
 import { plFetchText, plHash, plManifest } from "./manifests.js";
 import {

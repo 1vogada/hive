@@ -4,11 +4,12 @@ import { $ } from "../core/constants.js";
 import { initials } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
 import { muted } from "../features/gifs.js";
 import { sideGroups } from "../server/lifecycle.js";
 import { iCan } from "../server/governance.js";
 import { joinDialog, pendingJoins } from "../protected/joins.js";
-import { mkEl, renderServerBanner } from "../server/settings-dialog.js";
+import { renderServerBanner } from "../server/settings-dialog.js";
 import { chanIconEl } from "../channels/settings.js";
 import { chanPrivate } from "../channels/private.js";
 import { aiBadge } from "../server/ai-modes.js";
@@ -19,7 +20,7 @@ import { closedCats, dragEndedAt, sideDrag, toggleCat } from "./sidebar.js";
 import { renderHead, renderLog } from "./log.js";
 import { renderMe, renderMembers, renderStatus, renderTyping } from "./members.js";
 import { openChannel, openServer } from "../ui/navigation.js";
-import { channelMenu, newChannelMenu } from "../ui/context-menus.js";
+import { channelMenu, newChannelMenu } from "../menus/channel.js";
 import { channelRowExtras } from "../channels/notify-types.js";
 import { folderEl, railDragEndedAt, railLayout } from "../ui/server-folders.js";
 import { homeRailBtn, homeSide } from "../dm/home.js";
@@ -47,6 +48,14 @@ export function renderRail() {
   }
 }
 
+// a server's picture (or initials), for menus and lists
+export function serverPic(s, cls = "avatar") {
+  const el = document.createElement("span");
+  el.className = cls + " srv-pic";
+  el.textContent = initials(s.name);
+  if (s.g && s.g.profile.icon) paintImg(el, s, s.g.profile.icon);
+  return el;
+}
 function railButton(id) {
   const s = S.servers.get(id);
   const b = document.createElement("button");
@@ -113,7 +122,7 @@ function catRow(s, catId, isClosed) {
   const n = document.createElement("span"); n.className = "name"; n.textContent = s.cats.get(catId).name;
   const add = document.createElement("button");
   add.className = "icon-btn add"; add.textContent = "+"; add.title = "New channel here"; add.setAttribute("aria-label", "New channel in " + s.cats.get(catId).name);
-  add.onclick = (e) => { e.stopPropagation(); const r = add.getBoundingClientRect(); newChannelMenu(s, r.left, r.bottom + 4, catId); };
+  add.onclick = (e) => { e.stopPropagation(); newChannelMenu(s, add, catId); };
   li.append(caret, n, add);
   li.onclick = () => { if (Date.now() - dragEndedAt > 300) toggleCat(s, catId); };
   li.onkeydown = (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === li) { e.preventDefault(); toggleCat(s, catId); } };
@@ -136,7 +145,7 @@ function channelRow(s, chId) {
   if (unread) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = unread > 99 ? "99+" : unread; li.append(bd); }
   const g = document.createElement("button");
   g.className = "icon-btn gear"; g.append(icon("gear")); g.title = "Channel options"; g.setAttribute("aria-label", "Channel options");
-  g.onclick = (e) => { e.stopPropagation(); const r = g.getBoundingClientRect(); channelMenu(s, chId, r.left, r.bottom + 4); };
+  g.onclick = (e) => { e.stopPropagation(); channelMenu(s, chId, g); };
   li.append(g);
   li.onclick = () => { if (Date.now() - dragEndedAt < 300) return; openChannel(s, chId); $("app").classList.remove("show-side"); };
   return li;

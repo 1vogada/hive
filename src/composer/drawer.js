@@ -1,7 +1,7 @@
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
-import { mkEl } from "../server/settings-dialog.js";
-import { closeMenu, menuEl, openMenu } from "../ui/menus.js";
+import { mkEl } from "../kit/el.js";
+import { closeMenu, menuEl, openMenu } from "../kit/menu.js";
 import { cbLayNorm, prefs } from "../settings/prefs.js";
 import { openUserSettings } from "../settings/page.js";
 import { setChat } from "../settings/chatbox.js";
@@ -212,19 +212,21 @@ function cbMoveSlot(k, b, how) {
   if (CB_FIT[k].ui.dr.contains(b)) cbDrawerShow(k, true); else cbDrawerShow(k, false);
   if (cbShown(b)) b.focus({ preventScroll: true });
 }
+// a button's menu, here and in Settings → Chat box (its tile)
+export function cbSlotItems({ side, i, n, move }) {
+  return [
+    side === "dr" ? { label: "Move to the bar", icon: "down", kbd: "Ctrl+Shift+↓", run: () => move("bar") } : { label: "Move to the drawer", icon: "up", kbd: "Ctrl+Shift+↑", run: () => move("dr") },
+    { label: "Move left", icon: "back", kbd: "Ctrl+Shift+←", off: i <= 0 ? "It's the first one already" : "", run: () => move("left") },
+    { label: "Move right", icon: "next", kbd: "Ctrl+Shift+→", off: i < 0 || i >= n - 1 ? "It's the last one already" : "", run: () => move("right") },
+  ];
+}
 function cbSlotMenuAt(k, b, at = null) {
-  const r = b.getBoundingClientRect(), x = at ? at.x : r.left, y = at ? at.y : r.top - 4;
   const id = cbSlotOf(b), side = cbSideOf(k, b), list = cbSideList(k, side), i = list.indexOf(b);
   const spilled = CB_FIT[k].ui.spill.contains(b);
-  openMenu(x, y, [
-    { title: cbName(id, b) + (spilled ? " (in the bar, no room now)" : "") },
-    side === "dr" ? { label: "Move to the bar", icon: "down", tip: "Ctrl+Shift+↓", run: () => cbMoveSlot(k, b, "bar") }
-      : { label: "Move to the drawer", icon: "chevup", tip: "Ctrl+Shift+↑", run: () => cbMoveSlot(k, b, "dr") },
-    { label: "Move left", icon: "back", tip: "Ctrl+Shift+←", disabled: i <= 0, run: i > 0 ? () => cbMoveSlot(k, b, "left") : null },
-    { label: "Move right", icon: "→", tip: "Ctrl+Shift+→", disabled: i < 0 || i >= list.length - 1, run: i >= 0 && i < list.length - 1 ? () => cbMoveSlot(k, b, "right") : null },
-    "-",
-    { label: "Customise the message box…", icon: "gear", run: cbOpenSettings },
-  ], b);
+  openMenu(at || b, [
+    ...cbSlotItems({ side, i, n: list.length, move: (how) => cbMoveSlot(k, b, how) }),
+    "-", { label: "Customise the message box", icon: "sliders", run: cbOpenSettings },
+  ], { kind: "slot", side: "top", owner: b, head: { title: cbName(id, b), sub: spilled ? "In the bar, no room for it now" : side === "dr" ? "In the drawer (the ^ button)" : "In the bar", icon: (CB_SLOTS[id] && CB_SLOTS[id][3]) || b.dataset.ico || "grip" } });
 }
 function cbSlotKeys(e, k, b) {
   if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) { e.preventDefault(); e.stopPropagation(); cbSlotMenuAt(k, b); return; }
@@ -293,12 +295,10 @@ export function wireComposerDrawer() {
     });
     chev.addEventListener("contextmenu", (e) => {
       e.preventDefault(); e.stopPropagation();
-      const r = chev.getBoundingClientRect();
-      openMenu(e.clientX || r.left, e.clientY || r.top - 4, [
-        { title: "Message box buttons" },
-        { label: "Customise…", icon: "gear", run: cbOpenSettings },
-        { label: "Reset to default", icon: "undo", disabled: !prefs.chat.cbLay, run: prefs.chat.cbLay ? () => { setChat("cbLay", ""); toast("Message box buttons are back to the default"); } : null },
-      ], chev);
+      openMenu(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : chev, [
+        { label: "Customise", icon: "sliders", hint: "Which buttons sit where", run: cbOpenSettings },
+        { label: "Back to the default", icon: "undo", off: prefs.chat.cbLay ? "" : "They are where Hive puts them", run: () => { setChat("cbLay", ""); toast("Message box buttons are back to the default"); } },
+      ], { kind: "slot", side: "top", owner: chev, head: { title: "Message box buttons", icon: "grip" } });
     });
     dr.addEventListener("keydown", (e) => cbDrawerKeys(e, k));
     // a pick closes it (the click that ends a drag never gets here: cbDragWire eats it)

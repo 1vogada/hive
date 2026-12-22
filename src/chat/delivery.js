@@ -6,8 +6,11 @@ import { sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { PACK_KEYS } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { can } from "../server/governance.js";
-import { mkEl, openServerSettings, renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
+import { renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { scmdApply } from "../server/commands.js";
 import { badgeApply } from "../server/badges.js";
@@ -19,7 +22,6 @@ import { uploadAttachments } from "../composer/attachments.js";
 import { cur } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
 import { avatarOpens, patchMessage, renderMessage } from "../render/message.js";
-import { openMenu } from "../ui/menus.js";
 import { sendEvent } from "./actions.js";
 import { curThread, T } from "../threads/rules.js";
 import { sendThreadEvent } from "../threads/sending.js";
@@ -74,20 +76,13 @@ export function applyServerSetting(s, key, value, m = null) {
 }
 // view-once mode forces "read" for the whole server, whatever the receipts setting says
 export const receiptsMode = (s) => (s.vo || s.receipts === "read" ? "read" : "delivered");
-export function receiptsMenu(s, x, y) {
-  const now = receiptsMode(s);
-  const pick = (k) => {
-    if (s.vo) return toast("Locked while view-once mode is on: everyone's reads are shown");
-    if (k === now || !canManageServer(s, s.me)) return;
-    withFeedback(null, () => sendGov(s, { k: "server-setting", key: "receipts", value: k }), { done: "Message receipts: " + RECEIPTS[k], fail: "Setting not changed" });
-  };
-  openMenu(x, y, [
-    { title: "Message receipts" + (s.vo ? " (locked by view-once mode)" : "") },
-    { label: RECEIPTS.delivered + ": ✓✓ when it reached someone", icon: now === "delivered" ? "✓" : s.vo ? "🔒" : "", run: () => pick("delivered") },
-    { label: RECEIPTS.read + ": also who read it", icon: now === "read" ? "✓" : "", run: () => pick("read") },
-    s.vo && { label: "View-once mode is on: every member's Hive reports what they've seen. Turn it off in Server settings → View-once mode to change this.", icon: "👁", run: () => openServerSettings(s, "viewonce") },
-  ]);
-}
+// in the menu of a server and a direct message
+const RC_HINT = { delivered: "✓✓ when it reached someone", read: "Also who has seen it" };
+menuAdd(["server", "dm"], "edit", { id: "receipts", name: "Message receipts", icon: "checks", at: 60, make: ({ s }) => canManageServer(s, s.me) && { value: RECEIPTS[receiptsMode(s)], sub: () => [
+  ...Object.keys(RECEIPTS).map((k) => ({ label: RECEIPTS[k], hint: RC_HINT[k], picked: receiptsMode(s) === k, off: s.vo && k !== "read" ? "Locked while view-once mode is on: everyone's reads are shown" : "",
+    run: () => (k === receiptsMode(s) ? null : withFeedback(null, () => sendGov(s, { k: "server-setting", key: "receipts", value: k }), { done: "Message receipts: " + RECEIPTS[k], fail: "Setting not changed" })) })),
+  s.vo && { note: "View-once mode is on, so every member's Hive says what it has seen.", icon: "eye" },
+] } });
 
 // (settings regroup) Server settings → Privacy → Read receipts: the same setting as the server menu's "Message
 // receipts…" (receiptsMenu), as a page next to View-once mode and Edit history. Same event, same rules.
@@ -258,14 +253,16 @@ export function localDecorate(s, m, row, body, acts) {
   st.append(why, " · ", btn(wait ? "Try now" : "Retry", () => (wait ? obNow(s, m) : retryLocal(s, m))), " · ", btn("Delete", () => dropLocal(s, m)));
   body.append(st);
 }
-export function localMenu(s, m, x, y) {
-  openMenu(x, y, [
-    { title: m.state === "failed" ? "Couldn't send" : m.state === "queued" ? "Waiting for the internet" : "Sending…" },
-    m.state === "queued" && { label: "Try now", icon: "↻", run: () => obNow(s, m) },
-    m.state === "failed" && { label: "Retry", icon: "↻", run: () => retryLocal(s, m) },
-    m.t && { label: "Copy text", icon: "⧉", run: () => copy(m.t, "Message copied") },
-    m.state !== "sending" && { label: "Delete", icon: "🗑", danger: true, run: () => dropLocal(s, m) },
-  ]);
+// its menu instead of a message's
+export function localMenu(s, m, at) {
+  const wait = m.state === "queued", bad = m.state === "failed";
+  return openMenu(at, [
+    wait && { label: "Try now", icon: "refresh", run: () => obNow(s, m) },
+    bad && { label: "Send again", icon: "refresh", run: () => retryLocal(s, m) },
+    m.t && { label: "Copy text", icon: "copy", run: () => copy(m.t, "Message copied") },
+    m.state !== "sending" && "-",
+    m.state !== "sending" && { label: "Delete", icon: "trash", danger: true, run: () => dropLocal(s, m) },
+  ], { kind: "local", label: "Message", head: { title: bad ? "Couldn't send" : wait ? "Waiting for the internet" : "Sending…", sub: bad ? m.error || "" : wait ? "It sends itself when you're back" : "", icon: bad ? "warn" : "hourglass" } });
 }
 
 // ---- the status line on my own last message

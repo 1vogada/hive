@@ -2,11 +2,23 @@ import { FALLBACK_EMOJI, QUICK } from "../core/constants.js";
 import { isTouch, store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojiGlyph, normEmoji, oneEmoji } from "./emoji-packs.js";
+import { dragDown, floatHost, placeFloat } from "../kit/float.js";
+import { setEmojiDraw } from "../kit/menu-rows.js";
+import { closeMenu, menuAsSheet, popOpened } from "../kit/menu.js";
 import { cur } from "../render/render.js";
-import { closeMenu, menuOpened } from "./menus.js";
 import { loadShortcodes, shortcodesWanted } from "./shortcodes.js";
 import { normQr, prefs, savePrefs } from "../settings/prefs.js";
 import { CEMO_ONE, cemoGlyph, cemoPickItems, cemoPickSec, cemoTok } from "../server/emoji.js";
+
+// ---------- an emoji in a menu ----------
+// a standard emoji (drawn in my style when the menu is emojified), or a server's own as its picture
+export const emojiChip = (e) => (cemoTok(e) ? cemoGlyph(cemoTok(e)) : document.createTextNode(e));
+setEmojiDraw((b, e) => {
+  const tok = cemoTok(e);
+  b.append(emojiChip(e));
+  b.title = tok ? ":" + CEMO_ONE.exec(tok)[1] + ":" : e;
+  if (tok) b.setAttribute("aria-label", b.title); else b.dataset.e = e; // (:name: on hover: emoji-hover.js)
+});
 
 // ---------- quick reactions ----------
 // The six emoji at the top of a message's menu (right-click, long-press, the ⋯ button; threads too: all messageMenu)
@@ -96,17 +108,19 @@ export function loadEmojiData() {
 }
 export const recentEmoji = () => { const r = store.json("hive-emoji-recent", []); return Array.isArray(r) ? r.filter((e) => oneEmoji(e)).slice(0, RECENT_MAX) : []; };
 function rememberEmoji(e) { store.set("hive-emoji-recent", JSON.stringify([e, ...recentEmoji().filter((x) => x !== e)].slice(0, RECENT_MAX))); }
-// Opens the picker as the current menu (so outside clicks / Escape close it). keep: stay open after a pick.
-// The picker itself is drawn in the viewer's emoji style.
-export function openEmojiPicker(x, y, { title, pick, keep = false }) {
+// Opens the picker as the current menu (so outside clicks / Escape close it): at a click or next to its button, like
+// openMenu; on a phone along the bottom, over the keyboard. keep: stay open after a pick. The picker itself is drawn in
+// the viewer's emoji style.
+export function openEmojiPicker(at, { title, pick, keep = false, side = "bottom" }) {
   closeMenu();
   let tone = Math.min(5, Math.max(0, parseInt(store.get("hive-skin"), 10) || 0));
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
   const glyph = (u) => cemoGlyph(u) || emojiGlyph(u, S.emoji, true); // never a box: see canDraw (custom server emoji: their picture)
   const hand = (i) => "✋" + (i ? String.fromCodePoint(0x1F3FA + i) : "");
 
-  const m = el("div", "ctx picker");
+  const m = el("div", "ctx picker" + (menuAsSheet() ? " pk-sheet" : ""));
   m.setAttribute("role", "dialog"); m.setAttribute("aria-label", title || "Emoji");
+  if (menuAsSheet()) m.append(el("div", "mn-grab"));
   const top = el("div", "pk-top");
   const search = el("input", "pk-search");
   search.type = "search"; search.placeholder = title === "React" ? "Search emoji to react with" : "Search emoji";
@@ -194,7 +208,7 @@ export function openEmojiPicker(x, y, { title, pick, keep = false }) {
   const addSection = (key, label, icon, items) => {
     const box = el("div", "pk-sec");
     const grid = el("div", "pk-grid");
-    grid.style.minHeight = Math.ceil(items.length / 9) * 36 + "px"; // rough, until it's filled
+    grid.style.minHeight = (menuAsSheet() ? Math.ceil(items.length / 8) * 44 : Math.ceil(items.length / 9) * 36) + "px"; // rough, until it's filled
     box.append(el("div", "pk-h", label), grid);
     list.append(box);
     const sec = { key, items, box, grid, done: 0, filled: false, tab: null };
@@ -276,17 +290,21 @@ export function openEmojiPicker(x, y, { title, pick, keep = false }) {
 
   // before render(): its background filling stops once the picker is gone. Over a dialog (Settings → Quick reactions):
   // inside it, like openMenu, or the modal dialog would cover it
-  ([...document.querySelectorAll("dialog[open]")].pop() || document.body).append(m);
+  floatHost().append(m);
+  if (menuAsSheet()) dragDown(m, () => list, closeMenu);
   hint();
   render();
+  const vv = window.visualViewport;
   m._place = () => {
-    const r = m.getBoundingClientRect();
-    m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + "px";
-    m.style.top = Math.max(8, y + r.height > innerHeight - 8 ? y - r.height : y) + "px";
+    if (menuAsSheet()) { // along the bottom, above the phone's keyboard while it is open
+      m.style.bottom = (vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0) + "px";
+      m.style.maxHeight = vv ? Math.round(vv.height * 0.8) + "px" : "";
+    } else placeFloat(m, at, { side });
     if (!tones.hidden) placeTones();
   };
   m._place();
-  menuOpened(m);
+  if (vv && menuAsSheet()) vv.addEventListener("resize", m._place);
+  popOpened(m, { onclose: () => { if (vv) vv.removeEventListener("resize", m._place); } });
   if (!isTouch) search.focus({ preventScroll: true });
   if (shortcodesWanted()) loadShortcodes().catch(() => {}); // also loads the emoji data; adds :codes: to search
   if (!emojiGroups) {

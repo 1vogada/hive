@@ -1,7 +1,8 @@
 import { UID_RE } from "../shared/basics.js";
+import { mkEl } from "../kit/el.js";
 import { hoistOf } from "./governance.js";
 import { fmtUntilShort } from "./legacy-claim.js";
-import { memberAvatar, mkEl } from "./settings-dialog.js";
+import { memberAvatar } from "./settings-dialog.js";
 import { badgeMarks } from "./badges.js";
 import { openProfile } from "../people/profile-card.js";
 import { aiMemberTag } from "./ai-modes.js";

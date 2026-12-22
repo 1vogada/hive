@@ -1,7 +1,7 @@
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
 import { composerBlock } from "../server/legacy-claim.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { sendOptimistic } from "../chat/delivery.js";
 import { DIS } from "../features/disappearing.js";
 import { callsUrl } from "./core.js";

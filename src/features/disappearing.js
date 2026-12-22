@@ -3,21 +3,25 @@ import { chanOf } from "../shared/gov-rules.js";
 import { expField, TTL_STEPS } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
+import { withFeedback } from "../ui/feedback.js";
+import { sendGov } from "../ui/save-bar.js";
 import { CLOCK } from "../core/identity.js";
 import { dbRpc } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { iconGlyph, setIcon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { authAt, iCan } from "../server/governance.js";
 import { quietError } from "../server/role-picker.js";
-import { mkEl, openServerSettings } from "../server/settings-dialog.js";
+import { openServerSettings } from "../server/settings-dialog.js";
 import { openChannelSettings } from "../channels/settings.js";
 import { dispName } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
 import { cur, curChannel, renderSide } from "../render/render.js";
 import { renderHead, scheduleRender } from "../render/log.js";
 import { dropMessage, fmtDay, fmtTime } from "../render/message.js";
-import { openMenu } from "../ui/menus.js";
 import { cancelCompose } from "../chat/actions.js";
 import { curThread, T } from "../threads/rules.js";
 import { closeThread, renderThreadsBtn, scheduleThreadRender } from "../threads/panel.js";
@@ -381,15 +385,22 @@ export function disDraw(k) {
   b.title = sec ? `Your next message disappears after ${fmtTtl(sec)}. Click to change` : "Send a disappearing message (or type /disappear 1h …)";
 }
 function disMenu(k, b) {
-  const r = cbAnchor(b).getBoundingClientRect(), now = DIS.next[k]; // (composer drawer: from ^ when it's in there)
-  const pick = (v) => { DIS.next[k] = v; disDraw(k); $(CMP[k].ta).focus(); };
-  openMenu(r.left, r.top - 4, [
-    { title: "Next message disappears after" },
-    ...ttlChoices().map((v) => ({ label: fmtTtl(v), icon: now === v ? "✓" : "⏱", run: () => pick(v) })),
-    now && "-",
-    now && { label: "Don't disappear", icon: "✕", run: () => pick(0) },
-  ]);
+  const now = DIS.next[k], pick = (v) => () => { DIS.next[k] = v; disDraw(k); $(CMP[k].ta).focus(); };
+  openMenu(cbAnchor(b), [ // (composer drawer: from ^ when it's in there)
+    ...ttlChoices().map((v) => ({ label: "After " + fmtTtl(v), picked: now === v, run: pick(v) })),
+    "-", { label: "Don't disappear", picked: !now, run: pick(0) },
+  ], { kind: "timer", label: "Your next message disappears", side: "top", head: { title: "Your next message disappears", sub: "For everyone who gets it", icon: "timer" } });
 }
+// the timer of a whole channel or direct message, in its menu
+const mayTtl = ({ s, ch, chId }) => { const id = ch || chId; return !!id && (s.dm && s.dm.kind === "dm" ? true : iCan(s, P.MANAGE_CHANNELS, id)); };
+menuAdd(["channel", "dm"], "edit", { id: "ttl", name: "Disappearing messages", icon: "timer", at: 70, make: (c) => {
+  const id = c.ch || c.chId, now = chanTtl(c.s, id);
+  return mayTtl(c) && { value: now ? fmtTtl(now) : "Off", sub: () => [
+    ...ttlMenuSteps(now).map((v) => ({ label: v ? "After " + fmtTtl(v) : "Off", picked: now === v,
+      run: () => (now === v ? null : withFeedback(null, () => sendGov(c.s, { k: "channel-settings", id, ttl: v }), { done: v ? `New messages disappear after ${fmtTtl(v)}` : "New messages stay", fail: "Timer not changed" })) })),
+    { note: "New messages disappear for everyone, also from the database." },
+  ] };
+} });
 export function wireDisappear() {
   for (const k of ["main", "thread"]) {
     if (disBtn(k)) continue;

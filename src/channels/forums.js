@@ -7,12 +7,13 @@ import { withFeedback } from "../ui/feedback.js";
 import { canon } from "../core/identity.js";
 import { emojify, oneEmoji } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
 import { maxFile } from "../account/trusted.js";
 import { iCan } from "../server/governance.js";
 import { myMaxLen } from "../server/row-gate.js";
 import { composerBlock, lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { chanIcon } from "./settings.js";
 import { ckBeforeSend } from "./keys.js";
 import { archLabel, chanGuideEl, threadArchived } from "./options.js";
@@ -21,7 +22,6 @@ import { loadOlder } from "../chat/incoming.js";
 import { fileUrl, fmtSize, IMG_TYPES, isImage, snippet } from "../chat/files.js";
 import { cleanedFile, uploadAttachments } from "../composer/attachments.js";
 import { renderLog } from "../render/log.js";
-import { openMenu } from "../ui/menus.js";
 import { sendEvent } from "../chat/actions.js";
 import {
   canCloseThread, canRenameThread, curThread, fmtAgo, loadThread, THREAD_NAME_MAX, threadCount, threadLastAt, threadsIn,
@@ -192,6 +192,19 @@ function newPostDialog(s, c) {
   dlg.showModal();
   title.focus();
 }
+// may I change this post's tags (whoever may rename it); its tags as tick boxes, for its menu and the 🏷 on top of it
+export const taggable = (s, t) => isPostChan(s, t.chId) && tagsOf(s, t.chId).length > 0 && canRenameThread(s, t, s.me);
+export const postTagsList = (s, t) => tagsOf(s, t.chId).map((x) => {
+  const now = new Set(t.tags || []), has = now.has(x.id);
+  return { label: x.n, ...(x.e ? { pic: () => mkEl("span", { class: "mn-emo", text: x.e }) } : { icon: "tag" }), check: has, keep: true, off: !has && now.size >= 5 ? "A post can have 5 tags" : "", run: async () => {
+    if (has) now.delete(x.id); else now.add(x.id);
+    await withFeedback(null, async () => {
+      await sendEvent(s, t.chId, { k: "thread-tags", id: t.id, tags: [...now] });
+      if (canon([...(t.tags || [])].sort()) !== canon([...now].sort())) throw quietError("you can't change this post's tags");
+    }, { done: "Tags saved", fail: "Tags not changed" });
+    if (curThread() === t) renderThread({ keep: true });
+  } };
+});
 // the thread panel: archived threads say so (and reopen); a forum post's 🏷 button changes its tags
 // (whoever may rename it)
 export function postThreadHead(s, t) {
@@ -203,16 +216,6 @@ export function postThreadHead(s, t) {
   emojify($("tClosed"));
   let b = $("threadTags");
   if (!b) { b = mkEl("button", { type: "button", id: "threadTags", class: "icon-btn", title: "Tags", "aria-label": "Change the tags" , ico: "tag" }); $("threadRename").after(b); }
-  const tags = tagsOf(s, t.chId);
-  b.hidden = !isPostChan(s, t.chId) || !tags.length || !canRenameThread(s, t, s.me);
-  b.onclick = () => {
-    const r = b.getBoundingClientRect(), now = new Set(t.tags || []);
-    openMenu(r.left, r.bottom + 4, [{ title: "Tags" }, ...tags.map((x) => ({ label: (x.e ? x.e + " " : "") + x.n, icon: now.has(x.id) ? "✓" : "", run: () => {
-      if (now.has(x.id)) now.delete(x.id); else if (now.size < 5) now.add(x.id);
-      withFeedback(null, async () => {
-        await sendEvent(s, t.chId, { k: "thread-tags", id: t.id, tags: [...now] });
-        if (canon([...(t.tags || [])].sort()) !== canon([...now].sort())) throw quietError("you can't change this post's tags");
-      }, { done: "Tags saved", fail: "Tags not changed" }).then(() => { if (curThread() === t) renderThread({ keep: true }); });
-    } }))]);
-  };
+  b.hidden = !taggable(s, t);
+  b.onclick = () => openMenu(b, () => postTagsList(s, t), { kind: "tags", label: "Tags", align: "end", head: { title: "Tags", sub: "Up to 5", icon: "tag" } });
 }

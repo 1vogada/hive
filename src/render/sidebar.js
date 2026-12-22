@@ -3,10 +3,10 @@ import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
+import { closeMenu, menuEl, menuOwner } from "../kit/menu.js";
 import { catOf, sideGroups, sortCats, sortChannels } from "../server/lifecycle.js";
 import { iCan } from "../server/governance.js";
 import { cur, renderSide } from "./render.js";
-import { closeMenu, menuEl, menuOwner } from "../ui/menus.js";
 
 // ---------- channel sidebar: order, categories, drag and drop ----------
 export const closedKey = (s) => "hive-cats-closed-" + s.id;
@@ -15,6 +15,11 @@ export function toggleCat(s, catId) {
   const set = closedCats(s);
   if (set.has(catId)) set.delete(catId); else set.add(catId);
   if (set.size) store.set(closedKey(s), JSON.stringify([...set])); else store.del(closedKey(s));
+  renderSide();
+}
+// all of them at once
+export function closeCats(s, shut) {
+  if (shut) store.set(closedKey(s), JSON.stringify(s.catOrder)); else store.del(closedKey(s));
   renderSide();
 }
 

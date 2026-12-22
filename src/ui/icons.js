@@ -21,6 +21,8 @@ export const ICON_SVG = {
   thread: '<path d="M16.5 7.5V5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 5v6.5A1.5 1.5 0 0 0 4 13h1.5v3l2.5-2.2"/><path d="M10 8.5h10a1.5 1.5 0 0 1 1.5 1.5v6.5A1.5 1.5 0 0 1 20 18h-1.5v3L15 18h-5a1.5 1.5 0 0 1-1.5-1.5V10A1.5 1.5 0 0 1 10 8.5z"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5l5 5"/>',
   pin: '<path d="M9 3.5h6M10 3.5v5.2a2 2 0 0 1-.6 1.4L7 12.5V14h10v-1.5l-2.4-2.4a2 2 0 0 1-.6-1.4V3.5M12 14v6.5"/>',
+  unread: '<path d="M13 4.5H6.5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2.2V20l4-3.5h4.8a2 2 0 0 0 2-2V11"/><circle cx="18.5" cy="5.5" r="3" fill="currentColor" stroke="none"/>',
+  checks: '<path d="M2.5 12.5l4 4 8.5-9"/><path d="M11.5 15.5l1.5 1.5 8.5-9.5"/>',
   bookmark: '<path d="M6.5 3.5h11v17L12 16.5l-5.5 4z"/>',
   inbox: '<path d="M3.5 13.5L6 5.5h12l2.5 8V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19z"/><path d="M3.5 13.5H8l1.5 2.5h5l1.5-2.5h4.5"/>',
   link: '<path d="M10 13.5a4.5 4.5 0 0 0 6.4.4l2.6-2.6a4.5 4.5 0 0 0-6.4-6.4l-1.3 1.3"/><path d="M14 10.5a4.5 4.5 0 0 0-6.4-.4L5 12.7a4.5 4.5 0 0 0 6.4 6.4l1.3-1.3"/>',
@@ -38,6 +40,14 @@ export const ICON_SVG = {
   download: '<path d="M12 3.5V15M7 10.5l5 5 5-5M4.5 17.5v3h15v-3"/>',
   upload: '<path d="M12 15.5V4M7 8.5l5-5 5 5M4.5 17.5v3h15v-3"/>',
   menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
+  sliders: '<path d="M3.5 7.5h9M17.5 7.5h3M3.5 16.5h3M11.5 16.5h9"/><circle cx="15" cy="7.5" r="2.5"/><circle cx="9" cy="16.5" r="2.5"/>',
+  grip: '<circle class="f" cx="9" cy="6" r="1.5"/><circle class="f" cx="15" cy="6" r="1.5"/><circle class="f" cx="9" cy="12" r="1.5"/><circle class="f" cx="15" cy="12" r="1.5"/><circle class="f" cx="9" cy="18" r="1.5"/><circle class="f" cx="15" cy="18" r="1.5"/>',
+  home: '<path d="M3.5 11.5L12 4l8.5 7.5"/><path d="M6 9.5v11h12v-11M10 20.5v-6h4v6"/>',
+  medal: '<circle cx="12" cy="15" r="5.5"/><path d="M8.6 10.7L5.5 3.5h4l2.5 6 2.5-6h4l-3.1 7.2"/>',
+  terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9.5l3 2.5-3 2.5M12.5 15h4.5"/>',
+  database: '<ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"/>',
+  contrast: '<circle cx="12" cy="12" r="9"/><path class="f" d="M12 3a9 9 0 0 1 0 18z"/>',
+  access: '<circle class="f" cx="12" cy="4.6" r="1.9"/><path d="M4.5 8.6c2.4.9 4.9 1.3 7.5 1.3s5.1-.4 7.5-1.3M12 9.9v5M12 14.9l-3.2 6M12 14.9l3.2 6"/>',
   hash: '<path d="M9.5 3.5l-2 17M16.5 3.5l-2 17M4.5 8.5h16M3.5 15.5h16"/>',
   x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
   check: '<path d="M4.5 12.5l5 5L19.5 7"/>',
@@ -45,12 +55,15 @@ export const ICON_SVG = {
   smile: '<circle cx="12" cy="12" r="9"/><path d="M8 14.5a4.5 4.5 0 0 0 8 0"/><circle class="f" cx="9" cy="9.5" r="1.25"/><circle class="f" cx="15" cy="9.5" r="1.25"/>',
   poll: '<rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="4" width="4" height="16" rx="1"/><rect x="16" y="8.5" width="4" height="11.5" rx="1"/>',
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  "eye-off": '<path d="M9.8 5.8a9 9 0 0 1 2.2-.3c6 0 9.5 6.5 9.5 6.5a16.4 16.4 0 0 1-2.8 3.6M6.2 7.4A15.8 15.8 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4.3-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2M3.5 3.5l17 17"/>',
   send: '<path d="M4 4.5L21 12 4 19.5 6.8 12z"/><path d="M6.8 12H12"/>',
   back: '<path d="M19.5 12h-15M10.5 6l-6 6 6 6"/>',
   next: '<path d="M4.5 12h15M13.5 6l6 6-6 6"/>', // (the channel header's forward button: "forward" is the message one)
   up: '<path d="M12 19.5v-15M6 10.5l6-6 6 6"/>',
   chevup: '<path d="M6.5 14.5l5.5-5.5 5.5 5.5"/>', // the ^ of the message box drawer (composer drawer)
   down: '<path d="M12 4.5v15M6 13.5l6 6 6-6"/>',
+  chevdown: '<path d="M6.5 9.5l5.5 5.5 5.5-5.5"/>',
+  chevright: '<path d="M9.5 6.5l5.5 5.5-5.5 5.5"/>',
   edit: '<path d="M16 4l4 4L9 19l-5 1 1-5z"/><path d="M13.5 6.5l4 4"/>',
   lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5v-3a4 4 0 0 1 8 0v3"/>',
   unlock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5v-3a4 4 0 0 1 7.7-1.6"/>',
@@ -62,6 +75,7 @@ export const ICON_SVG = {
   timer: '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5v-4M9.5 2.5h5M18 7.5l1.5-1.5"/>',
   alarm: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 2M3.5 6l3-2.5M20.5 6l-3-2.5"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6.5V12l3.5 2.5"/>', // a time in a message (times)
+  history: '<path d="M4 12a8.3 8.3 0 1 0 2.6-6M4 4v4.5h4.5"/><path d="M12 7.8V12l3 2"/>',
   calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 2.5v4.5M16 2.5v4.5"/>', // jump to a date
   party: '<path d="M8.5 9L3 21l12-5.5z"/><path d="M14 8.5c1-1 1-2.5 0-4M16 11c1.5-1.5 3.5-1.5 5-.5M12.5 11.5L18 6"/><path d="M19 3h.01M21 6.5h.01M17.5 15.5h.01"/>', // message effects
   crop: '<path d="M7 2.5V17h14.5M2.5 7H17v14.5"/>', // the picture editor and the whiteboard
@@ -153,11 +167,12 @@ export const ICON_SVG = {
 };
 // the "Emoji" look: what each icon was before (typographic ones stay text, as they were)
 export const ICON_EMOJI = {
+  unread: "🔵", checks: "✔️",
   chat: "💬", thread: "🧵", search: "🔎", pin: "📌", bookmark: "🔖", inbox: "📥", link: "🔗", users: "👥", user: "👤",
   "user-x": "👢", "user-plus": "➕", "user-minus": "➖", plus: "+", minus: "−", more: "⋯", bell: "🔔", "bell-off": "🔕",
   gear: "⚙", download: "⤓", upload: "⤒", menu: "☰", hash: "#", x: "✕", check: "✓", attach: "📎", smile: "😀",
-  poll: "📊", eye: "👁", send: "➤", back: "←", next: "→", up: "↑", down: "↓", chevup: "⌃", edit: "✎", lock: "🔒", unlock: "🔓", crown: "👑",
-  shield: "🛡", reply: "↩", forward: "↪", quote: "»", timer: "⏱", alarm: "⏰", sigma: "Σ", table: "▦", hourglass: "⏳", crop: "✂️", easel: "🎨", eraser: "🧽", split: "◫", swap: "⇄", arrow: "↗", square: "▭", cover: "⬛", text: "T", droplet: "💧", rotate: "⟳", redo: "↻", clock: "🕒", calendar: "📅", party: "🎉", slow: "🐢", broom: "🧹",
+  poll: "📊", eye: "👁", send: "➤", back: "←", next: "→", up: "↑", down: "↓", chevup: "⌃", chevdown: "⌄", chevright: "›", edit: "✎", lock: "🔒", unlock: "🔓", crown: "👑",
+  shield: "🛡", reply: "↩", forward: "↪", quote: "»", timer: "⏱", alarm: "⏰", sigma: "Σ", table: "▦", hourglass: "⏳", crop: "✂️", easel: "🎨", eraser: "🧽", split: "◫", swap: "⇄", arrow: "↗", square: "▭", cover: "⬛", text: "T", droplet: "💧", rotate: "⟳", redo: "↻", clock: "🕒", history: "🕰", sliders: "🎚", grip: "⠿", home: "🏠", medal: "🏅", terminal: "⌘", database: "💾", contrast: "◐", access: "♿", "eye-off": "🕶", calendar: "📅", party: "🎉", slow: "🐢", broom: "🧹",
   megaphone: "📢", image: "🖼", file: "📄", rules: "📜", archive: "🗄", folder: "🗂", "folder-out": "⇱", trash: "🗑",
   key: "🔑", logout: "⎋", copy: "⧉", hammer: "🔨", palette: "🎨", qr: "▦", list: "▤", refresh: "↻", undo: "↺",
   external: "↗", info: "ℹ️", alert: "❗", warn: "⚠", block: "🚫", at: "@", play: "▶", keyboard: "⌨", tag: "🏷",

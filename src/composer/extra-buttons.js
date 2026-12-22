@@ -1,5 +1,5 @@
 import { $ } from "../core/constants.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 import { CMP } from "../chat/extras.js";
 
 // ---------- message box buttons made by features ----------

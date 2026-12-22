@@ -1,9 +1,9 @@
 import { enc } from "../shared/basics.js";
 import { b64u, store, toast, unb64u } from "../core/helpers.js";
 import { seal, unseal } from "../core/crypto.js";
+import { mkEl } from "../kit/el.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { idVault } from "../account/vault.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
 import { keyHit } from "../settings/shortcuts.js";
 import {

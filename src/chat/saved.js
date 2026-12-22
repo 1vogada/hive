@@ -3,8 +3,9 @@ import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { seal, unseal } from "../core/crypto.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { account, accountRpc } from "../account/accounts.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { snippet } from "./files.js";
 import { ding } from "../settings/sound-theme.js";
 import { expTrack, savedExpire } from "../features/disappearing.js";
@@ -60,7 +61,7 @@ export const savedMsgs = {
   },
 };
 export function savedChanged() { const p = $("mfPanel"); if (p && p.dataset.kind === "saved") drawSaved(p); }
-export async function toggleSaved(s, m, say = true) { // say: false: nothing on screen (an event's own reminder)
+async function toggleSaved(s, m, say = true) { // say: false: nothing on screen (an event's own reminder)
   if (!savedMsgs.src) await savedMsgs.load();
   const i = savedMsgs.items.findIndex((x) => x.sv === s.id && x.id === m.id);
   if (i >= 0) { savedMsgs.items.splice(i, 1); toast("Removed from saved"); }
@@ -128,7 +129,17 @@ function remChoices() {
   return [["In 20 minutes", Date.now() + 20 * 6e4], ["In 1 hour", Date.now() + 36e5], ["In 3 hours", Date.now() + 3 * 36e5],
     ["Tomorrow at 9:00", at9(1)], ["Next Monday at 9:00", mon]];
 }
-export function remindDialog(s, m) {
+// ---- in a message's menu (a view-once message isn't saved: a copy would outlive it; taking it out still works)
+menuAdd("message", "org", { id: "save", name: "Save message", icon: "bookmark", at: 30, make: ({ s, m }) => { const has = savedMsgs.has(s.id, m.id); return (!m.vo || has) && { label: has ? "Remove from saved" : "Save message", run: () => toggleSaved(s, m) }; } });
+menuAdd("message", "notify", { id: "remind", name: "Remind me", icon: "alarm", at: 20, make: ({ s, m }) => {
+  const x = remOf(s.id, m.id);
+  return !m.vo && { label: x ? "Reminder" : "Remind me", value: x ? fmtRem(x.rem) : "", sub: () => [
+    ...remChoices().map(([label, ms]) => ({ label, icon: "alarm", run: () => remindAt(s, m, ms) })),
+    { label: "Pick a time", icon: "calendar", run: () => remindDialog(s, m) },
+    x && "-", x && { label: "Remove reminder", icon: "x", run: () => remClear(x) },
+  ] };
+} });
+function remindDialog(s, m) {
   const old = remOf(s.id, m.id);
   const dlg = mkEl("dialog", { class: "rem-dlg", "aria-label": "Remind me" });
   const close = () => { dlg.close(); dlg.remove(); };

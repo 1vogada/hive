@@ -5,10 +5,11 @@ import { colorFor, rand } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
+import { mkEl } from "../kit/el.js";
 import { iCan, isOwner, PERM_INFO } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { quietError, rpDraft, rpEditorSection, rpEditSave, rpSummary } from "./role-picker.js";
-import { mkEl, renderServerSettings, rosterAll, SD, srvCard, srvSwitch, uidTag } from "./settings-dialog.js";
+import { renderServerSettings, rosterAll, SD, srvCard, srvSwitch, uidTag } from "./settings-dialog.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
 
 // --- roles

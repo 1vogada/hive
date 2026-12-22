@@ -1,28 +1,28 @@
 import { clean, UID_RE } from "../shared/basics.js";
 import { P, topPos } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
-import { copy, toast } from "../core/helpers.js";
+import { toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
+import { mkEl } from "../kit/el.js";
+import { closeMenu } from "../kit/menu.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { iCan, isOwner, rolesOf } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { rotateKey } from "../protected/wraps.js";
 import { banInvNote, banRevokeInvites } from "../protected/invites.js";
-import { mkEl, renderServerSettings, safetyNumber, SD } from "../server/settings-dialog.js";
-import { memberRoleItems } from "../server/members.js";
+import { renderServerSettings, safetyNumber, SD } from "../server/settings-dialog.js";
 import { endPick } from "../server/ends.js";
-import { badgeItems, badgesOf } from "../server/badges.js";
-import { warnItems } from "../server/warnings.js";
-import { aiBotTip, aiMemberItems, isBotUid } from "../server/ai-modes.js";
-import { avatarRef, memberByName, srvName } from "./profiles.js";
+import { badgesOf } from "../server/badges.js";
+import { aiBotTip, isBotUid } from "../server/ai-modes.js";
+import { avatarRef, memberByName } from "./profiles.js";
 import { pnoteBox } from "./private-notes.js";
-import { myNick, myNickItems, nickItems, nickOf } from "./nicknames.js";
+import { myNick, nickOf } from "./nicknames.js";
 import { profileCardEl } from "./pictures.js";
 import { editProfileDialog } from "./edit-profile.js";
 import { phoneLayout } from "../render/panes.js";
-import { chanAccItems } from "../render/members.js";
 import { ask } from "../ui/dialogs.js";
-import { closeMenu, openMenu } from "../ui/menus.js";
+import { memberMenu } from "../menus/member.js";
 import { insertMention } from "../chat/actions.js";
 import { prefs } from "../settings/prefs.js";
 import { dmOpenFrom } from "../dm/direct.js";
@@ -43,7 +43,6 @@ export function openProfile(s, uid, name, anchor) {
   const g = s.g, r = g.roster.get(uid) || null, n = (r && r.name) || name || nameOf(s, uid);
   const nick = myNick(uid) || nickOf(s, uid), shown = nick || n, said = nickOf(s, uid) || n; // (my private nickname first; said: what others see)
   const pres = s.members.find((x) => x.s === uid);
-  const mod = profileModItems(s, uid, shown);
   const info = {
     uid, name: n, nick: nick && nick !== n ? nick : "", pr: r ? r.pr : "", about: r ? r.about : "", av: avatarRef(s, uid), bn: r ? r.bn : null, ac: r ? r.ac : null, tz: r ? r.tz : null, bd: r ? r.bd : null, ns: r ? r.ns : null, badges: badgesOf(s, uid),
     cs: pres ? pres.cs : uid === s.me ? prefs.custom : null, st: pres ? pres.st : "offline",
@@ -62,7 +61,7 @@ export function openProfile(s, uid, name, anchor) {
         : mkEl("button", { type: "button", class: "primary", text: "Mention", onclick: () => { dlg.close(); insertMention(said, !!(anchor && anchor.closest && anchor.closest("#threadPane"))); } }),
       uid !== s.me && mkEl("button", { type: "button", text: "Message", onclick: () => { dlg.close(); dmOpenFrom(s, uid); } }),
       uid !== s.me && friendCardBtn(s, uid, () => dlg.close()),
-      mod.length && mkEl("button", { type: "button", class: "icon-btn", ico: "more", title: "More", "aria-label": "More options", onclick: (e) => { const b = e.currentTarget.getBoundingClientRect(); openMenu(b.left, b.bottom + 4, [{ title: shown }, ...mod], null, "member"); } })));
+      mkEl("button", { type: "button", class: "icon-btn", ico: "more", title: "More", "aria-label": "More options", onclick: (e) => memberMenu(s, { s: uid, n }, e.currentTarget, { skip: ["profile", "message", "mention", "profile-edit"] }) })));
   card.querySelector(".pc-banner").append(mkEl("button", { type: "button", class: "pc-x", ico: "x", title: "Close (Esc)", "aria-label": "Close", onclick: () => dlg.close() }));
   dlg.textContent = "";
   dlg.append(card);
@@ -89,34 +88,20 @@ export function wireProfiles() {
     if (uid) { e.stopPropagation(); openProfile(s, uid, at.textContent.slice(1), at); }
   });
 }
-// the card's ⋯ menu: what I may do to this member (moderation slots in here)
-function profileModItems(s, uid, shown) {
-  return [
-    ...nickItems(s, uid), // Change nickname… / Reset nickname
-    ...myNickItems(uid, srvName(s, uid)), // a private nickname (only I see it)
-    ...memberRoleItems(s, uid), // Roles ▸ and Edit roles…
-    ...badgeItems(s, uid), // Badges…
-    { label: "Copy user id", icon: "⧉", run: () => copy(uid, "User id copied") },
-    ...aiMemberItems(s, uid), // Mark as bot / Remove bot tag (AI modes)
-    ...chanAccItems(s, uid), // Add to / Remove from #channel
-    ...modItems(s, uid, shown),
-  ].filter(Boolean);
-}
 // timeout / kick / ban for a member, when I may (the same rules as checkMod)
 function mayMod(s, uid, perm) {
   const g = s.g;
   return !!g && g.secured && uid !== s.me && uid !== g.owner && iCan(s, perm) && (isOwner(s) || topPos(g, uid) < topPos(g, s.me));
 }
-export function modItems(s, uid, name) {
-  const to = s.g && s.g.timeouts.get(uid), timedOut = to && to.until > Date.now();
-  const items = [
-    mayMod(s, uid, P.TIMEOUT) && (timedOut ? { label: "Remove timeout", icon: "⏱", run: () => modFlow(s, uid, name, "untimeout") } : { label: `Timeout ${name}…`, icon: "⏱", danger: true, run: () => modFlow(s, uid, name, "timeout") }),
-    mayMod(s, uid, P.KICK) && { label: `Kick ${name}…`, icon: "👢", danger: true, run: () => modFlow(s, uid, name, "kick") },
-    mayMod(s, uid, P.BAN) && { label: `Ban ${name}…`, icon: "🔨", danger: true, run: () => modFlow(s, uid, name, "ban") },
-    ...warnItems(s, uid, name), // Warn… / Warnings (warnings)
-  ].filter(Boolean);
-  return items.length ? ["-", ...items] : [];
-}
+menuAdd("member", "mod", [
+  { id: "timeout", name: "Timeout", icon: "timer", at: 50, make: ({ s, uid, shown, signed }) => {
+    if (!signed || !mayMod(s, uid, P.TIMEOUT)) return null;
+    const to = s.g.timeouts.get(uid);
+    return to && to.until > Date.now() ? { label: "Remove timeout", run: () => modFlow(s, uid, shown, "untimeout") } : { danger: true, run: () => modFlow(s, uid, shown, "timeout") };
+  } },
+  { id: "kick", name: "Kick", icon: "user-x", at: 60, make: ({ s, uid, shown, signed }) => signed && mayMod(s, uid, P.KICK) && { danger: true, run: () => modFlow(s, uid, shown, "kick") } },
+  { id: "ban", name: "Ban", icon: "hammer", at: 70, make: ({ s, uid, shown, signed }) => signed && mayMod(s, uid, P.BAN) && { danger: true, run: () => modFlow(s, uid, shown, "ban") } },
+]);
 const TIMEOUTS = [["60s", "60 seconds", 6e4], ["5m", "5 minutes", 3e5], ["10m", "10 minutes", 6e5], ["1h", "1 hour", 36e5], ["1d", "1 day", 864e5], ["1w", "1 week", 6048e5]];
 async function modFlow(s, uid, name, kind) {
   const pc = $("dlgProfile");
