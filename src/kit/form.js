@@ -315,9 +315,10 @@ export function focusBack(content, spot) {
 export function fmLive(make) {
   let el = null;
   const again = () => {
-    const old = el, spot = old && focusSpot(old);
+    const old = el, spot = old && focusSpot(old), lit = old && old.querySelector(".set-flash"), nth = lit && [...old.querySelectorAll(lit.tagName)].indexOf(lit);
     el = make(again);
     if (old) { old.replaceWith(el); if (spot) focusBack(el, spot); }
+    if (lit) { const x = el.querySelectorAll(lit.tagName)[nth]; if (x) { x.classList.add("set-flash"); setTimeout(() => x.classList.remove("set-flash"), 1500); } } // (what the settings search just pointed at)
     return el;
   };
   return again();

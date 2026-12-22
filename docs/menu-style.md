@@ -1,21 +1,124 @@
-# The look of menus, dialogs and settings
+# Building menus, windows, settings and panels
 
-One set of parts for every right-click menu, dialog and settings page, in every theme. They use the theme's own colours
-and nothing else, so a custom theme gets them too. The tokens are at the top of `src/css/base.css`.
+Every menu, pop-up window, settings page and side panel in Hive is put together from one set of parts, `src/kit/`. A new
+feature says **what** its menu or window holds; the kit decides how that looks and behaves on a computer and on a phone,
+with a mouse, a keyboard and a screen reader, in all themes. So a change to a part changes it everywhere, and nothing has
+to be styled again. The comment at the top of each file lists every option; this page says which part to take.
 
-| Part | How it looks | Where |
+| You want | Take | File |
 |---|---|---|
-| Button | `--btn` fill, `--btn-line` edge, 34 px high; `primary` for the main one, `ghost` for Cancel | `base.css`, `dialogs.css` |
-| Red button | only for what takes something away or can't be undone (`DANGER` in `src/ui/dialogs.js`, or `danger: true`) | `confirmBox`, `ask` |
-| Text field, drop-down, text box | `--field` fill, `--ctl-line` edge (just over 3:1 in every theme, so calm but visible) | `dialogs.css` |
-| Drop-down | Hive's own chevron, the same width as the others in its list (`--ctl-w`) | `base.css`, `settings.css` |
-| Slider | a thin track (`--track`) filled with the accent, a round thumb, the value beside it; `usRange`, or `rangeFill` for one built elsewhere | `base.css` |
-| On/off setting | a row with a switch on the right: `usRow` + `usSwitch`, or `srvSwitch` in Server and Channel settings | `settings.css` |
-| Picking several things | tick boxes | `dialogs.css` |
-| Picking one | an outlined group of rows, the picked one tinted: `usRadios`, or `.inv-appr` inside a panel | `settings.css`, `dialogs.css` |
-| Section | heading above, panel under it: `usH` + rows, or `srvCard(title, ...)`; no heading if it repeats the page's title | `settings-dialog.js` |
-| Text sizes | page title 22, section 17, body 15, row 14, helper 13, caption 12 (`--fs-*`); headings in sentence case | `base.css` |
-| Corners | small 6, controls 8, panels, dialogs and menus 12 (`--r-*`); pills 999 px | `base.css` |
+| An entry in the menu of a message, channel, server, person... | `menuAdd(kind, section, {id, name, icon, make})` | `kit/menu-parts.js` |
+| A menu under a button | `openMenu(button, () => [...])` | `kit/menu.js`, what it can hold: `kit/menu-rows.js` |
+| A question ("Delete it?"), one text to type | `confirmBox({...})`, `ask({...})` | `ui/dialogs.js` |
+| Any other window | `dialogBox({title, icon, body, acts})` | `kit/dialog.js` |
+| Something to fill in or to set | `fmGroup`, `fmSwitch`, `fmSelect`, `fmField`, `fmPick`... | `kit/form.js` |
+| People, servers, files, things to pick from | `lsList`, `lsPick`, `lsFind`, `lsTabs`, `lsEmpty`... | `kit/list.js` |
+| A list beside the chat | `sidePanel(kind, {title, icon, btn, draw})` | `kit/panel.js` |
+| A page in User, Server or Channel settings | an entry in `US_TABS`, `SRV_TABS`, `CH_TABS` + the form parts | `settings/frame.js` |
+| Something else that floats by a button | `placeFloat(el, button)` | `kit/float.js` |
+
+Never build one of these by hand, and never a second version of a part: when something is missing, add it to the part, so
+everyone gets it. Styles are in `src/css/kit-*.css`; a feature's own stylesheet only has what no part has (the grid of a
+calendar, the board of a game).
+
+## Menus
+
+```js
+menuAdd(["channel", "dm"], "share", { id: "export", name: "Export messages", short: "Export", icon: "download", at: 30,
+  make: ({ s, chId }) => mayExport(s, chId) && { run: () => exportFlow(s, chId) } });
+```
+
+- The entry lives in the feature's own module. `make` gives back what differs from the name and icon, or nothing when it
+  doesn't belong in the menu right now. Kinds: message, channel, category, server, member, me, thread, dm, group, friend.
+- Sections (in this order): `main`, `notify`, `org`, `edit`, `share`, `plugin`, `mod`, `danger`. Red entries go in
+  `danger`. `at` is the place in the section, in steps of ten.
+- `short` is the name on a tile: one word, for the quick buttons on top.
+- It then shows up in Settings → Menus by itself, where people hide it, move it or make it a quick button
+  ([menus.md](menus.md)).
+- A choice that is on or off is a switch (`on`, `set`) in the menu, not "Turn on ..." / "Turn off ...". One of a few is
+  `picked` in a submenu, or `seg` when the words are short.
+- Entries that open a window or ask something end in "…".
+
+## Windows
+
+```js
+const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", size: "md", guard: true,
+  body: [name = fmField({ label: "What", max: 100 }), when = fmField({ label: "When", type: "datetime-local" })],
+  acts: [{ label: "Cancel", close: true }, { label: "Post event", primary: true, run: () => post(name, when), fb: { busy: "Posting…", done: "Posted" } }] });
+```
+
+- A window always has a title, an icon and ✕. `sub` is one line under the title, not a paragraph.
+- `run` gives back a promise: the button shows that it is busy, then the window closes; when it fails the reason shows
+  next to the buttons and nothing typed is lost. Never close first and show a toast when it went wrong.
+- `false` from `run` keeps it open: say why at the field (`name.err("Give it a name")`).
+- Cancel on the left, the main button last. The main button says what it does ("Post event", never "OK" or "Submit").
+  Red only for what takes something away.
+- `guard: true` where someone writes more than a line: Esc asks once more.
+- Several steps are one window: `w.set({ title, body, acts, back, step: [2, 3], dir: 1 })`.
+- Sizes: `sm` a question, `md` a form, `lg` a list with a lot in it, `xl` and `full` an editor.
+- A window about something you clicked can sit next to it: `at`.
+
+## Settings pages
+
+- A page is a few `fmGroup` cards with a title each. A row says what it is, with at most one short line under it. What
+  needs more words goes behind the small "?" (`more`). No paragraphs between the cards.
+- On or off: `fmSwitch`. One of a few: `fmPick` (as cards with a picture or icon when there are up to four, as rows when
+  each needs a line of explanation, `seg` for two or three short words), or `fmSelect` for more. Any of a few: `fmTicks`.
+  A number with a feel to it: `fmSlider`, with `def` for the way back.
+- What only matters while a switch is on is its `sub`, one step in, and only there while it is on.
+- `off: "why"` greys a row out and says why. Hide a row only when it could never apply to this person.
+- Switches, choices and sliders work at once. Text and pictures are saved together: `saveBar(button, {discard})` comes up
+  at the bottom of the page when something changed, and leaving the page asks once more.
+- The page's name, icon and lead line are in its `US_TABS` / `SRV_TABS` / `CH_TABS` entry; the page itself doesn't repeat
+  them. `tools: () => [fmBtn(...)]` are buttons beside the title ("New role"). `sub(id)` is a page inside the page (one
+  role, one menu) with its own title and a way back.
+- A part that changes with a switch is `fmLive((again) => fmGroup(...))`: call `again()`; the focus stays.
+- Nothing here yet: `lsEmpty` with an icon, what belongs here, and a button that makes the first one.
+- Every setting needs an entry in the settings search (`src/settings/search.js`), by its exact title.
+- New settings start off, or as Hive was before; nothing is picked for someone by their device.
+
+## Lists and side panels
+
+- `lsRow` / `lsList` for rows: a picture or an icon, a title, a quieter line, badges, a value, small buttons, a ⋯ menu.
+  `run` makes the whole row a button. `lsPick` is a searchable list to pick from (one, or several with `on`), with arrow
+  keys. `lsSort` lets rows be dragged, also with the keyboard. `lsLines` is a list of short texts to type.
+- `sidePanel` with `pnItem` for messages, tasks, events: who, where, when, the text, badges, and small buttons that show
+  up with the mouse. `draw` is called again with `p.draw()`; it keeps the scroll place and the focus.
+- On its way: `lsWait()`. Never an empty box.
+
+## The look
+
+Everything uses the theme's own colours, so a custom theme gets it too. The tokens are at the top of `src/css/base.css`.
+
+| Part | How it looks |
+|---|---|
+| Button | `--btn` fill, `--btn-line` edge, 34 px high; `primary` for the main one, `ghost` for Cancel, red only for what takes something away |
+| Text field, drop-down | `--field` fill, `--ctl-line` edge (just over 3:1 in every theme) |
+| Card | `--card` fill, `--line` edge, corners `--r-lg`, a hairline between its rows |
+| Menus, windows, panels | `--panel` fill, `--btn-line` edge, corners `--r-pop`, `--menu-shadow` |
+| Row under the mouse, pressed | `--row-on`, `--row-press`; the picked one is tinted with the accent |
+| Text sizes | window title 17, page title 22, body 15, row 14, helper 13, caption 12 (`--fs-*`); headings in sentence case |
+| Corners | small 6, controls 8, cards 12, what floats 14 (`--r-*`); pills 999 px |
+
+`node tools/check.mjs` refuses a plain `font-size: 13px` or `border-radius: 8px` in these stylesheets: use the token.
+Messages, the message box and the lists of channels and members keep their own sizes (they follow the message text size
+and the theme).
+
+**Icons** come from `src/ui/icons.js` (`icon: "bell"`), never an emoji in a menu, a button or a heading. An icon on every
+row of a card, or on none of them.
+
+**Words.** Short, plain, sentence case. A title is a thing ("Archived issues"), a button is what it does ("Archive it").
+Say what happens to the person, not how it works inside. No exclamation marks, no "please", no "successfully".
+
+## On a phone, with the keyboard, for a screen reader
+
+The parts do this by themselves; a hand-built control has to do all of it, which is one more reason not to build one.
+
+- On a phone (≤ 680 px) a menu and a window are sheets along the bottom that can be dragged down, a big window and a side
+  panel take the screen, rows are at least 44 px high, and text boxes are 16 px so the page doesn't zoom.
+- Every menu, list, tab bar and grid moves with the arrow keys; Esc closes the topmost thing and the focus goes back to
+  where it was.
+- An icon-only button has a `label` (its tooltip and its name).
 
 ## The theme editor
 
@@ -31,5 +134,14 @@ Every section is built from the same rows, `src/settings/editor-parts.js`: `tedS
 - What a setting does goes in the line under its name; at most one short note at the end of a section.
 - The options of one switch (Card options, Glass card options) sit one step in, under it.
 
-`node tools/check.mjs` refuses a plain `font-size: 13px` or `border-radius: 8px` in these stylesheets: use the token.
-Messages, the message box and the lists keep their own sizes (they follow the message text size and the theme).
+## Checking it
+
+`tools/bench/menus.mjs` opens every menu, window and settings page in a real browser and uses them with a mouse, the
+keyboard and a finger: nothing too wide, every control has a name, the settings search only promises what is there. Run
+its parts side by side:
+
+```sh
+for p in keys touch mine pages; do node tools/bench/menus.mjs http://127.0.0.1:8788/ $p & done; wait
+```
+
+Then look at it: a computer and a phone (390 px), a light and a dark theme, with nothing in it and with a lot in it.

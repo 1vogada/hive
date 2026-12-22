@@ -45,7 +45,6 @@ A new stylesheet: add `@import "./css/name.css";` to `src/style.css` where it be
 - Top-level names are unique across all of `src/` (they share one scope in app.js).
 - An imported variable can't be assigned to (that is ES modules' rule, and check.mjs holds the code to it). When
   another module has to change a variable, the module that owns it gets a small setter, as these do:
-  `setMenuShutBy` / `setClickBtn` / `menuOpened` (ui/menus.js), `takeMenuTarget` (ui/context-menus.js),
   `setIconModeNow` (ui/icons.js), `setLastTyping` (chat/live.js), `nextFbSeq` (ui/feedback.js),
   `fxNewStart` (ui/channel-cards.js).
 - Code that runs while app.js loads (not inside a function) may not use a `const`, `let` or `class` that a later
@@ -65,7 +64,9 @@ Folders hold an area; files follow the order they run in (`src/main.js`).
 |---|---|
 | `shared/` | The rules the MCP server runs too, one copy (see "src/shared/" below): limits and `clean`, permissions and the kinds of settings events, roles, nicknames, the role picker, channel settings and overrides, key layers and private channels' key rules, message rules (edit, delete, polls, checklists, disappearing), bot settings and bot approvals |
 | `core/` | First to run: the frame and stale-page guards, constants (and Hive's design in one comment: `constants.js`), helpers, crypto, identity keys and signatures, the database client, its plain calls (`dbRpc`) and its brake (`transport.js`), the state `S` |
-| `ui/` | Pieces of the interface used everywhere: busy/done feedback on buttons, the save bar, icons, emoji packs, dialogs, right-click menus (`menus.js`, `grouped-menus.js`, `context-menus.js`), the emoji picker and `:shortcodes:`, navigation and back/forward, server folders, the quick switcher, the channel list's card effects, installing as an app, enter/exit animations (`motion.js`) |
+| `kit/` | What every menu, window, settings page and side panel is made of (docs/menu-style.md): `el.js` (`mkEl`), `float.js` (where a floating thing goes), `menu.js` + `menu-rows.js` (a menu and what it can hold), `menu-parts.js` (menus every feature adds its own entries to), `form.js`, `list.js`, `dialog.js`, `panel.js` |
+| `menus/` | The menus of a message, channel, category, server, member, yourself, thread, DM, group and friend: their names, heads and own entries (features add theirs with `menuAdd`); what a right-click and a long press open (`context.js`) |
+| `ui/` | Pieces of the interface used everywhere: busy/done feedback on buttons, the save bar, icons, emoji packs, question windows (`dialogs.js`), the emoji picker and `:shortcodes:`, navigation and back/forward, server folders, the quick switcher, the channel list's card effects, installing as an app, enter/exit animations (`motion.js`) |
 | `account/` | Accounts, trusted accounts and Hive managers, the vault (your identity on every device), the server list on the account, guest mode and the setup wizard, Hive resets |
 | `server/` | A server's life: creating and joining (`lifecycle.js`), governance (owner, roles, permissions, the settings log) and how events are applied (`gov-apply.js`), rekeys, the gate every row passes (`row-gate.js`), legacy claims, welcome screen and role picker, server settings, roles, members and the member list, warnings, AI modes, custom server emoji, the settings logs kept in this browser |
 | `protected/` | Protected servers: versioned server keys and the write gate (`keys.js`), wrapping keys to people, invites and the invite dialog, pending joins, real deletes and ownership with the database's tokens, their part of Server settings (the Protection card, the Invites tab: `server-settings.js`) |

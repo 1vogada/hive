@@ -5,10 +5,12 @@ where that setting is now.
 
 - **User settings:** My Account, Profile, Status, Privacy & Safety, Devices & Data (export / import, install, Clear
   local data).
-- **App settings:** Appearance (theme, background, menus, icons and emoji), Accessibility (Animations, Theme effects,
+- **App settings:** Appearance (theme, background, icons and emoji), [Menus](menus.md) (what is in every menu, quick
+  buttons, sections), Accessibility (Animations, Theme effects,
   Message text size, text size in the message box, high-contrast themes), Messages (compact mode, spacing, formatting,
   big emoji, video embeds, file previews, greentext), Chat box (sending, typing helpers, preview before sending, the
-  message box's buttons and height), Notifications & Sounds, Language & Time, Keybinds.
+  message box's buttons and height), Notifications & Sounds, Voice & Video,
+  Language & Time, Keybinds.
 - **Plugins & AI:** Plugins, AI keys.
 
 Server settings: Server (Overview, Emoji, Welcome), People (Roles, Members, Invites), Moderation (Bans, Audit log),

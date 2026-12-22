@@ -1,4 +1,5 @@
 import { $ } from "../core/constants.js";
+import { saveHolds } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
@@ -24,7 +25,7 @@ import { motion } from "../ui/motion.js";
 //   sub, up():  which of those is open ("": none), and out of it again
 //   on:       the open tab's id; inSection: phones: the page is open (else the nav)
 //   render:   (content) => draws the page
-//   go(id), back(), close(): a tab picked, the back button, ✕
+//   go(id), back(), close(): a tab picked, the back button, ✕ (each asks once more while the page has unsaved changes)
 //   search:   {q, entries, onQuery, label}: see setSearchBox
 //   foot:     {key, make: () => [elements]} under the tabs, rebuilt when key changes
 //   nav:      true: build the nav again whatever it showed
@@ -34,6 +35,7 @@ export function settingsDialog(id, label, onNew) {
   if (!dlg) {
     dlg = mkEl("dialog", { id, class: "srv-dlg us-dlg", "aria-label": label });
     if (onNew) onNew(dlg);
+    dlg.addEventListener("cancel", (e) => { if (e.target === dlg && saveHolds(dlg)) e.preventDefault(); }); // (Esc)
     document.body.append(dlg);
   }
   return dlg;
@@ -77,6 +79,7 @@ export function drawFrame(dlg, o) {
   let f = FRAMES.get(dlg);
   if (!f || f.sig !== sig || o.nav || !f.wrap.isConnected) {
     const nav = frameNav(o), body = mkEl("section", { class: "us-body", "aria-labelledby": dlg.id + "Title" });
+    nav.addEventListener("click", (e) => { if (e.target.closest("button") && !e.target.closest(".ls-find") && saveHolds(dlg)) { e.preventDefault(); e.stopPropagation(); } }, true);
     if (o.emoji) emojify(nav);
     f = { sig, wrap: mkEl("div", { class: "us-wrap" }, nav, body), nav, body, on: "", key: f && f.key };
     FRAMES.set(dlg, f);
@@ -95,6 +98,7 @@ export function drawFrame(dlg, o) {
   const from = f.on;
   f.on = at; f.key = o.key;
   const back = mkEl("button", { type: "button", class: "icon-btn us-back" + (inner ? " on" : ""), title: "Back", "aria-label": inner ? "Back to " + tab.label : "Back to all settings", ico: "back", onclick: () => {
+    if (saveHolds(dlg)) return null;
     if (inner) return o.up();
     o.back();
     const b = f.nav.querySelector(f.nav.querySelector(".us-tabs").hidden ? ".set-q" : ".us-tab.on"); if (b) b.focus();
@@ -106,7 +110,7 @@ export function drawFrame(dlg, o) {
   const scroller = mkEl("div", { class: "us-scroll" },
     mkEl("div", { class: "us-col" }, mkEl("header", { class: "us-head" }, back, show.icon && mkEl("span", { class: "dlg-ico us-head-i" }, icon(show.icon)),
       mkEl("div", { class: "us-head-t" }, mkEl("h2", { id: dlg.id + "Title", text: show.label }), show.lead && mkEl("p", { class: "us-desc us-lead", text: show.lead })), tools && mkEl("div", { class: "us-head-b" }, tools)), content),
-    mkEl("div", { class: "us-tools" }, frameClose(o.close)));
+    mkEl("div", { class: "us-tools" }, frameClose(() => { if (!saveHolds(dlg)) o.close(); })));
   if (o.emoji) emojify(content);
   f.body.replaceChildren(scroller);
   if (top) scroller.scrollTop = top; // (even writing 0 makes the browser lay the page out right here)

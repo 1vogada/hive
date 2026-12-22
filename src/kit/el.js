@@ -7,6 +7,10 @@ import { icon, iconText } from "../ui/icons.js";
 //   menu.js     menus: right-click menus, button menus, submenus, and bottom sheets on a phone
 //   menu-rows.js   what a menu can hold: actions, switches, choices, sliders, tiles, emoji...
 //   menu-parts.js  the menus of a message, channel, server, person...: every feature adds its own entries
+//   form.js     rows, switches, choices, sliders, text fields, colours: what settings pages and windows are filled with
+//   list.js     rows of people or things, a list to pick from, search boxes, tabs, "nothing here yet"
+//   dialog.js   windows: a title, what is in it, its buttons; a sheet on a phone
+//   panel.js    side panels: a list beside the chat (pinned, saved, inbox, tasks...)
 // Nothing in here knows about servers or messages: a menu gets its words and what they do from whoever opens it.
 export function mkEl(tag, props = {}, ...kids) {
   const n = document.createElement(tag);
