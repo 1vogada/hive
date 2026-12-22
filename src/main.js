@@ -146,6 +146,7 @@ import "./chat/search.js";
 import "./chat/extras-wiring.js";
 import "./dm/friends.js";
 import "./dm/direct.js";
+import "./dm/turns.js";
 import "./dm/names.js";
 import "./dm/inbox.js";
 import "./dm/friend-actions.js";

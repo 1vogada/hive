@@ -40,7 +40,7 @@ const RESET_WIPE = {
   identity: { keys: ["hive-identity", "hive-identity-prev", "hive-ecdh-prev"] },
   servers: {
     keys: ["hive-servers", "hive-servers-gone", "hive-last", "hive-joins", "hive-inbox-read", "hive-saved", "hive-vo-note",
-      "hive-social", "hive-inbox-cur", "hive-dir-pub"], // friends and direct messages: friends, DMs, groups, blocks; the inbox cursor; the directory card
+      "hive-social", "hive-dmk", "hive-inbox-cur", "hive-dir-pub"], // friends and direct messages: friends, DMs, groups, blocks; the inbox cursor; the directory card
     // per server, channel or thread: <prefix><id>... (hive-draft- also covers hive-draft-t-, and
     // hive-mute- the server and channel mute flags)
     prefixes: ["hive-me-", "hive-chan-", "hive-keys-", "hive-knock-", "hive-roster-name-", "hive-roster-prof-", "hive-claim-later-",

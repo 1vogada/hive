@@ -24,7 +24,8 @@ import { RESET } from "../account/resets.js";
 //   by a settings row. Nobody owns it (old rules: both of us may change its settings). With
 //   setup-servers.sql it is registered as a protected server at key version 0 (dmRegister), with
 //   tokens both of us derive from the secret: every row goes through hive_post with the write token,
-//   so the database refuses rows from anyone who doesn't have the secret. Not rotated (a block is
+//   so the database refuses rows from anyone who doesn't have the secret. The messages' own keys keep
+//   changing (turns.js); this secret, its ids and tokens don't (a block is
 //   client-side: blocked people's rows are ignored).
 // Group DM (at most DM_GROUP_MAX people): a protected server made like createServer (genesis, protect at
 //   version 0, one channel), owned by its creator, hidden from the rail. Adding someone: their key
