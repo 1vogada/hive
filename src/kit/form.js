@@ -15,6 +15,8 @@ import { openEmojiPicker } from "../ui/emoji-picker.js";
 //   fmSelect({...row, options, value, set(v)})             a drop-down: [[value, label]] or {group, options}
 //   fmSlider({...row, min, max, step, value, unit | show(v), live(v), set(v), def})   def: a small ↺ puts it back
 //                                                          stops: [[value, "5 minutes"], ...] in place of min, max, step
+//                                                          rest: 500: set only once it has been still for so many ms (what is
+//                                                          sent to others: the arrow keys pass every step on the way)
 //   fmPick({title, desc, options, value, set(v), look})    one of a few: "rows" (default), "cards", "seg"
 //   fmTicks({title, desc, options, on, set(v, on), look})  any of a few: "rows" or "chips"
 //   fmField({label, value, ...})                           text, a number, a date, a password, several lines
@@ -108,11 +110,15 @@ export function fmSlider(o) {
   const back = o.def !== undefined && mkEl("button", { type: "button", class: "icon-btn fm-undo", ico: "undo", title: `Back to ${say(o.def)}`, "aria-label": `Back to ${say(o.def)}` });
   const paint = () => { const v = +r.value; out.textContent = say(v); r.setAttribute("aria-valuetext", say(v)); rangeFill(r); if (back) back.style.visibility = v === o.def || o.off ? "hidden" : ""; };
   r.value = String(o.value);
+  let was = r.value, still = 0;
+  const tell = () => { clearTimeout(still); still = 0; if (!o.set || r.value === was) return; const from = was; was = r.value; waits(r, row, o.set(+r.value), () => { r.value = was = from; r.oninput(); }); };
   r.oninput = () => { paint(); if (o.live) o.live(+r.value); };
-  r.onchange = () => { if (o.set) o.set(+r.value); };
+  r.onchange = () => { if (!o.rest) return tell(); clearTimeout(still); still = setTimeout(tell, o.rest); };
+  r.onblur = () => { if (still) tell(); };
   if (back) back.onclick = () => { r.value = String(o.def); r.oninput(); r.onchange(); r.focus(); };
   paint();
-  return fmRow({ ...o, value: undefined, id, ctl: mkEl("div", { class: "fm-slide" }, back, r, out), cls: named("wide", o.cls) });
+  const row = fmRow({ ...o, value: undefined, id, ctl: mkEl("div", { class: "fm-slide" }, back, r, out), cls: named("wide", o.cls) });
+  return row;
 }
 
 // stops: [[value, "10 seconds"], ...]: a slider that jumps from one to the next, for amounts that don't grow evenly (a slow
@@ -194,6 +200,7 @@ export function fmTick(o) {
 //   tool    {icon, label, run(button, el)}: another small button in the box
 //   ready   ["Spam", "Insults"]: ready answers as small buttons under the box: a click adds one to what is there, one more
 //           click takes it out again
+//   front   something in front of the box (an emoji to pick, a picture, a grip); back: a small button after it (take this line away)
 //   input(v), set(v)   while typing; when done     check(v)  → why it isn't right ("" when it is), shown under it
 //   label: null and aria: the box alone, for a window that asks one thing
 export function fmField(o) {
@@ -224,7 +231,8 @@ export function fmField(o) {
   box.onpointerdown = (e) => { if (e.target === box || e.target.closest(".fm-in-i, .fm-in-t")) { e.preventDefault(); i.focus(); } };
   const said = () => i.value.split(/\s*,\s*/).filter(Boolean), is = (x) => (y) => x.toLowerCase() === y.toLowerCase();
   const ready = o.ready && !o.off && mkEl("div", { class: "fm-ready", role: "group", "aria-label": "Ready answers" }, o.ready.map((x) => mkEl("button", { type: "button", onclick: () => { const l = said(), to = (l.some(is(x)) ? l.filter((y) => !is(x)(y)) : [...l, x]).join(", "); if (!limit || to.length <= limit) el.put(to); } }, x)));
-  const el = mkEl("div", { class: named("fm-field", o.cls) }, o.label && mkEl("label", { class: "fm-lab", for: id }, o.label, o.optional && mkEl("span", { class: "fm-opt-l", text: "optional" })), box, ready, under);
+  const line = o.front || o.back ? mkEl("div", { class: "fm-line" }, o.front, box, o.back) : box;
+  const el = mkEl("div", { class: named("fm-field", o.cls) }, o.label && mkEl("label", { class: "fm-lab", for: id }, o.label, o.optional && mkEl("span", { class: "fm-opt-l", text: "optional" })), line, ready, under);
   let bad = "";
   const paint = () => {
     if (ready) { const l = said(); for (const b of ready.children) b.setAttribute("aria-pressed", String(l.some(is(b.textContent)))); }

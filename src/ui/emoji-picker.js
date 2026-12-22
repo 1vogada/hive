@@ -110,8 +110,9 @@ export const recentEmoji = () => { const r = store.json("hive-emoji-recent", [])
 function rememberEmoji(e) { store.set("hive-emoji-recent", JSON.stringify([e, ...recentEmoji().filter((x) => x !== e)].slice(0, RECENT_MAX))); }
 // Opens the picker as the current menu (so outside clicks / Escape close it): at a click or next to its button, like
 // openMenu; on a phone along the bottom, over the keyboard. keep: stay open after a pick. The picker itself is drawn in
-// the viewer's emoji style.
-export function openEmojiPicker(at, { title, pick, keep = false, side = "bottom" }) {
+// the viewer's emoji style. own: false leaves out the open server's own emoji (where only a standard one can be kept: a
+// channel's icon, a tag).
+export function openEmojiPicker(at, { title, pick, keep = false, side = "bottom", own = true }) {
   closeMenu();
   let tone = Math.min(5, Math.max(0, parseInt(store.get("hive-skin"), 10) || 0));
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -240,7 +241,7 @@ export function openEmojiPicker(at, { title, pick, keep = false, side = "bottom"
     if (words.length) {
       const hits = [];
       for (const g of emojiGroups || []) for (const it of g.items) if (words.every((w) => it.find.includes(w))) hits.push(it);
-      hits.unshift(...cemoPickItems(cur()).filter((it) => words.every((w) => it.find.includes(w)))); // (custom server emoji)
+      if (own) hits.unshift(...cemoPickItems(cur()).filter((it) => words.every((w) => it.find.includes(w)))); // (custom server emoji)
       const q = words.join(" ");
       const score = (it) => { const n = it.name.toLowerCase(); return n === q || it.codes.includes(q) ? 0 : n.startsWith(q) ? 1 : (" " + it.find).includes(" " + words[0]) ? 2 : 3; };
       hits.sort((a, b) => score(a) - score(b));
@@ -249,7 +250,7 @@ export function openEmojiPicker(at, { title, pick, keep = false, side = "bottom"
       return;
     }
     const rec = recentEmoji();
-    cemoPickSec(addSection); // the open server's own emoji first (custom server emoji)
+    if (own) cemoPickSec(addSection); // the open server's own emoji first (custom server emoji)
     addSection("recent", rec.length ? "Recently used" : "Frequently used", "🕘", (rec.length ? rec : quickRow().filter((u) => !cemoTok(u))).map((u) => ({ u })));
     if (emojiGroups) for (const g of emojiGroups) addSection(g.key, g.label, g.icon, g.items);
     else list.append(el("div", "pk-loading", "Loading emoji…"));
