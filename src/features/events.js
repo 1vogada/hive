@@ -4,9 +4,10 @@ import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { saveBar } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
-import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
+import { lsEmpty, lsWait } from "../kit/list.js";
+import { panelOf, pnHead, pnItem, sidePanel } from "../kit/panel.js";
 import { canSee } from "../channels/private.js";
 import { dispName } from "../people/profiles.js";
 import { cur } from "../render/render.js";
@@ -17,11 +18,10 @@ import { canPostInThread, curThread, T } from "../threads/rules.js";
 import { sendOptimistic } from "../chat/delivery.js";
 import { jumpToMessage, whereOf } from "../chat/message-links.js";
 import { castVote, pollTally } from "./polls.js";
-import { openPanel, panelItem } from "../chat/side-panels.js";
 import { remDrop, remindAt, remOf } from "../chat/saved.js";
 import { isBlocked } from "../dm/friends.js";
 import { dmTitle } from "../dm/names.js";
-import { boxScan, dayStr, moreToScan, myTasks, taskDay, taskJump } from "./tasks.js";
+import { boxScan, dayStr, moreToScan, myTasks, openTasks, scanMore, taskDay, taskJump } from "./tasks.js";
 import { dayValue, timeRel } from "./times.js";
 
 // ---------- events and the calendar ----------
@@ -139,53 +139,68 @@ function calBirthdays() {
   }
   return by;
 }
-const evtRedraw = () => { const p = $("mfPanel"); if (p && p.dataset.kind === "cal") { clearTimeout(p._soon); p._soon = setTimeout(() => { if (p.isConnected) drawCal(p); }, 300); } };
+const evtRedraw = () => { const p = panelOf("cal"); if (p) { clearTimeout(p._soon); p._soon = setTimeout(() => { if (p.isConnected) p.draw(); }, 300); } };
 setInterval(evtRedraw, 60e3); // new messages, answers and the time passing
 export function openCalendar() {
-  const p = openPanel("cal", "Calendar", $("calBtn"));
-  if (!p) return;
-  const now = new Date();
-  p._y = now.getFullYear(); p._m = now.getMonth(); p._day = "";
-  calScan(p);
+  const now = new Date(), at = { y: now.getFullYear(), m: now.getMonth(), day: "" }; // the month it shows, the day picked in it
+  const p = sidePanel("cal", { title: "Calendar", sub: "Events, your tasks and birthdays", icon: "calendar", btn: $("calBtn"), draw: (q) => drawCal(q, at),
+    tools: [canPlan() && { icon: "plus", label: "Plan an event in this channel", run: () => openEventDialog("") }, { icon: "checklist", label: "My tasks", run: () => openTasks() }] });
+  if (p) calScan(p);
 }
-const calScan = (p, back = 0) => boxScan(p, back, (s, box, ch) => evtIndex().some((x) => x.sv === s.id && x.ch === ch && x.at > Date.now() - 36e5 && box.firstId && Number(x.id) < Number(box.firstId)), () => drawCal(p), () => { if (p.isConnected) drawCal(p); });
-function drawCal(p) {
-  const evs = calEvents(), tasks = myTasks().filter((x) => x.task.d && !x.done), bds = calBirthdays(), today = dayStr(), body = p._body, top = body.scrollTop;
+const canPlan = () => { const s = cur(); return !!(s && s.current && !S.home); };
+const calScan = (p, back = 0) => boxScan(p, back, (s, box, ch) => evtIndex().some((x) => x.sv === s.id && x.ch === ch && x.at > Date.now() - 36e5 && box.firstId && Number(x.id) < Number(box.firstId)), () => p.draw(), () => { if (p.isConnected) p.draw(); });
+function drawCal(p, at) {
+  const evs = calEvents(), tasks = myTasks().filter((x) => x.task.d && !x.done), bds = calBirthdays(), out = [];
   const onDay = (d) => ({ ev: evs.filter((x) => x.day === d), tk: tasks.filter((x) => x.task.d === d), bd: bds.get(d.slice(5)) || [] });
-  const go = (n) => { const d = new Date(p._y, p._m + n, 1); p._y = d.getFullYear(); p._m = d.getMonth(); p._day = ""; drawCal(p); };
-  const first = new Date(p._y, p._m, 1), off = (first.getDay() + 6) % 7, grid = mkEl("div", { class: "cal-grid" }); // (weeks start on Monday)
-  for (let i = 0; i < 7; i++) grid.append(mkEl("span", { class: "cal-wd", text: new Date(2024, 0, 1 + i).toLocaleDateString([], { weekday: "narrow" }) }));
-  for (let i = 0, n = Math.ceil((off + new Date(p._y, p._m + 1, 0).getDate()) / 7) * 7; i < n; i++) {
-    const d = new Date(p._y, p._m, 1 - off + i), v = dayValue(d), x = onDay(v), what = [x.ev.length && `${x.ev.length} event${x.ev.length === 1 ? "" : "s"}`, x.tk.length && `${x.tk.length} task${x.tk.length === 1 ? "" : "s"}`, x.bd.length && "birthday"].filter(Boolean).join(", ");
-    grid.append(mkEl("button", { type: "button", class: "cal-day" + (d.getMonth() === p._m ? "" : " out") + (v === today ? " today" : "") + (v === p._day ? " on" : ""), "aria-pressed": String(v === p._day), title: what,
-      "aria-label": d.toLocaleDateString([], { day: "numeric", month: "long" }) + (what ? ": " + what : ""), onclick: () => { p._day = p._day === v ? "" : v; drawCal(p); } },
-      String(d.getDate()), mkEl("span", { class: "cal-dots" }, x.ev.length ? mkEl("i", { class: "ev" }) : null, x.tk.length ? mkEl("i", { class: "tk" }) : null, x.bd.length ? mkEl("i", { class: "bd" }) : null)));
-  }
-  const nav = (n, name, label) => mkEl("button", { type: "button", class: "icon-btn", title: label, "aria-label": label, onclick: () => go(n) }, icon(name));
-  body.replaceChildren(mkEl("div", { class: "cal-head" }, nav(-1, "back", "Month before"), mkEl("b", { text: first.toLocaleDateString([], { month: "long", year: "numeric" }) }), nav(1, "next", "Next month")), grid);
+  p.set({ top: calMonth(p, at, onDay) });
   // the picked day, or what's coming: events not over, my tasks, birthdays in the next 30 days
   let list = [];
   const bdItem = (d, names) => ({ day: d, at: 0, bd: names });
-  if (p._day) { const x = onDay(p._day); list = [...(x.bd.length ? [bdItem(p._day, x.bd)] : []), ...x.tk.map((y) => ({ day: p._day, at: 1, task: y })), ...x.ev]; }
+  if (at.day) { const x = onDay(at.day); list = [...(x.bd.length ? [bdItem(at.day, x.bd)] : []), ...x.tk.map((y) => ({ day: at.day, at: 1, task: y })), ...x.ev]; }
   else {
     list = [...evs.filter((x) => evtOver(x.e) > Date.now()), ...tasks.map((y) => ({ day: y.task.d, at: 1, task: y }))];
     for (let i = 0; i < 30; i++) { const d = dayStr(i), names = bds.get(d.slice(5)); if (names) list.push(bdItem(d, names)); }
   }
   list.sort((a, b) => a.day.localeCompare(b.day) || a.at - b.at);
-  if (p._scan) body.append(mkEl("p", { class: "mf-note", text: "Checking all your channels…" }));
+  if (p._scan) out.push(mkEl("p", { class: "pn-say" }, "Checking all your channels…"));
   let last = "";
   for (const x of list.slice(0, 200)) {
-    if (x.day !== last) body.append(mkEl("h4", { class: "cal-h", text: taskDay(last = x.day) }));
-    body.append(x.bd ? mkEl("div", { class: "cal-bd", text: "🎂 " + (x.bd.length > 4 ? x.bd.slice(0, 4).join(", ") + ` and ${x.bd.length - 4} more` : x.bd.join(", ")) })
-      : x.task ? panelItem({ where: "Your task", text: x.task.text, onJump: () => taskJump(x.task) }) : calItem(x));
+    if (x.day !== last) out.push(pnHead(taskDay(last = x.day)));
+    out.push(x.bd ? pnItem({ icon: "party", text: x.bd.length > 4 ? x.bd.slice(0, 4).join(", ") + ` and ${x.bd.length - 4} more` : x.bd.join(", "), note: x.bd.length > 1 ? "Birthdays" : "Birthday" })
+      : x.task ? pnItem({ icon: "check", text: x.task.text, note: "Your task", run: () => taskJump(x.task) }) : calItem(x));
   }
-  if (!list.length && !p._scan) body.append(mkEl("p", { class: "mf-empty", text: p._day ? "Nothing on this day." : "Nothing planned. Type /event in a channel to plan something." }));
-  if (!p._scan && !p._day && moreToScan()) body.append(mkEl("button", { type: "button", class: "link-btn task-more", text: "Look further back", title: "Only the newest messages of each channel are checked at first", onclick: () => calScan(p, 5) }));
-  emojify(body);
-  body.scrollTop = top;
+  if (!list.length) out.push(p._scan ? lsWait(2) : lsEmpty({ icon: "calendar", title: at.day ? "Nothing on this day" : "Nothing planned", text: "Type /event in a channel, or press + up here, to plan something." }));
+  if (!p._scan && !at.day && moreToScan()) out.push(scanMore(() => calScan(p, 5)));
+  return out;
+}
+// the month as a grid (weeks start on Monday): ← → ↑ ↓ move from day to day, also into the next month
+function calMonth(p, at, onDay) {
+  const today = dayStr(), first = new Date(at.y, at.m, 1), off = (first.getDay() + 6) % 7, grid = mkEl("div", { class: "cal-grid", role: "group", "aria-label": "Days" });
+  const go = (n) => { const d = new Date(at.y, at.m + n, 1); at.y = d.getFullYear(); at.m = d.getMonth(); at.day = ""; p.draw(); };
+  const nav = (n, ico, label) => mkEl("button", { type: "button", class: "icon-btn cal-nav", ico, title: label, "aria-label": label, onclick: () => go(n) });
+  for (let i = 0; i < 7; i++) grid.append(mkEl("span", { class: "cal-wd", text: new Date(2024, 0, 1 + i).toLocaleDateString([], { weekday: "narrow" }) }));
+  const stop = at.day || (today.startsWith(dayValue(first).slice(0, 7)) ? today : dayValue(first)); // the one day Tab goes to
+  for (let i = 0, n = Math.ceil((off + new Date(at.y, at.m + 1, 0).getDate()) / 7) * 7; i < n; i++) {
+    const d = new Date(at.y, at.m, 1 - off + i), v = dayValue(d), x = onDay(v), what = [x.ev.length && `${x.ev.length} event${x.ev.length === 1 ? "" : "s"}`, x.tk.length && `${x.tk.length} task${x.tk.length === 1 ? "" : "s"}`, x.bd.length && "birthday"].filter(Boolean).join(", ");
+    grid.append(mkEl("button", { type: "button", class: "cal-day" + (d.getMonth() === at.m ? "" : " out") + (v === today ? " today" : "") + (v === at.day ? " on" : ""), "aria-pressed": String(v === at.day), title: what, "data-day": v, tabindex: v === stop ? "0" : "-1",
+      "aria-label": d.toLocaleDateString([], { day: "numeric", month: "long" }) + (what ? ": " + what : ""), onclick: () => { at.day = at.day === v ? "" : v; p.draw(); } },
+      String(d.getDate()), mkEl("span", { class: "cal-dots" }, x.ev.length ? mkEl("i", { class: "ev" }) : null, x.tk.length ? mkEl("i", { class: "tk" }) : null, x.bd.length ? mkEl("i", { class: "bd" }) : null)));
+  }
+  grid.onkeydown = (e) => {
+    const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key], b = e.target.closest(".cal-day");
+    if (!by || !b) return;
+    e.preventDefault();
+    const d = new Date(b.dataset.day + "T12:00"); d.setDate(d.getDate() + by);
+    if (d.getMonth() !== at.m) { at.y = d.getFullYear(); at.m = d.getMonth(); at.day = ""; p.draw(); }
+    const to = p.querySelector(`.cal-day[data-day="${dayValue(d)}"]`);
+    if (to) to.focus();
+  };
+  const here = at.y === new Date().getFullYear() && at.m === new Date().getMonth();
+  return [mkEl("div", { class: "cal-head" }, nav(-1, "back", "Month before"), mkEl("b", { "aria-live": "polite" }, first.toLocaleDateString([], { month: "long", year: "numeric" })),
+    !here && mkEl("button", { type: "button", class: "link-btn", onclick: () => { const n = new Date(); at.y = n.getFullYear(); at.m = n.getMonth(); at.day = ""; p.draw(); } }, "Today"), nav(1, "next", "Next month")), grid];
 }
 function calItem(x) {
   const c = x.s.channels.get(x.chId);
-  return panelItem({ where: x.s.dm ? dmTitle(x.s) : `${x.s.name} › #${c ? c.name : "?"}`, when: evtClock(x.at), text: x.e.t + (x.e.w ? " · " + x.e.w : ""), tag: x.mine === undefined ? "" : EVT_ANSWERS[x.mine],
-    onJump: () => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null) });
+  return pnItem({ icon: "calendar", text: x.e.t, when: evtClock(x.at), where: x.s.dm ? dmTitle(x.s) : `${x.s.name} › #${c ? c.name : "?"}`, note: x.e.w || "", badges: x.mine === undefined ? [] : [{ text: EVT_ANSWERS[x.mine], tone: x.mine === 0 ? "ok" : "" }],
+    run: () => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null) });
 }

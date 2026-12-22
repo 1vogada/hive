@@ -10,6 +10,10 @@ import { CLOCK } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
+import { fmFacts } from "../kit/form.js";
+import { lsStats } from "../kit/list.js";
+import { closePanel, panelOf, sidePanel } from "../kit/panel.js";
 import { muted } from "../features/gifs.js";
 import { catOf, sideGroups } from "../server/lifecycle.js";
 import { iCan, isOwner } from "../server/governance.js";
@@ -18,18 +22,21 @@ import { fmtSlow } from "../server/legacy-claim.js";
 import { openInviteDialog } from "../protected/invite-dialog.js";
 import { quietError } from "../server/role-picker.js";
 import { rosterAll, srvCard } from "../server/settings-dialog.js";
-import { chanIconEl, openChannelSettings, renderChannelSettings } from "./settings.js";
+import { openChannelSettings, renderChannelSettings } from "./settings.js";
 import { canSee, chanPrivate } from "./private.js";
-import { CH_TYPES } from "./forums.js";
+import { CH_TYPES, isVoiceChan } from "./forums.js";
 import { aiInfoLines } from "../server/ai-modes.js";
 import { boxFor, loadChannel } from "../chat/incoming.js";
+import { pinsMenu } from "../chat/read-markers.js";
 import { cur, curChannel } from "../render/render.js";
 import { renderHead, renderLog } from "../render/log.js";
 import { fillText } from "../render/highlight.js";
 import { openChannel } from "../ui/navigation.js";
 import { ask } from "../ui/dialogs.js";
 import { threadLastAt, threadsIn } from "../threads/rules.js";
-import { fmtWhen, openPanel } from "../chat/side-panels.js";
+import { threadsMenu } from "../threads/panel.js";
+import { levelItems } from "../settings/notify-levels.js";
+import { fmtWhen } from "../chat/side-panels.js";
 
 // --- channel options: NSFW, icon, auto-archive, default notifications, description, guidelines
 // channel-settings {nsfw: bool, icon: one emoji | null, arch: seconds (ARCH_STEPS, 0 = never),
@@ -89,42 +96,40 @@ export function chanHeadExtras(s, c) {
     x.onclick = c ? () => openChanInfo() : null;
     if (c) x.title = id === "chanTopic" && c.topic ? c.topic + " · click for channel info" : "Channel info";
   }
-  const p = $("mfPanel");
-  if (p && p.dataset.kind === "info") drawChanInfo(p);
+  const p = panelOf("info");
+  if (p && c) p.set(chanInfoHead(s, c)).draw();
 }
-// the ℹ panel: everything about the channel in one place
+// click its name: everything about the channel in one place
+const chanInfoHead = (s, c) => ({ title: (["#", "🔓"].includes((CH_TYPES[(chanOf(s.g, c.id) || {}).type] || CH_TYPES.text).icon) ? "#" : "") + c.name, sub: s.name,
+  tools: [{ icon: "bell", label: "Notifications for this channel", run: (e) => openMenu(e.currentTarget, () => levelItems({ s, chId: c.id }), { label: "Notify me", align: "end" }) }, { icon: "gear", label: "Channel settings", run: () => openChannelSettings(s, c.id) }] });
 export function openChanInfo() {
-  const p = openPanel("info", "Channel info", $("chanName"));
-  if (p) drawChanInfo(p);
+  const s = cur(), c = curChannel();
+  if (s && c) sidePanel("info", { ...chanInfoHead(s, c), icon: "info", btn: $("chanName"), draw: drawChanInfo });
 }
-function drawChanInfo(p) {
-  const s = cur(), c = curChannel(), body = p._body;
-  body.textContent = "";
-  if (!s || !c) return;
-  const g = s.g, x = chanOf(g, c.id) || {}, made = (s.metaLog || []).find((e) => e.m.k === "channel" && e.m.id === c.id);
-  const line = (k, v) => v ? mkEl("div", { class: "info-line" }, mkEl("span", { class: "muted", text: k }), mkEl("span", { itext: v })) : null;
-  const priv = g.secured && chanPrivate(g, c.id), cur0 = g.prot ? ckCur(g, c.id) : null;
-  const seeing = g.secured ? rosterAll(s).filter((m) => canSee(s, c.id, m.uid)).length : null;
-  const desc = mkEl("div", { class: "info-desc" });
-  if (x.desc) fillText(desc, x.desc);
-  body.append(mkEl("div", { class: "info-box" },
-    mkEl("h3", { class: "info-name" }, chanIconEl(s, c), " " + c.name),
-    c.topic ? mkEl("p", { class: "info-topic", text: c.topic }) : null,
-    x.desc ? desc : null,
-    mkEl("div", { class: "info-lines" },
-      line("Type", c.plain ? "🔓 Not encrypted (Claude can read it)" : x.ann ? "📢 Announcement" : `${(CH_TYPES[x.type] || CH_TYPES.text).icon} ${(CH_TYPES[x.type] || CH_TYPES.text).label}`),
-      line("Who can see it", priv ? `🔒 Private · ${seeing} member${seeing === 1 ? "" : "s"}${g.prot && !c.plain ? (cur0 ? " · own key" : "") : " · hidden, not secret"}` : "Everyone"),
-      ...aiInfoLines(s, c, line), // who can read it, the AI helper (AI modes)
-      line("Slowmode", x.slow ? fmtSlow(x.slow) + (x.tslow ? ` · threads ${fmtSlow(x.tslow)}` : "") : x.tslow ? `threads ${fmtSlow(x.tslow)}` : ""),
-      line("Age-restricted", x.nsfw ? "🔞 Yes" : ""),
-      line("Threads archived after", x.arch ? archLabel(x.arch) : ""),
-      line("Default notifications", x.notif ? { all: "All messages", mentions: "Only @mentions", none: "Nothing" }[x.notif] : ""),
-      line("Pinned", boxFor(s, c.id).pins.size ? String(boxFor(s, c.id).pins.size) : ""),
-      line("Threads", threadsIn(s, c.id).length ? String(threadsIn(s, c.id).length) : ""),
-      line("Created", made ? `${fmtWhen(made.at)}${made.ver && made.ver.ok ? " by " + nameOf(s, made.ver.uid) : ""}` : "")),
+function drawChanInfo() {
+  const s = cur(), c = curChannel();
+  if (!s || !c) return null;
+  const g = s.g, x = chanOf(g, c.id) || {}, made = (s.metaLog || []).find((e) => e.m.k === "channel" && e.m.id === c.id), priv = g.secured && chanPrivate(g, c.id), type = CH_TYPES[x.type] || CH_TYPES.text;
+  const seeing = rosterAll(s).filter((m) => canSee(s, c.id, m.uid)).length, pins = boxFor(s, c.id).pins.size, threads = threadsIn(s, c.id).length;
+  const about = x.desc ? mkEl("div", { class: "info-desc" }) : null;
+  if (about) fillText(about, x.desc);
+  // a fact: its name and what it is; nothing when it isn't set
+  const line = (label, value, icon) => (value ? { label, value: mkEl("span", { itext: value }), icon } : null);
+  return mkEl("div", { class: "info" },
+    (c.topic || about) && mkEl("div", { class: "info-about" }, c.topic && mkEl("p", { class: "info-topic" }, c.topic), about),
+    lsStats([{ icon: "users", value: String(seeing), label: seeing === 1 ? "Can see it" : "Can see it" }, { icon: "pin", value: String(pins), label: "Pinned", run: () => pinsMenu() },
+      !isVoiceChan(s, c.id) && { icon: "thread", value: String(threads), label: threads === 1 ? "Thread" : "Threads", run: () => { closePanel(); threadsMenu(); } }]),
     chanGuideEl(s, c),
-    mkEl("div", { class: "row" }, mkEl("button", { type: "button", itext: "⚙ Channel settings", onclick: () => openChannelSettings(s, c.id) }))));
-  emojify(body);
+    fmFacts([
+      line("Type", c.plain ? "Not encrypted, Claude can read it" : x.ann ? "Announcements" : type.label),
+      line("Who can see it", priv ? `Private, ${seeing} member${seeing === 1 ? "" : "s"}${g.prot && !c.plain ? (ckCur(g, c.id) ? ", with its own key" : "") : ", hidden but not secret"}` : "Everyone here"),
+      ...aiInfoLines(s, c, line), // who can read it, the AI helper (AI modes)
+      line("Slowmode", x.slow ? fmtSlow(x.slow) + (x.tslow ? `, in threads ${fmtSlow(x.tslow)}` : "") : x.tslow ? `In threads ${fmtSlow(x.tslow)}` : ""),
+      line("Age-restricted", x.nsfw ? "Yes" : ""),
+      line("Threads close after", x.arch ? `${archLabel(x.arch)} without a message` : ""),
+      line("Default notifications", x.notif ? { all: "All messages", mentions: "Only @mentions", none: "Nothing" }[x.notif] : ""),
+      line("Made", made ? `${fmtWhen(made.at)}${made.ver && made.ver.ok ? " by " + nameOf(s, made.ver.uid) : ""}` : ""),
+    ]));
 }
 // Clone channel (Manage channels): a new channel with the same type, category, settings and
 // permission overrides; no messages, threads, pins or keys. Overrides first (roles and members, then

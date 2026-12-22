@@ -46,18 +46,17 @@ const LEVEL_ICON = { all: "bell", mentions: "at", none: "bell-off" };
 const LEVEL_HINT = { all: "Every new message", mentions: "Only when someone mentions you or a word you watch", none: "Only /important still gets through" };
 // in the menu of a channel, a server and a direct message (which is a server with one channel)
 const levelOf = ({ s, chId }) => (chId ? { kind: "c", id: chId, own: channelOverride(chId), now: notifLevel(s, chId) } : { kind: "s", id: s.id, own: serverLevel(s.id), now: serverLevel(s.id) });
+// its choices as menu items (also from Channel info): c = {s, chId}, or {s} for a whole server
+export function levelItems(c) {
+  const x = levelOf(c), pick = (v) => setLevel(x.kind, x.id, v), def = x.kind === "c" && (chanDefaultLevel(c.s, x.id) || serverLevel(c.s.id));
+  return [def && { label: "As the server says", hint: LEVELS[def], icon: "undo", picked: !x.own, keep: true, run: () => pick(null) },
+    ...Object.keys(LEVELS).map((k) => ({ label: LEVELS[k], hint: LEVEL_HINT[k], icon: LEVEL_ICON[k], picked: x.own === k, keep: true, run: () => pick(k) })),
+    "-", { label: "Mute for", icon: "timer", right: mutedUntil(x) ? untilWords(mutedUntil(x)) : "", seg: MUTE_FOR, pick: (v) => setLevel(x.kind, x.id, "none", v) },
+    "-", { label: "Notification settings", icon: "gear", run: () => openUserSettings("notifications") }];
+}
 menuAdd(["channel", "server", "dm"], "notify", [
   { id: "mute", name: "Mute", icon: "bell-off", at: 20, make: (c) => { const l = levelOf(c), t = mutedUntil(l); return { on: l.now === "none", hint: t ? "Muted " + untilWords(t) : "", set: (on) => setLevel(l.kind, l.id, on ? "none" : l.kind === "c" && serverLevel(c.s.id) !== "none" ? null : "all") }; } },
-  { id: "notify", name: "Notify me", icon: "bell", at: 30, make: (c) => {
-    const l = levelOf(c), pick = (v) => setLevel(l.kind, l.id, v);
-    return { icon: LEVEL_ICON[l.now], value: LEVELS[l.now], sub: () => {
-      const x = levelOf(c), def = l.kind === "c" && (chanDefaultLevel(c.s, l.id) || serverLevel(c.s.id));
-      return [def && { label: "As the server says", hint: LEVELS[def], icon: "undo", picked: !x.own, keep: true, run: () => pick(null) },
-        ...Object.keys(LEVELS).map((k) => ({ label: LEVELS[k], hint: LEVEL_HINT[k], icon: LEVEL_ICON[k], picked: x.own === k, keep: true, run: () => pick(k) })),
-        "-", { label: "Mute for", icon: "timer", right: mutedUntil(x) ? untilWords(mutedUntil(x)) : "", seg: MUTE_FOR, pick: (v) => setLevel(l.kind, l.id, "none", v) },
-        "-", { label: "Notification settings", icon: "gear", run: () => openUserSettings("notifications") }];
-    } };
-  } },
+  { id: "notify", name: "Notify me", icon: "bell", at: 30, make: (c) => { const l = levelOf(c); return { icon: LEVEL_ICON[l.now], value: LEVELS[l.now], sub: () => levelItems(c) }; } },
 ]);
 // mentions (and keyword alerts) since the channel was last read, for the quick switcher
 export function countMention(s, chId) {

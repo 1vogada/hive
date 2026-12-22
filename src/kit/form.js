@@ -58,7 +58,7 @@ export function fmRow(o) {
     desc && mkEl("p", { class: "fm-d", id: did }, desc), help);
   const right = nodes(o.value !== undefined && o.value !== "" && mkEl("span", { class: "fm-v" }, String(o.value)), ctl, o.go && mkEl("span", { class: "fm-go", "aria-hidden": "true" }));
   const row = mkEl(o.go ? "button" : o.sw ? "label" : "div", { class: named("fm-row", o.go && "go", o.sw && "sw", o.off && "off", o.tone, o.stack && "stack", o.cls), type: o.go ? "button" : null, for: o.sw || null, disabled: !!(o.go && o.off), onclick: o.go ? (e) => o.go(e) : null },
-    faceOf(o), text, right.length && mkEl("div", { class: "fm-ctl" }, right));
+    faceOf(o), text, right.length > 0 && mkEl("div", { class: "fm-ctl" }, right));
   // the control says what it is and what it does (the row's own words)
   const c = row.querySelector(".fm-ctl :is(input, select, textarea)");
   if (c) { if (!label && !c.getAttribute("aria-label")) c.setAttribute("aria-labelledby", tid); if (desc) c.setAttribute("aria-describedby", did); }
@@ -114,7 +114,7 @@ export function fmGroup(o, ...rows) {
   return mkEl("section", { class: named("fm-group", o.cls), id: o.id },
     (o.title || act) && mkEl("div", { class: "fm-gh" }, o.title && mkEl(lvl, { class: "fm-h" }, o.icon && icon(o.icon), typeof o.title === "string" ? iconText(o.title) : o.title, pillOf(o.badge)), q, act),
     o.desc && mkEl("p", { class: "fm-gd" }, o.desc), help,
-    kids.length && mkEl("div", { class: named("fm-card", o.bare && "bare") }, kids),
+    kids.length > 0 && mkEl("div", { class: named("fm-card", o.bare && "bare") }, kids),
     o.foot && mkEl("p", { class: "fm-foot" }, o.foot));
 }
 function fmMore(o, ...rows) {
@@ -293,7 +293,7 @@ function fmCopy(o) {
   const line = mkEl("div", { class: "fm-copy" }, code, fmCopyBtn({ value: o.value, say: o.say, label: o.btn === undefined ? "Copy" : o.btn }));
   return o.label ? mkEl("div", { class: "fm-field" }, mkEl("span", { class: "fm-lab" }, o.label), line, o.hint && mkEl("div", { class: "fm-under" }, mkEl("span", { class: "fm-hint" }, o.hint))) : line;
 }
-const fmFacts = (list) => mkEl("dl", { class: "fm-facts" }, list.filter(Boolean).map((f) => mkEl("div", {}, mkEl("dt", {}, f.icon && icon(f.icon), f.label), mkEl("dd", { class: f.mono ? "mono" : "" }, f.value, f.copy && fmCopyBtn({ value: f.copy === true ? f.value : f.copy, label: "", small: true })))));
+export const fmFacts = (list) => mkEl("dl", { class: "fm-facts" }, list.filter(Boolean).map((f) => mkEl("div", {}, mkEl("dt", {}, f.icon && icon(f.icon), f.label), mkEl("dd", { class: f.mono ? "mono" : "" }, f.value, f.copy && fmCopyBtn({ value: f.copy === true ? f.value : f.copy, label: "", small: true })))));
 // a sample of what a setting does, in a frame of its own
 const fmPreview = (...kids) => { const p = mkEl("div", { class: "fm-preview", inert: true }, nodes(kids)); emojify(p); return p; };
 

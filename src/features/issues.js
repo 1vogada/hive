@@ -10,10 +10,12 @@ import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
-import { closePanel } from "../kit/panel.js";
+import { fmBtn } from "../kit/form.js";
+import { lsEmpty } from "../kit/list.js";
+import { closePanel, panelOf, pnItem, sidePanel } from "../kit/panel.js";
 import { authAt, iCan } from "../server/governance.js";
 import { createInvite } from "../protected/invites.js";
-import { srvSwitch } from "../server/settings-dialog.js";
+import { memberAvatar, srvSwitch } from "../server/settings-dialog.js";
 import { isPostChan } from "../channels/forums.js";
 import { nsfwBlocked } from "../channels/options.js";
 import { dispName } from "../people/profiles.js";
@@ -24,9 +26,8 @@ import { renderLog, scheduleRender } from "../render/log.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { sendEvent, setCompose } from "../chat/actions.js";
 import { nowSrv } from "./disappearing.js";
-import { mfEl } from "../chat/extras.js";
 import { jumpToMessage } from "../chat/message-links.js";
-import { fmtWhen, openPanel, panelItem } from "../chat/side-panels.js";
+import { fmtWhen } from "../chat/side-panels.js";
 import { issueBoardOn, issueViewToggle } from "./issue-board.js";
 import { taskDialog } from "./tasks.js";
 
@@ -244,11 +245,11 @@ function issueSetFilter(s, chId, f) {
 export function issueHead(s, c) {
   let bar = $("issueBar");
   const on = !!(s && c && S.current === s.id && issueMode(s, c.id) && !nsfwBlocked(s, c));
-  const p = $("mfPanel");
-  if (p && p.dataset.kind === "issues" && (!on || p.dataset.ch !== c.id || p.dataset.sv !== s.id)) closePanel(); // another channel now
+  const p = panelOf("issues"), other = p && (!on || p._ch !== c.id || p._sv !== s.id);
+  if (other) closePanel(); // another channel now
   if (!on) { if (bar) bar.remove(); ISS.sig = ""; return; }
   const n = issueCounts(s, c.id), f = issFilter(s, c.id);
-  if (p && p.dataset.kind === "issues") drawIssueArchive(p);
+  if (p && !other) p._again();
   const sig = [s.id, c.id, f, n.all, n.open, n.doing, n.done, n.wontfix, n.arch, issueBoardOn(s, c.id)].join("|"); // (issue board: List | Board)
   if (bar && ISS.sig === sig) return;
   ISS.sig = sig;
@@ -288,38 +289,22 @@ function issFade(strip) {
 export function openIssueArchive() {
   const s = cur(), c = curChannel();
   if (!s || !c || !issueMode(s, c.id)) return toast("Issue mode isn't on in this channel");
-  const p = openPanel("issues", "Archived issues · #" + c.name, $("issueArchBtn"));
+  const box = boxFor(s, c.id);
+  const list = () => { const now = nowSrv(); return box.rows.filter((m) => !(m.exp && m.exp <= now) && (issueOf(s, box, m) || {}).arch).reverse(); }; // newest first
+  const sigOf = () => list().map((m) => m.id + issueOf(s, box, m).st + (issueMayArchive(s, m) ? 1 : 0)).join() + "|" + box.more;
+  const p = sidePanel("issues", { title: "Archived issues", sub: "#" + c.name, icon: "archive", btn: $("issueArchBtn"), draw: () => {
+    const l = list(), more = box.more && mkEl("div", { class: "srch-more" }, fmBtn({ label: "Load older messages", icon: "history", small: true, fb: { busy: "Loading…", done: "Loaded" }, run: async () => { await loadOlder(s, c.id); if (p) p.draw(); } }));
+    if (!l.length) return [lsEmpty({ icon: "archive", title: box.more ? "None among the loaded messages" : "No archived issues yet", text: box.more ? "Older messages may have some." : "/archive done archives every Done and Won't fix issue." }), more];
+    return [...l.map((m) => {
+      const i = issueOf(s, box, m);
+      return pnItem({ pic: memberAvatar(m.n, m.s, "avatar", s), who: m.v ? dispName(s, m.s, m.n) : m.n, when: fmtWhen(m.at), text: snippet(m, 200), badges: [mkEl("span", { class: "fm-pill iss-tag iss-" + i.st }, ISS_ST[i.st].label)], run: () => issueJump(s, c.id, m.id),
+        acts: issueMayArchive(s, m) ? [{ icon: "undo", label: "Take it out of the archive", run: () => withFeedback(null, () => issueArchive(s, c.id, [m], true), { done: "Unarchived", fail: "Not unarchived" }) }] : [] });
+    }), more];
+  } });
   if (!p) return;
-  p.dataset.ch = c.id; p.dataset.sv = s.id;
-  drawIssueArchive(p);
-}
-function drawIssueArchive(p) {
-  const s = cur(), c = curChannel(), body = p._body;
-  if (!s || !c || !issueMode(s, c.id)) return;
-  const box = boxFor(s, c.id), now = nowSrv();
-  const list = box.rows.filter((m) => !(m.exp && m.exp <= now) && (issueOf(s, box, m) || {}).arch).reverse(); // newest first
-  const sig = list.map((m) => m.id + issueOf(s, box, m).st + (issueMayArchive(s, m) ? 1 : 0)).join() + "|" + box.more;
-  if (p._sig === sig) return;
-  p._sig = sig;
-  body.textContent = "";
-  if (!list.length) body.append(mfEl("p", { className: "mf-empty", textContent: box.more ? "No archived issues among the loaded messages." : "No archived issues yet. /archive done archives every Done and Won't fix issue." }));
-  for (const m of list) {
-    const i = issueOf(s, box, m);
-    const it = panelItem({ where: "#" + c.name, who: m.v ? dispName(s, m.s, m.n) : m.n, when: fmtWhen(m.at), text: snippet(m, 200), tag: ISS_ST[i.st].label, onJump: () => issueJump(s, c.id, m.id) });
-    const tag = it.querySelector(".mf-tag");
-    if (tag) tag.className = "mf-tag iss-tag iss-" + i.st;
-    if (issueMayArchive(s, m)) {
-      const b = mfEl("button", { type: "button", className: "iss-unarch", textContent: "Unarchive" });
-      b.onclick = (e) => { e.stopPropagation(); withFeedback(b, () => issueArchive(s, c.id, [m], true), { busy: "…", done: "Unarchived", fail: "Not unarchived" }); };
-      it.append(b);
-    }
-    body.append(it);
-  }
-  if (box.more) {
-    const b = mfEl("button", { type: "button", className: "older", textContent: "Load older messages" });
-    b.onclick = () => { b.disabled = true; b.textContent = "Loading…"; loadOlder(s, c.id).then(() => { p._sig = ""; drawIssueArchive(p); }); };
-    body.append(b);
-  }
+  p._ch = c.id; p._sv = s.id;
+  let sig = sigOf();
+  p._again = () => { const now = sigOf(); if (now !== sig) { sig = now; p.draw(); } };
 }
 // jump to an archived issue: it shows in the log again (marked archived) until the filter changes
 export function issueJump(s, chId, id) {

@@ -3,7 +3,7 @@ import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "./el.js";
 import { openMenu } from "./menu.js";
-import { fmPill, focusBack, focusSpot } from "./form.js";
+import { fmBtn, fmPill, focusBack, focusSpot } from "./form.js";
 import { lsEmpty } from "./list.js";
 import { motion } from "../ui/motion.js";
 
@@ -16,8 +16,9 @@ import { motion } from "../ui/motion.js";
 //     draw(p)   → what is in it: elements, or lsEmpty's words when there is nothing. Called now and on every p.draw()
 //   p.draw()   draws it again: the scroll place and the focus stay      p.set({title, sub, tools, top})   its header again
 //   panelOf(kind)   the open panel if it is that one, else null: a feature draws it again when something changed
-//   pnItem({...})   a message, a person, a task in it: {pic | icon, who, where, when, text, badges, tone, unread, run, acts,
-//                   menu, tick, set(on), body}. run: a click on all of it
+//   pnItem({...})   a message, a person, a task in it: {pic | icon, who, where, when, late, text, note, badges, unread, off,
+//                   run, acts: [{icon | words, label, run, danger}], menu, tick, set(on), fixed, body}. run: a click on all of
+//                   it. words: a button with its label. fixed: why the tick can't be changed. late: the time in red
 //   pnHead(text, note)   a heading between items (a day, a server)
 const kidsOf = (...x) => x.flat(3).filter((n) => n != null && n !== false && n !== "");
 export function closePanel() { const p = $("mfPanel"); if (p) motion.out(p); }
@@ -38,7 +39,7 @@ export function sidePanel(kind, o) {
         mkEl("button", { type: "button", class: "icon-btn pn-tool", ico: "x", title: "Close (Esc)", "aria-label": "Close", onclick: closePanel })));
       emojify(head);
     }
-    if ("top" in x) { top.replaceChildren(...kidsOf(o.top)); top.hidden = !top.childNodes.length; }
+    if ("top" in x) { const spot = focusSpot(top); top.replaceChildren(...kidsOf(o.top)); top.hidden = !top.childNodes.length; emojify(top); if (spot) focusBack(top, spot); }
     return p;
   };
   p.draw = () => {
@@ -55,19 +56,19 @@ export function sidePanel(kind, o) {
   if (o.draw) p.draw();
   return p;
 }
-const pnHead = (text, note) => mkEl("div", { class: "pn-h" }, mkEl("span", {}, text), note && mkEl("span", { class: "pn-note" }, note));
+export const pnHead = (text, note) => mkEl("div", { class: "pn-h" }, mkEl("span", {}, text), note && mkEl("span", { class: "pn-note" }, note));
 export function pnItem(o) {
-  const acts = kidsOf(o.acts).map((a) => mkEl("button", { type: "button", class: "icon-btn pn-act" + (a.danger ? " danger" : ""), ico: a.icon, title: a.label, "aria-label": a.label, onclick: (e) => { e.stopPropagation(); a.run(e); } }));
+  const acts = kidsOf(o.acts).map((a) => a.words ? fmBtn({ small: true, ...a }) : mkEl("button", { type: "button", class: "icon-btn pn-act" + (a.danger ? " danger" : ""), ico: a.icon, title: a.label, "aria-label": a.label, onclick: (e) => { e.stopPropagation(); a.run(e); } }));
   if (o.menu) acts.push(mkEl("button", { type: "button", class: "icon-btn pn-act", ico: "more", title: "More", "aria-label": "More", "aria-haspopup": "menu", onclick: (e) => { e.stopPropagation(); openMenu(e.currentTarget, o.menu, { owner: it, align: "end" }); } }));
   const tick = o.tick !== undefined && mkEl("input", { type: "checkbox", class: "ls-tick", "aria-label": o.text || o.who });
-  if (tick) { tick.checked = !!o.tick; tick.onchange = () => o.set(tick.checked, tick); }
+  if (tick) { tick.checked = !!o.tick; tick.disabled = !!o.fixed; tick.title = o.fixed || (o.tick ? "Not done after all" : "Done"); tick.onchange = () => o.set(tick.checked, tick); }
   const said = o.text !== undefined && o.text !== "" && mkEl(o.run ? "button" : "div", { type: o.run ? "button" : null, class: "pn-text" + (o.run ? " pn-go" : ""), onclick: o.run }, o.text);
   const it = mkEl("div", { class: ["pn-item", o.run && "can", o.unread && "unread", o.off && "off", o.cls].filter(Boolean).join(" "), "data-id": o.id },
     tick, (o.pic || o.icon) && mkEl("span", { class: "pn-pic" + (o.pic ? "" : " sym") }, o.pic || icon(o.icon)),
     mkEl("div", { class: "pn-main" },
-      (o.who || o.where || o.when) && mkEl("div", { class: "pn-line" }, o.who && mkEl("b", {}, o.who), o.where && mkEl("span", { class: "pn-where" }, o.where), o.when && mkEl("span", { class: "pn-when" }, o.when)),
-      said, kidsOf(o.badges).length > 0 && mkEl("div", { class: "pn-badges" }, kidsOf(o.badges).map((b) => (b.nodeType ? b : typeof b === "string" ? fmPill(b) : fmPill(b.text, b.tone)))), o.body),
-    acts.length > 0 && mkEl("span", { class: "pn-acts" }, acts));
+      (o.who || o.where || o.when) && mkEl("div", { class: "pn-line" }, o.who && mkEl("b", {}, o.who), o.where && mkEl("span", { class: "pn-where" }, o.where), o.when && mkEl("span", { class: "pn-when" + (o.late ? " late" : "") }, o.when)),
+      said, o.note && mkEl("div", { class: "pn-sub" }, o.note), kidsOf(o.badges).length > 0 && mkEl("div", { class: "pn-badges" }, kidsOf(o.badges).map((b) => (b.nodeType ? b : typeof b === "string" ? fmPill(b) : fmPill(b.text, b.tone)))), o.body),
+    acts.length > 0 && mkEl("span", { class: "pn-acts" + (kidsOf(o.acts).some((a) => a.words) ? " words" : "") }, acts));
   if (o.menu) it.oncontextmenu = (e) => { e.preventDefault(); openMenu({ x: e.clientX, y: e.clientY }, o.menu, { owner: it }); };
   return it;
 }

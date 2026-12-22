@@ -41,7 +41,7 @@ function lsRow(o) {
     tick, (o.pic || o.icon) && mkEl("span", { class: clsOf("ls-pic", !o.pic && "sym") }, o.pic || icon(o.icon)),
     mkEl("div", { class: "ls-text" }, mkEl("div", { class: "ls-th" }, title, some(o.badges || []).map((b) => (b.nodeType ? b : typeof b === "string" ? fmPill(b) : fmPill(b.text, b.tone)))), o.sub && mkEl("div", { class: "ls-s" }, textOf(o.sub)), some(o.body)),
     (o.value !== undefined && o.value !== "" || o.when) && mkEl("span", { class: "ls-v" }, o.when || String(o.value)),
-    acts.length && mkEl("span", { class: "ls-acts" }, acts),
+    acts.length > 0 && mkEl("span", { class: "ls-acts" }, acts),
     o.run && o.go && mkEl("span", { class: "fm-go", "aria-hidden": "true" })));
   if (tick) row.onclick = (e) => { if (!e.target.closest("button, a, input")) tick.click(); };
   emojify(row);
@@ -57,7 +57,7 @@ export function lsList(o) {
 }
 export function lsEmpty(o) {
   const acts = some(o.act || []).map((a) => (a.nodeType ? a : fmBtn(a)));
-  return mkEl("div", { class: clsOf("ls-empty", o.small && "small", o.cls) }, o.icon && mkEl("span", { class: "ls-empty-i" }, icon(o.icon)), o.title && mkEl("b", {}, o.title), o.text && mkEl("p", {}, o.text), acts.length && mkEl("div", { class: "fm-btns" }, acts));
+  return mkEl("div", { class: clsOf("ls-empty", o.small && "small", o.cls) }, o.icon && mkEl("span", { class: "ls-empty-i" }, icon(o.icon)), o.title && mkEl("b", {}, o.title), o.text && mkEl("p", {}, o.text), acts.length > 0 && mkEl("div", { class: "fm-btns" }, acts));
 }
 export function lsFind({ label = "Search", value = "", input, cls, id, keys }) {
   const i = mkEl("input", { type: "search", id: id || kitId(), class: "fm-in", placeholder: label, "aria-label": label, autocomplete: "off", spellcheck: "false", enterkeyhint: "search" });
@@ -87,7 +87,7 @@ function lsTabs({ tabs, on, set, look = "line", label = "Show", cls }) {
   el.pick = paint;
   return el;
 }
-const lsStats = (list) => mkEl("div", { class: "ls-stats" }, some(list).map((s) => mkEl(s.run ? "button" : "div", { type: s.run ? "button" : null, class: clsOf("ls-stat", s.tone), onclick: s.run, title: s.tip }, s.icon && icon(s.icon), mkEl("b", {}, String(s.value)), mkEl("span", {}, s.label))));
+export const lsStats = (list) => mkEl("div", { class: "ls-stats" }, some(list).map((s) => mkEl(s.run ? "button" : "div", { type: s.run ? "button" : null, class: clsOf("ls-stat", s.tone), onclick: s.run, title: s.tip }, s.icon && icon(s.icon), mkEl("b", {}, String(s.value)), mkEl("span", {}, s.label))));
 export const lsWait = (n = 3) => mkEl("div", { class: "ls-wait", role: "status", "aria-label": "Loading" }, Array.from({ length: n }, (_, i) => mkEl("div", {}, mkEl("i", { class: "p" }), mkEl("i", { style: `width:${[62, 48, 70, 55][i % 4]}%` }))));
 
 // how well text matches what was typed (q in lower case): higher is better, -1 not at all. A piece of it first (at the

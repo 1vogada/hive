@@ -85,7 +85,7 @@ button.task-chip:hover { color: var(--text); border-color: var(--muted); }
 .task-day { display: inline-flex; align-items: center; gap: 3px; flex: none; }
 .task-day .ui-ico, .task-day svg { width: 12px; height: 12px; }
 .task-chip.me { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
-.task-chip.late .task-day, .task-item.late .mf-when { color: var(--bad); }
+.task-chip.late .task-day { color: var(--bad); }
 .task-chip.done { opacity: .6; }
 .meta .task-chip { align-self: center; }
 .task-dlg select, .task-dlg input[type="date"] { width: 100%; box-sizing: border-box; }
@@ -93,11 +93,7 @@ button.task-chip:hover { color: var(--text); border-color: var(--muted); }
 .task-dlg .acc-field { margin-bottom: 10px; }
 .task-quick { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 8px; }
 .task-quick button { padding: 3px 9px; min-height: 0; font-size: var(--fs-help); }
-.mf-item.task-item { padding: 7px 10px 7px 40px; }
-.task-item .cl-check { position: absolute; left: 10px; top: 13px; }
-.task-item.done .cl-check { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.task-item.done .mf-text { color: var(--muted); }
-.task-item .mf-when { font-weight: 600; }
+.task-item.done .pn-text { color: var(--muted); text-decoration: line-through; }
 .task-of { display: block; font-size: var(--fs-cap); color: var(--muted); }
 .task-more { align-self: center; margin: 4px 0; }
 .cl-empty { font-size: var(--fs-help); color: var(--muted); }
@@ -127,11 +123,6 @@ button.task-chip:hover { color: var(--text); border-color: var(--muted); }
 .inbox-btn { position: relative; }
 .mf-badge { position: absolute; right: 0; top: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-md); background: var(--badge); color: var(--on-bad); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
 
-/* what a panel holds that isn't a list row (features that build their own: tasks, the calendar, warnings) */
-.mf-note, .mf-empty { margin: 4px 6px; font-size: var(--fs-help); color: var(--muted); }
-.mf-empty { text-align: center; padding: 16px 0; }
-.warn-acts { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; padding: 8px 0 4px; } /* warnings panel: Warn… / Remove all */
-
 /* forward: channel picker */
 .pick-dlg .pick-list { max-height: min(50vh, 420px); overflow-y: auto; margin: 0 0 12px; display: flex; flex-direction: column; }
 .pick-server { font-size: var(--fs-cap); font-weight: 700; color: var(--muted); padding: 8px 6px 2px; }
@@ -159,21 +150,20 @@ button.task-chip:hover { color: var(--text); border-color: var(--muted); }
 .evt-times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .evt-dlg input, .evt-dlg textarea { width: 100%; box-sizing: border-box; }
 .evt-dlg .acc-field { margin-bottom: 10px; }
-.cal-head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; }
+.cal-head { display: flex; align-items: center; gap: 4px; } .cal-head > b { flex: 1; padding-left: 4px; font-size: var(--fs-row); font-weight: 650; } .cal-head > .link-btn { font-size: var(--fs-cap); margin-right: 4px; } .cal-head > b { order: -1; }
+.mf-panel .cal-nav { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
 .cal-wd { text-align: center; font-size: var(--fs-cap); color: var(--muted); }
-.cal-day { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 36px; padding: 2px 0; border: 1px solid transparent; background: none; font-size: var(--fs-help); font-variant-numeric: tabular-nums; }
-.cal-day:hover { background: var(--accent-soft); }
+.mf-panel .cal-day { position: relative; display: grid; place-items: center; min-width: 0; min-height: 36px; padding: 0 0 3px; border: 1px solid transparent; background: none; font-size: var(--fs-help); font-variant-numeric: tabular-nums; }
+.mf-panel .cal-day:hover { background: var(--row-on); }
 .cal-day.out { opacity: .4; }
-.cal-day.today { font-weight: 700; color: var(--accent); border-color: var(--accent); }
-.cal-day.on { background: var(--accent); color: var(--on-accent); }
-.cal-dots { display: flex; gap: 3px; height: 5px; }
+.mf-panel .cal-day.today { font-weight: 700; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.mf-panel .cal-day.on { background: var(--accent); color: var(--on-accent); }
+.cal-dots { position: absolute; left: 0; right: 0; bottom: 4px; display: flex; justify-content: center; gap: 3px; }
 .cal-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .cal-dots .tk { background: var(--ok); }
 .cal-dots .bd { background: var(--bad); }
 .cal-day.on .cal-dots i { background: currentColor; }
-.cal-h { margin: 8px 4px 0; font-size: var(--fs-cap); font-weight: 600; color: var(--muted); }
-.cal-bd { padding: 4px; font-size: var(--fs-row); }
 
 /* server statistics (src/features/stats.js) */
 .st-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; }
