@@ -2,14 +2,18 @@ import { clean } from "../shared/basics.js";
 import { cleanEvent, EVT_ANSWERS, EVT_DESC, EVT_PLACE, EVT_TITLE, evtOver } from "../shared/messages.js";
 import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
-import { saveBar } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
+import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
+import { fmCols, fmField, fmLabel, fmPick, fmPreview } from "../kit/form.js";
 import { lsEmpty, lsWait } from "../kit/list.js";
-import { calMonth, dayStr, dayText, dayValue } from "../kit/when.js";
+import { calMonth, dayStr, dayText, dayValue, fmDate, fmTime } from "../kit/when.js";
+import { dialogBox } from "../kit/dialog.js";
 import { panelOf, pnHead, pnItem, sidePanel } from "../kit/panel.js";
 import { canSee } from "../channels/private.js";
+import { isVoiceChan } from "../channels/forums.js";
 import { dispName } from "../people/profiles.js";
 import { cur } from "../render/render.js";
 import { fillInline } from "../render/markdown.js";
@@ -17,6 +21,7 @@ import { fmtTime } from "../render/message.js";
 import { ensureName } from "../chat/flows.js";
 import { canPostInThread, curThread, T } from "../threads/rules.js";
 import { sendOptimistic } from "../chat/delivery.js";
+import { chanItems } from "../ui/choosers.js";
 import { jumpToMessage, whereOf } from "../chat/message-links.js";
 import { castVote, pollTally } from "./polls.js";
 import { remDrop, remindAt, remOf } from "../chat/saved.js";
@@ -84,41 +89,52 @@ async function evtAnswer(s, m, e, i) {
   if (e.at - Date.now() > 60e3 && !remOf(s.id, m.id)) await remindAt(s, m, Math.max(Date.now() + 30e3, e.at - EVT_REMIND), false);
 }
 
-// ---- planning one
-export function openEventDialog(k, title = "") {
+// ---- planning one: k is the message box that asked, day the one it starts on ("2026-12-24")
+const EVT_ENDS = [["", "Open end"], [60, "1 hour"], [120, "2 hours"], [180, "3 hours"], ["own", "Until a time"]];
+export function openEventDialog(k, title = "", day = "") {
   const thread = k === "thread", s = thread ? T.s : cur(), t = thread ? curThread() : null;
   if (!s || (thread ? !t : !s.current)) return;
   if (thread && !canPostInThread(s, t, s.me)) return toast("This thread is closed");
-  const dlg = mkEl("dialog", { class: "mf-dlg evt-dlg", "aria-label": "Plan an event" });
-  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
-  dlg.oncancel = (e) => { e.preventDefault(); close(); };
-  const d0 = new Date(Date.now() + 864e5), f = (label, el) => mkEl("label", { class: "acc-field" }, mkEl("span", { text: label }), el);
-  const name = mkEl("input", { maxLength: EVT_TITLE, value: clean(title, EVT_TITLE), placeholder: "Game night", autocomplete: "off" });
-  const day = mkEl("input", { type: "date", value: dayValue(d0) }), from = mkEl("input", { type: "time", value: "20:00" }), to = mkEl("input", { type: "time", value: "" });
-  const where = mkEl("input", { maxLength: EVT_PLACE, placeholder: "A place, a channel or a link", autocomplete: "off" });
-  const desc = mkEl("textarea", { rows: 3, maxLength: EVT_DESC });
-  const err = mkEl("p", { class: "acc-err", hidden: true, role: "alert" }), say = (msg) => { err.textContent = msg; err.hidden = false; };
-  dlg.append(mkEl("form", { novalidate: true, onsubmit: async (e) => {
-    e.preventDefault();
-    const at = new Date(day.value + "T" + from.value).getTime();
-    let end = to.value ? new Date(day.value + "T" + to.value).getTime() : null;
-    if (!clean(name.value, EVT_TITLE)) return say("Give it a name.");
-    if (!Number.isFinite(at)) return say("Pick a day and a time.");
-    if (end !== null && end <= at) { const n = new Date(end); n.setDate(n.getDate() + 1); end = n.getTime(); } // past midnight
-    if (at < Date.now()) return say("That time is over already.");
-    const evt = cleanEvent({ t: name.value, at, end, w: where.value, d: desc.value });
-    if (!evt) return say("Pick a time in the next five years.");
-    if (!(await ensureName())) return;
-    close();
-    if (thread ? curThread() !== t : (cur() !== s || !s.current)) return toast("The channel changed, event not sent");
-    sendOptimistic(s, thread ? { t } : { chId: s.current }, { k: "msg", t: `📅 ${evt.t} <t:${Math.floor(at / 1000)}:F>`, poll: evtPoll(evt), evt });
-  } },
-    mkEl("h3", { text: "Plan an event" }), mkEl("p", { class: "muted", text: "Everyone here sees it in their own time zone and can say if they're coming." }),
-    f("What", name), f("Day", day), mkEl("div", { class: "evt-times" }, f("Starts", from), f("Ends (optional)", to)), f("Where (optional)", where), f("Details (optional)", desc), err,
-    saveBar(mkEl("button", { type: "submit", class: "primary", text: "Post event" }), { before: mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: close }), track: false })));
-  document.body.append(dlg);
-  dlg.showModal();
-  name.focus();
+  let ends = "";
+  const onDay = new Map(), voice = s.dm ? [] : chanItems(s, { only: (c) => isVoiceChan(s, c.id) });
+  for (const x of calEvents()) onDay.set(x.day, (onDay.get(x.day) || 0) + 1);
+  const draw = () => {
+    const evt = read(clean(name.value, EVT_TITLE) || "What is it?");
+    to.hidden = ends !== "own";
+    if (evt) { look.replaceChildren(); renderEvent(s, {}, { id: "", s: s.me }, evt, look, null); emojify(look); }
+  };
+  const name = fmField({ label: "What", value: clean(title, EVT_TITLE), placeholder: "Game night", max: EVT_TITLE, input: () => draw() });
+  const date = fmDate({ label: "Day", value: day >= dayStr() ? day : dayStr(1), min: dayStr(), marks: (d) => (onDay.has(d) ? { dots: ["ev"], say: `${onDay.get(d)} event${onDay.get(d) === 1 ? "" : "s"}` } : null), input: () => draw() });
+  const from = fmTime({ label: "Starts", value: "20:00", input: () => draw() }), to = fmTime({ aria: "Ends at", value: "22:00", input: () => draw() });
+  const where = fmField({ label: "Where", optional: true, placeholder: "A place, a channel or a link", max: EVT_PLACE, input: () => draw(),
+    tool: voice.length > 0 && { icon: "volume", label: "One of this server's voice channels", run: (b) => openMenu(b, voice.map((c) => ({ label: c.label, pic: c.pic, run: () => where.put("#" + c.label) })), { label: "Voice channels", align: "end" }) } });
+  const desc = fmField({ label: "Details", optional: true, rows: 2, max: EVT_DESC, emoji: true, input: () => draw() });
+  const look = mkEl("div");
+  const moment = () => new Date(date.value + "T" + from.value).getTime();
+  // the event as it is filled in now, or null while it can't be one
+  function read(what) {
+    const at = moment();
+    let end = ends === "own" ? new Date(date.value + "T" + to.value).getTime() : ends ? at + ends * 6e4 : NaN;
+    if (ends === "own" && end <= at) { const n = new Date(end); n.setDate(n.getDate() + 1); end = n.getTime(); } // past midnight
+    return cleanEvent({ t: what, at, end, w: where.value, d: desc.value });
+  }
+  draw();
+  dialogBox({ id: "dlgEvent", title: "Plan an event", sub: "People say if they're coming and get a reminder. Everyone sees it in their own time zone.", icon: "calendar", size: "md", guard: true,
+    body: [name, fmCols(date, from), mkEl("div", { class: "fm-when" }, fmPick({ title: "How long", look: "chips", value: ends, options: EVT_ENDS, set: (v) => { ends = v; draw(); if (v === "own") to.input.focus(); } }), to),
+      where, desc, fmLabel({ label: "How it will look" }, fmPreview(look))],
+    acts: [{ label: "Cancel", close: true }, { label: "Post event", primary: true, run: async () => {
+      const bad = (f, why) => { f.err(why); f.input.focus(); return false; };
+      if (!clean(name.value, EVT_TITLE)) return bad(name, "Give it a name");
+      if (!Number.isFinite(moment())) return bad(date.value ? from : date, date.value ? "Pick a time" : "Pick a day");
+      if (moment() < Date.now()) return bad(date.value < dayStr() ? date : from, "That is over already");
+      if (ends === "own" && !to.value) return bad(to, "Pick a time");
+      const evt = read(name.value);
+      if (!evt) return bad(date, "Pick a day in the next five years");
+      if (!(await ensureName())) return false;
+      if (thread ? curThread() !== t : (cur() !== s || !s.current)) { toast("The channel changed, event not sent"); return true; }
+      sendOptimistic(s, thread ? { t } : { chId: s.current }, { k: "msg", t: `📅 ${evt.t} <t:${Math.floor(evt.at / 1000)}:F>`, poll: evtPoll(evt), evt });
+      return true;
+    } }] });
 }
 
 // ---- the calendar
@@ -145,7 +161,7 @@ setInterval(evtRedraw, 60e3); // new messages, answers and the time passing
 export function openCalendar() {
   const at = { day: "", cal: null }; // the day picked in the month on top
   const p = sidePanel("cal", { title: "Calendar", sub: "Events, your tasks and birthdays", icon: "calendar", btn: $("calBtn"), draw: (q) => drawCal(q, at),
-    tools: [canPlan() && { icon: "plus", label: "Plan an event in this channel", run: () => openEventDialog("") }, { icon: "checklist", label: "My tasks", run: () => openTasks() }] });
+    tools: [canPlan() && { icon: "plus", label: "Plan an event in this channel", run: () => openEventDialog("", "", at.day) }, { icon: "checklist", label: "My tasks", run: () => openTasks() }] });
   if (p) calScan(p);
 }
 const canPlan = () => { const s = cur(); return !!(s && s.current && !S.home); };
