@@ -27,6 +27,8 @@ button.us-who:hover { border-color: var(--muted); }
 .us-body { display: flex; min-width: 0; min-height: 0; background: var(--bg); }
 .us-scroll { flex: 1; min-height: 0; height: 100%; overflow-y: auto; display: flex; align-items: flex-start; }
 .us-col { flex: 0 1 760px; min-width: 0; padding: 44px 40px 80px; }
+.us-col.wide { flex-basis: 1180px; } /* (an editor with its preview beside it: the list of pages keeps just its own width) */
+@media (min-width: 861px) and (max-width: 1440px) { .us-wrap:has(.us-col.wide) { grid-template-columns: 270px minmax(0, 1fr); } .us-col.wide { padding-inline: 28px; } }
 .us-tools { flex: none; width: 72px; padding-top: 44px; position: sticky; top: 0; }
 /* the page's top: its icon, name and what it is for, its own buttons */
 .us-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; margin: 0 0 var(--sp-6); }

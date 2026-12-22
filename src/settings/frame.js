@@ -21,7 +21,8 @@ import { motion } from "../ui/motion.js";
 //   card:     {key, pic: () => element, title, sub, run, tip}: who or what they are about, on top (key: drawn again when it changes)
 //   tabs:     [{id, label, icon, grp, lead, badge, tools, sub}] in order; a new grp starts a group; badge: a count next to
 //             the label; lead: the line under the page's title; tools: () => buttons beside it (kit/form.js fmBtn)
-//             sub(id) → {label, lead, icon, tools} for a page inside the page (one menu, one role...): it gets a way back
+//             sub(id) → {label, lead, icon, tools, wide} for a page inside the page (one menu, one role...): it gets a way
+//             back. wide: it may use more of a big screen (an editor with its preview beside it)
 //   sub, up():  which of those is open ("": none), and out of it again
 //   on:       the open tab's id; inSection: phones: the page is open (else the nav)
 //   render:   (content) => draws the page
@@ -119,7 +120,7 @@ export function drawFrame(dlg, o) {
   o.render(content);
   const tools = show.tools ? show.tools() : null;
   const scroller = mkEl("div", { class: "us-scroll" },
-    mkEl("div", { class: "us-col" }, mkEl("header", { class: "us-head" }, back, show.icon && mkEl("span", { class: "dlg-ico us-head-i" }, icon(show.icon)),
+    mkEl("div", { class: "us-col" + (show.wide ? " wide" : "") }, mkEl("header", { class: "us-head" }, back, show.icon && mkEl("span", { class: "dlg-ico us-head-i" }, icon(show.icon)),
       mkEl("div", { class: "us-head-t" }, mkEl("h2", { id: dlg.id + "Title", text: show.label }), show.lead && mkEl("p", { class: "us-desc us-lead", text: show.lead })), tools && mkEl("div", { class: "us-head-b" }, tools)), content),
     mkEl("div", { class: "us-tools" }, frameClose(() => { if (!saveHolds(dlg)) o.close(); })));
   if (o.emoji) emojify(content);

@@ -71,6 +71,10 @@ const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", 
 - On or off: `fmSwitch`. One of a few: `fmPick` (as cards with a picture or icon when there are up to four, as rows when
   each needs a line of explanation, `seg` for two or three short words), or `fmSelect` for more. Any of a few: `fmTicks`.
   A number with a feel to it: `fmSlider`, with `def` for the way back.
+- What is chosen by how it looks (a theme, a background, a layout): `fmPick` with `look: "pics"`, a picture across the top
+  of each card. An option of one's own gets `menu`: a ⋯ on its card and the same on a right-click.
+- A colour: `fmColor`, with a few to click (`palette`), its `#code` (`hex`), or one that follows another until someone picks
+  their own (`auto: "Same as the accent"`). Keys to press: `fmKeys(["Ctrl", "K"])`.
 - One of more than six, or of things that come and go (people, roles, channels, places): `fmChoose`. It looks like a
   drop-down and opens a list with pictures and a search box. Never a plain `<select>` of names.
 - For how long, until when: `fmWhen` (a moment: "1 hour", "Tomorrow morning", a day and a time of your own) or `fmAmount`
@@ -81,7 +85,7 @@ const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", 
   at the bottom of the page when something changed, and leaving the page asks once more.
 - The page's name, icon and lead line are in its `US_TABS` / `SRV_TABS` / `CH_TABS` entry; the page itself doesn't repeat
   them. `tools: () => [fmBtn(...)]` are buttons beside the title ("New role"). `sub(id)` is a page inside the page (one
-  role, one menu) with its own title and a way back.
+  role, one menu) with its own title and a way back; `wide: true` gives an editor with its preview beside it more room.
 - What a feature does, when that needs explaining once: `fmPoints` (three or four short points with an icon each) behind
   `fmMore`, or under the switch that turns it on. Not a paragraph.
 - A page that is one list (roles, bans, bots, badges): the list first, "New ..." as a tool in the header, and each thing
