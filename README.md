@@ -19,6 +19,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 
 - Servers, channels, who's online, typing indicator, unread badges, notifications
 - Friends, direct messages and group DMs (Home, the 💬 button), with blocking and privacy settings. See [Friends and direct messages](docs/friends-and-dms.md)
+- Voice and video calls in voice channels, DMs and group DMs, with screen sharing, always end-to-end encrypted, over your own call server. See [Voice and video calls](docs/calls.md)
 - Right-click (or long-press on phones) on messages, channels, servers and members
 - Replies, edit (also ↑ in an empty message box), delete, emoji reactions, "mark unread from here"
 - Mute a server or channel (mentions like `@name` still notify)

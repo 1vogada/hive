@@ -1,0 +1,63 @@
+# Voice and video calls
+
+Talk, turn on your camera and share your screen, in a voice channel, a DM or a group DM. Always end-to-end encrypted: if a
+call can't be encrypted, it doesn't start. Calls need a call server ([your own](../tools/calls-server/README.md)); without
+`callsUrl` in `config.js` Hive shows nothing about calls.
+
+## Where things are
+
+- **Make a voice channel:** right-click the server or a category → New voice channel. In servers with an
+  owner, for people with Manage channels.
+- **Join:** open the voice channel → Join voice. Who is in it shows under its name in the channel list, with small signs
+  for muted, camera and screen. The channel has a normal text chat too, below the call.
+- **Call someone:** open the DM or group DM → the phone or camera button at the top. The others' Hives ring for 45
+  seconds if Hive is open there. Nothing rings when Hive is closed.
+- **In a call:** mute, deafen, camera, share screen, full screen, settings, hang up. Mute, deafen and hang up are also at
+  the bottom left (at the top on a phone) while you look at other channels.
+- **Someone is too loud or quiet:** right-click them in the call.
+- **Microphone, camera, speakers, noise suppression, the ring:** Settings → Voice & Video.
+
+One call at a time: joining another one leaves the first. Up to 25 people in a call.
+
+## Who can join
+
+Whoever can see the channel and post in it. Someone who is kicked, banned, timed out or loses the channel is out of the
+call at once, and the others make new keys. AI members and bots are never in a call, also not in a
+channel they can read: no app gives them a key.
+
+People set to Invisible show in the call they are in: the others have to know who hears them.
+
+## What keeps a call private
+
+- **The keys.** Everyone makes a key of their own for what they send (32 random bytes) and gives it to each other person
+  in the call through Hive's own encrypted and signed channel, wrapped for that one person (ECDH, AES-GCM). The call
+  server never gets a key, and neither does the database.
+- **New keys when someone comes or goes.** Who left can't open what follows, who comes can't open what was before.
+- **Nothing to open later.** The keys exist only in the memory of the open tabs. When the call is over they are gone.
+- **The room's number** is derived from the channel's key. Who can't read the channel can't find its call.
+- **A lying call server** can cut a call off or drop parts of it. It can't listen, and it can't play anything to you:
+  sound that wasn't sealed with a person's key is thrown away.
+- **Sound is sent at a constant size,** without the loudness value browsers normally attach, so the traffic doesn't show
+  who is talking or hint at the words.
+- **The others don't learn your address.** Browsers only connect to the call server, never to each other.
+- **Nothing is written down.** The call server keeps no logs and records nothing.
+
+What stays visible to the call server and the company it runs at: the internet addresses of the people in a call, when
+they were in it, how much data they sent, and whether it is sound, camera or screen. Not who they are in Hive, nor which
+server or channel. Everyone in a call can record it on their own computer, like in any app.
+
+## When something doesn't work
+
+- **"Hive may not use your microphone":** click the icon left of the address in the browser → allow the microphone. You
+  can listen without one.
+- **"This browser can't encrypt calls":** use a current Chrome, Edge, Firefox or Safari.
+- **Connecting never ends:** the network blocks calls. They need UDP 7882 or TCP 7881 to the call server; some company
+  networks only allow web pages.
+- **On a phone** the browser has to stay open: when it is in the background, the system may stop the microphone. Phones
+  can't share their screen.
+
+## The code
+
+`src/calls/core.js` (who is in a call, the room's number, the keys), `room.js` (the connection), `view.js` (what you see),
+`settings.js`; `calls/` (LiveKit's library and Hive's worker, loaded when someone joins); `tools/calls-server/` (the
+server). Tests: `node tools/calls-server/test.mjs`, and `tools/bench/calls.mjs` (three people in real calls).

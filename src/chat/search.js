@@ -1,5 +1,6 @@
 import { $ } from "../core/constants.js";
 import { S } from "../core/state.js";
+import { icon } from "../ui/icons.js";
 import { gifUrlsIn } from "../features/gifs.js";
 import { canSee } from "../channels/private.js";
 import { boxFor, loadChannel, loadOlder } from "./incoming.js";
@@ -9,6 +10,7 @@ import { mfEl } from "./extras.js";
 import { jumpToMessage } from "./message-links.js";
 import { isVideo, urlsIn, VIDEO_URL, YT_RE } from "../features/embeds.js";
 import { fmtWhen, openPanel, panelItem } from "./side-panels.js";
+import { canJumpDate, jumpDateDialog } from "./jump-date.js";
 
 // ---- 10. search: the whole server (every channel, plus open threads), loaded + fetched history.
 // Filters: from:<name> in:#channel has:image|file|link|gif|poll|checklist|video|embed before:/after:/during:YYYY-MM-DD
@@ -72,6 +74,11 @@ export function openSearchPanel(prefill) {
       input.value = v + (v && !/\s$/.test(v) ? " " : "") + (/^(before|after|during):$/.test(tip) ? tip + new Date().toISOString().slice(0, 10) + " " : tip);
       input.focus(); run();
     };
+    help.append(b);
+  }
+  if (canJumpDate(s, s.current)) { // (jump to a date)
+    const b = mfEl("button", { type: "button", className: "mf-chip", title: "Scroll this channel to a day" }, icon("calendar"), " Jump to a date");
+    b.onclick = () => jumpDateDialog();
     help.append(b);
   }
   const status = mfEl("div", { className: "mf-note" });
