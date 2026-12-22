@@ -41,6 +41,7 @@ export function loadAppFunctions() {
     between("// ---------- identity and signatures", "// ---------- transport"),
     between("function cleanFiles(list, plain, serverId)", "const fileCache"),
     between("const VOICE_MAX = 300", "function voiceFile(s, f)"), // voice messages: cleanVoice / voiceKeep (cleanFiles' hook)
+    between("const VMSG_MAX = 60", "// ---- the button and the window"), // video messages: cleanVmsg / vmsgKeep (the same hook)
     // protected servers: key layers, write tokens, key wraps, invites and lobbies, key commitments
     between("const skidOf = ", "// a key from an authorized key event"),
     between("async function writeToken(s, e)", "// seal obj for a row"),
