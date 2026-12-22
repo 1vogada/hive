@@ -183,7 +183,7 @@ export function pushRow() {
   return fmSwitch({ title: "Notifications when Hive is closed", icon: "mobile", desc: "They only say \"New message\": who wrote and what stays private until you open Hive.",
     more: "For this device. Your levels, quiet hours and Do not disturb count here too. Only messages from the Hive app ring: not bots, Claude, words that alert you, scheduled messages or calls. The maker of your browser sees that this device got an empty push from Hive, and when, but never who wrote or where.",
     off: why, on: !!pushMine(), set: async (v) => {
-      try { if (v) await pushOn(); else await pushOff(); } catch (e) { toast("Not turned on: " + e.message); return false; }
+      try { if (v) await pushOn(); else await pushOff(); } catch (e) { toast(`Not turned ${v ? "on" : "off"}: ${e.message}`); return false; }
       toast(v ? "You get notifications here when Hive is closed" : "No more notifications here when Hive is closed");
       return true;
     } });

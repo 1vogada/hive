@@ -4,7 +4,7 @@ import { fmChoose } from "../kit/choose.js";
 import { prefs } from "../settings/prefs.js";
 
 // ---------- local time and birthday on the profile card ----------
-// Two profile fields, only there when someone fills them in (Edit profile → "Local time and birthday"):
+// Two profile fields, only there when someone fills them in (Edit profile → About you):
 //   tz: a time zone name ("Europe/Sofia"), shown as the time it is there now   bd: "MM-DD", never a year
 // They ride on the profile event like pronouns (normProf), sealed with each server's key; null clears one.
 const tzSeen = new Map(); // name -> usable (asking Intl is slow, and a stranger's profile may hold anything)
