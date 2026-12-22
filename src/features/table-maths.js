@@ -1,5 +1,5 @@
 import { $ } from "../core/constants.js";
-import { toast } from "../core/helpers.js";
+import { isTouch, toast } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { insertAtCaret } from "../composer/mentions.js";
@@ -12,9 +12,11 @@ import { cmpButton } from "../composer/extra-buttons.js";
 // ---------- writing a table or a formula ----------
 // The Σ button in the message box: a grid to type a table in, or a formula with the usual parts to click and a live
 // preview. Both only put text in the box (render/tables.js and render/tex.js draw it); "/table 3x4" and "/maths" open them.
-function putIn(k, text, block) {
-  const ta = $(CMP[k].ta), at = ta.selectionStart ?? ta.value.length, before = ta.value.slice(0, at);
-  insertAtCaret((block && before && !before.endsWith("\n") ? "\n" : "") + text, ta);
+// (also a time: times.js) where the caret is: on a line of its own (block) or as a word, and typing goes on behind it
+export function putIn(k, text, block = false) {
+  const ta = $(CMP[k].ta), before = ta.value.slice(0, ta.selectionStart ?? ta.value.length);
+  insertAtCaret((!before || (block ? /\n$/ : /\s$/).test(before) ? "" : block ? "\n" : " ") + text, ta);
+  if (!isTouch) ta.focus();
 }
 export function tableDialog(k, arg = "") {
   const m = /^\s*(\d{1,2})\s*[x×*]\s*(\d{1,2})\s*$/i.exec(arg);

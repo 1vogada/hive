@@ -1,10 +1,8 @@
 /* small things in and around messages: times in the reader's time zone, message effects, swipe to reply, jump to a date */
 .t-tag { background: var(--code); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
 .t-tag .ui-ico { width: 13px; height: 13px; color: var(--muted); }
-.t-pick { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); }
-.t-pick .acc-field { flex: 1 1 130px; min-width: 0; }
-
-.t-end { margin-top: var(--sp-3); }
+/* (the window that adds one: each way of writing it, as it will look) */
+.t-looks > .fm-opts { grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); } .t-looks > .fm-opts > .fm-opt { justify-content: space-between; padding: 10px 12px; } .t-looks .t-tag { white-space: normal; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 
 .mfx-cv { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
 .mfx-tag { display: flex; align-items: center; gap: 4px; width: fit-content; margin: 2px 0; padding: 0 6px; border: 0; background: none; font-size: 11px; line-height: 18px; color: var(--muted); border-radius: 4px; }
@@ -13,7 +11,7 @@
 
 #log > .day { cursor: pointer; }
 #log > .day:hover { color: var(--text); }
-.jd-quick { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-3) 0; }
+.jd { display: flex; flex-direction: column; gap: 14px; } .jd[inert] { opacity: .55; }
 
 /* swipe to reply: the browser keeps scrolling up and down, sideways is ours */
 @media (hover: none) { .log .msg { touch-action: pan-y pinch-zoom; } }
