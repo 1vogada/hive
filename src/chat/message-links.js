@@ -33,7 +33,7 @@ const serverByPrefix = (p) => [...S.servers.values()].find((s) => s.id.startsWit
 // where message m (from the channel on screen or the open thread) lives
 export function whereOf(s, m) {
   if (m.th) { const t = s.thr && s.thr.byId.get(m.th); return { ch: t ? t.chId : s.current, th: m.th, tn: t ? t.name : "" }; }
-  return { ch: s.current, th: null, tn: "" };
+  return { ch: m.vch || s.current, th: null, tn: "" };
 }
 // fillInline's hook: a message link becomes a "jump to message" chip (clicks: see wireMsgExtras)
 export function msgChip(href) {

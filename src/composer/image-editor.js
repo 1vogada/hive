@@ -233,7 +233,7 @@ export async function openImageEditor(a, tray, list) {
   };
   dlg.oncancel = (e) => { e.preventDefault(); leave(); };
   const ro = new ResizeObserver(() => fit());
-  dlg.onclose = () => { ro.disconnect(); dlg.textContent = ""; $(tray.id === "tTray" ? "tText" : "text").focus(); };
+  dlg.onclose = () => { ro.disconnect(); dlg.textContent = ""; $(tray.id === "tTray" ? "tText" : tray.id === "splitTray" ? "splitText" : "text").focus(); };
   dlg.append(mkEl("h3", { text: "Edit picture" }), tools, stage,
     mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: leave }), ok));
   cv.dataset.tool = edTool;

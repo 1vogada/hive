@@ -60,6 +60,7 @@ import {
   groupAddFlow, groupCreate, groupCreateFlow, groupInvite, groupLeave, groupRemove, groupRename,
 } from "./groups.js";
 import { notesDraw, notesLeave, openNotes } from "../notes/view.js";
+import { splitItem } from "../features/split.js";
 
 // --- Home: the button on the rail, the DM list, the friends page, the DM header
 export function openHome() {
@@ -269,7 +270,7 @@ export function dmMenu(s, x, y) {
     const others = groupMembers(s).filter((r) => r.uid !== s.me);
     if (isOwner(s) && others.length) items.push({ label: "Remove someone…", icon: "👢", run: () => openMenu(x, y, [{ title: "Remove from " + s.name }, ...others.map((r) => ({ label: r.name, icon: "👢", danger: true, run: () => groupRemove(s, r.uid) }))]) });
   }
-  items.push("-", levelMenuItem("s", s, s.id, x, y), pvMenuItem(s)); // (chat box settings)
+  items.push("-", splitItem(s, ch), levelMenuItem("s", s, s.id, x, y), pvMenuItem(s)); // (chat box settings)
   if (ch && (one || iCan(s, P.MANAGE_CHANNELS, ch))) items.push({ label: `Disappearing messages: ${ttl ? fmtTtl(ttl) : "off"}…`, icon: "⏱", run: () => dmTtlMenu(s, x, y) });
   if (ch && (one || iCan(s, P.MANAGE_CHANNELS, ch))) { // the AI helper here (AI modes)
     const on = (chanOf(s.g, ch) || {}).aiHelper === true;
@@ -420,7 +421,7 @@ export function dmQuickItems() {
   const seen = new Set();
   for (const s of dmList()) {
     if (s.dm.uid) seen.add(s.dm.uid);
-    out.push({ kind: "dm", key: "d:" + s.id, name: dmTitle(s), sub: s.dm.kind === "dm" ? "Direct message" : "Group DM", icon: s.dm.kind === "dm" ? "@" : "👥", unread: unreadOf(s), ment: 0, here: S.current === s.id, go: () => openServer(s.id) });
+    out.push({ kind: "dm", key: "d:" + s.id, name: dmTitle(s), sub: s.dm.kind === "dm" ? "Direct message" : "Group DM", icon: s.dm.kind === "dm" ? "@" : "👥", unread: unreadOf(s), ment: 0, here: S.current === s.id, at: { s, ch: dmChan(s) }, go: () => openServer(s.id) });
   }
   for (const r of friendsList()) if (!seen.has(r.uid)) out.push({ kind: "dm", key: "f:" + r.uid, name: peerName(r.uid), sub: "Friend", icon: "@", unread: 0, ment: 0, go: () => dmOpenWith(r.uid) });
   return out;

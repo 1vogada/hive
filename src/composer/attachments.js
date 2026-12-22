@@ -10,6 +10,7 @@ import { curChannel } from "../render/render.js";
 import { curThread, T } from "../threads/rules.js";
 import { vofTray } from "../features/view-once-files.js";
 import { canEditImage, openImageEditor } from "./image-editor.js";
+import { SP } from "../features/split.js";
 
 // ---------- composer attachments ----------
 async function shrinkImage(file) {
@@ -45,8 +46,8 @@ export async function cleanedFile(file) {
 
 // toThread: add them to the open thread's composer instead of the channel's
 export async function addFiles(list, toThread = false) {
-  if (toThread ? !curThread() : !curChannel()) return;
-  const into = toThread ? T.attach : S.attach;
+  if (toThread === "split" ? !SP.sid : toThread ? !curThread() : !curChannel()) return;
+  const into = toThread === "split" ? SP.attach : toThread ? T.attach : S.attach; // ("split": the chat beside)
   for (const original of list) {
     if (into.length >= MAX_FILES) { toast(`Max ${MAX_FILES} files per message`); break; }
     let f = original;
@@ -62,6 +63,7 @@ export async function addFiles(list, toThread = false) {
     }
     into.push(a);
   }
+  if (toThread === "split") { if (into === SP.attach) renderTray($("splitTray"), SP.attach); $("splitText").focus(); return; }
   if (toThread) { renderTray($("tTray"), T.attach); $("tText").focus(); return; }
   renderTray();
   $("text").focus();

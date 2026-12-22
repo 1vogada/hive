@@ -81,7 +81,7 @@ export function plNotesEl(s, m) {
 }
 // one message's notes again, where it is on screen (the channel and the thread panel)
 function plNoteDraw(s, m) {
-  for (const [log, here] of [[$("log"), cur() === s], [$("threadLog"), T.s === s]]) {
+  for (const [log, here] of [[$("log"), cur() === s], [$("threadLog"), T.s === s], [$("splitLog"), true]]) {
     const row = here && log && log.querySelector(`.msg[data-id="${CSS.escape(String(m.id))}"]`);
     const body = row && row.querySelector(":scope > .body");
     if (!body) continue;

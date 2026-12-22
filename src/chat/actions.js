@@ -22,6 +22,7 @@ import { sendFor } from "../threads/sending.js";
 import { setThreadCompose, threadStartEdit, threadStartReply } from "../threads/composer.js";
 import { outExp } from "../features/disappearing.js";
 import { EH_EDIT_NOTE } from "../features/edit-history.js";
+import { inSplit, SP, splitCompose, splitEdit, splitReply } from "../features/split.js";
 
 // ---------- message actions ----------
 export async function sendEvent(s, chId, payload) {
@@ -43,7 +44,7 @@ export async function sendEvent(s, chId, payload) {
 
 export async function react(s, m, e) {
   if (myTimeout(s)) return toast(`You're timed out until ${fmtUntilShort(myTimeout(s).until)}`);
-  const rch = m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : s.current;
+  const rch = m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : m.vch || s.current;
   if (s.g && s.g.secured && !iCan(s, P.REACT, rch)) return toast("You can't add reactions in this channel");
   const who = m.reacts && m.reacts.get(e);
   const on = !(who && (who.has(s.me) || who.has(s.lme)));
@@ -63,21 +64,22 @@ export async function deleteMessage(s, m, now = false) {
   if (s.g.prot) realDelete(s, m).then((n) => { if (n) toast("Deleted for good: removed from the database"); }).catch((e) => { console.error(e); toast("Hidden, but not removed from the database: " + e.message); });
   if (S.compose && S.compose.id === m.id) setCompose(null);
   if (T.compose && T.compose.id === m.id) setThreadCompose(null);
+  if (SP.compose && SP.compose.id === m.id) splitCompose(null);
   return true;
 }
 
 export function markUnreadFrom(s, m) {
-  const box = boxFor(s, s.current);
+  const chId = m.vch || s.current, box = boxFor(s, chId);
   const n = box.rows.filter((r) => !r.deleted && r.at >= m.at && r.s !== s.me).length;
   if (!n) return toast("Nothing from others after this");
-  s.unread.set(s.current, n);
+  s.unread.set(chId, n);
   renderRail(); renderSide(); updateTitle();
   toast(`Marked ${n} as unread`);
 }
 
 export function insertMention(name, intoThread = false) {
-  const ta = intoThread ? $("tText") : $("text");
-  if ((intoThread ? $("tComposer") : $("composer")).hidden) return;
+  const ta = $(intoThread === "split" ? "splitText" : intoThread ? "tText" : "text"); // ("split": the chat beside)
+  if (ta.closest("form").hidden) return;
   const add = "@" + name + " ";
   const at = ta.selectionStart ?? ta.value.length;
   const before = ta.value.slice(0, at);
@@ -99,12 +101,14 @@ export function setCompose(state) {
 export function startReply(m) {
   if (m.local) return;
   if (m.th) return threadStartReply(m);
+  if (inSplit(S.servers.get(SP.sid), m)) return splitReply(m);
   setCompose({ mode: "reply", id: m.id, n: m.n, x: m.exp || 0 });
   $("text").focus();
 }
 export function startEdit(m) {
   if (m.local) return;
   if (m.th) return threadStartEdit(m);
+  if (inSplit(S.servers.get(SP.sid), m)) return splitEdit(m);
   setCompose({ mode: "edit", id: m.id, n: m.n, prev: $("text").value });
   const ta = $("text");
   ta.value = m.t;

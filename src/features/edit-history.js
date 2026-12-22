@@ -78,7 +78,7 @@ export function ehTag(s, box, m) {
 export function ehOpen(s, m, box = null) {
   const vers = ehVersions(s, m);
   if (!vers.length) return toast(s.eh ? "No earlier versions to show" : "Edit history is off in this server");
-  box = box || boxFor(s, s.current);
+  box = box || boxFor(s, m.vch || s.current);
   const dlg = cfDialog("dlgEditHist");
   dlg.classList.add("eh-dlg");
   dlg._s = s;

@@ -17,8 +17,7 @@ import { homeSoon } from "../dm/home.js";
 
 // ---------- pins, read markers, jump, search ----------
 export async function togglePin(s, m) {
-  const on = !boxFor(s, s.current).pins.has(m.id);
-  const chId = s.current;
+  const chId = m.vch || s.current, on = !boxFor(s, chId).pins.has(m.id);
   await withFeedback(null, async () => {
     await sendEvent(s, chId, { k: "pin", ref: m.id, on, pn: m.n, pt: snippet(m, 300), pat: m.at });
     if (boxFor(s, chId).pins.has(m.id) !== on) throw quietError("you need Manage messages here");

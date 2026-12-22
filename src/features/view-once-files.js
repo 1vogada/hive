@@ -1,6 +1,7 @@
 import { DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { CLOCK } from "../core/identity.js";
+import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { fileCap } from "../account/trusted.js";
 import { nameOf } from "../server/rekey.js";
@@ -18,6 +19,7 @@ import { voCheck, voLeftText, voRedraw, voState } from "./view-once.js";
 import { fileBytes } from "../chat/forwarding.js";
 import { isVideo, VIDEO_TYPES } from "./embeds.js";
 import { fpDecode, fpKind } from "./file-previews.js";
+import { SP } from "./split.js";
 
 // ---------- view-once attachments ("view once" on a picture, video or text file) ----------
 // The attach tray has a "1 View once" toggle (off by default, per message: it resets once the tray is empty).
@@ -101,7 +103,7 @@ export function vofMove(p) { if (p.vo1) { p.vf = p.f; delete p.f; delete p.vo1; 
 export function vofTray(tray, list) {
   tray.classList.remove("vof-on");
   if (!list.length) { list.vo1 = false; return; }
-  const s = cur(), t = tray.id === "tTray" ? curThread() : null, chId = t ? t.chId : s && s.current;
+  const sp = tray.id === "splitTray", s = sp ? S.servers.get(SP.sid) : cur(), t = tray.id === "tTray" ? curThread() : null, chId = sp ? SP.chId : t ? t.chId : s && s.current;
   const c = s && chId ? s.channels.get(chId) : null, bad = list.find((a) => !vofKind(a));
   const why = c && c.plain ? "View once isn't available in open (unencrypted) channels: anyone with the app's public key can read them."
     : bad ? `View once works for pictures, videos and text files, not ${bad.name}.` : "";

@@ -34,6 +34,7 @@ import { hideSlash } from "../composer/slash.js";
 import { stashDraft } from "../composer/drafts.js";
 import { dmTitle } from "../dm/names.js";
 import { cemoOut } from "../server/emoji.js";
+import { cancelSplitCompose, clearSplitAttach, inSplit, SP, splitCompose } from "../features/split.js";
 
 // ---------- chat box settings ----------
 // Settings → Chat box (usChatbox): how the message box behaves and how messages look for me, all in
@@ -70,7 +71,7 @@ export function gtLink(id, o) {
 }
 // message menu: ">>id" into the right composer, like clicking a post number on 4chan
 export function gtQuote(m) {
-  const ta = m.th ? $("tText") : $("text");
+  const ta = $(m.th ? "tText" : inSplit(S.servers.get(SP.sid), m) ? "splitText" : "text");
   if (!ta || ta.disabled || ta.closest("form").hidden) return;
   const pre = ta.value && !ta.value.endsWith("\n") ? "\n" : "";
   ta.focus();
@@ -135,9 +136,9 @@ export async function sendCheck(s, k, o) {
   const len = (o.payload.t || "").length;
   const long = !o.gif && prefs.chat.long > 0 && len > prefs.chat.long;
   if (!pvOn(s) && !long) return;
-  const at = { ch: s.current, th: T.id };
+  const at = { ch: s.current, th: T.id, sp: SP.chId };
   const r = await sendCheckDialog(s, k, o, long);
-  const moved = k === "thread" ? T.id !== at.th : cur() !== s || s.current !== at.ch; // somewhere else meanwhile: don't send there
+  const moved = k === "thread" ? T.id !== at.th : k === "split" ? SP.chId !== at.sp : cur() !== s || s.current !== at.ch; // somewhere else meanwhile: don't send there
   if (r === "send" && !moved) return;
   if (r === "discard" && !moved) cbDiscard(k, !!o.edit, !!o.gif);
   throw cbErr();
@@ -146,6 +147,11 @@ export async function sendCheck(s, k, o) {
 // a GIF only isn't sent (the box keeps what's in it)
 function cbDiscard(k, editing, gif) {
   if (gif) return toast("GIF not sent");
+  if (k === "split") { // the chat beside
+    if (editing) { cancelSplitCompose(); return toast("Edit cancelled. The message stays as it was."); }
+    $("splitText").value = ""; clearSplitAttach(); splitCompose(null);
+    return toast("Not sent. The message box is empty again.");
+  }
   if (editing) { if (k === "thread") cancelThreadCompose(); else cancelCompose(); refreshComposer(k); return toast("Edit cancelled. The message stays as it was."); }
   const ta = $(CMP[k].ta);
   ta.value = "";

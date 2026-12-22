@@ -68,6 +68,7 @@ import { pluginsInit } from "./plugins/gallery.js";
 import { resetBoot, resetRecheck } from "./account/resets.js";
 import { devicesStart } from "./account/devices.js";
 import { exportsStart } from "./account/backup.js";
+import { splitBoot, splitSeen, wireSplit } from "./features/split.js";
 import { wireInstall } from "./ui/install-app.js";
 
 // ---------- boot ----------
@@ -169,6 +170,7 @@ export async function main() {
     if (!files.length || !curChannel() || $("composer").hidden) return;
     const t = e.target;
     if (t && t.closest && t.closest("#threadPane")) { if (curThread() && !$("tComposer").hidden) { e.preventDefault(); addFiles(files, true); } return; }
+    if (t && t.closest && t.closest("#splitPane")) { e.preventDefault(); addFiles(files, "split"); return; }
     if (t && t.closest && t.closest("input, dialog")) return;
     e.preventDefault();
     addFiles(files);
@@ -189,6 +191,7 @@ export async function main() {
   if (store.get("hive-members") === "0") app.classList.add("no-members");
   wireSideLayout();
   wireThreads();
+  wireSplit();
   wireReceipts();
   wireCalls();
   wireProfiles();
@@ -269,6 +272,7 @@ export async function main() {
       if (s.unread.has(s.current)) { s.unread.delete(s.current); unreadDrawn(s, s.current); }
       markSeen(s, s.current);
     }
+    splitSeen(); // (two chats side by side)
     updateTitle();
     for (const sv of S.servers.values()) if (catchUpDue(sv, ev)) catchUp(sv);
     resetRecheck(5 * 60000); // a Hive reset while this tab was away
@@ -329,6 +333,7 @@ export async function main() {
   else if (last === "home" || (!S.order.length && DM.social && (dmList().length || friendsList().length))) openHome();
   else if (S.order.length) await openServer(S.order[0]);
   else renderAll();
+  if (dms) dms.then(splitBoot); else splitBoot(); // the chat beside, as it was
   await dms; // (the server opened early) before a message link, an invite or the account's servers come in
   if (askBoot) inviteAsk(bootLink).catch((e) => console.error(e));
   navStart(); // back/forward from here on (this first place fixes up the current history entry)
