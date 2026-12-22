@@ -11,6 +11,7 @@ import "./ui/feedback.js";
 import "./ui/save-bar.js";
 import "./core/crypto.js";
 import "./core/identity.js";
+import "./core/pace.js";
 import "./core/transport.js";
 import "./core/state.js";
 import "./ui/emoji-packs.js";

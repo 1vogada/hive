@@ -20,6 +20,7 @@ const SUITES = [
   ["strip: the smaller files the deploy serves", ["tools/strip.test.mjs"]],
   ["calls: the ticket service and the worker's rules", ["tools/calls-server/test.mjs"]],
   ["push: the Edge Function that wakes closed Hives", ["tools/push.test.mjs"]],
+  ["pace: presence updates never go over the limit that closes a channel", ["tools/pace.test.mjs"]],
   ["mcp: the MCP server vs app.js", ["mcp/test.mjs", "--offline"]],
   ["demo-users", ["tools/demo-users.test.mjs"]],
   ["jira-bot", ["tools/jira-bot.test.mjs"]],

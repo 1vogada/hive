@@ -35,13 +35,13 @@ export function catchUpDue(s, ev, key = "caughtAt") {
 }
 
 // ---------- presence + typing ----------
-export async function trackMe(s) {
+export async function trackMe(s, now = false) { // now: joining or leaving a call (core/pace.js)
   s.trackedAt = Date.now(); // (bot presence) re-signed every PRES_RESIGN (refreshStatus)
-  if (myStatus() === "invisible" && !(CALL.me && CALL.me.s === s)) { if (s.conn.untrack) s.conn.untrack(); return; } // not in presence at all (but in a call you are there: calls)
+  if (myStatus() === "invisible" && !(CALL.me && CALL.me.s === s)) { if (s.conn.untrack) s.conn.untrack(now); return; } // not in presence at all (but in a call you are there: calls)
   // signed by me (bot presence: presenceSigOk), so nobody else can claim it
   const sl = await sealLive(s, "presence:" + s.id, await signEvent(s, "presence", { n: S.name || "someone", ...presenceExtra(), ...(await callPresence(s)) }));
   if (!sl) { if (s.conn.untrack) s.conn.untrack(); return; } // protected and I don't have its key
-  if (S.servers.get(s.id) === s) s.conn.track(sl.iv, sl.ct); // (left or removed meanwhile: the socket is closed)
+  if (S.servers.get(s.id) === s) s.conn.track(sl.iv, sl.ct, now); // (left or removed meanwhile: the socket is closed)
 }
 export async function onPresence(s, list) {
   s.lastPresence = list; // to redraw after my own status changes
