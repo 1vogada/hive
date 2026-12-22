@@ -304,6 +304,6 @@ export function usAccessibility(el) {
   el.append(usHr(), usH("Contrast"), usP("Strong contrast between text and background."),
     usRow({ title: "High contrast themes", desc: "White on black with a bright accent. Electric Drone adds ✨ effects (Theme effects above can calm or turn them off). Pick any other theme again in Appearance.", ctl: hc }),
     usP("With Windows high contrast (forced colours) on, Hive uses your system colours and switches theme effects and motion off by itself. A busy background picture can be dimmed and blurred in Appearance → Background.", "us-desc us-note"));
-  el.append(usHr(), usH("Keyboard"), usP("Everything in Hive works with the keyboard. Ctrl+/ shows the shortcuts anywhere; Ctrl+K jumps to a channel or person."),
+  el.append(usHr(), usH("Keyboard"), usP("Everything in Hive works with the keyboard. The shortcuts are in Settings → Keybinds, where you can change them."),
     mkEl("div", { class: "us-btns" }, usBtn("Keybinds", () => usGo("keybinds"))));
 }

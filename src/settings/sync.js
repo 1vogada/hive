@@ -191,7 +191,7 @@ export function applySynced(v) {
   usRefresh();
 }
 // prefs keys newer than the first synced settings: missing from what an older Hive saves → this device's stay
-const NEWER_PREFS = ["dmFrom", "frFrom", "chat", "icons", "menus", "fx", "qr", "badge", "blur", "quiet", "fon", "news"];
+const NEWER_PREFS = ["dmFrom", "frFrom", "chat", "icons", "menus", "fx", "qr", "badge", "blur", "quiet", "fon", "news", "keys"];
 
 // called once from main(): the status menu and activity, shortcuts, Escape in dialogs, the look, dragging in the
 // server rail, and saving these settings

@@ -10,6 +10,7 @@ import { normMenus } from "../ui/grouped-menus.js";
 import { normQuiet } from "./quiet-hours.js";
 import { normFon } from "../dm/friend-online.js";
 import { normNews } from "../features/whats-new.js";
+import { normKeys } from "./keys.js";
 
 // =====================================================================
 // Comfort: your status, custom status, notification levels, keyword alerts, quick switcher,
@@ -36,6 +37,7 @@ import { normNews } from "../features/whats-new.js";
 //   quiet: {on, from, to, skip}  quiet hours (quiet-hours.js)
 //   fon: {on, all, f: [uid]}     a ping when a friend comes online (dm/friend-online.js)
 //   news: [id]                   What's new entries seen (features/whats-new.js)
+//   keys: {action: shortcut}     changed shortcuts, "" for one that is off (settings/keys.js)
 //   chat: {...CHAT_DEF}          the message box (Settings → Chat box, see "chat box settings")
 //   menus: {grouped: bool, open: {kind: {group: bool}}}  right-click menus in sections (see "grouped menus")
 //   qr: {mode: "hive" | "used" | "mine", picks: [6 emoji]}  the message menu's quick reactions (see "quick reactions")
@@ -114,6 +116,7 @@ export function normPrefs(o) {
     quiet: normQuiet(o.quiet), // (quiet hours)
     fon: normFon(o.fon), // (friend is online)
     news: normNews(o.news), // (what's new)
+    keys: normKeys(o.keys), // (changed shortcuts)
   };
 }
 // prefs.chat. gt: my ">" lines go out as greentext (the flag travels with the message); gtView: how I see

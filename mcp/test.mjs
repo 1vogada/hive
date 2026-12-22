@@ -91,6 +91,22 @@ section("1. crypto vs app.js");
   check("module seal(zip) -> app unseal", JSON.stringify(await app.unseal(a.key, "room-z", z1.iv, z1.ct)) === JSON.stringify(long) && z1.ct.length < 2000, z1.ct.length);
   const z2 = await app.seal(a.key, "room-z", long, true);
   check("app seal(zip) -> module unseal", JSON.stringify(await mine.unseal(m.key, "room-z", z2.iv, z2.ct)) === JSON.stringify(long));
+  // sizes hidden: short and longer messages come out equally long, padded rows open on both sides, and by an app
+  // that knows nothing of padding (JSON.parse skips spaces, inflate reads the stored block in front)
+  const same = [];
+  for (const t of ["yes", "a paragraph ".repeat(30)]) for (const [x, y, k1, k2] of [[mine, app, m.key, a.key], [app, mine, a.key, m.key]]) {
+    const o = { k: "msg", t, n: "x" }, r = await x.seal(k1, "room-p", o, false, true);
+    same.push(r.ct.length);
+    if (JSON.stringify(await y.unseal(k2, "room-p", r.iv, r.ct)) !== JSON.stringify(o)) same.push("unreadable");
+  }
+  check("padded: 3 and 360 characters are the same size, read by both", new Set(same).size === 1 && same[0] === 1387, same.join());
+  const noise = { k: "msg", t: Array.from({ length: 9000 }, (_, i) => String.fromCharCode(33 + (i * i * 7 + i * 13) % 90)).join("") };
+  for (const [what, x, y, k1, k2] of [["module", mine, app, m.key, a.key], ["app", app, mine, a.key, m.key]]) for (const [n, o] of [["long", long], ["noisy", noise]]) {
+    const r = await x.seal(k1, "room-p", o, true, true);
+    check(`padded and compressed (${n}, ${what}): one of the sizes, read by the other`, [1387, 2752, 5483, 12000].includes(r.ct.length) && JSON.stringify(await y.unseal(k2, "room-p", r.iv, r.ct)) === JSON.stringify(o), r.ct.length);
+  }
+  const edge = { t: "x".repeat(8984 - 8) }, er = await app.seal(a.key, "room-p", edge, false, true), over = await app.seal(a.key, "room-p", { t: edge.t + "x" }, false, true);
+  check("padded: the largest step is exactly the row limit", er.ct.length === 12000 && over.ct.length > 12000, er.ct.length + " " + over.ct.length);
   // a zip bomb (a small row that inflates past the cap) is refused by both, not inflated
   const bomb = { k: "msg", t: " ".repeat(3_000_000) };
   const zb = await app.seal(a.key, "room-z", bomb, true);

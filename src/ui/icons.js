@@ -64,6 +64,14 @@ export const ICON_SVG = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6.5V12l3.5 2.5"/>', // a time in a message (times)
   calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 2.5v4.5M16 2.5v4.5"/>', // jump to a date
   party: '<path d="M8.5 9L3 21l12-5.5z"/><path d="M14 8.5c1-1 1-2.5 0-4M16 11c1.5-1.5 3.5-1.5 5-.5M12.5 11.5L18 6"/><path d="M19 3h.01M21 6.5h.01M17.5 15.5h.01"/>', // message effects
+  crop: '<path d="M7 2.5V17h14.5M2.5 7H17v14.5"/>', // the picture editor and the whiteboard
+  arrow: '<path d="M5 19L19 5M10 5h9v9"/>',
+  square: '<rect x="4" y="5" width="16" height="14" rx="1.5"/>',
+  cover: '<rect class="f" x="4" y="7" width="16" height="10" rx="1.5"/>',
+  text: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
+  droplet: '<path d="M12 3.5c3.5 4.2 6 7 6 10.5a6 6 0 0 1-12 0c0-3.5 2.5-6.3 6-10.5z"/><path d="M9 14.5a3 3 0 0 0 3 2.5"/>',
+  rotate: '<rect x="4" y="10" width="11" height="10.5" rx="1.5"/><path d="M12 4.5h2a6 6 0 0 1 6 6V13M17.5 10.5L20 13l2.5-2.5M14 2L11.5 4.5 14 7"/>',
+  redo: '<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5"/>',
   hourglass: '<path d="M6.5 3.5h11M6.5 20.5h11M8 3.5V6c0 3 4 3.5 4 6s-4 3-4 6v2.5M16 3.5V6c0 3-4 3.5-4 6s4 3 4 6v2.5"/>',
   slow: '<path d="M4.6 18.3a8.5 8.5 0 1 1 14.8 0"/><path d="M12 14l-4.5-3.5"/><circle class="f" cx="12" cy="14" r="1.6"/>',
   broom: '<path d="M12 2.5V10M7.5 10h9l2 10.5h-13zM10 20.5l.5-4.5M14 20.5l-.5-4.5"/>',
@@ -142,7 +150,7 @@ export const ICON_EMOJI = {
   "user-x": "👢", "user-plus": "➕", "user-minus": "➖", plus: "+", minus: "−", more: "⋯", bell: "🔔", "bell-off": "🔕",
   gear: "⚙", download: "⤓", upload: "⤒", menu: "☰", hash: "#", x: "✕", check: "✓", attach: "📎", smile: "😀",
   poll: "📊", eye: "👁", send: "➤", back: "←", next: "→", up: "↑", down: "↓", chevup: "⌃", edit: "✎", lock: "🔒", unlock: "🔓", crown: "👑",
-  shield: "🛡", reply: "↩", forward: "↪", quote: "»", timer: "⏱", alarm: "⏰", hourglass: "⏳", clock: "🕒", calendar: "📅", party: "🎉", slow: "🐢", broom: "🧹",
+  shield: "🛡", reply: "↩", forward: "↪", quote: "»", timer: "⏱", alarm: "⏰", hourglass: "⏳", crop: "✂️", arrow: "↗", square: "▭", cover: "⬛", text: "T", droplet: "💧", rotate: "⟳", redo: "↻", clock: "🕒", calendar: "📅", party: "🎉", slow: "🐢", broom: "🧹",
   megaphone: "📢", image: "🖼", file: "📄", rules: "📜", archive: "🗄", folder: "🗂", "folder-out": "⇱", trash: "🗑",
   key: "🔑", logout: "⎋", copy: "⧉", hammer: "🔨", palette: "🎨", qr: "▦", list: "▤", refresh: "↻", undo: "↺",
   external: "↗", info: "ℹ️", alert: "❗", warn: "⚠", block: "🚫", at: "@", play: "▶", keyboard: "⌨", tag: "🏷",

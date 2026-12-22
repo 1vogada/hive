@@ -156,23 +156,24 @@ export async function writeToken(s, e) {
   if (!s.wtc.has(e)) s.wtc.set(e, await hkdfHex(unb64u(s.ks.k[e]), "hive/write/v2"));
   return s.wtc.get(e);
 }
-// seal obj for a row: layer "x" (key events), or a key version (default: the current one); zip: see seal
+// seal obj for a row: layer "x" (key events), or a key version (default: the current one); zip: see seal. What goes in a channel is padded
+// (padBytes); the settings log isn't: everyone reads all of it at every start, and its rows are not messages
 export async function sealRow(s, room, obj, layer = null, zip = false) {
   if (layer === "x") { const r = await seal(s.kx, room, obj); return { iv: "x:" + r.iv, ct: r.ct }; }
   if (layer && layer.c) { // a private channel's key (chanLayer)
     const key = await ckKey(s, layer.c, layer.kid);
     if (!key) throw quietError("You don't have this private channel's key yet. Someone who has it shares it with you automatically when they're online. If nobody does, someone with Manage channels can reset it in the channel's settings → Access.");
-    const r = await seal(key, room, obj, zip);
+    const r = await seal(key, room, obj, zip, room !== s.metaRoom);
     return { iv: "c" + layer.v + ":" + r.iv, ct: r.ct };
   }
   if (layer && layer.d) { // a 1-on-1 DM's newest key (dmkLayer)
-    const r = await seal(await dmkKey(s, layer.d, layer.lane), room, obj, zip);
+    const r = await seal(await dmkKey(s, layer.d, layer.lane), room, obj, zip, room !== s.metaRoom);
     return { iv: layer.lane + layer.d + ":" + r.iv, ct: r.ct };
   }
   const e = layer ?? curEpoch(s);
   const key = await epochKey(s, e);
   if (!key) throw quietError("You don't have this server's current key. Someone in it has to let you in again.");
-  const r = await seal(key, room, obj, zip);
+  const r = await seal(key, room, obj, zip, room !== s.metaRoom);
   return { iv: (e ? "e" + e + ":" : "") + r.iv, ct: r.ct };
 }
 // presence, typing and acks (broadcast, not rows): the current key too; nothing older than the

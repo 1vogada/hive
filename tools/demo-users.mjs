@@ -299,13 +299,13 @@ async function sealFor(P, srv, room, obj, ch) {
   if (ch && ckCur(srv.g, ch.id)) {
     const k = await chanKey(P, srv, ch.id);
     if (!k) fail(`${P.name} has no key for #${ch.name}.`);
-    const r = await M.seal(k.key, room, obj);
+    const r = await M.seal(k.key, room, obj, false, !!ch);
     return { iv: "c" + k.v + ":" + r.iv, ct: r.ct };
   }
   if (ch && M.channelAi(srv, ch) === "none") fail(`#${ch.name} is user only and has no channel key yet.`);
   const e = srv.g.epoch, raw = e ? srv.ks.k[e] : null;
   if (e && !raw) fail(`${P.name} doesn't have the server's current key.`);
-  const r = await M.seal(e ? await aesKey(M.unb64u(raw)) : srv.key, room, obj);
+  const r = await M.seal(e ? await aesKey(M.unb64u(raw)) : srv.key, room, obj, false, !!ch);
   return { iv: (e ? "e" + e + ":" : "") + r.iv, ct: r.ct };
 }
 const writeToken = async (P, srv) => (srv.g.epoch ? hkdfHex(P.M.unb64u(srv.ks.k[srv.g.epoch]), "hive/write/v2") : srv.wt0);

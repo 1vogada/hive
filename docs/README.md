@@ -21,6 +21,8 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Disappearing messages](disappearing-messages.md): a channel timer, or one message at a time
 - [View-once mode and attachments](view-once.md): messages that go once everyone has seen them; pictures and files that open once
 - [Send later](send-later.md): scheduled messages
+- [Editing a picture before sending](picture-editor.md): crop, draw, arrows, text, blur, cover
+- [Sending when back online](outbox.md): messages written without internet wait and go out by themselves
 - [Small message tools](message-tools.md): times in everyone's own time zone, jump to a date, message effects, swipe to reply
 - [File previews](file-previews.md): text, CSV, audio, video and PDF files shown under their message
 - [Notes to self](notes-to-self.md): a chat with yourself that only you can read
@@ -47,6 +49,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Plugins](plugins.md): finding and turning on plugins, their permissions, server plugins (the API: [PLUGINS.md](../PLUGINS.md))
 - [What's new](whats-new.md): the list after an update, and how to add to it
 - [Where settings are](settings.md): the Settings groups and their pages
+- [Changing the shortcuts](shortcuts.md): your own keys for the quick switcher and the rest
 - [Chat box settings](chat-box-settings.md): greentext, preview before sending and the other message box options
 - [The look of menus, dialogs and settings](menu-style.md): the shared buttons, fields, switches, headings and sizes
 - [Grouped menus](menus.md): long right-click menus folded into groups
@@ -55,6 +58,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 
 - [Accounts](accounts.md): your identity, servers and settings on every device, and what the database can see
 - [Security model](security-model.md): what protects what, and the security notes
+- [Hidden message sizes](hidden-sizes.md): why every message looks about as long as the next
 - [Setup](setup.md): your own Hive: Supabase, the setup files in order, and the state of each
 - [Reset](reset.md): starting a whole Hive over
 - [Things Ivo asked for that are easy to forget](ivo-asked.md): how a feature is shipped and checked

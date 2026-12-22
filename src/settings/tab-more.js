@@ -15,7 +15,6 @@ import { LEVELS, prefs, savePrefs, STATUSES } from "./prefs.js";
 import { CS_EMOJI, CS_EXPIRY, csUntil, customLine, refreshStatus, setCustom, setStatus } from "./status.js";
 import { serverLevel, setClock, setDefaultLevel, setKeywords, setLevel } from "./notify-levels.js";
 import { railOrder } from "../ui/server-folders.js";
-import { shortcutTable } from "./shortcuts.js";
 import {
   US, usBtn, usH, usHr, usId, usP, usPill, usRadios, usRange, usRenderSection, usRow, usSelect, usSwitch,
 } from "./page.js";
@@ -149,10 +148,7 @@ export function usStatus(el) {
   el.append(usHr(), form);
 }
 
-// --- Keybinds (read-only) and Language & time
-export function usKeybinds(el) {
-  el.append(usP("Keyboard shortcuts in Hive. They can't be changed (yet)."), shortcutTable());
-}
+// --- Language & time (Keybinds: settings/shortcuts.js)
 export function usLanguage(el) {
   el.append(usH("Language"), usP(`Hive is in English for now. Dates follow your browser's language (${navigator.language || "default"}).`));
   const d = new Date(); d.setHours(14, 5, 0, 0);
