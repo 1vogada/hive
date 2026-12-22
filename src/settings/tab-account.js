@@ -8,6 +8,7 @@ import { mkEl, safetyNumber } from "../server/settings-dialog.js";
 import { avatarRef, profileLocal } from "../people/profiles.js";
 import { paintImg } from "../people/pictures.js";
 import { profileEditor } from "../people/edit-profile.js";
+import { pushOff } from "../chat/push.js";
 import { soundPref, SOUNDS } from "./sound-theme.js";
 import { cur } from "../render/render.js";
 import { confirmBox } from "../ui/dialogs.js";
@@ -141,6 +142,7 @@ async function usClearLocal() {
 }
 // everything Hive keeps here for this person, then a fresh start
 export async function wipeDevice() {
+  await pushOff(); // no more notifications here for whoever this was
   await HiveTheme.dropAllImgs(); // background images (IndexedDB)
   try { if (window.indexedDB && !DEMO_USER) indexedDB.deleteDatabase("hive-meta"); } catch {} // the kept settings logs (sealed, but they show which servers this device was in)
   for (const k of usLocalKeys()) store.del(k);

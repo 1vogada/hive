@@ -14,6 +14,7 @@ import { badgeApply } from "../server/badges.js";
 import { panicCheck } from "../server/panic.js";
 import { dispName } from "../people/profiles.js";
 import { applyFx, boxFor, insertSorted } from "./incoming.js";
+import { pushPing } from "./push.js";
 import { uploadAttachments } from "../composer/attachments.js";
 import { cur } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
@@ -161,6 +162,7 @@ export async function deliverLocal(s, m) {
     }
     if (where.t) await sendThreadEvent(s, where.t, payload); else await sendEvent(s, where.chId, payload);
     obDone(cn);
+    pushPing(s, where.t ? where.t.chId : where.chId, where.t || null, payload);
   } catch (e) {
     if (!m.local) return; // the row got in after all
     if (obNetErr(e)) return obPark(s, m); // goes out by itself later

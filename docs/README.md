@@ -42,6 +42,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [File previews](file-previews.md): text, CSV, audio, video and PDF files shown under their message
 - [Notes to self](notes-to-self.md): a chat with yourself that only you can read
 - [Notifications](notifications.md): what the bell gives you, quiet hours, a ping when a friend comes online, the number on the app icon
+- [Notifications when Hive is closed](push.md): what they say, who learns what, and how to set them up
 - [Photos without their location, and hiding the chat](looking-away-and-photos.md): what is taken out of files you send; blurring the chat while another window is in front
 
 ## Calls
