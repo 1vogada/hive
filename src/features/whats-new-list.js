@@ -8,6 +8,10 @@
 //          ["server", page id, title] in the open server's settings (SRV_TABS)
 // Entries older than a few months can go; ids stay retired.
 export const NEWS = [
+  { id: "devices", at: "2026-12-22", title: "Where you're signed in",
+    text: "See every device signed in to your account and sign any of them out, or have Hive erased on a lost one. When someone signs in, your other devices ask you if it was you.", go: ["user", "account", "Where you're signed in"] },
+  { id: "delete-account", at: "2026-12-22", title: "Delete my account",
+    text: "Removes your account and everything saved in it for good, after your password.", go: ["user", "account", "Delete my account"] },
   { id: "panic", at: "2026-12-22", title: "Panic button", go: ["server", "panic", ""],
     text: "For a raided server: one click and nobody new gets in, everyone is slowed down and links are off, until you lift it. Server settings → Panic button, or the server's menu." },
   { id: "video-msg", at: "2026-12-22", title: "Video messages",

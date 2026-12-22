@@ -20,7 +20,7 @@ import { nameFromAccount } from "../chat/flows.js";
 import { settingsSync } from "../settings/sync.js";
 import { usLogout } from "../settings/tab-account.js";
 import { guestKeep, guestLeave } from "./setup.js";
-import { resetRecheck } from "./resets.js";
+import { sessionEnded } from "./devices.js";
 
 // ---- server list on the account (key "servers", sealed with VK)
 // One entry per server {id, secret, name, at: when I joined}, and gone {id: when I left}. Merging is
@@ -100,7 +100,7 @@ export async function accountBoot() {
     const vault = idVault.key ? accountRpc("hive_get", { p_token: account.token, p_key: "vault" }) : null;
     if (vault) vault.catch(() => {}); // (a session that ended or no connection: whoami's answer says so)
     const me = await accountRpc("hive_whoami", { p_token: account.token });
-    if (!me) { account.clear(); toast("You were signed out of your Hive account"); resetRecheck(30000); return; }
+    if (!me) return sessionEnded("You were signed out of your Hive account");
     if (me.username !== account.user) { account.user = me.username; store.set("hive-session-user", me.username); }
     nameFromAccount();
     accFlagsLoad();

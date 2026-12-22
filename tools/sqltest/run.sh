@@ -20,6 +20,7 @@ files="setup.sql setup-storage.sql setup-accounts.sql setup-accounts-v2.sql setu
        setup-notes.sql setup-trusted.sql"
 [ -f "$root/setup-admin.sql" ] && files="$files setup-admin.sql"
 files="$files setup-hardening-2.sql setup-hardening-2.sql"   # twice: it must be safe to run again
+files="$files setup-devices.sql setup-devices.sql"            # only adds: after everything else
 for f in $files; do
   $P -f "$root/$f" >/dev/null 2>"$tmp/err" || { echo "FAILED to run $f:"; cat "$tmp/err"; exit 1; }
 done
