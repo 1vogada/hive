@@ -13,6 +13,7 @@ import { prefs } from "../settings/prefs.js";
 import { parseDur } from "../features/disappearing.js";
 import { LATER_OPTS, laterWhy } from "../features/send-later.js";
 import { CMP, editingIn, mfEl } from "../chat/extras.js";
+import { MFX_OPTS } from "../features/message-effects.js";
 import { openPollDialog } from "../features/polls.js";
 import { openChecklistDialog } from "../features/checklists.js";
 import { clearChannelFlow, mayClear } from "../channels/clear.js";
@@ -22,6 +23,7 @@ import { plCmdMissing, plSlash } from "../plugins/commands.js";
 import {
   ISS_WORDS, issueSlashOk, issueTarget, openIssueArchive, slashArchive, slashIssue,
 } from "../features/issues.js";
+import { timeCmd } from "../features/times.js";
 
 // ---- 7. slash commands: "/" at the start opens a list; Tab/Enter picks, the command runs on send.
 // After the name, its arguments, Minecraft style: the usage line with the argument being typed highlighted, the values
@@ -66,6 +68,10 @@ export const SLASH = [
     args: [{ n: "time", o: DIS_OPTS, req: true, chk: disWhy }, { n: "message", rest: true, req: true }] },
   { c: "later", a: "<when> <message>", d: "Send it later: posted now, shown to everyone at that time", keep: true, // (send later)
     args: [{ n: "when", o: LATER_OPTS, req: true, chk: laterWhy }, { n: "message", rest: true, req: true }] },
+  { c: "effect", a: "<effect> <message>", d: "Send a message with an effect over the chat", keep: true, // (message effects)
+    args: [{ n: "effect", o: MFX_OPTS, strict: true, req: true }, { n: "message", rest: true, req: true }] },
+  { c: "time", a: "<when> [text]", d: "A time everyone sees in their own time zone", tf: (x) => timeCmd(x), // (times)
+    args: [{ n: "when", o: LATER_OPTS, req: true, chk: laterWhy }, { n: "text", rest: true, req: false }] },
   { c: "rolepicker", a: "[group]", d: "Post a message members click to pick their roles", run: (k, arg) => slashRolePicker(k, arg), pre: () => rpPre(), show: () => !rpPre(), // (role picker)
     args: [{ n: "group", rest: true, req: false, chk: (v, partial) => rpGroupWhy(v, partial) }] },
   // warnings (moderators: Kick, Ban or Timeout members); "!warn …" works the same (warnBang)

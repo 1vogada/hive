@@ -12,6 +12,7 @@ import { prefs } from "../settings/prefs.js";
 import { cbChips, cbOut } from "../settings/chatbox.js";
 import { DISAPPEAR_RE, disDraw } from "../features/disappearing.js";
 import { growTa } from "../composer/box.js";
+import { EFFECT_RE } from "../features/message-effects.js";
 import { hideSlash, slashCommand, slashStarts } from "../composer/slash.js";
 
 // ---------- messaging extras ----------
@@ -81,6 +82,8 @@ export function updatePreview(k) {
   }
   const dm = DISAPPEAR_RE.exec(text);
   if (dm) text = (dm[2] || "").trim();
+  const em = EFFECT_RE.exec(text); // (message effects)
+  if (em) text = (em[2] || "").trim();
   text = text.replace(SILENT_RE, "").replace(IMPORTANT_RE, "");
   const gt = prefs.chat.gt && /^>/m.test(text); // greentext: always a live preview, so you see how it goes out (chat box settings)
   cbChips();

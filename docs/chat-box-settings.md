@@ -23,7 +23,7 @@ with your account) and takes effect at once.
   the box empties on a switch and saved drafts are deleted), the formatting preview.
 - **Message box:** show/hide 📎, GIF, emoji, poll, checklist, 👁 and Send (Send always shows on touch screens); text size; height.
 - **The bar and the drawer** (like the hidden icons next to the Windows clock). The buttons right of the text (🎤, GIF, emoji,
-  poll, checklist, ⏱, ⏰, 👁, 🧩 and plugins' own buttons; not 📎 and Send) sit either in the bar or in the drawer: the ^ button
+  poll, checklist, 🕒, 🎉, ⏱, ⏰, 👁, 🧩 and plugins' own buttons; not 📎 and Send) sit either in the bar or in the drawer: the ^ button
   opens a small panel of icons above it (closes on a click outside, Esc, or after you pick one). Default: 🎤, GIF and emoji in
   the bar, the rest in the drawer; a plugin's button starts in the drawer. Drag icons between the two and to reorder, in the
   message box itself or in Settings → Chat box ("In the bar" / "In the drawer", Reset to default). Without a mouse:
@@ -32,7 +32,7 @@ with your account) and takes effect at once.
   On touch screens hold an icon to pick it up. A dot on ^ means a button in the drawer is on (a ⏱ timer, a ⏰ time, the
   formatting preview); its tooltip says which. A narrow window keeps as many bar icons as fit and puts the rest at the top
   of the drawer, without changing your layout. The thread panel uses the same layout. A switched-off button is in neither
-  place. Stored as `chat.cbLay`, "bar ids|drawer ids" (`voice,gif,emoji|poll,check,dis,later,fmt,plugins`; plugins
+  place. Stored as `chat.cbLay`, "bar ids|drawer ids" (`voice,gif,emoji|poll,check,time,effect,dis,later,fmt,plugins`; plugins
   `pl:<id>`, server plugins `pl:s.<id>`; empty = the default), so it follows your account to your other devices.
 - **Settings → Messages → What messages show:** formatting on/off (off: text as typed, links and @mentions still work), big emoji, video embeds
   (off: uploaded videos are plain files too), file previews.

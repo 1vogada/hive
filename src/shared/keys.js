@@ -13,12 +13,17 @@ export const HEX64 = /^[0-9a-f]{64}$/;
 export const B64K = /^[A-Za-z0-9_-]{43}$/;    // 32 bytes
 // the database refused a write because the server key changed (refetch the keys, try again)
 export const isStale = (e) => !!e && (e.hint === "hive-stale" || /key changed/i.test(e.message || ""));
-// a row's iv says which key sealed it: x: (key events), e<version>: (a server key version), c<version>: (a channel key)
+// a row's iv says which key sealed it: x: (key events), e<version>: (a server key version), c<version>: (a channel key),
+// d<kid>: / t<kid>: (a 1-on-1 DM's changing keys, src/dm/turns.js); a file's also k<its own key>: (in such a DM)
 export function layerOf(iv) {
   const t = String(iv || "");
   if (t.startsWith("x:")) return { L: "x", iv: t.slice(2) };
   const c = /^c(\d{1,6})(?:\.([A-Za-z0-9_-]{4,40}))?:(.+)$/.exec(t); // a private channel's own key, version cv (files: and the channel)
   if (c) return { L: "c", cv: Number(c[1]), ch: c[2] || null, iv: c[3] };
+  const d = /^([dt])([A-Za-z0-9_-]{12}):(.+)$/.exec(t);
+  if (d) return { L: "d", lane: d[1], kid: d[2], iv: d[3] };
+  const f = /^k([A-Za-z0-9_-]{43}):(.+)$/.exec(t);
+  if (f) return { L: "k", key: f[1], iv: f[2] };
   const m = /^e(\d{1,6}):(.+)$/.exec(t);
   return m ? { L: Number(m[1]), iv: m[2] } : { L: 0, iv: t };
 }

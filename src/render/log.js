@@ -18,6 +18,7 @@ import { fxNewSeen, fxNewStart } from "../ui/channel-cards.js";
 import { appendTtlNote, ttlNotes } from "../features/disappearing.js";
 import { dmIntro } from "../dm/names.js";
 import { homeHead } from "../dm/home.js";
+import { callHead } from "../calls/view.js";
 import { encBanner } from "../channels/encrypt.js";
 import { pluginsView } from "../plugins/rpc.js";
 import { issueHead } from "../features/issues.js";
@@ -48,6 +49,7 @@ export function renderHead() {
   renderHeadExtras(s, c);
   renderGovHead(s, c);
   homeHead(s, c); // Home: the friends page, a DM's name (friends and direct messages)
+  callHead(s, c); // the call panel, a DM's call buttons (calls)
   updateTitle();
   pluginsView(); // (plugins)
 }

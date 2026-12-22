@@ -130,6 +130,7 @@ const CHAT_DEF = {
   gt: false, gtView: "sender", enter: "send", md: true, jumbo: true, embeds: true,
   mention: true, emojiSug: true, emojiType: true, slash: true, emoticons: false, spell: true, typing: true, drafts: true,
   long: 0, font: 0, maxH: 180, bAttach: true, bGif: true, bEmoji: true, bPoll: true, bCheck: true, bFmt: true, bSend: true, pv: {},
+  mfx: true, swipe: true, // (message effects) play them by themselves; (swipe to reply) on touch screens
   files: true, // files: file previews (bAi and cu, the old ✨ button and Catch up switches, went with the AI helper plugin)
   cbLay: "", // (composer drawer, 16 Nov 2026) prefs saved before it have none: the default layout
   // (message style, 17 Nov 2026) my own override of the theme's: bub, bubR "theme" | "on" | "off" (bubbles, mine on the

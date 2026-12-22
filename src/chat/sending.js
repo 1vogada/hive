@@ -13,6 +13,7 @@ import { gtMark, sendCheck } from "../settings/chatbox.js";
 import { disappearCmd, replyExp } from "../features/disappearing.js";
 import { laterBase, laterCheck, laterCmd } from "../features/send-later.js";
 import { vofOut } from "../features/view-once-files.js";
+import { mfxCmd, mfxSet } from "../features/message-effects.js";
 
 // ---------- sending ----------
 export async function submitComposer(text) {
@@ -33,7 +34,10 @@ export async function submitComposer(text) {
   text = lat.text;
   const dis = disappearCmd(text); // "/disappear 1h hi": this one message disappears after an hour
   text = dis.text;
+  const mfx = mfxCmd(text, "main"); // "/effect confetti hi", or the pick for this box (message effects)
+  text = mfx.text;
   const payload = { k: "msg", t: text };
+  if (mfx.ef) payload.ef = mfx.ef;
   if (lat.at) payload.at = lat.at;
   if (dis.sec) payload.exp = laterBase(payload) + dis.sec * 1000;
   if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
@@ -47,6 +51,7 @@ export async function submitComposer(text) {
   if (payload.at) laterCheck(s, "main", chId, null, payload); // (send later)
   vofOut(s, chId, S.attach, payload); // the tray's "view once" (view-once attachments)
   await sendCheck(s, "main", { payload, files: S.attach, box: boxFor(s, chId), chId }); // preview before sending (chat box settings)
+  mfxSet("main", "");
   lastSent.set(s.current, Date.now());
   // shows right away as "sending"; uploads and the insert carry on in the background (see sendOptimistic)
   const files = S.attach.splice(0);

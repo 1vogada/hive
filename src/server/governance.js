@@ -21,6 +21,7 @@ import { warnWhy } from "./warnings.js";
 import { handleRowInner } from "../chat/incoming.js";
 import { ttlOk } from "../features/disappearing.js";
 import { dmChannel } from "../dm/direct.js";
+import { dmKeyApply, dmKeyWhy } from "../dm/turns.js";
 import { clearWhy } from "../channels/clear.js";
 import { encWhy } from "../channels/encrypt.js";
 import { cemoWhy } from "./emoji.js";
@@ -228,7 +229,8 @@ async function applyEntry(s, e) {
   let desc0 = "";
   try { desc0 = describeMeta(s, m); } catch { desc0 = clean(m.k, 30); } // the audit log's line: never a reason to drop the event
   const desc = desc0 + (g.secured && actor && BOT_MGMT[m.k] && isBotIn(g, actor) ? " · applied directly by the bot (Apply without approval)" : ""), bots0 = g.botSelf.size; // (bot approvals)
-  if (GOV_KINDS.has(m.k)) applyGov(s, e, actor); else await applyMeta(s, m);
+  if (m.k === "dm-key") await dmKeyApply(s, e, actor);
+  else if (GOV_KINDS.has(m.k)) applyGov(s, e, actor); else await applyMeta(s, m);
   if (KEY_KINDS.has(m.k)) await absorbKeys(s, m, { actor, g, id: e.id }); // the keys it wraps to me count now that it's authorized
   delete g.now;
   g.audit.push({ id: e.id, at: e.at, actor, n: clean(m.n, 30) || "someone", k: m.k, desc, target: typeof m.uid === "string" ? m.uid : null });
@@ -249,6 +251,7 @@ export function authorize(s, e, actor) {
   // delete my messages, ban me or delete the conversation on my screen
   const dm1 = !!(s.dm && s.dm.kind === "dm");
   if (dm1 && (k === "genesis" || k === "claim")) return "nobody owns a direct message";
+  if (k === "dm-key") return dmKeyWhy(s, m, actor); // (a DM's changing keys)
   if (k === "genesis") return actor && g.seen === 1 ? null : "genesis that isn't the first event";
   if (actor && g.moved.has(actor)) return "this key was replaced by a newer one";
   const bw = botGovWhy(g, actor, m); // a bot: management only through a person, or with "Apply without approval" (bot approvals)

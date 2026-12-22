@@ -58,6 +58,7 @@ import { DM, friendsList } from "./dm/friends.js";
 import { dmList } from "./dm/names.js";
 import { groupCreateFlow } from "./dm/groups.js";
 import { dmMenu, homeMenu, openHome, socialBoot, socialLoad } from "./dm/home.js";
+import { wireCalls } from "./calls/view.js";
 import {
   bootDone, firstVisit, renderGuestBar, SETUP, SETUP_DONE, SETUP_STEP, setupInvite, setupOpen, setupWizard, THEN_KEY,
 } from "./account/setup.js";
@@ -186,6 +187,7 @@ export async function main() {
   wireSideLayout();
   wireThreads();
   wireReceipts();
+  wireCalls();
   wireProfiles();
   $("toggleMembers").onclick = () => {
     if (matchMedia("(max-width: 1000px)").matches) app.classList.toggle("show-members");
@@ -250,7 +252,7 @@ export async function main() {
     btn.disabled = true;
     if (S.attach.length && !editing) btn.classList.add("busy");
     try { await submitComposer(text); ta.value = ""; grow(); setLastTyping(0); ta.closest(".input-box").classList.remove("silent", "important"); if (!editing) plActSent(text); /* (plugins) */ }
-    catch (err) { if (err.keep) return; plActErr(); /* (plugins) */ if (!err.quiet) console.error(err); toast(/upload|set up|too many messages|slowmode|permission|disappear|too long|send later/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
+    catch (err) { if (err.keep) return; plActErr(); /* (plugins) */ if (!err.quiet) console.error(err); toast(err.quiet || /upload|set up|too many messages|slowmode|permission|disappear|too long|send later/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); ta.focus(); }
   };
   wireMsgExtras(); // after both composers: slash commands, preview, drafts, saved, inbox, message links

@@ -2,10 +2,11 @@ import { inviteCard } from "../server/settings-dialog.js";
 import { atShown } from "../people/nicknames.js";
 import { GT_LINK, gtLink } from "../settings/chatbox.js";
 import { msgChip } from "../chat/message-links.js";
+import { timeEl } from "../features/times.js";
 
 // --- tiny safe formatter: **bold** *italic* ~~strike~~ ||spoiler|| `code` ```blocks``` > quotes, links, @mentions,
 // [masked links](https://…); line blocks (fillLines): # / ## / ### headers, -# subtext, - * 1. lists
-const INLINE_RE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\|\|[^|\n]+\|\|)|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|(@[^\s@]{1,30})|(\[([^\[\]\n]{1,200})\]\((https?:\/\/[^\s<>"'()]{1,2000})\))/g;
+const INLINE_RE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\|\|[^|\n]+\|\|)|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|(@[^\s@]{1,30})|(\[([^\[\]\n]{1,200})\]\((https?:\/\/[^\s<>"'()]{1,2000})\))|(<t:-?\d{1,12}(?::[tTdDfFR])?>)/g;
 export function fillInline(el, text) {
   let i = 0;
   for (const m of text.matchAll(INLINE_RE)) {
@@ -26,6 +27,7 @@ export function fillInline(el, text) {
       if (!node) { node = document.createElement("a"); node.href = tok; node.textContent = tok; node.target = "_blank"; node.rel = "noopener noreferrer"; }
     }
     else if (m[7]) { node = document.createElement("span"); node.className = "at"; node.textContent = atShown(tok); if (node.textContent !== tok) node.title = tok; }
+    else if (m[11]) node = timeEl(tok) || tok; // a time, on my own clock (times in everyone's own time zone)
     else node = maskedLink(m[9], m[10]) || tok;
     el.append(node);
     i = m.index + tok.length;
@@ -91,8 +93,8 @@ export function fillLines(el, text, o = {}) {
   });
   flush();
 }
-// markdown off: the text as typed; links (and Hive message links / invites) and @mentions still work
-const PLAIN_RE = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|(@[^\s@]{1,30})/g;
+// markdown off: the text as typed; links (and Hive message links / invites), @mentions and times still work
+const PLAIN_RE = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|(@[^\s@]{1,30})|(<t:-?\d{1,12}(?::[tTdDfFR])?>)/g;
 export function fillPlain(el, text) {
   let i = 0;
   for (const m of text.matchAll(PLAIN_RE)) {
@@ -101,7 +103,8 @@ export function fillPlain(el, text) {
     if (m[1]) {
       node = msgChip(m[0]) || inviteCard(m[0]);
       if (!node) { node = document.createElement("a"); node.href = m[0]; node.textContent = m[0]; node.target = "_blank"; node.rel = "noopener noreferrer"; }
-    } else { node = document.createElement("span"); node.className = "at"; node.textContent = m[0]; }
+    } else if (m[3]) node = timeEl(m[0]) || m[0];
+    else { node = document.createElement("span"); node.className = "at"; node.textContent = m[0]; }
     el.append(node);
     i = m.index + m[0].length;
   }

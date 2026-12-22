@@ -12,6 +12,9 @@ import { closeUserSettings, US_TABS, usGo, usId, usTabOf } from "./page.js";
 // opens the page). The index is hand-written so it can carry other words people search for ("dark mode", "mute").
 // [page id, title on the page ("" = the page itself), more words]
 export const US_FIND = [
+  ["calls", "Devices", "microphone mic camera webcam speakers headset voice video call"],
+  ["calls", "Calls", "noise suppression ring ringing call"],
+  ["calls", "Privacy", "call encryption encrypted"],
   ["account", "Hive account", "sign in sign up log in login create account register"],
   ["account", "Password|Hive account", "change password"],
   ["account", "Identity and server sync|Hive account", "sync devices"],

@@ -12,6 +12,7 @@ import { usAccessibility, usAppearance } from "./tab-appearance.js";
 import { usMessages } from "./tab-messages.js";
 import { usLanguage, usNotifications, usStatus, usVersion } from "./tab-more.js";
 import { usChatbox } from "./chatbox-layout.js";
+import { usCalls } from "../calls/settings.js";
 import { usPlugins } from "../plugins/settings.js";
 import { usAi } from "../plugins/ai-provider.js";
 
@@ -40,6 +41,7 @@ export const US_TABS = [
   { id: "messages", label: "Messages", render: usMessages, lead: "How messages look for you: layout, formatting, embeds, file previews and greentext." },
   { id: "chatbox", label: "Chat box", render: usChatbox, lead: "Writing and sending: Enter, typing helpers, preview before sending, and the message box's buttons." }, // (chat box settings)
   { id: "notifications", label: "Notifications & Sounds", render: usNotifications, lead: "Popups, sounds, keyword alerts and how much each server notifies you." },
+  { id: "calls", label: "Voice & Video", render: usCalls, lead: "Microphone, camera and speakers for calls, and what rings." },
   { id: "language", label: "Language & Time", render: usLanguage },
   { id: "keybinds", label: "Keybinds", render: usKeybinds },
   { group: "Plugins & AI" },

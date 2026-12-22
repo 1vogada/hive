@@ -30,7 +30,7 @@ import { openThread, renderThread } from "../threads/panel.js";
 import { isVideo, VIDEO_TYPES } from "../features/embeds.js";
 
 // --- forum and media channels
-// channel-settings {type: "text"|"forum"|"media", tags: [{id, n, e}], fsort: "latest"|"created"} (and
+// channel-settings {type: "text"|"forum"|"media"|"voice", tags: [{id, n, e}], fsort: "latest"|"created"} (and
 // {k:"channel", ..., type} at creation; older apps see a text channel). In a forum or media channel every
 // post is a thread: its first message in the channel (the post's text and files), then
 // {k:"thread", id, ref, name: title, tags: [tag ids]} on it. {k:"thread-tags", id, tags} changes a
@@ -41,11 +41,13 @@ export const CH_TYPES = {
   text: { icon: "#", label: "Text", hint: "" },
   forum: { icon: "💬", label: "Forum", hint: "Every post is a thread with a title and tags; the channel shows a list of posts." },
   media: { icon: "🖼", label: "Media", hint: "Every post needs a picture or video; the channel shows them as a gallery, each with its own thread." },
+  voice: { icon: "🔊", label: "Voice", hint: "Join it to talk, with camera and screen sharing if you like. It has a text chat too." }, // (calls)
 };
 Object.setPrototypeOf(CH_TYPES, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 const TAG_ID = /^[A-Za-z0-9_-]{1,16}$/;
 const chanType = (s, chId) => { const c = s && s.g ? chanOf(s.g, chId) : null; return c && CH_TYPES[c.type] ? c.type : "text"; };
-export const isPostChan = (s, chId) => chanType(s, chId) !== "text";
+export const isPostChan = (s, chId) => { const t = chanType(s, chId); return t === "forum" || t === "media"; };
+export const isVoiceChan = (s, chId) => chanType(s, chId) === "voice"; // (calls)
 // a channel's tags, or null when they're bad
 export function normTags(list) {
   if (!Array.isArray(list) || list.length > 20) return null;

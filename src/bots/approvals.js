@@ -61,7 +61,7 @@ function baStep(s, a, made = {}) {
   switch (a.k) {
     case "channel": {
       made[a.id] = channelSlug(a.name);
-      const kind = a.ann ? "announcement channel" : a.type === "forum" || a.type === "media" ? a.type + " channel" : "channel";
+      const kind = a.ann ? "announcement channel" : ["forum", "media", "voice"].includes(a.type) ? a.type + " channel" : "channel";
       return T(`Create ${kind} #${channelSlug(a.name)}${typeof a.cat === "string" ? " in category " + cat(a.cat) : ""}${g.prot ? (a.ai === "members" ? " · AI + users (bots can read it)" : " · user only (no bot can read it)") : ""}`);
     }
     case "rename-channel": return T(`Rename ${ch(a.id)} to #${channelSlug(a.name)}`);
