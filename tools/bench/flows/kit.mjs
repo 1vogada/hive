@@ -394,4 +394,10 @@ export const cases = {
       t.ok(what, r && r.hidden <= 1 && r.room >= 0, r);
     }
   },
+  "cutting a picture: Enter takes it as it is": async (t) => {
+    const p = await t.page("alice");
+    await t.ev("alice", `const c = document.createElement("canvas"); c.width = 300; c.height = 200; c.getContext("2d").fillRect(20, 20, 90, 90); window.cut = "open"; c.toBlob((b) => cropImage(b, { w: 128, h: 128, title: "Crop the emoji" }).then((x) => { window.cut = x ? "taken" : "called off"; }))`);
+    await t.until("alice", `return !!document.activeElement?.matches(".crop-cv")`); await p.keyboard.press("ArrowLeft"); await p.keyboard.press("Enter"); await t.wait(400);
+    t.ok("the window closes with the picture", (await t.ev("alice", `return window.cut`)) === "taken", await t.ev("alice", `return window.cut`));
+  },
 };

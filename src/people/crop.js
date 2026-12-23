@@ -73,6 +73,7 @@ export async function cropImage(file, { w, h, round = false, title = "Cut the pi
     else if (e.key === "+" || e.key === "=") zoomTo(zoom * 1.1);
     else if (e.key === "-") zoomTo(zoom / 1.1);
     else if (e.key === "r" || e.key === "R") turn();
+    else if (e.key === "Enter") cv.closest("form").requestSubmit(); // (it has the focus from the start: Enter takes the picture as it is)
     else return;
     e.preventDefault();
   };
