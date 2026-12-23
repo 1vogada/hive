@@ -129,7 +129,6 @@ function barDraw(bar) {
     if (st) { attr(b, "aria-pressed", st.pressed); attr(b, "aria-expanded", st.expanded); }
   }
   barMore(bar);
-  if (bar.keys) bar.keys();
 }
 function barNum(el, n, always) {
   const t = n > 99 && !always ? "99+" : String(n);
@@ -161,37 +160,36 @@ function barFit(bar) {
   const key = [set, bar.w, said, topic, bar.own, [...off], quick, split].join("|");
   if (key === bar.key) return;
   bar.key = key;
-  // what the name needs
-  let natural = bar.names.get(said);
-  if (natural === undefined) {
-    h1.style.flexShrink = 0; natural = h1.getBoundingClientRect().width; h1.style.flexShrink = "";
-    if (bar.names.size > 60) bar.names.clear();
-    bar.names.set(said, natural);
-  }
+  // how wide the name is, and on a phone the topic under it: measured once for each
+  const known = (k, el, as) => {
+    if (!bar.names.has(k)) { if (bar.names.size > 120) bar.names.clear(); el.style[as[0]] = as[1]; bar.names.set(k, el.getBoundingClientRect().width); el.style[as[0]] = ""; }
+    return bar.names.get(k);
+  };
+  const natural = known(said, h1, ["flexShrink", 0]), under = topic ? known("\n" + topic, bar.topic, ["width", "max-content"]) : 0;
   // the sizes it can have, from wide to narrow: [data-fit, the light is only its dot]. A phone's buttons never have words, one
   // for a finger never gets narrower
   const steps = bar.phone ? [[1, true]] : bar.big ? [[0, true], [1, true]] : [...(light ? [[0, false]] : []), [0, true], [1, true], [2, true]];
-  const as = ([fit, dot]) => { head.dataset.fit = fit; head.classList.toggle("tb-dot", dot); };
-  // at each of them: how wide each button is, and what stands before the name and around it all. And the marks beside the
-  // name, as short as they get and with their words
+  const as = ([fit, dot]) => { attr(head, "data-fit", fit); head.classList.toggle("tb-dot", dot); };
+  // at each of them: how wide each button is, and what stands before the name. And the marks beside the name, as short as they
+  // get and with their words
   let sizes = bar.sizes.get(set);
   if (!sizes) {
     const els = [...(light ? [light] : []), ...seen.map((e) => e.b), more], cs = getComputedStyle(head), short = bar.name.classList;
     const beside = () => marks.reduce((n, el) => n + el.offsetWidth + 6, 0);
     head.classList.add("tb-all"); more.hidden = false;
-    sizes = steps.map((st) => { as(st); return { of: new Map(els.map((el) => [el, el.getBoundingClientRect().width])), rest: bar.title.getBoundingClientRect().left - head.getBoundingClientRect().left + parseFloat(cs.paddingRight) }; });
+    sizes = steps.map((st) => { as(st); return { of: new Map(els.map((el) => [el, el.getBoundingClientRect().width])), rest: bar.title.getBoundingClientRect().left - head.getBoundingClientRect().left - head.clientLeft - parseFloat(cs.paddingLeft) }; });
     sizes.gap = parseFloat(getComputedStyle(acts).columnGap) || 0;
     short.remove("tb-short"); sizes.whole = beside(); short.add("tb-short"); sizes.short = beside();
     head.classList.remove("tb-all");
     if (bar.sizes.size > 60) bar.sizes.clear();
     bar.sizes.set(set, sizes);
   }
-  const need = Math.max(Math.min(natural, Math.max(NAME_MIN, Math.min(NAME_MAX, bar.w * 0.3))) + sizes.short, topic ? Math.min(bar.topic.scrollWidth, TOPIC_MIN) : 0);
+  const need = Math.max(Math.min(natural, Math.max(NAME_MIN, Math.min(NAME_MAX, bar.w * 0.3))) + sizes.short, Math.min(under, TOPIC_MIN));
   const inBar = seen.filter((e) => !off.has(e.p.id)), out = new Set(seen.filter((e) => off.has(e.p.id)));
   const rank = (e) => { const i = quick.indexOf(e.p.id); return i < 0 ? quick.length + bar.all.indexOf(e) : i; }, going = [...inBar].sort((a, b) => rank(a) - rank(b));
   let lv = 0;
   const wide = () => [...(light ? [light] : []), ...inBar.filter((e) => !out.has(e)).map((e) => e.b), ...(bar.own || out.size ? [more] : [])].reduce((n, el) => n + sizes[lv].of.get(el) + sizes.gap, 0); // (with the gap to the name)
-  const room = () => head.offsetWidth - sizes[lv].rest - wide();
+  const room = () => bar.w - sizes[lv].rest - wide();
   while (room() < need && lv < steps.length - 1) lv++;
   while (room() < need && going.length) out.add(going.pop());
   // so it is
@@ -200,7 +198,7 @@ function barFit(bar) {
   bar.name.classList.toggle("tb-short", bar.phone || natural + sizes.whole > room()); // (the words of a mark: whole or not at all)
   for (const e of seen) e.b.classList.toggle("tb-in", out.has(e));
   bar.out = bar.all.filter((e) => out.has(e));
-  more.hidden = !(bar.own || out.size);
+  if (more.hidden !== !(bar.own || out.size)) more.hidden = !more.hidden;
   bar.was = { wide: wide() - sizes.gap, natural };
   barMore(bar);
   if (bar.keys) bar.keys();
