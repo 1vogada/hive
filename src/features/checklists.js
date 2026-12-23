@@ -130,10 +130,11 @@ export function renderChecklist(s, box, m, cl, body, text) {
   else body.append(card);
 }
 async function clSend(s, m, ev, btn) {
-  if (btn) btn.disabled = true; // until the row comes back and the card is drawn again
+  if (btn && btn.getAttribute("aria-busy")) return;
+  if (btn) btn.setAttribute("aria-busy", "true"); // until the row comes back and the card is drawn again (switched off it would lose the keyboard's focus)
   try { await sendFor(s, m, { k: "check", ref: m.id, ...ev }); }
   catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Not saved")); }
-  finally { if (btn && btn.isConnected) btn.disabled = false; }
+  finally { if (btn) btn.removeAttribute("aria-busy"); }
 }
 // ---- writing one. A pasted list becomes one item per line, without its bullets, numbers and boxes
 const clLine = (x) => clean(x.replace(/^\s*(?:(?:[-*•]|\[[ xX]?\]|☐|☑️?|✅|\d+[.)])\s+)+/, ""), CL_ITEM);

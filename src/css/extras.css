@@ -59,7 +59,7 @@
 .cl-check { flex: none; width: 20px; height: 20px; padding: 0; border: 2px solid var(--muted); border-radius: var(--r-sm); background: transparent; display: grid; place-items: center; color: transparent; cursor: pointer; }
 .cl-check .ui-ico, .cl-check svg { width: 14px; height: 14px; }
 .cl-check:not(:disabled):hover { border-color: var(--accent); }
-.cl-check:disabled { cursor: default; opacity: .6; }
+.cl-check:is(:disabled, [aria-busy]) { cursor: default; opacity: .6; }
 .cl-item.done .cl-check { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .cl-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cl-item.done .cl-label { text-decoration: line-through; color: var(--muted); }

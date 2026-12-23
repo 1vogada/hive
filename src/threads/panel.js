@@ -6,6 +6,7 @@ import { emojify, msgPack } from "../ui/emoji-packs.js";
 import { icon, iconGlyph } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
+import { msgSpot } from "../kit/form.js";
 import { closeGifs } from "../features/gif-picker.js";
 import { fmtSlow } from "../server/legacy-claim.js";
 import { chanIcon } from "../channels/settings.js";
@@ -147,7 +148,7 @@ export function renderThread({ keep = false } = {}) {
   if (!c) return closeThread();
   renderThreadHead();
   const log = $("threadLog");
-  const atBottom = keep && log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = keep ? log.scrollTop : 0; // (as renderLog)
+  const atBottom = keep && log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = keep ? log.scrollTop : 0, back = msgSpot(log); // (as renderLog)
   log.textContent = "";
   log._last = null;
   log._markerDone = true;
@@ -160,6 +161,7 @@ export function renderThread({ keep = false } = {}) {
   for (const m of t.box.rows) appendMessage(s, t.box, m, log);
   seenDraw(s, t.box, log, false);
   readSoon();
+  back();
   if (!keep || atBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop;
 }
 function threadIntro(s, t, c) {

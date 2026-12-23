@@ -220,6 +220,20 @@ export const cases = {
     await p.locator("#cbChev").focus(); await p.keyboard.press("Enter"); await t.wait(100); await p.locator("#pollBtn").focus(); await p.keyboard.press("Enter"); await t.wait(200); await p.keyboard.press("Escape"); await t.wait(200);
     t.ok("with the keyboard", (await at()) === "text", await at());
   },
+  "who ticks, votes or gives an item to someone with the keyboard goes on from there": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `const c = s.current; await sendEvent(s, c, { k: "msg", t: "Trip", cl: { t: "Trip", i: ["Train", "Pack"], open: true } }); await sendEvent(s, c, { k: "msg", t: "Where?", poll: { q: "Where?", a: ["Pizza", "Sushi"], multi: false } })`);
+    const { alice } = t.p, on = () => t.ev("alice", `const a = document.activeElement; return a.getAttribute("aria-label") || (a === document.body ? "nothing" : a.innerText)`);
+    const press = async (sel, n, key) => { await alice.locator("#log " + sel).nth(n).focus(); await alice.keyboard.press(key); };
+    await press(".cl-check", 1, "Space"); await t.until("alice", `return !!document.querySelector("#log .cl-item.done")`); await t.wait(60);
+    t.ok("on the box that was ticked", await on() === "Pack", await on());
+    await press(".poll-opt", 1, "Space"); await t.until("alice", `return !!document.querySelector("#log .poll-opt.mine")`); await t.wait(60);
+    t.ok("on the answer that was chosen", /Sushi/.test(await on()), await on());
+    await press(".cl-give", 0, "Enter"); await t.wait(150);
+    await alice.keyboard.press("Tab"); await alice.keyboard.press("Enter"); await t.click("alice", "dialog[open] .dlg-foot button", "Save"); // ("Me" is beside the list)
+    await t.until("alice", `return !document.querySelector("dialog[open]") && !!document.querySelector("#log .task-chip")`); await t.wait(100);
+    t.ok("on the item's label, once the window has closed", (await on()) === "You", await on());
+  },
   "a poll, a checklist and an event where I may not write": async (t) => {
     await t.server({ people: ["bob"] });
     await t.ev("alice", `await sendGov(s, { k: "channel", id: rand(12), name: "news", ann: true })`);
