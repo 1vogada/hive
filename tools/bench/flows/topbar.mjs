@@ -79,6 +79,13 @@ export const cases = {
     t.ok("nothing of #general is missing", !cut.length, cut);
   },
 
+  "a theme with a light or a sparkle on the names: the name stays in the middle of the bar": async (t) => {
+    await t.server({ people: [] });
+    for (const fx of ["fx-ta-shine", "fx-ta-spot", "fx-ta-glint"]) {
+      const off = await t.ev("alice", `const html = document.documentElement.classList; html.add("fx", "fx-move", "${fx}"); const r = document.createRange(); r.selectNodeContents($("chanName")); const a = r.getBoundingClientRect(), b = $("topBar").getBoundingClientRect(); html.remove("fx", "fx-move", "${fx}"); return Math.round(Math.abs(a.top + a.bottom - b.top - b.bottom) / 2)`);
+      t.ok(fx, off <= 2, `${off} px away from the middle`);
+    }
+  },
   "a long name gives way before the last buttons do, and gets its room before the others": async (t) => {
     await t.server({ people: [] });
     await run(t, "alice", `await sendGov(s, { k: "ch-edit", id: s.current, name: "${LONG}" }).catch(() => {}); const c = curChannel(); c.name = "${LONG}"; c.topic = "What this is about"; renderHead(); return 0`);
