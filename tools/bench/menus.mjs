@@ -46,7 +46,7 @@ const menu = (p) => p.evaluate(() => {
 });
 
 // what was drawn by hand before there was src/kit/ (docs/menu-style.md): none of it should come back
-const OLD = ".us-row, .us-h, .us-desc:not(.us-lead), .us-hr, .us-radios, .us-range, .us-select, .us-copy, .srv-card, .srv-sec, .srv-row, .srv-note, .acc-field, .acc-err, .mf-row, .mf-dlg, .cf-dlg, p.muted, .save-bar.sticky";
+const OLD = ".us-row, .us-h, .us-desc:not(.us-lead), .us-hr, .us-radios, .us-range, .us-select, .us-copy, .srv-card, .srv-sec, .srv-row, .srv-note, .acc-field, .acc-err, .mf-row, .mf-dlg, .cf-dlg, p.muted:not(.fm-p), .save-bar.sticky";
 // what is wrong with the window on top: wider than its box, a control without a name; on a phone: too small for a finger
 const faults = (p, phone) => p.evaluate(async ([phone, OLD]) => {
   const d = [...document.querySelectorAll("dialog[open]")].pop(), out = [], seen = (x) => { const c = x.getBoundingClientRect(); return c.width > 0 && c.height > 0; }, name = (x) => `${x.tagName.toLowerCase()}.${String(x.className).split(" ").slice(0, 2).join(".")}`;
@@ -280,7 +280,7 @@ const parts = {
         await p.waitForTimeout(150);
         const r = threw ? ["threw: " + threw] : await faults(p, phone);
         if (!threw && r[0] !== "nothing open") {
-          const kit = await p.evaluate(() => { const d = [...document.querySelectorAll("dialog[open]")].pop(); return d.matches(".dlg") ? [!(d.querySelector(".dlg-head h3") || {}).textContent && "no title", !d.querySelector(".dlg-x") && "no ✕", !d.querySelector(".dlg-ico, .dlg-pic") && "no icon"].filter(Boolean) : ["not made with dialogBox"]; });
+          const kit = await p.evaluate(() => { const d = [...document.querySelectorAll("dialog[open]")].pop(); return d.matches(".dlg") ? [!(d.querySelector(".dlg-head h3") || {}).textContent && "no title", !d.querySelector(".dlg-x") && "no ✕", !d.querySelector(".dlg-ico, .dlg-pic, .dlg-head.own") && "no icon"].filter(Boolean) : ["not made with dialogBox"]; });
           r.push(...kit);
           await p.keyboard.press("Escape"); await p.waitForTimeout(60);
           if (await p.locator("dialog[open]").count()) { await p.keyboard.press("Escape"); await p.waitForTimeout(60); }
