@@ -103,7 +103,7 @@ function forwardPlaces(m) {
     return { ...it, s, chId, name: s.dm ? dmTitle(s) : "#" + it.label, last: Math.max(lastSent.get(chId) || 0, mine ? Date.parse(mine.at) || 0 : 0), note: s.channels.get(chId).plain ? "Not encrypted" : "", ...(no ? { off: no, sub: no } : {}) };
   });
   const top = all.filter((it) => it.last && !it.off && !(S.current === it.s.id && it.s.current === it.chId)).sort((a, b) => b.last - a.last).slice(0, FW_MAX);
-  return [...top.map((it) => ({ ...it, group: "Recent", sub: it.s.dm ? "" : it.s.name })), ...all.filter((it) => !top.includes(it))];
+  return [...top.map((it) => ({ ...it, group: "Recent", sub: it.s.dm ? it.sub : it.s.name })), ...all.filter((it) => !top.includes(it))];
 }
 // slowmode there lets one message of mine through at a time: no words of my own right after the copy
 const oneAtATime = (s, chId) => slowFor(s.g, s.me, chId, false) > 0;

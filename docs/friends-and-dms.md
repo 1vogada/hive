@@ -4,7 +4,7 @@ The 💬 button at the top of the server list opens **Home**: your conversations
 
 The friends page has a tab for each question:
 
-- **Online** and **All**: your friends with their status, and how much they wrote since you looked. Click one to open the conversation; the buttons in the row message or [call](calls.md) them, ⋯ (or a right-click) has the rest. The box finds a friend by name, **New group** starts a group.
+- **Online** and **All**: your friends with their status, and how much they wrote since you looked. The `#` and six letters beside a name are the start of that person's id, which tells two people with the same name apart. Click one to open the conversation; the buttons in the row message or [call](calls.md) them, ⋯ (or a right-click) has the rest. The box finds a friend by name, **New group** starts a group.
 - **Requests**: who asked you (with where they know you from, and what they wrote) and who you asked. **Accept** leaves the row there with **Message** in it; **Ignore** tells them nothing; **Cancel** takes yours back.
 - **Blocked**: since when, and **Unblock**.
 - **Add friend**: everything for finding someone, on a page of its own.

@@ -88,6 +88,20 @@ export const cases = {
     const seen = (await t.text("alice", "#log")).join();
     t.ok("the messages before 200 reactions to something older are there", /still here/.test(seen), seen.slice(0, 200));
   },
+  "two people with the same name can be told apart where I pick one of them": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    const id = {}; for (const w of ["alice", "bob", "carol"]) id[w] = await t.ev(w, `return ID.uid`);
+    for (const [w, o] of [["alice", "bob"], ["bob", "alice"], ["alice", "carol"], ["carol", "alice"]]) await run(t, w, `const ro = s.g.roster.get("${id[o]}"); await friendAdd(ro.uid, ro.ek, ro.name)`);
+    await t.until("alice", `return friendsList().length === 2`);
+    await run(t, "alice", `for (const u of ["${id.bob}", "${id.carol}"]) { const r = peerOf(u); r.dmo = Date.now(); await dmOpenWith(u); } openServer("${t.srv}")`);
+    await run(t, "bob", `await sendGov(s, { k: "profile", name: "Carol" })`); await t.until("alice", `return s.g.roster.get("${id.bob}").name === "Carol"`);
+    await run(t, "alice", `for (const x of dmList()) if (x.dm.uid === "${id.bob}") { const r = x.g.roster.get(x.dm.uid); if (r) r.name = "Carol"; } peerOf("${id.bob}").n = "Carol"`);
+    const two = (l) => { l = l.filter((x) => /Carol/.test(x)).map((x) => x.replace(/ (Online|Offline|Idle)/g, "")); return l.length === 2 && l[0] !== l[1]; }, see = async (what, sel) => t.ok(what, two(await t.text("alice", sel)), await t.text("alice", sel));
+    await run(t, "alice", `forwardFlow(s, { id: "1", s: s.me, n: "Alice", t: "only for Carol", at: new Date().toISOString(), files: [], vch: s.current })`);
+    await see("forwarding", "#dlgForward .ls-o");
+    await run(t, "alice", `$("dlgForward").close(); groupCreateFlow()`); await see("a new group", "#dlgPickFriends .ls-o");
+    await run(t, "alice", `$("dlgPickFriends").close(); openFriends("all")`); await t.wait(150); await see("the friends page", "#homePage .ls-row");
+  },
   "an emoji whose picture is gone": async (t) => {
     await t.server({ people: [] });
     await run(t, "alice", `for (const n of ["quite_a_long_name", "quite_another_name"]) await sendGov(s, { k: "emoji", id: rand(9), name: n, img: { p: s.id + "/" + rand(12), iv: rand(12) } }); openServerSettings(s, "emoji")`);

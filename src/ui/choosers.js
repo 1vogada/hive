@@ -32,7 +32,7 @@ const chanItem = (s, c) => { const x = chanIcon(s, c), cat = catOf(s, c.id); ret
 export const chanItems = (s, { only = null } = {}) => sideGroups(s).flatMap((g) => g.chs).map((id) => s.channels.get(id)).filter((c) => c && (!only || only(c))).map((c) => chanItem(s, c));
 export function placeItems({ only = null } = {}) {
   const out = [], may = (s, ch) => canSee(s, ch) && (!s.g || (permsIn(s.g, s.me, ch, Date.now()) & P.SEND) === P.SEND) && (!only || only(s, ch));
-  for (const s of dmList()) { const ch = dmChan(s); if (ch && may(s, ch)) out.push({ value: s.id + "|" + ch, label: dmTitle(s), group: "Direct messages", sub: S.current === s.id ? "Where you are" : "", pic: () => (s.dm.kind === "dm" ? peerAvatarEl(s.dm.uid) : groupAvatarEl(s)) }); }
+  for (const s of dmList()) { const ch = dmChan(s), tag = s.dm.kind === "dm" ? uidTag(s.dm.uid) : ""; if (ch && may(s, ch)) out.push({ value: s.id + "|" + ch, label: dmTitle(s), words: tag, group: "Direct messages", sub: [S.current === s.id && "Where you are", tag].filter(Boolean).join(" · "), pic: () => (s.dm.kind === "dm" ? peerAvatarEl(s.dm.uid) : groupAvatarEl(s)) }); }
   for (const id of railOrder()) {
     const s = S.servers.get(id);
     if (!s) continue;
