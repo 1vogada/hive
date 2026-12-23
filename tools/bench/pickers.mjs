@@ -37,7 +37,7 @@ const gifs = (who, u) => {
 async function start(part, o = {}) {
   const errors = [], ctx = await context(browser, { errors, users: ["erin"], ...o });
   // the app's own functions, by name (the files are one script: tools/build.mjs); the made-up names have no checksum
-  await ctx.route(/\/app\.js(\?.*)?$/, async (r) => { const res = await r.fetch(), t = (await res.text()).replace(/integrity: "sha384-[^"]+"/g, 'integrity: ""'), i = t.lastIndexOf("main();"); r.fulfill({ response: res, body: t.slice(0, i) + "window.__e = (c) => eval(c);\n" + t.slice(i) }); });
+  await ctx.route(/\/app\.js(\?.*)?$/, async (r) => { const res = await r.fetch(), t = (await res.text()).replace(/integrity: ?"sha384-[^"]+"/g, 'integrity: ""'), i = t.lastIndexOf("main();"); r.fulfill({ response: res, body: t.slice(0, i) + "window.__e = (c) => eval(c);\n" + t.slice(i) }); });
   await ctx.route(/emojibase-data@/, (r) => r.fulfill({ status: 200, contentType: "application/json", headers: CORS, body: JSON.stringify(/compact/.test(r.request().url()) ? EMOJI : /github/.test(r.request().url()) ? NAMES : {}) }));
   await ctx.route((u) => /^api\.(klipy|giphy)\.com$/.test(u.host), (r) => {
     const u = new URL(r.request().url()), who = u.host.split(".")[1]; sites.asked++;
