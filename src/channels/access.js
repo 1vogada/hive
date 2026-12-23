@@ -4,7 +4,7 @@ import { DEMO } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
-import { fmBtn, fmGroup, fmLive, fmMore, fmNote, fmPill, fmRow, fmSwitch } from "../kit/form.js";
+import { fmBtn, fmGroup, fmLive, fmMore, fmNote, fmRow, fmSwitch } from "../kit/form.js";
 import { lsLong } from "../kit/list.js";
 import { fmChoose } from "../kit/choose.js";
 import { iCan, isOwner } from "../server/governance.js";
@@ -13,7 +13,7 @@ import { openRow } from "../protected/keys.js";
 import { createInvite } from "../protected/invites.js";
 import { rosterAll } from "../server/settings-dialog.js";
 import { CH_TABS, chanSet, chDraft, chDrop, chGo, chShow, CS, renderChannelSettings } from "./settings.js";
-import { owName, owOf, owWhy, setOw, whoItems } from "./permissions.js";
+import { owName, owOf, owPills, owWhy, setOw, whoItems } from "./permissions.js";
 import { canSee, chanPrivate } from "./private.js";
 import { slowExemptAt } from "./slowmode.js";
 import { chanLayer, ckHave, ckRotate, ckTick } from "./keys.js";
@@ -86,7 +86,7 @@ function accForm(s, c, now, d) {
   let seen = () => {};
   // two lists of roles and people: who is in the one can't be in the other, and whom I may not change stays where they are
   const list = (k, other) => fmChoose({ many: true, add: "Add people or roles", gone: "Someone who left", value: w[k],
-    items: () => whoItems(s, (q) => q !== "m:" + g.owner && (w[k].includes(q) || !owWhy(s, q))).map((q) => (q.value[0] === "m" && aiShut(g, q.value.slice(2), c.id) ? { ...q, off: "An AI, and this channel is only for people" } : q)),
+    items: () => whoItems(s, (q) => w[k].includes(q) || (q !== "m:" + g.owner && !owWhy(s, q))).map((q) => (q.value[0] === "m" && aiShut(g, q.value.slice(2), c.id) ? { ...q, off: "An AI, and this channel is only for people" } : q)),
     set: (v) => {
       const stay = [...now[k].filter((q) => !v.includes(q)), ...v.filter((q) => now[other].includes(q))].map((q) => owWhy(s, q)).find(Boolean);
       if (stay) { toast(stay); return false; }
@@ -111,12 +111,12 @@ function accForm(s, c, now, d) {
 }
 // for someone who can't change it: what it is now
 function accFacts(s, c, now) {
-  const names = (l) => l.map((q) => fmPill(owName(s, q) || "Someone who left")), some = now.priv || !!now.min;
+  const some = now.priv || !!now.min;
   return [fmGroup({ foot: "You need Manage channels to change this." },
     fmRow({ icon: some ? "lock" : "eye", title: "Private channel", desc: some ? "Only some can open it. Nobody else sees that it is there." : "Everyone in the server can open it.", value: some ? "Yes" : "No" }),
-    now.priv && now.see.length > 0 && fmRow({ icon: "users", title: "Who can open it", desc: "Besides the owner and administrators.", ctl: names(now.see) }),
+    now.priv && now.see.length > 0 && fmRow({ icon: "users", title: "Who can open it", desc: "Besides the owner and administrators.", ctl: owPills(s, now.see) }),
     now.min && fmRow({ icon: "medal", title: "Lowest role", value: s.g.roles.has(now.min) ? owName(s, "r:" + now.min) : "A deleted role" }),
-    now.out.length > 0 && fmRow({ icon: "user-x", title: "Kept out", ctl: names(now.out) })), some && accOpenNote(s, c), accWho(s, c, now)];
+    now.out.length > 0 && fmRow({ icon: "user-x", title: "Kept out", ctl: owPills(s, now.out) })), some && accOpenNote(s, c), accWho(s, c, now)];
 }
 // everyone who can open it, and why, as it is with what is chosen now
 function accWho(s, c, want) {

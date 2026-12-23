@@ -31,7 +31,7 @@ import { dmTitle, groupAvatarEl, peerAvatarEl } from "../dm/names.js";
 import { clearChannelFlow, mayClear } from "./clear.js";
 
 // ---------- channel settings: the frame, and Overview ----------
-// drafts: what was changed on a page and waits for its save bar (chDraft)
+// drafts: what was changed on a page and waits for its save bar (chDraft); find: the search box over a long list of permissions
 export const CS = { s: null, chId: null, tab: "overview", q: "", inSection: true, sub: "", drafts: {} };
 // (settings regroup) grp: the nav's groups; Access, Options and AI are pushed further down (their sections), and the
 // nav sorts by CH_ORDER so they land in their group. Ids unchanged (chanAccLink's "perms" / "access" / "ai" links)
@@ -51,7 +51,7 @@ export function openChannelSettings(s, chId, tab = "", sub = "") {
   if (!s || !s.g || !s.channels.has(chId)) return;
   closeMenu();
   const dlg = settingsDialog("dlgChannel", "Channel settings", (d) => d.addEventListener("close", () => { if (!d.open) CS.s = null; })); // (the event comes late: it may be open again)
-  if (!dlg.open || CS.s !== s || CS.chId !== chId) CS.q = ""; // the search box starts empty
+  if (!dlg.open || CS.s !== s || CS.chId !== chId) Object.assign(CS, { q: "", find: null }); // the search boxes start empty
   Object.assign(CS, { s, chId, tab: tab || "overview", drafts: {}, sub, inSection: !!tab || !phoneLayout() || chTabs(s).length < 2 });
   renderChannelSettings({ nav: !dlg.open });
   if (!dlg.open) dlg.showModal();
