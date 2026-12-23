@@ -154,6 +154,32 @@ export const cases = {
     t.ok("cleared, and View channel denied: Carol can't open it any more", await sees(t, "carol", false));
     t.ok("Bob still can", await still(t, "bob", true));
   },
+  "a manager who may not write himself": async (t) => {
+    await t.server({ people: ["bob"] });
+    await boss(t);
+    await t.ev("alice", 'const e = s.g.roles.get("everyone"); await sendGov(s, { k: "role", rid: "everyone", name: "@everyone", perms: e.perms & ~P.SEND, pv: 1, pn: 1 })');
+    await t.until("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D}) && !iCan(s, P.SEND, ${D})`);
+    await page(t, "bob", "perms");
+    const says = (await t.text("bob", PAGE)).join();
+    t.ok("Read only is no switch for him, and says why", !(await t.p.bob.locator(`${PAGE} .fm-row.sw`).count()) && /You aren't allowed to send messages in this server yourself, so you can't set this/.test(says), says);
+    await page(t, "bob", "perms", '"r:everyone"');
+    const row = t.p.bob.locator(`${PAGE} .fm-row.tri`).filter({ hasText: "Send messages" });
+    t.ok("nor is the line on Everyone's page", (await row.locator("input:not(:disabled)").count()) === 0 && /Your own roles don't allow this/.test(await row.innerText()), await row.innerText());
+  },
+  "two people change different lines of one role": async (t) => {
+    await t.server({ people: ["bob"] });
+    await boss(t);
+    await t.ev("alice", 'await sendGov(s, { k: "role-order", ids: ["bossrole0001", rid("Moderator"), rid("Artist")] })');
+    await t.until("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D}) && s.g.roleOrder[0] === "bossrole0001"`);
+    await page(t, "alice", "perms", '"r:" + rid("Artist")');
+    await tri(t, "alice", "Attach files", -1);
+    await t.ev("bob", perms('rid("Artist")', 0, "P.REACT"));
+    await t.until("alice", `return !!((chanOf(s.g, ${D}).ow.r.get(rid("Artist")) || [0, 0])[1] & P.REACT)`);
+    await t.wait(100);
+    await t.click("alice", SAVE);
+    const now = 'const [a, d] = (chanOf(s.g, ' + D + ').ow.r.get(rid("Artist")) || [0, 0]);';
+    t.ok("both stay", (await t.until("bob", `${now} return !a && d === (P.REACT | P.ATTACH)`, 2500)) === true, await t.ev("bob", `${now} return [a, d]`));
+  },
   "a manager who can't be put on the list": async (t) => {
     await t.server({ people: ["bob", "carol"] });
     await boss(t);
