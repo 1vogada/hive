@@ -14,7 +14,7 @@ import { cropImage, imgKey, imgReady, imgUrl, pickImage, uploadImage } from "../
 import { cur } from "../render/render.js";
 import { emojiSug, inCode } from "../ui/shortcodes.js";
 import { prefs } from "../settings/prefs.js";
-import { ownTools } from "./own-list.js";
+import { ownOrder, ownTools } from "./own-list.js";
 import { fileKind, filesPage } from "./own-files.js";
 
 // ---------- custom server emoji ----------
@@ -46,7 +46,7 @@ export const CEMO_ONE = /^<:([a-z0-9_]{2,32}):([A-Za-z0-9_-]{8,24})>$/;
 const CEMO_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 const CEMO_BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"; // while it decrypts
 const cemoMap = (g) => g.emoji || (g.emoji = new Map()); // id -> {id, name, img, by, at}; made on first use (replays start fresh)
-const cemoList = (s) => (s && !s.dm && s.g && s.g.emoji ? [...s.g.emoji.values()].sort((a, b) => a.name.localeCompare(b.name)) : []);
+const cemoList = (s) => (s && !s.dm && s.g && s.g.emoji ? [...s.g.emoji.values()].sort((a, b) => ownOrder(a.name, b.name)) : []);
 const cemoToken = (em) => `<:${em.name}:${em.id}>`;
 export const cemoTok = (e) => (typeof e === "string" && e.length <= 64 && CEMO_ONE.test(e) ? e : null); // a reaction's key: one token, or null
 export const cemoPlain = (t) => (t && t.includes("<:") ? t.replace(CEMO_TOK, ":$1:") : t); // plain-text places (snippets)

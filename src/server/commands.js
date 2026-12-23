@@ -16,7 +16,7 @@ import { loadShortcodes, shortcodesWanted } from "../ui/shortcodes.js";
 import { T } from "../threads/rules.js";
 import { prefs } from "../settings/prefs.js";
 import { cbOut } from "../settings/chatbox.js";
-import { ownDelete, ownHere, ownPage, ownShow, ownState, ownTools } from "./own-list.js";
+import { ownDelete, ownHere, ownOrder, ownPage, ownShow, ownState, ownTools } from "./own-list.js";
 import { sampleMsg } from "./sample.js";
 import { cemoMsg, cemoOut } from "./emoji.js";
 import { plCmdReserved } from "../plugins/commands.js";
@@ -31,7 +31,7 @@ import { plCmdReserved } from "../plugins/commands.js";
 // them and send "/wifi" as it was typed.
 const SCMD_MAX = 50, SCMD_TEXT = 2000, SCMD_DESC = 60;
 const SCMD_NAME = /^[a-z][a-z0-9]{0,15}$/, SCMD_WHY = "Letters and digits, up to 16, with a letter first";
-const scmdList = (s) => (s && !s.dm && s.g && s.g.cmds ? [...s.g.cmds.values()].sort((a, b) => a.c.localeCompare(b.c)) : []);
+const scmdList = (s) => (s && !s.dm && s.g && s.g.cmds ? [...s.g.cmds.values()].sort((a, b) => ownOrder(a.c, b.c)) : []);
 // the event's part that counts, null when it's off
 function scmdNorm(v) {
   if (!v || typeof v !== "object" || typeof v.c !== "string" || !SCMD_NAME.test(v.c) || typeof v.t !== "string" || v.t.length > SCMD_TEXT) return null;

@@ -17,7 +17,7 @@ import { memberAvatar, refreshServerSettings, renderServerSettings, srvGo } from
 import { openProfile } from "../people/profile-card.js";
 import { dispName } from "../people/profiles.js";
 import { personItems } from "../ui/choosers.js";
-import { ownDelete, ownHere, ownPage, ownState, ownTools } from "./own-list.js";
+import { ownDelete, ownHere, ownOrder, ownPage, ownState, ownTools } from "./own-list.js";
 import { sampleMsg } from "./sample.js";
 
 // ---------- badges ----------
@@ -72,7 +72,7 @@ menuAdd("member", "edit", { id: "badges", name: "Badges", icon: "medal", at: 40,
 } });
 // ---- Server settings → Badges: the list (own-list.js), and a page inside it for each: how it looks, who has it
 // everyone who has a badge, those who are here first, by name; gone: they left the server
-const badgeHas = (s, id) => [...(s.g.badgeOf || [])].filter(([, l]) => l.includes(id)).map(([uid]) => { const r = s.g.roster.get(uid); return { uid, name: dispName(s, uid, r && r.name), gone: !r || !!r.left }; }).sort((x, y) => x.gone - y.gone || x.name.localeCompare(y.name));
+const badgeHas = (s, id) => [...(s.g.badgeOf || [])].filter(([, l]) => l.includes(id)).map(([uid]) => { const r = s.g.roster.get(uid); return { uid, name: dispName(s, uid, r && r.name), gone: !r || !!r.left }; }).sort((x, y) => x.gone - y.gone || ownOrder(x.name, y.name));
 const badgeN = (n) => (!n ? "Nobody has it yet" : n === 1 ? "1 person has it" : `${n} people have it`);
 const badgeStd = (e) => { if (oneEmoji(e)) return true; toast("Pick a standard emoji for a badge"); return false; }; // (one of the server's own would be a word on older apps)
 const BADGE_PAGE = {

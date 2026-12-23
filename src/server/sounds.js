@@ -9,7 +9,7 @@ import { normImg } from "../people/profiles.js";
 import { uploadImage } from "../people/pictures.js";
 import { decryptFile } from "../chat/files.js";
 import { sbHear } from "../calls/board.js";
-import { ownTools } from "./own-list.js";
+import { ownOrder, ownTools } from "./own-list.js";
 import { fileKind, filesPage } from "./own-files.js";
 
 // ---------- a server's own sounds (the soundboard in its calls) ----------
@@ -26,7 +26,7 @@ import { fileKind, filesPage } from "./own-files.js";
 const SND_MAX = 24, SND_SECS = 10, SND_RATE = 24000;
 const SND_ID = /^[A-Za-z0-9_-]{8,24}$/;
 const sndMap = (g) => g.sounds || (g.sounds = new Map()); // id -> {id, name, f, by, at}
-export const sndList = (s) => (s && !s.dm && s.g && s.g.sounds ? [...s.g.sounds.values()].sort((a, b) => a.name.localeCompare(b.name)) : []);
+export const sndList = (s) => (s && !s.dm && s.g && s.g.sounds ? [...s.g.sounds.values()].sort((a, b) => ownOrder(a.name, b.name)) : []);
 export const maySound = (s) => !!s && !!s.g && !s.dm && !s.g.deleted && iCan(s, P.MANAGE_EMOJI);
 const sndName = (x) => (typeof x === "string" ? clean(x, 32).trim() : "");
 // authorize's part

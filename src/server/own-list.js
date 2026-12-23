@@ -15,6 +15,8 @@ import { confirmBox } from "../ui/dialogs.js";
 //    run(s): the button was pressed     row(s, x) → lsRow's words for one     top(s) → rows above them (what is on its way)
 //    remove(s, x), gone(s, x): what deleting it does}
 
+// names in the order people expect: cat_2 before cat_10
+export const ownOrder = new Intl.Collator(undefined, { numeric: true }).compare;
 // what someone is doing on the page; gone when they leave it. q: the search, edit: what is being changed, fresh: what they just added
 export const ownState = (s, k) => (SD.own && SD.own.s === s && SD.own.k === k ? SD.own : (SD.own = { s, k, q: "", edit: null, fresh: new Set() }));
 export const ownHere = (s, k) => SD.s === s && SD.tab === k.id;
