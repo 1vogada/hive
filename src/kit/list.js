@@ -12,7 +12,7 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   lsRow(row)                                  one of them
 //   lsEmpty({icon, title, text, act})           nothing here yet: what belongs here, and how it gets here
 //   lsFind({label, value, input(q)})            a search box      lsBar(...)  a line of them and buttons above a list
-//   lsTabs({tabs: [{id, label, icon, n}], on, set(id), look})   "line" (default) or "seg"
+//   lsTabs({tabs: [{id, label, icon, n, hot}], on, set(id), look})   "line" (default) or "seg". hot: the number waits for them
 //   lsLong({items, row(item), empty, group})    rows made while scrolling, for hundreds of them (members, a log)
 //   lsStats([{value, label, icon, tone, run}])  a few numbers as tiles
 //   lsWait(n)                                   rows on their way
@@ -83,7 +83,7 @@ export function lsFind({ label = "Search", value = "", input, cls, id, keys }) {
 // a list that may be very long: its rows are made while it is scrolled. row(item) → lsRow's words or an element;
 // .items(list): others in it now (a search, a filter). group(item) → words: a heading wherever they change (the day in a log)
 // seen: an object the page keeps ({}): drawn again, the list has as many rows as it had, so the page stays scrolled where it was
-function lsLong({ items = [], row, step = 60, empty, label, group, cls, seen = {} }) {
+export function lsLong({ items = [], row, step = 60, empty, label, group, cls, seen = {} }) {
   const box = mkEl("div", { class: clsOf("ls fm-card", cls), role: "group", "aria-label": label }), end = mkEl("div", { class: "ls-end" });
   const el = mkEl("div", { class: "ls-long" });
   let list = items, n = 0, last = null;
@@ -97,12 +97,20 @@ function lsLong({ items = [], row, step = 60, empty, label, group, cls, seen = {
   if (see) see.observe(end);
   return el;
 }
-const lsBar = (...x) => mkEl("div", { class: "ls-bar" }, some(x));
+// ↑ ↓ from one row to the next in a list whose rows open something
+document.addEventListener("keydown", (e) => {
+  const d = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0, row = d && !e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey && e.target.closest && e.target.matches(".ls-main, .ls-acts button") && e.target.closest(".ls-row");
+  if (!row) return;
+  let to = row, b = null;
+  do { to = d > 0 ? to.nextElementSibling : to.previousElementSibling; b = to && to.querySelector(".ls-main:not(:disabled)"); } while (to && !b);
+  if (b) { e.preventDefault(); b.focus({ preventScroll: true }); to.scrollIntoView({ block: "nearest" }); }
+});
+export const lsBar = (...x) => mkEl("div", { class: "ls-bar" }, some(x));
 export function lsTabs({ tabs, on, set, look = "line", label = "Show", cls }) {
   const el = mkEl("div", { class: clsOf("ls-tabs", look, cls), role: "tablist", "aria-label": label });
   const sight = (b) => { if (el.scrollWidth > el.clientWidth) el.scrollLeft += b.getBoundingClientRect().left - el.getBoundingClientRect().left - (el.clientWidth - b.offsetWidth) / 2; }; // (more tabs than fit: the open one is in sight)
   const paint = (id) => { for (const b of el.children) { const yes = b.dataset.id === id; b.classList.toggle("on", yes); b.setAttribute("aria-selected", String(yes)); b.tabIndex = yes ? 0 : -1; if (yes) requestAnimationFrame(() => sight(b)); } };
-  for (const t of tabs) el.append(mkEl("button", { type: "button", role: "tab", class: "ls-tab", "data-id": t.id, onclick: () => { paint(t.id); set(t.id); } }, t.icon && icon(t.icon), mkEl("span", {}, t.label), t.n > 0 && mkEl("span", { class: "ls-n", text: t.n > 99 ? "99+" : String(t.n) })));
+  for (const t of tabs) el.append(mkEl("button", { type: "button", role: "tab", class: "ls-tab", "data-id": t.id, onclick: () => { paint(t.id); set(t.id); } }, t.icon && icon(t.icon), mkEl("span", {}, t.label), t.n > 0 && mkEl("span", { class: clsOf("ls-n", t.hot && "hot"), text: t.n > 99 ? "99+" : String(t.n) })));
   el.onkeydown = (e) => {
     const all = [...el.children], i = all.indexOf(document.activeElement), d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (!d || i < 0) return;

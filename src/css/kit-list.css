@@ -16,7 +16,7 @@ dialog input.ls-tick[type="checkbox"] { width: 17px; height: 17px; flex: none; a
 :is(dialog, .home-page, .mf-panel) .ls > button.ls-rest { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 42px; padding: 8px var(--sp-4); border: 0; border-top: 1px solid var(--line); border-radius: 0 0 11px 11px; background: none; color: var(--muted); font-size: var(--fs-help); font-weight: 600; }
 :is(dialog, .home-page, .mf-panel) .ls > button.ls-rest:hover { background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--text); } .ls > button.ls-rest:focus-visible { outline-offset: -2px; } :is(dialog, .home-page, .mf-panel) .ls.plain > button.ls-rest { border-top: 0; border-radius: var(--r-md); }
 .ls:has(> .ls-row > .ls-grip) > .ls-row:not(:has(> .ls-grip))::before { content: ""; flex: none; width: 24px; margin: 0 -4px 0 -8px; } /* (one that can't be moved lines up with the others) */
-.ls-gh { padding: 12px var(--sp-4) 6px; font-size: var(--fs-cap); font-weight: 650; color: var(--muted); } .ls-gh + .ls-row { border-top: 0; }
+.ls-gh { padding: 12px var(--sp-4) 6px; font-size: var(--fs-cap); font-weight: 650; color: var(--muted); } .ls-gh + .ls-row, .fm-card > .ls-end { border-top: 0; }
 
 /* nothing here yet; on its way */
 .ls-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 30px 20px; text-align: center; } .ls-empty-i { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 8px; border-radius: 16px; background: var(--row-on); color: var(--muted); font-size: 24px; }
