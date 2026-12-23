@@ -9,15 +9,14 @@ import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
-import { fmBtn, fmCopy, fmField, fmGroup, fmMore, fmPicture, fmPoints, fmRow, fmText } from "../kit/form.js";
+import { fmBtn, fmCopy, fmField, fmGroup, fmLive, fmMore, fmPicture, fmPoints, fmRow, fmText } from "../kit/form.js";
 import { iCan, isOwner } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { claimable, claimFlow, claimOpensAt, isCreator, mayClaim } from "./legacy-claim.js";
 import { locked, PROT, protAvailable } from "../protected/keys.js";
 import { keyless, keyMembers, protectServer, rotateKey } from "../protected/wraps.js";
 import {
-  closeServerSettings, fmtDate, memberAvatar, refreshServerSettings, renderServerSettings, rosterAll, safetyNumber, SD,
-  uidTag,
+  closeServerSettings, fmtDate, memberAvatar, renderServerSettings, rosterAll, safetyNumber, SD, uidTag,
 } from "./settings-dialog.js";
 import { deleteServerFlow, transferFlow } from "./members.js";
 import { createFlow } from "./new-server.js";
@@ -72,7 +71,7 @@ export function srvHero(s, { d = {}, edit = false, changed, over = "" } = {}) {
     const f = await pickImage(), blob = f && await cropImage(f, OV_CROP[k]);
     if (!blob) return;
     d[k] = URL.createObjectURL(blob); d[k + "Blob"] = blob;
-    draw(k); changed();
+    if (hero.isConnected) { draw(k); changed(); } else if (SD.s === s && SD.tab === "overview") renderServerSettings(); // (drawn again while the picture was being cropped)
   };
   const hero = mkEl("div", { class: "srv-hero" }, top, mkEl("div", { class: "srv-hero-in" }, face, mkEl("div", { class: "srv-hero-t" }, over && mkEl("span", {}, over), name, mkEl("span", {}, srvPeople(s, !over))), !over && about));
   hero.say = () => {
@@ -128,7 +127,7 @@ const OV_PROT = [
   { icon: "link", title: "Invites that end", text: "People join with invites that expire, have a limit and can be revoked." },
   { icon: "eye", title: "What was read stays read", text: "What someone already read before they were removed, they keep." },
 ];
-function ovProtection(s) {
+const ovProtection = (s) => fmLive((again) => {
   const g = s.g, group = (...rows) => fmGroup({ title: "Protection" }, ...rows), names = (l) => l.slice(0, 20).join(", ") + (l.length > 20 ? ` and ${l.length - 20} more` : "");
   const old = keyless(s).map((r) => r.name), older = old.length > 0 && fmRow({ icon: "download", title: "On an older Hive", desc: `${names(old)}. They get the key once they update.` });
   if (g.prot) {
@@ -142,15 +141,18 @@ function ovProtection(s) {
       fmMore({ label: "What that means", icon: "info" }, fmPoints(OV_PROT)));
   }
   if (PROT.sql === false) return group(fmRow({ icon: "database", title: "Server setup needed", desc: "Protected servers (invites that expire, real kicks and bans) need setup-servers.sql in this Hive's database." }));
-  if (PROT.sql == null) protAvailable().then(() => { if (SD.s === s) refreshServerSettings(); });
-  const mine = g.secured && isOwner(s);
+  // (asked when the page opens; when that fails, only once more when someone says so: SD.own.lost)
+  const mine = g.secured && isOwner(s), own = SD.own && SD.own.page === "overview" ? SD.own : (SD.own = { page: "overview", lost: false });
+  const ask = () => protAvailable().then(() => { own.lost = PROT.sql == null; if (SD.own === own) again(); return false; }); // (else another page is open by now)
+  if (PROT.sql == null && !own.lost) ask();
   return group(
     fmRow({ icon: "shield", title: "Not protected", desc: `The invite link is the key: anyone who ever had it can read everything.${!g.secured ? " Claim the server first, then its owner can protect it." : mine ? "" : " Only the owner can protect the server."}`,
       more: "Kicks and bans only work on honest apps, and the link can't expire or be revoked.",
-      ctl: mine && fmBtn({ label: "Protect it…", primary: true, off: PROT.sql !== true && "One moment: asking this Hive's database", run: () => { protectServer(s); } }) }),
+      ctl: mine && fmBtn({ label: "Protect it…", primary: true, off: PROT.sql !== true && (own.lost ? "Hive can't reach its database" : "One moment: asking this Hive's database"), run: () => { protectServer(s); } }) }),
+    mine && own.lost && fmRow({ icon: "alert", tone: "warn", title: "Hive can't reach its database", desc: "Check your connection, then try again.", ctl: fmBtn({ label: "Try again", fb: { busy: "Trying…" }, run: ask }) }),
     mine && older,
     fmMore({ label: "What protecting it changes", icon: "info" }, fmPoints([{ icon: "key", title: "A new key", text: "Only who is in the server now gets it. Old links stop letting new people in." }, ...OV_PROT])));
-}
+});
 // a new key for everyone in it. force: the owner without the current one (nobody gives it to them; a moderator may have
 // changed it and kept it to themselves): the owner's token still lets them make a new one
 const ovReset = (s, force) => fmRow({ icon: "key", title: force ? "Reset server key anyway…" : "Reset server key…", desc: force ? "Everyone gets a new one from you." : "Everyone in the server gets a new one. Useful after a lost device, or after taking a moderator role away.", go: async () => {

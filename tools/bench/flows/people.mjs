@@ -254,4 +254,24 @@ export const cases = {
     await t.click("alice", save); await t.wait(300);
     t.ok("one that was deleted isn't made again", (await is()) === "gone" && (await t.text("alice", title)).join() === "Badges", [await is(), await t.text("alice", title)]);
   },
+  "Overview while the database can't be reached": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `window.__asked = 0; const real = demoServerRpc; demoServerRpc = async (...a) => { window.__asked++; await sleep(20); if (window.__back) return real(...a); throw new Error("TypeError: Failed to fetch"); }; PROT.sql = null; PROT.probe = null; openServerSettings(s, "overview")`);
+    await t.wait(700);
+    t.ok("it asks once, not without end", (await t.ev("alice", "return window.__asked")) <= 2, await t.ev("alice", "return window.__asked"));
+    t.ok("and says that it can't", (await t.text("alice", page)).join().includes("Hive can't reach its database"));
+    await t.ev("alice", "window.__back = true"); await t.click("alice", `${page} button`, "Try again"); await t.wait(200);
+    t.ok("until it can", !(await t.text("alice", page)).join().includes("can't reach") && (await (await t.page("alice")).locator(`${page} button`, { hasText: "Protect it" }).isEnabled()));
+    meant(t, /Failed to fetch/);
+  },
+  "a new icon for the server, while something else in it changes": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `openServerSettings(s, "overview")`);
+    const p = await t.page("alice"), png = Buffer.from(await t.ev("alice", `const c = mkEl("canvas", { width: 40, height: 30 }); c.getContext("2d").fillRect(5, 5, 20, 20); const b = await new Promise((r) => c.toBlob(r, "image/png")); return [...new Uint8Array(await b.arrayBuffer())]`));
+    const [box] = await Promise.all([p.waitForEvent("filechooser"), t.click("alice", `${page} .srv-hero-i button`)]);
+    await box.setFiles({ name: "icon.png", mimeType: "image/png", buffer: png }); await p.locator("dialog[open] button", { hasText: "Use this picture" }).waitFor();
+    await t.ev("bob", `await setName("Bobby")`); await t.until("alice", `return !!uid("Bobby")`); await t.wait(150);
+    await t.click("alice", "dialog[open] button", "Use this picture"); await t.wait(300);
+    t.ok("it shows, and waits to be saved", (await p.locator(`${page} .srv-hero-i img`).count()) === 1 && (await t.text("alice", bar)).join() === "Unsaved changes", [await p.locator(`${page} .srv-hero-i img`).count(), await t.text("alice", bar)]);
+  },
 };
