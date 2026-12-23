@@ -194,12 +194,22 @@ export const cases = {
       }
     }
   },
-  "compact messages: large emoji have the room they need": async (t) => {
+  "large emoji have the room they need, also in compact messages": async (t) => {
     await t.server({ people: [] });
-    await t.ev("alice", `await sendEvent(s, s.current, { k: "msg", t: "\u{1F389}\u{1F389}" }); await sendEvent(s, s.current, { k: "msg", t: "\u{1F44D}" }); prefs.look.compact = true; savePrefs(); applyLook()`);
+    await t.ev("alice", `await sendEvent(s, s.current, { k: "msg", t: "\u{1F389}\u{1F389}" }); await sendEvent(s, s.current, { k: "msg", t: "\u{1F44D}" })`);
     await t.until("alice", `return document.querySelectorAll("#log .text.jumbo").length === 2`);
-    const l = await t.ev("alice", `return [...document.querySelectorAll("#log .text.jumbo")].map((e) => parseFloat(getComputedStyle(e).lineHeight) / parseFloat(getComputedStyle(e).fontSize))`);
-    t.ok("their line is higher than they are, so they don't lie on the name under them", l.every((x) => x >= 1.4), l); // (an emoji font draws them about 1.2 high)
+    const lines = () => t.ev("alice", `return [...document.querySelectorAll("#log .text.jumbo")].map((e) => parseFloat(getComputedStyle(e).lineHeight) / parseFloat(getComputedStyle(e).fontSize))`); // (an emoji font draws them about 1.2 high)
+    let l = await lines(); t.ok("their line is as high as they are, so they don't lie on the words above and under them", l.every((x) => x >= 1.19), l);
+    await t.ev("alice", `prefs.look.compact = true; savePrefs(); applyLook()`);
+    l = await lines(); t.ok("and higher in compact messages, where no space is left between the rows", l.every((x) => x >= 1.4), l);
+  },
+  "compact messages in bubbles: a short message keeps the whole name": async (t) => {
+    await t.server({ people: ["bob"], protect: false });
+    await t.ev("bob", `await sendEvent(s, s.current, { k: "msg", t: "Hi" })`);
+    await t.ev("alice", `prefs.look.compact = true; savePrefs(); applyLook(); setMsPref("bub", "on")`);
+    await t.until("alice", `return [...document.querySelectorAll("#log .msg .who")].some((e) => e.textContent.includes("Bob"))`);
+    const w = await t.ev("alice", `const e = [...document.querySelectorAll("#log .msg .who")].find((e) => e.textContent.includes("Bob")); return [e.clientWidth, e.scrollWidth]`);
+    t.ok("the bubble is as wide as the name needs", w[1] - w[0] <= 1 && w[0] > 15, w);
   },
   "the theme that follows the device has the same name everywhere": async (t) => {
     const p = await t.page("alice"), names = [];

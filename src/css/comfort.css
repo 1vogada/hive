@@ -42,6 +42,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px soli
 /* ===== comfort: appearance ===== */
 .log { font-size: var(--chat-font, 15px); }
 .log .text { line-height: calc(var(--chat-font, 15px) + 7px); min-height: calc(var(--chat-font, 15px) + 7px); }
+.log .text.jumbo { line-height: 1.2; } /* (else the line above would give large emoji the room of a line of text) */
 .log .msg.first { margin-top: var(--group-gap, 10px); }
 html.compact .log .msg { padding-top: 0; padding-bottom: 0; gap: 8px; }
 html.compact .log .msg.first { margin-top: calc(var(--group-gap, 10px) / 2); }
