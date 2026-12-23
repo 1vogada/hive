@@ -40,7 +40,7 @@ In a [protected server](protected-servers.md) a kick or a ban also changes the s
 
 ## Audit log
 
-**Server settings → Audit log** (needs View audit log) has every change to the server, the newest first, by day: who, what, when. Search it, or show only one person (**Who**) or one kind of change (**What**: bans, or all moderation, and so on). A long line opens with a click. **Unsigned** marks what an old version of Hive did without signing it. The owner also finds, at the end, the changes every app threw away because they weren't allowed, unsigned or forged; they changed nothing.
+**Server settings → Audit log** (needs View audit log) has every change to the server, the newest first, by day: who, what, when. Search it, or show only one person (**Who**) or one kind of change (**What**: bans, or all moderation, and so on). A line about a role says which permissions it got or lost, and where it moved to. A long line opens with a click. **Unsigned** marks what an old version of Hive did without signing it. The owner also finds, at the end, the changes every app threw away because they weren't allowed, unsigned or forged; they changed nothing.
 
 ## How it works
 
