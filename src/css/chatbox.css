@@ -29,7 +29,7 @@
 /* messages from someone you blocked: one folded line per run (appendMessage) */
 .msg.blocked-msg { display: flex; align-items: center; gap: 8px; padding: 4px 16px 4px 68px; color: var(--muted); font-size: var(--fs-help); }
 .msg.blocked-msg .blk-ico { font-size: var(--fs-cap); }
-.msg.blocked-msg .linkish { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
+.msg.blocked-msg .linkish { background: none; border: 0; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
 .msg.blocked-msg .linkish:hover { text-decoration: underline; }
 
 /* a toast with a button (reminders: Jump) takes clicks */

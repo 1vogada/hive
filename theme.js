@@ -89,10 +89,10 @@ function derive(b, over, scroll) {
   t.code = rgba(b.text, dark ? 0.08 : 0.06);
   t.shadow = dark ? "0 8px 24px rgba(0,0,0,.5)" : "0 8px 24px rgba(0,0,0,.18)";
   Object.assign(t, over || {});
-  // The message box: b.box / b.boxLine are optional ("" = like the panels / the accent). Its text
+  // The message box: b.box / b.boxLine are optional ("" = like the panels / the accent, as readable as a link). Its text
   // and placeholder are pushed toward black or white until they stay readable on the box colour.
   t.box = isHex(b.box) ? b.box : t.panel;
-  t.boxFocus = isHex(b.boxLine) ? b.boxLine : t.accent;
+  t.boxFocus = isHex(b.boxLine) ? b.boxLine : t.link;
   t.boxLine = isHex(b.boxLine) ? mix(b.boxLine, t.box, 0.45) : t.line;
   t.boxText = isHex(b.box) ? ensure(t.text, [t.box], 4.5, ink(t.box)) : t.text;
   t.boxMuted = isHex(b.box) ? ensure(t.muted, [t.box], 4.5, ink(t.box)) : t.muted;

@@ -211,6 +211,17 @@ export const cases = {
     const w = await t.ev("alice", `const e = [...document.querySelectorAll("#log .msg .who")].find((e) => e.textContent.includes("Bob")); return [e.clientWidth, e.scrollWidth]`);
     t.ok("the bubble is as wide as the name needs", w[1] - w[0] <= 1 && w[0] > 15, w);
   },
+  "a theme whose accent is nearly the page's colour: what has the focus and what is chosen can be seen": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    // (how much an edge stands out from the window it is on: 3 is what anybody can see)
+    const against = (find, prop) => t.ev("alice", `const cx = document.createElement("canvas").getContext("2d", { willReadFrequently: true }), lum = (c) => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); const [r, g, b] = [...cx.getImageData(0, 0, 1, 1).data].map((x) => (x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const w = document.querySelector("dialog.dlg[open]"), a = lum(getComputedStyle(w.querySelector("${find}") || document.querySelector("${find}"))["${prop}"]), b = lum(getComputedStyle(w).backgroundColor); return +((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toFixed(2)`);
+    for (const [name, c] of [["dark", { bg: "#17181c", panel: "#1f2126", text: "#e8e6e1", accent: "#1c2340" }], ["light", { bg: "#ffffff", panel: "#ffffff", text: "#1c1a16", accent: "#fff1c2" }]]) {
+      await t.ev("alice", `saveCustomTheme({ id: "", name: "Mine", c: ${JSON.stringify(c)} }); addChannelFlow(s)`); await t.until("alice", `return document.activeElement?.matches("dialog.dlg[open] .fm-box input")`);
+      const box = await against(".fm-box:focus-within", "borderTopColor"), tile = await against(".cards .fm-opt.on", "borderTopColor"); await p.keyboard.press("Tab"); await t.wait(80); const ring = await against(":focus-visible", "outlineColor");
+      t.ok(name + ": the box, the chosen tile, the ring", box >= 3 && tile >= 3 && ring >= 3, { box, tile, ring }); await p.keyboard.press("Escape"); await t.wait(200);
+    }
+  },
   "the theme that follows the device has the same name everywhere": async (t) => {
     const p = await t.page("alice"), names = [];
     await t.ev("alice", `setTheme("system"); openUserSettings("appearance")`); names.push(await t.ev("alice", `return document.querySelector("#dlgUser .us-content input[value=system]").closest("label").innerText.trim()`));

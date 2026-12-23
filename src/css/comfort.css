@@ -7,7 +7,7 @@
 .me .avatar[data-st="idle"]::after, .member-list li.idle .avatar::after { background: var(--warn); }
 .me .avatar[data-st="dnd"]::after, .member-list li.dnd .avatar::after { background: var(--bad); }
 .me .avatar[data-st="invisible"]::after, .member-list li.offline .avatar::after { background: var(--muted); }
-.me .avatar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.me .avatar:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .member-list li.offline .name { color: var(--muted); }
 .member-list .mtext { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .cstatus { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: var(--fs-cap); color: var(--muted); font-weight: 400; }
@@ -18,7 +18,7 @@
 
 /* ===== comfort: keyword alerts, notification dialog ===== */
 mark.kw { background: var(--accent-soft); color: var(--link); border-radius: 3px; padding: 0 2px; font-weight: 600; }
-.msg.keyword:not(.mention) { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.msg.keyword:not(.mention) { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--link); }
 
 /* ===== the quick switcher (ui/quick-switcher.js): a search box on top, results in groups, what else it finds below ===== */
 dialog.dlg.qs-dlg { width: min(620px, calc(100vw - 24px)); }

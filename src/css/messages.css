@@ -2,7 +2,7 @@
 .msg { position: relative; display: flex; gap: 12px; padding: 2px 16px; min-width: 0; }
 .msg:hover, .msg.menu-open { background: var(--hover); }
 .msg.first { margin-top: 10px; }
-.msg.mention { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.msg.mention { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--link); }
 .msg.flash { animation: flash 1.2s ease-out; }
 @keyframes flash { from { background: var(--accent-soft); } }
 .gutter { width: 36px; flex: none; }
@@ -58,7 +58,7 @@
   display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 10px; font-size: 13px;
   background: var(--panel); border: 1px solid var(--line);
 }
-.react.on { border-color: var(--accent); background: var(--accent-soft); }
+.react.on { border-color: var(--link); background: var(--accent-soft); }
 .react .n { font-size: 12px; font-weight: 600; }
 
 /* hover actions on a message */
@@ -90,7 +90,7 @@
   border: 1px solid var(--box-line, var(--line)); border-radius: 10px; background: var(--box, var(--panel));
   color: var(--box-text, var(--text)); /* a custom theme may give the message box its own colours */
 }
-.input-box:focus-within { border-color: var(--box-focus, var(--accent)); }
+.input-box:focus-within { border-color: var(--box-focus, var(--link)); }
 .input-box textarea::placeholder { color: var(--box-muted, var(--muted)); opacity: 1; }
 .input-box .icon-btn { color: var(--box-muted, var(--muted)); }
 .input-box .icon-btn:hover { color: var(--box-text, var(--text)); }

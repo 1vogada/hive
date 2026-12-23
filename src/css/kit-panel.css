@@ -36,7 +36,7 @@
 .pn-item > .ls-tick { flex: none; position: relative; z-index: 1; width: 18px; height: 18px; margin: 2px 0 0 2px; accent-color: var(--accent); }
 .pn-text { font-size: var(--fs-row); line-height: 1.42; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .pn-item button.pn-go { width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; font-size: var(--fs-row); line-height: 1.42; text-align: left; cursor: pointer; }
-.pn-item button.pn-go::after { content: ""; position: absolute; inset: 0; border-radius: 10px; } .pn-item button.pn-go:focus-visible { outline: none; } .pn-item button.pn-go:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pn-item button.pn-go::after { content: ""; position: absolute; inset: 0; border-radius: 10px; } .pn-item button.pn-go:focus-visible { outline: none; } .pn-item button.pn-go:focus-visible::after { outline: 2px solid var(--link); outline-offset: -2px; }
 .pn-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
 /* its buttons come up in the place of the time when the mouse or the keyboard is there; always there for a finger */
 .pn-acts { position: absolute; top: 5px; right: 5px; z-index: 1; display: flex; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--panel); box-shadow: 0 0 0 1px var(--line); opacity: 0; }

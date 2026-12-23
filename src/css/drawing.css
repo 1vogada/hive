@@ -16,7 +16,7 @@
 .dr-zoom { padding-left: 10px; border-left: 1px solid var(--line); }
 .dr-bar.look .dr-zoom { margin-left: auto; border: 0; }
 .dlg .dr-b { min-width: var(--b); height: var(--b); min-height: 0; padding: 0; display: grid; place-items: center; border-radius: var(--r-md); font-size: 18px; color: var(--text); }
-.dlg .dr-b.on { background: var(--accent-soft); color: var(--accent); }
+.dlg .dr-b.on { background: var(--accent-soft); color: var(--link); }
 .dlg .dr-b:disabled { opacity: .35; }
 .dlg :is(.dr-pct, .dr-word) { padding: 0 9px; font-size: var(--fs-help); font-weight: 600; font-variant-numeric: tabular-nums; }
 .dlg .dr-pct { min-width: 54px; }
@@ -25,14 +25,14 @@
 .dlg .dr-col { width: 30px; height: var(--b); min-height: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--r-md); background: none; }
 .dr-col::before { content: ""; width: 20px; height: 20px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 32%, transparent); }
 .dr-col:hover::before { transform: scale(1.12); }
-.dr-col.on::before { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dr-col.on::before { outline: 2px solid var(--link); outline-offset: 2px; }
 .dr-hint { font-size: var(--fs-help); color: var(--muted); }
 .dlg .ed-crop { margin-left: 8px; }
 
 .dr-stage { position: relative; min-height: 0; overflow: hidden; background: var(--bg); touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
 .dr-paper { position: absolute; left: 0; top: 0; box-shadow: 0 0 0 1px var(--line), 0 6px 24px rgba(0,0,0,.18); background: repeating-conic-gradient(#d5d5d5 0 25%, #f4f4f4 0 50%) 0 0 / 16px 16px; }
 .dr-cv { position: absolute; inset: 0; width: 100%; height: 100%; outline: none; }
-.dr-cv:focus-visible:not(.quiet) { box-shadow: inset 0 0 0 2px var(--accent); }
+.dr-cv:focus-visible:not(.quiet) { box-shadow: inset 0 0 0 2px var(--link); }
 .dr-stage[data-cur="text"] { cursor: text; } .dr-stage[data-cur="move"] { cursor: move; } .dr-stage[data-cur="none"] { cursor: default; }
 .dr-stage[data-cur="grab"] { cursor: grab; } .dr-stage[data-cur="grabbing"] { cursor: grabbing; }
 .dr-stage[data-cur="nwse"] { cursor: nwse-resize; } .dr-stage[data-cur="nesw"] { cursor: nesw-resize; } .dr-stage[data-cur="ns"] { cursor: ns-resize; } .dr-stage[data-cur="ew"] { cursor: ew-resize; }

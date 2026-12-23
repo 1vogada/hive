@@ -25,7 +25,7 @@
 /* allow, deny, neither */
 .fm-tri { --muted: var(--muted-on); display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--text) 7%, transparent); }
 .fm-tri > label { position: relative; display: grid; place-items: center; width: 34px; height: 28px; border-radius: 7px; color: var(--muted); font-size: 16px; cursor: pointer; } .fm-tri > label:hover { color: var(--text); }
-dialog .fm-tri input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: inherit; } .fm-tri > label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; } .fm-tri > label:has(input:disabled) { opacity: .45; cursor: not-allowed; }
+dialog .fm-tri input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: inherit; } .fm-tri > label:has(input:focus-visible) { outline: 2px solid var(--link); outline-offset: 1px; } .fm-tri > label:has(input:disabled) { opacity: .45; cursor: not-allowed; }
 .fm-row.tri .fm-v { font-size: var(--fs-help); white-space: nowrap; } @container (max-width: 460px) { .fm-row.tri > .fm-ctl { flex-direction: column-reverse; align-items: flex-end; gap: 3px; } .fm-row.tri .fm-v { font-size: var(--fs-cap); } .fm-row.tri .fm-v:empty { display: none; } }
 .fm-tri > .on { background: var(--seg-on); color: var(--text); box-shadow: var(--seg-sh); } .fm-tri > .on.no { background: color-mix(in srgb, var(--bad) 20%, transparent); color: var(--bad-on); box-shadow: var(--seg-edge); } .fm-tri > .on.yes { background: color-mix(in srgb, var(--ok) 22%, transparent); color: var(--ok-on); box-shadow: var(--seg-edge); }
 

@@ -46,7 +46,7 @@ dialog .wel-in.wel-in textarea.fm-in.fm-in { min-height: 9lh; }
 .stc { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; --stc-gap: 2px; } .stc.many { --stc-gap: 1px; }
 .stc-say { grid-column: 2; height: 20px; margin-bottom: 10px; font-size: var(--fs-help); line-height: 20px; color: var(--muted); } .stc-tip { position: relative; display: inline-block; white-space: nowrap; } .stc-tip b { font-weight: 650; color: var(--text); } .stc-tip b + span { margin-left: 6px; }
 .stc-y { display: flex; flex-direction: column; justify-content: space-between; height: 128px; font-size: var(--fs-cap); line-height: 0; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
-.stc-plot { position: relative; display: flex; height: 128px; border-bottom: 1px solid var(--btn-line); touch-action: pan-y; outline-offset: 3px; } .stc-plot:focus-visible { outline: 2px solid var(--accent); }
+.stc-plot { position: relative; display: flex; height: 128px; border-bottom: 1px solid var(--btn-line); touch-action: pan-y; outline-offset: 3px; } .stc-plot:focus-visible { outline: 2px solid var(--link); }
 .stc-line { position: absolute; inset-inline: 0; border-top: 1px solid var(--line); }
 .stc-col { position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; justify-content: center; padding: 0 calc(var(--stc-gap) / 2); } .stc-col > i { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--accent) 72%, var(--card, var(--panel))); } .stc-col.at > i { background: var(--accent); }
 .stc.on .stc-col.at { background: var(--row-on); } html.m-ready .stc-col > i { transition: height var(--m-in-big) var(--m-ease); }

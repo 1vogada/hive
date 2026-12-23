@@ -31,7 +31,7 @@
 /* above the rows: the command and what goes after it, the part that is being typed marked; what is wrong, what helps */
 .sg-head { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 10px 16px; } .sg-head:not([hidden]) + .sg-list:not([hidden]) { border-top: 1px solid var(--line); }
 .sg-u { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; } .sg-u > b { font-weight: 650; }
-.sg-u > .sg-a { padding: 1px 7px; border-radius: var(--r-sm); font-size: var(--fs-help); line-height: 19px; } .sg-u > .sg-a.now { border: 1px solid var(--accent); background: var(--accent-soft); color: var(--text); } .sg-u > .sg-a.bad { border: 1px solid var(--bad); color: var(--bad); }
+.sg-u > .sg-a { padding: 1px 7px; border-radius: var(--r-sm); font-size: var(--fs-help); line-height: 19px; } .sg-u > .sg-a.now { border: 1px solid var(--link); background: var(--accent-soft); color: var(--text); } .sg-u > .sg-a.bad { border: 1px solid var(--bad); color: var(--bad); }
 .sg-d { font-size: var(--fs-help); color: var(--muted); }
 .sg-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 2px 0; font-size: var(--fs-help); line-height: 1.4; } .sg-note > .ui-ico { flex: none; color: var(--muted); font-size: 16px; } .sg-note > span:not(.ui-ico, .sg-acts) { flex: 1 1 200px; min-width: 0; }
 .sg-note.bad, .sg-note.bad > .ui-ico { color: var(--bad); } .sg-note.warn > .ui-ico { color: var(--warn); }

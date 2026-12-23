@@ -77,7 +77,7 @@ dialog:not(.srv-dlg) .save-bar { bottom: -20px; margin: 10px -20px -20px; paddin
 .mem-tab:first-child { flex: 0 1 auto; } /* the channel name gives way first */
 .mem-tab:not(:first-child) { flex: none; }
 .mem-tab:hover { background: var(--hover); color: var(--text); }
-.mem-tab.on { color: var(--text); border-bottom-color: var(--accent); }
+.mem-tab.on { color: var(--text); border-bottom-color: var(--link); }
 .mem-tab:focus-visible { outline-offset: -2px; }
 .mem-tab .mt-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .mem-tab .mt-n { flex: none; min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--active); font-size: 11px; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
@@ -89,7 +89,7 @@ dialog:not(.srv-dlg) .save-bar { bottom: -20px; margin: 10px -20px -20px; paddin
 /* Add to / Remove from #channel on a member row (chanAccBtn): on hover / focus, always on touch screens */
 .member-list li .mem-acc { margin-left: auto; padding: 3px 6px; opacity: 0; }
 .member-list li:hover .mem-acc, .member-list li:focus-within .mem-acc, .member-list li .mem-acc:focus-visible { opacity: 1; }
-.member-list li .mem-acc:hover { color: var(--accent); }
+.member-list li .mem-acc:hover { color: var(--link); }
 .member-list li .mem-acc.rm:hover { color: var(--bad); }
 .member-list li .mem-acc.off { opacity: 0; color: var(--muted); }
 .member-list li:hover .mem-acc.off, .member-list li:focus-within .mem-acc.off { opacity: .5; }

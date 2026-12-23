@@ -33,10 +33,10 @@ html:not(.emoji-icons) .thread-pane .input-box.silent::after { content: "silent"
 html:not(.emoji-icons) .thread-pane .input-box.important::after { content: "important"; }
 /* AI modes: the channel list's badge, the "AI can read this" banners */
 .channel-list li .ch-ai { font-size: 10px; opacity: .55; margin-left: -2px; flex: none; display: inline-flex; }
-.channel-list li .ch-ai-members { color: var(--accent); opacity: .9; }
+.channel-list li .ch-ai-members { color: var(--link); opacity: .9; }
 .channel-list li .ch-ai-open { color: var(--warn); opacity: .9; }
 .banner.ai { color: var(--text); background: var(--accent-soft); }
-.banner.ai .ui-ico { color: var(--accent); }
+.banner.ai .ui-ico { color: var(--link); }
 .member-list li .bot-tag { vertical-align: middle; margin-left: 4px; }
 /* encrypting an open channel: the banner button, "sent before encryption" */
 #plainBanner .enc-btn { margin-left: 6px; padding: 2px 10px; font-size: 12px; vertical-align: middle; }
