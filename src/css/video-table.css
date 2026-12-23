@@ -38,7 +38,7 @@ dialog .vm-bar .vm-main:hover:not(:disabled) { background: radial-gradient(circl
 .tex-table.al mtd { padding: .25em .1em; }
 
 /* the window that writes a table: cells with thin lines between them, a ⋯ over every column and beside every row, a + at both edges */
-.tb { --tb-g: 26px; --tb-h: 36px; display: grid; grid-template-columns: var(--tb-g) repeat(var(--cols), minmax(92px, 1fr)) var(--tb-g); grid-template-rows: var(--tb-g); grid-auto-rows: auto; max-height: min(44vh, 400px); overflow: auto; overscroll-behavior: contain; scroll-padding: calc(var(--tb-g) + var(--tb-h)) var(--tb-g) var(--tb-g); scrollbar-width: thin; }
+.tb { --tb-g: 26px; --tb-h: 36px; --tb-w: 92px; display: grid; grid-template-columns: var(--tb-g) repeat(var(--cols), minmax(var(--tb-w), 1fr)) var(--tb-g); grid-template-rows: var(--tb-g); grid-auto-rows: auto; max-height: min(44vh, 400px); overflow: auto; overscroll-behavior: contain; scroll-padding: calc(var(--tb-g) + var(--tb-h)) var(--tb-g) var(--tb-g); scrollbar-width: thin; }
 dialog .tb input.tb-c { width: 100%; min-width: 0; height: var(--tb-h); margin: 0; padding: 0 10px; border: solid var(--line); border-width: 0 1px 1px 0; border-radius: 0; background: var(--field); font-size: var(--fs-row); outline: none; }
 dialog .tb input.tb-c.tb-head { border-top-width: 1px; background: color-mix(in srgb, var(--text) 7%, var(--field)); font-weight: 650; } .tb input.tb-c.tb-head::placeholder { font-weight: 400; }
 dialog .tb input.tb-c[data-c="0"] { border-left-width: 1px; } .tb .tb-c[data-al="c"] { text-align: center; } .tb .tb-c[data-al="r"] { text-align: right; }
@@ -55,7 +55,7 @@ dialog .tb button.tb-add { border-radius: var(--r-sm); background: var(--tile); 
 .tb-add.tb-col { grid-column: -2 / -1; margin-left: 4px; } .tb-add.tb-row { grid-column: 2 / -2; height: calc(var(--tb-g) - 4px); margin-top: 4px; }
 .tb-menu .mn-segb { flex: 1 1 auto; }
 .tb-look { overflow: auto; max-height: 30vh; border-radius: var(--r-lg); } .tb-look > .fm-preview { width: max-content; min-width: 100%; min-height: 84px; margin: 0; } .tb-look:has(.tx-none) > .fm-preview { display: grid; place-items: center; }
-@media (hover: none) { .tb { --tb-g: 34px; --tb-h: 42px; } .tb-add.tb-row { height: var(--tb-g); } }
+@media (hover: none) { .tb { --tb-g: 34px; --tb-h: 42px; --tb-w: 84px; } .tb-add.tb-row { height: var(--tb-g); } }
 
 /* the window that writes a formula: how it looks, large; the box; the parts to click, by kind */
 .tx-show { min-height: 104px; max-height: 32vh; display: grid; place-items: safe center; padding: var(--sp-3) var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg); overflow: auto; } .tx-show .tex-block { font-size: 1.15em; }
