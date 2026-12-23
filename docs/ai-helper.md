@@ -19,8 +19,9 @@ Hive itself keeps only **Settings → AI keys**:
 **Plugins that may use it** lists every plugin of yours that asks for the key, whether you allow it and when it last did; a
 click opens that plugin's page. **What leaves this device, and where it works** says the rest in short.
 
-With a key and the plugin, press ✨ in the message box, or type `/ai give me a funny greentext` (also in threads). The ✨
-button is there only in channels and conversations that allow the AI helper (below), and comes the moment one does.
+With a key and the plugin, press **Write with AI** (✨) in the message box, or type `/ai give me a funny greentext` (also in
+threads). The button stands behind **^** in the message box until you drag it onto the bar. It is there only in channels and
+conversations that allow the AI helper (below), and comes the moment one does.
 
 ## What it does, and its limits
 
@@ -47,7 +48,7 @@ button is there only in channels and conversations that allow the AI helper (bel
   "Translate and notes under messages"). Not the Claude bot's `/claude translate`, which posts in the channel.
 - **The key stays on this device.** It's in localStorage (`hive-ai`; in a guest tab only that tab), not in your settings,
   so it is never synced to your account, never in a settings export, never sent to Supabase and never logged.
-  **Remove…** and "Clear local data" delete it. Requests go straight from the browser to the provider
+  **Remove your … key…** and **Clear local data** delete it. Requests go straight from the browser to the provider
   (`index.html`'s CSP allows exactly `api.anthropic.com`, `api.openai.com` and `openrouter.ai`); Anthropic needs the
   `anthropic-dangerous-direct-browser-access` header for that. Anyone using the browser profile could read the key.
 - **Never sent by itself, shown as text:** the AI's answer is untrusted text. It reaches Hive only as text in your message

@@ -6,7 +6,7 @@ Plugins add things to Hive without changing Hive itself: dice and games in the m
 
 | What for | Where |
 |---|---|
-| Find one and add it | **Settings → Plugins → Browse plugins** (the button at the top) |
+| Find one and add it | **Settings → Plugins → Browse plugins** |
 | Turn one on or off, update it, remove it | **Settings → Plugins**: the switch beside it, and ⋯ for the rest |
 | Everything about one: where it shows up in Hive, what it may do, what it used lately | **Settings → Plugins** → click it, or the gear in the title bar of its window |
 | What all of them may do, in one list | **Settings → Plugins → Permissions** |

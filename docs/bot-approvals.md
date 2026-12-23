@@ -7,8 +7,8 @@ but it never changes anything by itself: it **asks**, and a person approves. And
 **Where to find it**: click the server's name at the top of the channel list → **Server settings** → **Bot approvals**
 (at the end of the list, under "Bots & plugins"). When requests wait that you may approve, the server's name shows a red
 count, and its menu has **Bot approvals** with that number, which opens the page. The page is there for owned
-servers (not DMs or groups) when you have View audit log, or Manage server, Manage channels, Manage roles, Kick, Ban or
-Timeout members, or when requests are waiting; otherwise it is left out of the settings list.
+servers (not DMs or groups) when you have View audit log, or Manage server, Manage channels, Manage roles, Manage
+nicknames, Kick, Ban or Timeout members, or when requests are waiting; otherwise it is left out of the settings list.
 
 - **Waiting for approval**: a card per request, the ones you can decide first. It shows the bot, when it asked, when the
   request expires (after 7 days), its reason in quotes, and the steps in plain words ("Create channel #jira-updates in

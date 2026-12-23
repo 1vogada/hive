@@ -6,7 +6,7 @@ it was allowed to have.
 
 There are two kinds (see "User plugins and server plugins"):
 
-- **Browse plugins** (the button at the top of Settings → Plugins) is where plugins are found and added. Nothing is
+- **Browse plugins** (the button in Settings → Plugins) is where plugins are found and added. Nothing is
   there from the start: Settings → Plugins lists only what you added, and Server settings → Plugins only what's on there.
 - **Your plugins** (user plugins): your own choice, on this device. Settings → **Plugins** → "Your plugins": a switch for
   each, and a page with everything about it behind a click. Updates and developer mode are on the same page.
@@ -26,6 +26,8 @@ There are two kinds (see "User plugins and server plugins"):
     channel, live, in a small window that stays on top of other apps, with a reply box.
   - **Dice and word count** (`dice/`, user or server plugin): `/roll [dice]` (see "Commands" and "Dice
     messages"), "Roll a d20 / 2d6" in the message box's puzzle menu (puts `/roll d20` in the box), "Count words" on a message.
+  - **Voice transcripts** (`voice-transcripts/`, user plugin, since 16 Nov 2026): a Transcript button under voice messages,
+    written down on your device (see "Voice transcripts").
   - **Games** (`games/`, user or server plugin, since 22 Dec 2026): `/chess`, `/fourinarow` and `/quiz` (see "Games" below and
     [docs/games.md](docs/games.md)).
 - From a link or a file (user plugins only): only with **developer mode** on ("Allow plugins from outside
@@ -84,7 +86,7 @@ in Hive's CSP); styles in `src/css/plugins.css`, `plugin-gallery.css` and `plugi
 | Who turns it on | you, in Settings → Plugins | someone with **Manage plugins** in that server |
 | Where it runs | your Hive, everywhere you are, as far as its permissions go | every member's Hive, only while that server is the open one |
 | What it sees | what you allowed (the open channel or DM, or every new message) | only that server: its channels, messages, presence. Never other servers, DMs, Home or the account |
-| Permissions | what you tick | what the server allows **and**, for "careful" ones, what you allow yourself |
+| Permissions | what you allow | what the server allows **and**, for "careful" ones, what you allow yourself |
 | Code | hosted with Hive, or from a link / file (developer mode) | hosted with Hive only (for now) |
 | Storage | `hive-plugin-data-<id>` | `hive-plugin-sdata-<server id>:<id>`, wiped when you leave the server |
 | Turn it off | its switch | the server's admins for everyone; you for yourself |
@@ -132,7 +134,7 @@ in Hive's CSP); styles in `src/css/plugins.css`, `plugin-gallery.css` and `plugi
   are in `hive-plugin-srv`, per server, deleted the same way.
 - **Salted ids per plugin and server** (a random salt per server and plugin on this device): the same channel or
   person has different ids for the user and server instance, and in every server.
-- Windows are titled "Server plugin · name"; menu entries say "Plugin: name (server)".
+- A window's title bar says "Server plugin" and its name; menu entries say "Plugin: name (server)".
 
 ### Next step: custom server plugins (not built)
 
@@ -204,10 +206,11 @@ read-only `HIVE_PLUGINS_TOKEN`, used to copy the repo at build time.
 
 ### The plugin gallery
 
-**Browse plugins**: the button at the top of Settings → Plugins and of Server settings → Plugins. It is one window
-(`plGallery`), made only from the plugin list (registry.json): no plugin code is downloaded to show it. First every plugin
-as a card: icon, name, author, description, "careful" when one of its permissions is, "Asks for nothing" when it has none,
-and how you stand with it: **Add**, **Added**, **Added, off**, **Update** (opened from a server's settings: **On** there).
+**Browse plugins**: the button at the top of Settings → Plugins and of Server settings → Plugins, or in the middle of the
+page while no plugin is there yet. It is one window (`plGallery`), made only from the plugin list (registry.json): no plugin
+code is downloaded to show it. First every plugin as a card: icon, name, author, description, "careful" when one of its
+permissions is, "Asks for nothing" when it has none, and how you stand with it: **Add**, **Added**, **Added, off**,
+**Update** (opened from a server's settings: **On** there).
 
 - Search (name, description, author, tags, /commands), filters (All / For you / For servers, **Added**, **Asks for
   nothing**) and the order (by name, newest first). They stay as they were for the rest of the session; opened from a
@@ -271,7 +274,7 @@ for its menu. It is not a window: Hive draws it on top of the chat.
 
 - **Turn it on:** Settings (the ⚙ next to your name) → **Plugins** → **Browse plugins** → **Add** on the **Pip** card → the
   review ("Draw on top of the chat", "Know when things happen", "Keep its own data on this device") → **Add it**. Close
-  Settings: Pip stands at the bottom right of the messages, on top of the message box, and says hello
+  the window and Settings: Pip stands at the bottom right of the messages, on top of the message box, and says hello
   the first time. It is there again after every reload, in every channel and DM you open.
 - **Its menu:** right-click Pip (or focus it with Tab and press the menu key / Shift+F10): size (96, 128, 160, 192 px;
   only the sizes that fit 30 % of the message area's height), Speak up, Animate, Wander about, Show status (the pill on
@@ -502,8 +505,8 @@ with **Stop** (it stops for this session; "Start it again" on its page) and the 
 - **The admins' grant is the ceiling.** Server settings → Plugins lists required and optional permissions; what the
   admins don't tick, no member's Hive gives it (shown to members as "Not allowed by the server"; a request answers
   `"denied"` without a question).
-- **"Required for this server"**: an admin can make an optional permission the plugin declares (and the server allows)
-  required there. The signed `server-plugin` event carries it as `req: [...]` (a subset of `perms`; anything else in it
+- **Required here**: a switch with which an admin makes an optional permission the plugin declares (and the server
+  allows) required there. The signed `server-plugin` event carries it as `req: [...]` (a subset of `perms`; anything else in it
   is dropped, never the event). An older Hive ignores `req`.
 - **Members** can't turn off required ones (the plugin's, or required here) other than by turning the whole plugin off
   for themselves (as before). Optional ones are theirs (Allowed by default: the admins chose them). **Careful** ones
