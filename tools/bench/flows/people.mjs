@@ -346,4 +346,21 @@ export const cases = {
     await t.click("alice", `${page} .fm-fold > summary`, "One by one"); const both = await n(); await t.click("alice", `${page} label.fm-row`, "Administrator"); const nick = await n(); await t.click("alice", `${page} label.fm-row`, "Manage nicknames");
     t.ok("once with both on, once with Manage nicknames alone, not without it", [both, nick, await n()].join() === "1,1,0", [both, nick, await n()]);
   },
+  "taking trust away says nothing before it is answered": async (t) => {
+    await t.ev("alice", `accountRpc = async (fn, a) => (fn === "hive_mgr_users" ? [{ username: "bee", trusted: true, by: "queen", at: "2026-12-01T10:00:00Z" }] : { trusted: a.p_on }); trustDialog()`);
+    const says = async () => (await t.text("alice", "#dlgTrust .trust-found .ls-acts")).join();
+    await t.click("alice", "#dlgTrust .trust-found button", "Take away"); await t.wait(420);
+    t.ok("nothing is saved while the question is open", (await says()) === "Take away…", await says());
+    await t.click("alice", "#dlgConfirm button", "Cancel"); await t.wait(300);
+    t.ok("nor after Cancel", (await says()) === "Take away…", await says());
+  },
+  "a group of roles keeps its name, also when it starts like one of Hive's icons": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `await sendGov(s, { k: "role-pick", groups: [{ id: "grp-club", name: "🔒 Club", one: false, roles: [rid("Artist")] }, { id: "grp-music", name: "music fans", one: false, roles: [rid("Moderator")] }] })`);
+    for (const tab of ["welcome", "roles"]) {
+      await t.ev("alice", `openServerSettings(s, "${tab}")`);
+      const r = await t.ev("alice", `return [...document.querySelectorAll("#dlgServer .us-content .fm-row .fm-t")].filter((x) => /Club|fans/.test(x.textContent)).map((x) => x.textContent + (x.querySelector(".ui-ico") ? " (an icon)" : ""))`);
+      t.ok("on the page " + tab, r.join() === "🔒 Club,music fans", r);
+    }
+  },
 };

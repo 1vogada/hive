@@ -222,7 +222,7 @@ export function rpSummary(s) {
   const g = s.g, gs = rpLive(g), manage = iCan(s, P.MANAGE_ROLES);
   if (s.dm || (!gs.length && !manage)) return null;
   return fmGroup({ title: "Roles people pick themselves", act: gs.length && manage ? { label: "Post a role picker…", icon: "send", run: () => { rpPostDialog(s); } } : null },
-    gs.length ? gs.map((x) => fmRow({ title: x.name, desc: mkEl("span", { class: "chips" }, x.roles.map((rid) => roleChip(g.roles.get(rid)))), value: x.one ? "Pick one" : "Pick any" }))
+    gs.length ? gs.map((x) => fmRow({ title: mkEl("span", { text: x.name }), desc: mkEl("span", { class: "chips" }, x.roles.map((rid) => roleChip(g.roles.get(rid)))), value: x.one ? "Pick one" : "Pick any" }))
       : lsEmpty({ small: true, icon: "hand", title: "None yet", text: "For a colour, an interest, or a channel to opt in to: open a role and turn on “People can pick it themselves”." }));
 }
 if (DEMO) window.hiveRolePick = { rpGroups, rpLive, rpSafe, rpWhy, rsWhy, rpNewcomer, openRolePicker, rpText, rpEditList, gov: (ev) => sendGov(cur(), ev).then(() => true), state: () => cur() && cur().g }; // test handle (gov: a settings event in the open server)

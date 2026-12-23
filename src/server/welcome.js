@@ -83,7 +83,7 @@ export function srvWelcome(s, el) {
       on: w.on, set: (on) => welSend(s, { on }).then(() => { refreshServerSettings(); }) })),
     fmGroup({ title: "Rules", act: example }, rules),
     fmGroup({ title: "Roles they can pick", more: "People pick them on this screen, in the server menu and on a role picker message.", act: groups.length > 0 && { label: "Open Roles", run: welRoles } },
-      groups.length ? groups.map((x) => fmRow({ title: x.name, desc: x.one ? "Pick one" : "Pick any", stack: true, ctl: mkEl("div", { class: "chips" }, x.roles.map((rid) => roleChip(g.roles.get(rid)))) }))
+      groups.length ? groups.map((x) => fmRow({ title: mkEl("span", { text: x.name }), desc: x.one ? "Pick one" : "Pick any", stack: true, ctl: mkEl("div", { class: "chips" }, x.roles.map((rid) => roleChip(g.roles.get(rid)))) }))
         : lsEmpty({ small: true, icon: "tag", title: "No roles to pick yet", text: "Open a role and let people pick it themselves. It then shows here too.", act: { label: "Open Roles", run: welRoles } })),
     welOld(s),
     saveBar(save, { dirty: () => rules.value.trim() !== s.g.welcome.rules, discard: () => { d.rules = null; fbReset(key); renderServerSettings(); } })].filter(Boolean));
