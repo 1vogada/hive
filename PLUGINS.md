@@ -1049,6 +1049,7 @@ plugin with no permissions can do nothing but draw in its own frame.
   ones, the server's grant is the ceiling (no question), a careful one asks, the question says "(server plugin)", Always
   allow saved per server without a restart. 16 Nov 2026, branch `plperms`: the whole suite 462 passed, 0 failed (71 of them
   `runPerms`), alice's demo tab with two protected servers.
-- The whole suite after the redesign of the windows and pages (23 Dec 2026, headless Chromium): 496 passed and 2 failed in a
-  server that isn't protected, where `runAi` and `runNote` only say that they need one; those two in a protected server
-  (`await hiveGov.createServer("Attack", true)` makes one): 58 passed, 0 failed.
+- The whole suite after the redesign of the windows and pages (23 Dec 2026, headless Chromium): 554 passed, 0 failed, in one go
+  with two protected servers of my own (`await hiveGov.createServer("Attack", true)` makes one) and a few messages in the open
+  channel. Without them some parts only say what they need, and count as failed: `runAi` and `runNote` in a server that isn't
+  protected, more of them with no server open.
