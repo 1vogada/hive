@@ -25,6 +25,8 @@ same in a channel, in a thread, in the [second chat](split-view.md) and while yo
   A time such as "see you at :30" goes out with **Enter** as it is; there **Tab** takes an emoji, or Enter after an arrow key. A face
   (":-D") brings no list.
 
+In code (between two backticks, or in a block between three) nothing comes up for a name or an emoji: there it is only text.
+
 Each of these has its switch in Settings → Chat box → **While you type**. Without the list the commands still work.
 
 ## The emoji picker

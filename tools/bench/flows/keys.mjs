@@ -214,6 +214,20 @@ export const cases = {
     t.ok("Bob is let in here, and kept out of another one: that one is", (await side()) === "Channels,Private,Channels,Channels,Channels,Trips", await side()); await run(t, "alice", `await openChannel(s, chan("general").id); return 0`);
     await run(t, "alice", `setChat("mention", false); return 0`); await type("alice", "see #"); t.ok("switched off with the names after @", !(await list("alice")).length); await run(t, "alice", `setChat("mention", true); return 0`); await p.locator("#text").fill("");
   },
+  "the lists in the message box: the next line stays, and code has none": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"), q = p.locator("#text");
+    await run(t, "alice", `await sendGov(s, { k: "emoji", id: rand(9), name: "gameon", img: { p: s.id + "/" + rand(12), iv: rand(12) } }); return 0`);
+    // the text with the caret at |, and the last letter typed by hand
+    const type = async (x) => { const at = x.indexOf("|"); await q.fill(x.slice(0, at - 1) + x.slice(at + 1)); await p.evaluate((i) => document.getElementById("text").setSelectionRange(i, i), at - 1); await p.keyboard.type(x[at - 1]); await t.wait(80); return t.ev("alice", `return document.querySelectorAll("#sg-main:not([hidden]) .sg-o").length`); };
+    for (const [x, want] of [["go to #desi|\nsecond line", "go to #design \nsecond line"], ["ask @bo|\nsecond line", "ask @Bob \nsecond line"], ["great :gameo|\nsecond line", /^great <:gameon:[\w-]+> \nsecond line$/], ["/later 1|\nsecond line", /^\/later 1\S+ \nsecond line$/],
+      ["go to #desi| today", "go to #design today"], ["ask @bo|  him", "ask @Bob  him"]]) {
+      const n = await type(x); await p.keyboard.press("Tab"); const v = await boxOf(t, "alice");
+      t.ok(`Tab after ${JSON.stringify(x)}`, n > 0 && (want.test ? want.test(v) : v === want), [n, v]);
+    }
+    for (const x of ["see `#des|", "`npm i` and `#des|", "```\n#des|", "```js\ncolor: #des|\n```", "see `x #des|` here", "```\nhi @bo|", "see `x @bo|`", "```\nhi :gameo|", "see `:gameo|", "see `x :gameo|`"]) t.ok("no list in " + JSON.stringify(x), (await type(x)) === 0, await boxOf(t, "alice"));
+    for (const x of ["it`s in #des|", "`npm i` in #des|", "`npm i`\n#des|", "```\ncode\n``` #des|", "it`s @bo|", "it`s\nfor @bo|", "it`s :gameo|", "`a` :gameo|"]) t.ok("but one in " + JSON.stringify(x), (await type(x)) > 0, await boxOf(t, "alice"));
+    await q.fill("");
+  },
   "#channel in a message opens it": async (t) => {
     await t.server({ people: ["bob"] });
     await run(t, "alice", `await sendGov(s, { k: "channel", id: "chobshta0001", name: "Общи приказки" }); await sendGov(s, { k: "channel", id: "chsecret0001", name: "secret" }); await sendGov(s, { k: "channel-perms", id: "chsecret0001", t: "r", tid: "everyone", a: 0, d: P.VIEW_CHANNEL }); await openChannel(s, chan("general").id); return 0`);

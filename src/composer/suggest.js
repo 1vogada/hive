@@ -21,6 +21,7 @@ import { slashView } from "./slash-list.js";
 //   sgUpdate(k)                       looks again at what is typed (what can be listed has changed)
 //   sgClose(k), sgOpen(k)             k left out: any of them
 //   putText(ta, text, from, to)       text in place of what is there, the way typing does it
+//   codeAt(text, i)                   is that in code: names and emoji have no list there
 // What is in it comes from four sources: slashView (slash-list.js), mentionView (mentions.js), channelView (channels/names.js),
 // emojiView (ui/shortcodes.js).
 // Each gets {k, text, caret, s, chId, edit} and gives back null (nothing to say here) or a view:
@@ -73,6 +74,18 @@ export function putText(ta, text, from = ta.selectionStart ?? ta.value.length, t
   ta.value = want;
   ta.setSelectionRange(from + text.length, from + text.length);
   ta.dispatchEvent(new Event("input"));
+}
+
+// what a row puts in ends with a space: 1 when one stands there already, so that it isn't two. (The end of a line stays)
+export const spaceAt = (text, i) => (/[^\S\n]/.test(text.charAt(i)) ? 1 : 0);
+// is place i of the text in code, where an @name, a #name and an :emoji: mean nothing: in a ``` block (one without an end is still
+// being written), between two ` on a line, or right behind a ` that opens now. A lone ` further back is only a ` in the message too
+export function codeAt(text, i) {
+  const blocks = text.slice(0, i).split("```"), before = blocks.at(-1).split("\n").at(-1), line = before + text.slice(i).split(/\n|```/)[0];
+  if (blocks.length % 2 === 0) return true;
+  let end = 0;
+  for (const m of line.matchAll(/`[^`]+`/g)) if (m.index < before.length) end = m.index + m[0].length;
+  return end > before.length || (end < before.length && before.endsWith("`"));
 }
 
 // ---- what is there to list for the text and the caret now. open: false: only what is already open follows (the text was put
