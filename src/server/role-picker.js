@@ -1,6 +1,6 @@
 import { clean } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { cleanRp, RP_GROUPS, rpGroups, rpSafe, rpWhy, rsWhy, SELF_SAFE } from "../shared/gov-rules.js";
+import { cleanRp, RP_GROUPS, RP_ROLES, rpGroups, rpSafe, rpWhy, rsWhy, SELF_SAFE } from "../shared/gov-rules.js";
 import { DEMO } from "../core/constants.js";
 import { rand, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
@@ -179,7 +179,7 @@ function rpEditList(g, rid, pk) {
     x.one = pk.one;
     x.roles.push(rid);
   }
-  return groups.filter((x) => x.roles.length).slice(0, RP_GROUPS);
+  return groups.filter((x) => x.roles.length);
 }
 const selfSafeNames = () => PERM_INFO.filter(([k]) => SELF_SAFE & P[k]).map(([, n]) => n).join(", ");
 // what makes a role unpickable ("" when it's pick-safe), for the editor (perms: the draft's)
@@ -216,7 +216,10 @@ export async function rpEditSave(s, d) {
   if (!d.pk || d.id === "everyone") return;
   const pk = { ...d.pk, on: d.pk.on && !rpUnsafeWhy(s, d.id, d.perms) };
   const groups = rpEditList(s.g, d.id, pk);
-  if (groups) await sendGov(s, { k: "role-pick", groups });
+  if (!groups) return;
+  if (groups.length > RP_GROUPS) throw quietError(`there are ${RP_GROUPS} groups already, and that is the most a server can have. Put it in one of them`);
+  if (groups.some((x) => x.roles.length > RP_ROLES)) throw quietError(`a group can have ${RP_ROLES} roles. Put it in another one`);
+  await sendGov(s, { k: "role-pick", groups });
 }
 // the card under the list of roles: the groups people pick from
 export function rpSummary(s) {

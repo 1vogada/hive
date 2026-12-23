@@ -379,6 +379,15 @@ export const cases = {
       t.ok("on the page " + tab, r.join() === "🔒 Club,music fans", r);
     }
   },
+  "one more group of roles than a server can have": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `const l = []; for (let i = 0; i < 10; i++) { const r = rand(9); await sendGov(s, { k: "role", rid: r, name: "Colour " + i, color: null, perms: 0, pv: 1, pn: 1 }); l.push({ id: "group-" + i, name: "Group " + i, one: false, roles: [r] }); }
+      await sendGov(s, { k: "role-pick", groups: l }); roleTabGo("pick"); openServerSettings(s, "roles", rid("Artist"))`);
+    await t.click("alice", `${page} label.fm-row`, "People can pick it themselves"); await t.click("alice", `${page} .fm-pick button, ${page} .fm-opt, ${page} .chip`, "New group");
+    await (await t.page("alice")).locator(`${page} input[type=text]`).first().fill("One more"); await t.click("alice", save); await t.wait(400);
+    const says = (await t.text("alice", "#dlgServer .save-bar")).join(), on = await t.ev("alice", `return document.querySelector("${page} .us-switch").checked`);
+    t.ok("it says why it isn't saved, and what was chosen stays", /Not saved: there are 10 groups already/.test(says) && on, [says, on]);
+  },
   "a new picture for an emoji that someone renames or deletes meanwhile": async (t) => {
     await t.server({ people: [] }); const p = await t.page("alice");
     const png = await t.ev("alice", `const c = document.createElement("canvas"); c.width = 300; c.height = 200; const g = c.getContext("2d"); g.fillStyle = "#3a6"; g.fillRect(20, 20, 200, 120); const b = new Uint8Array(await (await new Promise((r) => c.toBlob(r))).arrayBuffer());
