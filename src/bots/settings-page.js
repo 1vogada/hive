@@ -1,6 +1,6 @@
 import { P } from "../shared/governance.js";
 import { BOT_ABL, BOT_RATE, BOT_RATE_MAX, BOT_WORD_RE, botCfgWhy, botWordOf } from "../shared/bots.js";
-import { toast } from "../core/helpers.js";
+import { quoted, toast } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
 import { refusalText, saveBar, sendGov } from "../ui/save-bar.js";
 import { mkEl } from "../kit/el.js";
@@ -54,10 +54,11 @@ function botCant(s, uid) {
   const why = botCfgWhy(s.g, s.me, { uid, on: true, abilities: {}, commands: {}, rate: 1 });
   return why ? BOT_CANT[why] || `You can't change this bot: ${refusalText(why)}.` : "";
 }
-// does it run now, and what it says about itself then ("Answering @mentions", docs/bots.md "Bots online")
+// does it run now, and what it says about itself then (“Answering @mentions”, docs/bots.md "Bots online"): in quotes, it stands in
+// the middle of what Hive says about it
 function botHere(s, uid) {
-  const on = s.members.find((m) => m.s === uid), cs = on && on.cs;
-  return { st: on ? on.st || (on.idle ? "idle" : "online") : "", text: on ? (cs && [cs.e, cs.t].filter(Boolean).join(" ")) || STATUSES[on.st] || "Online" : "Offline" };
+  const on = s.members.find((m) => m.s === uid), cs = on && on.cs, says = cs && [cs.e, cs.t].filter(Boolean).join(" ");
+  return { st: on ? on.st || (on.idle ? "idle" : "online") : "", text: !on ? "Offline" : says ? quoted(says) : STATUSES[on.st] || "Online" };
 }
 function botFace(s, r) {
   const here = botHere(s, r.uid), pic = faceBy(s, r.uid, botName(s, r));

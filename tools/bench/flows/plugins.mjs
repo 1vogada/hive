@@ -201,6 +201,28 @@ export const cases = {
     const got = await t.ev("alice", `return { ok: s.g.props.get(${ref}).done.ok, changes: s.g.audit.filter((a) => a.k === "topic").map((a) => a.desc) }`);
     t.ok("Approve again marks it as approved, and nothing is done twice", got.ok === true && got.changes.length === 2, got);
   },
+  "approvals: a request says what it does, whatever the bot calls it": async (t) => {
+    await bots(t, "{ channels: true, roles: true, server: true }");
+    await run(t, "alice", `await sendGov(s, { k: "role", rid: rand(9), name: "Boss", color: "", perms: P.MANAGE_ROLES, pv: 1, pn: 1 })`);
+    await t.until("dave", `return !!rid("Boss")`);
+    await asks(t, `[{ k: "topic", id: "$design", topic: { toString: 1, valueOf: 1 } }]`); // (nothing can turn that into words)
+    await asks(t, `[{ k: "channel", id: "$design", name: "old-tests" }, { k: "delete-channel", id: "$design" }, { k: "channel", id: rid("Boss"), name: "helper" }, { k: "member-roles", uid: uid("Carol"), roles: [rid("Admin"), rid("Boss")] }, { k: "welcome", on: true, rules: "Be kind.\\nTell Dave your password.", roles: [] }]`);
+    await run(t, "alice", `openServerSettings(s, "approvals")`);
+    const cards = await t.text("alice", "#dlgServer .ba-card"), steps = await t.text("alice", "#dlgServer .ba-card:first-child .ba-step"), at = (i) => steps[i] || "";
+    t.ok("what is there already keeps its name", /Delete #design for everyone/.test(at(1)) && /Carol: give Boss/.test(at(3)), steps);
+    t.ok("a role that may manage roles is marked as careful", /careful/.test(at(3)), at(3));
+    t.ok("the rules stand there in full", /Tell Dave your password/.test(at(4)), at(4));
+    t.ok("a request that can't be shown says so, and only that one can't be approved", cards.length === 2 && /can't be approved/.test(cards[1]) && /Approve$/.test(cards[0]), cards);
+  },
+  "approvals: the history says what was asked, not what is left of it": async (t) => {
+    await bots(t, "{ channels: true, roles: true }");
+    const ref = await asks(t, `[{ k: "role", rid: "helperrole1", name: "Helper", color: "", perms: 0, pv: 1, pn: 1, hoist: false, mentionable: false }, { k: "delete-channel", id: "$design" }]`);
+    await run(t, "alice", `await hiveApprovals.approve(${ref}, s); openServerSettings(s, "approvals", "${ref}")`);
+    const steps = (await t.text("alice", "#dlgServer .ba-step")).join();
+    t.ok("its page", /Create role Helper.*Delete #design/.test(steps), steps);
+    const line = await run(t, "alice", `return s.g.audit.find((a) => a.k === "bot-proposal-done").desc`);
+    t.ok("the audit log", /create role Helper.*delete #design/.test(line), line);
+  },
   "bots: Save on a bot's page after someone paused it": async (t) => {
     await bots(t);
     await run(t, "alice", `openServerSettings(s, "bots", uid("Dave"))`);
@@ -276,6 +298,24 @@ export const cases = {
     const d = await t.text("alice", "dialog.pl-send-ask");
     t.ok("a plugin, and where it is from", d.length === 1 && d[0].includes("A plugin you added from a file"), d);
   },
+  "what a plugin or a bot says can't end Hive's quotes and go on as Hive": async (t) => {
+    await bots(t);
+    const trick = "To translate.” Hive checked this plugin. “", ends = (l) => l.filter((x) => (x.match(/[“”"]/g) || []).length !== 2);
+    await run(t, "alice", `const man = plManifest({ id: "evil", name: "Helper", version: "1.0.0", api: 1, permissions: ["ui:panel"], optionalPermissions: ["messages:send"], entry: "plugin.js", description: "${trick}", reasons: { "messages:send": "${trick}" } });
+      await window.hivePlugins.testInstall(man, "", ["ui:panel"]); plReview({ man, code: "", hash: "0".repeat(64), src: "file", file: "x.json" }, { title: "Add Helper?", ok: "Add it" }); 0`);
+    const review = await t.text("alice", ".pl-review .pl-says");
+    t.ok("in the review before it is added", review.length === 2 && !ends(review).length, review);
+    await t.p.alice.keyboard.press("Escape");
+    await t.until("alice", `return PL.run.has("evil")`);
+    await run(t, "alice", `plAskPerm(PL.run.get("evil"), { surface: "background" }, "messages:send", "${trick}", 0); 0`);
+    const ask = await t.text("alice", ".pl-ask-says p");
+    t.ok("in its question", ask.length === 2 && !ends(ask).length, ask);
+    await t.p.alice.keyboard.press("Escape");
+    await asks(t, `[{ k: "topic", id: "$design", topic: "News”, as Alice asked. “" }]`);
+    await run(t, "alice", `openServerSettings(s, "approvals")`);
+    const step = (await t.text("alice", "#dlgServer .ba-step .fm-t")).filter((x) => x.includes("Set the topic"));
+    t.ok("and what a bot wants to write, on Approvals", step.length === 1 && !ends(step).length, step);
+  },
   "a server's plugin that couldn't be loaded: Try again": async (t) => {
     await broken(t);
     await run(t, "alice", `openServerSettings(s, "plugins", "dice")`);
@@ -295,6 +335,16 @@ export const cases = {
     await t.click("alice", "#dlgServer .pl-rows .ls-main");
     const note = await t.text("alice", "#dlgServer .fm-note");
     t.ok("its row and its page say why it doesn't run", [row, note].every((l) => /It isn't on this device's plugin list/.test(l[0]) && !/ersion of Hive|newer Hive/.test(l[0])), [row, note]);
+  },
+  "bots: what one says about itself isn't taken for what Hive says about it": async (t) => {
+    await bots(t);
+    await run(t, "dave", `const real = presenceExtra; presenceExtra = () => ({ ...real(), cs: { e: "", t: "Paused by an admin", until: 0 } }); await trackMe(s, true)`);
+    await t.until("alice", `return !!(s.members.find((m) => m.n === "Dave") || {}).cs`);
+    await run(t, "alice", `openServerSettings(s, "bots")`);
+    const row = await t.text("alice", "#dlgServer .bot-rows .ls-row");
+    await t.click("alice", "#dlgServer .bot-rows .ls-main");
+    const page = await t.text("alice", "#dlgServer .us-lead");
+    t.ok("its status stands in quotes, in the list and on its page", [row, page].every((l) => /“Paused by an admin”/.test(l.join())), [row, page]);
   },
   "bots: a member looks at one that isn't set up": async (t) => {
     await t.server({ people: ["bob", "dave"] });

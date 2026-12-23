@@ -17,7 +17,9 @@ import { postTags } from "../channels/forums.js";
 import { threadArchived } from "../channels/options.js";
 import { panicDrop } from "../server/panic.js";
 import { botMsgMark } from "../bots/settings.js";
-import { applyFx, boxFor, insertSorted, mentionsMe, readForward } from "../chat/incoming.js";
+import {
+  applyFx, boxFor, fxCame, fxWait, insertSorted, mentionsMe, pastSilent, readForward, waitIn,
+} from "../chat/incoming.js";
 import { alertFor, away } from "../chat/notifications.js";
 import { cleanFiles } from "../chat/files.js";
 import { renderSide } from "../render/render.js";
@@ -198,8 +200,7 @@ async function handleThreadRow(s, t, row, live) {
     if (adoptLocal(s, box, msg, p.cn)) { voArrived(s, box, id, t, draw); if (!box.batch) refreshThreadBar(s, t); return; }
     insertSorted(box.rows, msg);
     box.byId.set(id, msg);
-    const fx = box.pendingFx.get(id);
-    if (fx) { box.pendingFx.delete(id); for (const f of fx) applyFx(msg, f); }
+    fxCame(box, msg);
     voArrived(s, box, id, t, false);
     const mine = msg.s === s.me;
     if (mine) joinThread(s, t);
@@ -234,11 +235,7 @@ async function handleThreadRow(s, t, row, live) {
       applyFx(target, f);
       if (draw) scheduleThreadRender();
       if (!box.batch && kind === "del") refreshThreadBar(s, t);
-    } else {
-      const list = box.pendingFx.get(ref) || [];
-      if (list.length < 100) list.push(f);
-      box.pendingFx.set(ref, list);
-    }
+    } else fxWait(box, ref, f);
   }
 }
 
@@ -277,11 +274,11 @@ export async function threadEvent(s, chId, p, row, draw) {
     if (curThread() === t) renderThread({ keep: true });
     return;
   }
-  const f = { k: p.k, s: sender, at: row.created_at, chId, name: clean(p.name, THREAD_NAME_MAX), closed: p.closed === true, tags: postTags(p.tags) };
+  const f = { k: p.k, s: sender, at: row.created_at, rid: row.id, chId, name: clean(p.name, THREAD_NAME_MAX), closed: p.closed === true, tags: postTags(p.tags) };
   const t = st.byId.get(id);
   if (!t || t.stub) {
     const list = st.early.get(id) || [];
-    if (list.length < 50) list.push(f);
+    waitIn(list, f, 50);
     st.early.set(id, list);
     return;
   }
@@ -317,6 +314,7 @@ export function loadThread(s, t) {
       trackThreadIds(box, rows);
       await enqueue(s, async () => { box.batch = true; try { for (const r of rows) await handleRow(s, r, false); } finally { box.batch = false; } });
       ackLoaded(s, box, t.chId); // receipts, like loadChannel
+      await pastSilent(s, t.chId, box, () => loadOlderThread(s, t));
     } catch (e) { console.error(e); box.loaded = false; if (curThread() === t) toast("Couldn't load the thread"); }
     refreshThreadBar(s, t);
     if (curThread() === t) renderThread();

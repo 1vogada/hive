@@ -81,10 +81,10 @@ export function issueRow(s, box, chId, row, p, gate) {
   const add = (map, ref, x) => {
     if (!ISS_REF.test(ref) || Number(ref) >= rid) return; // only about earlier rows
     const l = map.get(ref) || [];
-    if (l.length >= 200 || l.some((y) => y.rid === rid)) return;
-    let i = l.length;
-    while (i > 0 && l[i - 1].rid > rid) i--;
-    l.splice(i, 0, x);
+    if (l.some((y) => y.rid === rid)) return;
+    l.push(x); l.sort((a, b) => a.rid - b.rid);
+    const own = l.filter((y) => y.s === x.s); // (judged later, so nobody's may push out anybody else's: of each person's the newest 200 stay)
+    if (own.length > 200) l.splice(l.indexOf(own[0]), 1);
     map.set(ref, l);
     kept = true;
   };

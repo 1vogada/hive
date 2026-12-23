@@ -60,15 +60,15 @@ export async function onPresence(s, list) {
       const v = await presenceSigOk(s.id, m, now, PRES_CACHE);
       if (!v.ok && v.why !== "unsigned") continue; // forged, someone else's key, or too old
       if (v.ok) s.presSigned.add(m.s);
-      got.push({ m, signed: v.ok });
+      got.push({ m, signed: v.ok, row: { s: m.s, n: clean(m.n, 30) || "someone", ...presenceOf(m) } }); // (one that can't be read is left out here, by itself)
     } catch {}
   }
   got.sort((a, b) => b.signed - a.signed);
-  for (const { m, signed } of got) {
+  for (const { m, signed, row } of got) {
     if (!signed && (s.presSigned.has(m.s) || isBotIn(s.g, m.s))) continue;
     if (seen.has(m.s) || (invisible && m.s === s.me)) continue;
     seen.add(m.s);
-    out.push({ s: m.s, n: clean(m.n, 30) || "someone", ...presenceOf(m) });
+    out.push(row);
   }
   await callsIn(s, got.filter((x) => x.signed && x.m.call).map((x) => x.m), seq); // who is in which call (calls)
   if (seq !== s.presSeq) return;

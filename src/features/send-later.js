@@ -19,7 +19,7 @@ import { canSee } from "../channels/private.js";
 import { threadSlowLeft } from "../channels/slowmode.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { isPostChan } from "../channels/forums.js";
-import { applyFx, boxFor, insertSorted, mentionsMe } from "../chat/incoming.js";
+import { boxFor, fxCame, insertSorted, mentionsMe } from "../chat/incoming.js";
 import { alertFor, away, updateTitle } from "../chat/notifications.js";
 import { snippet } from "../chat/files.js";
 import { uploadAttachments } from "../composer/attachments.js";
@@ -40,6 +40,7 @@ import { DIS, goneSet, nowSrv, outExp } from "./disappearing.js";
 import { voArrived } from "./view-once.js";
 import { boxShut, CMP, sendNo } from "../chat/extras.js";
 import { inboxSoon } from "../chat/inbox.js";
+import { blockedMsg } from "../dm/friends.js";
 import { dmTitle } from "../dm/names.js";
 import { clearedId } from "../channels/clear.js";
 import { pluginMsgLive } from "../plugins/rpc.js";
@@ -198,8 +199,7 @@ export function laterHold(s, box, chId, t, msg, row, p) {
   msg.lch = chId;
   (box.later ||= new Map()).set(msg.id, msg);
   box.byId.set(msg.id, msg); // the sender's edit / delete find it
-  const fx = box.pendingFx.get(msg.id);
-  if (fx) { box.pendingFx.delete(msg.id); for (const f of fx) applyFx(msg, f); }
+  fxCame(box, msg);
   laterTrack(at);
   if (msg.s === s.me) laterChips();
   return true;
@@ -254,7 +254,7 @@ function laterLand(s, box, chId, t, m) {
       s.unread.set(chId, (s.unread.get(chId) || 0) + 1);
       unreadDrawn(s, chId);
       updateTitle();
-      if (mentionsMe(m.t, m.ev, s) || keywordHit(m.t)) countMention(s, chId);
+      if (!blockedMsg(s, m) && (mentionsMe(m.t, m.ev, s) || keywordHit(m.t))) countMention(s, chId);
       if (shouldNotify(s, chId, m)) alertFor(s, chId, m);
     } else markSeen(s, chId);
     if (viewing) bumpJump();

@@ -6,7 +6,7 @@ import { nsfwBlocked } from "../channels/options.js";
 import { srvName } from "../people/profiles.js";
 import { cur, curChannel } from "../render/render.js";
 import { nowSrv } from "../features/disappearing.js";
-import { isBlocked } from "../dm/friends.js";
+import { blockedMsg, isBlocked } from "../dm/friends.js";
 import { dmTitle } from "../dm/names.js";
 import { PL, PL_PERM_UI, plCanRead, plCfg, plGranted, plIsOpt, PLUGIN_MAX_MSG } from "./plugins.js";
 import { hasOwn } from "./source.js";
@@ -127,7 +127,7 @@ export function plVisible(s, m, r = null) {
   if (!m || m.deleted || m.vo || m.botOff) return false;
   if (m.lat && m.lat > nowSrv()) return false;
   if (m.exp && m.exp <= nowSrv() && !m.local) return false;
-  if (m.v && m.s !== s.me && !(s.dm && s.dm.kind === "dm") && isBlocked(m.s)) return false;
+  if (blockedMsg(s, m)) return false;
   if (r && (m.exp || m.local || (m.v && m.s !== s.me && isBlocked(m.s))) && plGranted(r, "ai:generate")) return false;
   return true;
 }

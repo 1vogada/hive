@@ -7,6 +7,7 @@ import { account, accountRpc, worked } from "../account/accounts.js";
 import { idVault } from "../account/vault.js";
 import { cur } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
+import { inboxSoon } from "../chat/inbox.js";
 import { dmEnsure, dmUnload, isDmSecret, tokOk } from "./direct.js";
 import { groupEnsure } from "./groups.js";
 import { homeSoon } from "./home.js";
@@ -130,6 +131,9 @@ export function socialSave() {
   homeSoon();
 }
 export const isBlocked = (uid) => !!(DM.social && DM.social.p[uid] && DM.social.p[uid].blk);
+// a message of someone I blocked (a 1-on-1 conversation is hidden as a whole): folded in the chat, and it never rings, counts as
+// a mention or comes up in my inbox
+export const blockedMsg = (s, m) => !!m.v && m.s !== s.me && !(s.dm && s.dm.kind === "dm") && isBlocked(m.s);
 export const dmOpen = (r) => !!r && r.dmo > r.dmc;
 // opened or closed now: later than it was the other, also when that was noted before Hive knew that this clock is ahead
 export function dmNoted(r, open) { if (open) r.dmo = Math.max(nowMs(), r.dmc + 1); else r.dmc = Math.max(nowMs(), r.dmo); socialSave(); }
@@ -192,6 +196,6 @@ async function socialApply1() {
   homeSoon();
   // who I block changed (here or on another device): the open channel folds or unfolds their messages
   const sig = Object.values(DM.social.p).filter((r) => r.blk).map((r) => r.uid).sort().join(",");
-  if (DM.blkSig !== undefined && DM.blkSig !== sig && cur()) scheduleRender();
+  if (DM.blkSig !== undefined && DM.blkSig !== sig) { inboxSoon(); if (cur()) scheduleRender(); }
   DM.blkSig = sig;
 }

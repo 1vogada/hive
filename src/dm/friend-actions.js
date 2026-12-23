@@ -82,7 +82,7 @@ export async function friendBlock(uid, name, shown = "") {
       { icon: "bell", text: "They're told, and stop being your friend." },
       locks ? { icon: "lock", text: "The database stops taking anything in your direct messages, from them and from you, until you unblock them." }
         : { icon: "warn", tone: "warn", text: "They're only hidden: this Hive's database isn't set up for more (setup-servers.sql), so they could still add messages to your conversation. You never see them." },
-      { icon: "eye-off", text: "Their friend requests and their messages in groups are hidden, on all your devices (with a Hive account)." },
+      { icon: "eye-off", text: "Their friend requests are hidden. Their messages in servers and groups fold away and don't notify you, on all your devices (with a Hive account)." },
     ]),
     run: async () => {
       if (!r.n && name) r.n = clean(name, 30);

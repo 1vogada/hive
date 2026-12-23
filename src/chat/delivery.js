@@ -19,7 +19,7 @@ import { scmdApply } from "../server/commands.js";
 import { badgeApply } from "../server/badges.js";
 import { panicCheck } from "../server/panic.js";
 import { dispName } from "../people/profiles.js";
-import { applyFx, boxFor, insertSorted } from "./incoming.js";
+import { boxFor, fxCame, insertSorted } from "./incoming.js";
 import { pushPing } from "./push.js";
 import { uploadAttachments } from "../composer/attachments.js";
 import { cur } from "../render/render.js";
@@ -232,8 +232,7 @@ export function adoptLocal(s, box, msg, cn) {
   Object.assign(m, msg, { local: false, state: "", error: "", upNames: null, send: null });
   insertSorted(box.rows, m);
   box.byId.set(m.id, m);
-  const fx = box.pendingFx.get(m.id);
-  if (fx) { box.pendingFx.delete(m.id); for (const f of fx) applyFx(m, f); }
+  const fx = fxCame(box, m);
   const beside = inSplit(s, m), log = logFor(s, m); // beside: in the second pane
   const el = log.querySelector(`.msg[data-id="${CSS.escape(oldId)}"]`);
   if (!el) return true;

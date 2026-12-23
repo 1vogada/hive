@@ -1,4 +1,4 @@
-import { toast } from "../core/helpers.js";
+import { quoted, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { fmBtn, fmFlip, fmGroup, fmMore, fmNote, fmPill, fmRow, fmSwitch } from "../kit/form.js";
@@ -28,7 +28,7 @@ const uspAgain = () => usRenderSection({ keepScroll: true });
 export function usPluginsTools() { return Object.keys(plReg().list).length ? [fmBtn({ label: "Browse plugins", icon: "search", primary: true, run: () => { plGallery(); } })] : null; }
 export function usPluginsSub(key) {
   const t = plTargetBy(key), rec = t && !t.sid && plReg().list[t.id], own = rec && rec.src !== "builtin", say = (t && t.man.description) || "";
-  return t && { label: t.name, lead: own ? `${rec.src === "url" ? "From a link" : "From a file"}, not checked by Hive.${say && ` It says: “${say}”`}` : `${t.sid ? `On in ${t.s.name}. ` : ""}${say}`, pic: t.face };
+  return t && { label: t.name, lead: own ? `${rec.src === "url" ? "From a link" : "From a file"}, not checked by Hive.${say && ` It says: ${quoted(say)}`}` : `${t.sid ? `On in ${t.s.name}. ` : ""}${say}`, pic: t.face };
 }
 export function usPlugins(el, key) {
   const t = key && plTargetBy(key), reg = plReg(), recs = Object.values(reg.list), pend = plPending().filter((u) => !u.down);

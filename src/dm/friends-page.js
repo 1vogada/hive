@@ -96,6 +96,8 @@ function homeList(tab) {
   const l = friendsList().sort((a, b) => isOnline(b) - isOnline(a) || byName(a, b));
   return tab === "online" ? l.filter(isOnline) : l;
 }
+// (beside every name: anyone can take one that looks just like a friend's)
+const idTag = (uid) => mkEl("span", { class: "home-tag", text: uidTag(uid) });
 // what a row shows of someone, for a part's key
 const homeFace = (uid) => { const s = serverWith(uid); return [uid, peerName(uid), peerStatus(uid), (s && avatarRef(s, uid)) || ""]; };
 const presOf = (uid) => { const s = dmServerOf(uid); return s && s.members.find((x) => x.s === uid); };
@@ -124,7 +126,7 @@ function listView() {
 }
 function friendRow(r) {
   const uid = r.uid, s = dmServerOf(uid), ch = dmChan(s), p = presOf(uid), n = s ? unreadOf(s) : 0, st = ST_LABEL[peerStatus(uid)];
-  return { id: uid, pic: peerAvatarEl(uid, "avatar"), title: peerName(uid), badges: [n > 0 && mkEl("span", { class: "ls-n hot", text: `${n > 99 ? "99+" : n} new` })], sub: blockedBy(r) ? "Blocked you" : p && p.cs ? [mkEl("span", { text: st + " ·" }), customLine(p.cs)] : st,
+  return { id: uid, pic: peerAvatarEl(uid, "avatar"), title: peerName(uid), badges: [idTag(uid), n > 0 && mkEl("span", { class: "ls-n hot", text: `${n > 99 ? "99+" : n} new` })], sub: blockedBy(r) ? "Blocked you" : p && p.cs ? [mkEl("span", { text: st + " ·" }), customLine(p.cs)] : st,
     run: () => { dmOpenWith(uid); }, menuAt: (at) => friendMenu(uid, at),
     acts: [{ icon: "chat", label: "Message", run: () => { dmOpenWith(uid); } }, mayRing(s, ch) && { icon: "phone", label: "Call", run: () => { joinCall(s, ch); } }] };
 }
@@ -141,7 +143,7 @@ function asksView() {
   }), homePart(() => prefs.frFrom, () => fmGroup({}, reachRow("Who can send you friend requests", FR_FROM[prefs.frFrom], "inbox")))];
 }
 function askRow(r) {
-  const uid = r.uid, name = peerName(uid), both = inBoth(uid).map((s) => s.name), row = { id: uid, cls: "ask", pic: peerAvatarEl(uid, "avatar"), title: name, badges: [mkEl("span", { class: "home-tag", text: uidTag(uid) })], menuAt: (at) => friendMenu(uid, at) };
+  const uid = r.uid, name = peerName(uid), both = inBoth(uid).map((s) => s.name), row = { id: uid, cls: "ask", pic: peerAvatarEl(uid, "avatar"), title: name, badges: [idTag(uid)], menuAt: (at) => friendMenu(uid, at) };
   if (r.st === "friend") return { ...row, tone: "ok", sub: "You're friends now", acts: [{ words: true, icon: "chat", label: "Message", aria: `Message ${name}`, primary: true, run: () => { dmOpenWith(uid); } }] };
   return { ...row, sub: upper([both.length ? `you're both in ${andMore(both)}` : r.via === "name" ? "found you by your username" : "wants to be your friend", whenText(r.at)].join(" · ")), body: r.note && mkEl("div", { class: "home-say", text: r.note }),
     acts: [{ words: true, label: "Accept", aria: `Accept ${name}`, primary: true, run: () => { askYes(uid); } }, { words: true, label: "Ignore", aria: `Ignore ${name}`, ghost: true, run: () => { socialDo(null, () => friendDrop(uid, "decline")); } }] };
@@ -162,7 +164,7 @@ const blockedView = () => homePart(() => homeList("blocked").map((r) => [...home
   if (!l.length) return lsEmpty({ icon: "block", title: "Nobody is blocked", text: "Block someone from their profile, a message or the ⋯ next to their name. You don't see what they write any more, and they can't message you or ask to be friends." });
   return [loose > 0 && fmNote({ tone: "warn", title: loose === l.length ? "They are only hidden" : "Some of them are only hidden", text: "This Hive's database can't lock a conversation (setup-servers.sql isn't run), so they could still add messages to yours. You never see them." }),
     fmGroup({ bare: true, foot: "They were told. You don't see their messages, also not in groups, and nothing new comes into your conversation until you unblock them." },
-      lsLong({ label: "Blocked people", items: l, seen: seenOf("blocked"), row: (r) => ({ id: r.uid, pic: peerAvatarEl(r.uid, "avatar"), title: peerName(r.uid), badges: [mkEl("span", { class: "home-tag", text: uidTag(r.uid) }), !r.bt && { text: "Only hidden", tone: "warn" }], sub: r.bat ? `Blocked ${whenText(r.bat)}` : "Blocked", menuAt: (at) => friendMenu(r.uid, at),
+      lsLong({ label: "Blocked people", items: l, seen: seenOf("blocked"), row: (r) => ({ id: r.uid, pic: peerAvatarEl(r.uid, "avatar"), title: peerName(r.uid), badges: [idTag(r.uid), !r.bt && { text: "Only hidden", tone: "warn" }], sub: r.bat ? `Blocked ${whenText(r.bat)}` : "Blocked", menuAt: (at) => friendMenu(r.uid, at),
         acts: [{ words: true, label: "Unblock", aria: `Unblock ${peerName(r.uid)}`, fbKey: "unblock-" + r.uid, fb: { busy: "Unblocking…", done: "Unblocked", fail: "Still blocked" }, run: () => friendUnblock(r.uid) }] }) }))];
 });
 
@@ -220,7 +222,7 @@ function metPeople() {
 }
 function metView() {
   const find = lsFind({ label: "Search people", input: (v) => { HP.q = v; HP.seen = {}; homeDraw(); } });
-  const row = (x) => ({ id: x.uid, pic: memberAvatar(x.name, x.uid, "avatar", x.s[0]), title: x.name, sub: x.st === "in" ? "Wants to be your friend" : andMore(x.s.map((s) => s.name)), run: () => { openProfile(x.s[0], x.uid, x.own || x.name); }, value: x.st === "out" ? "Request sent" : "",
+  const row = (x) => ({ id: x.uid, pic: memberAvatar(x.name, x.uid, "avatar", x.s[0]), title: x.name, badges: [idTag(x.uid)], sub: x.st === "in" ? "Wants to be your friend" : andMore(x.s.map((s) => s.name)), run: () => { openProfile(x.s[0], x.uid, x.own || x.name); }, value: x.st === "out" ? "Request sent" : "",
     acts: [x.st === "out" ? { icon: "x", label: "Cancel request", run: () => { socialDo(null, () => friendDrop(x.uid, "cancel"), { fail: "Not cancelled" }); } }
       : x.st === "in" ? { words: true, label: "Accept", aria: `Accept ${x.name}`, primary: true, run: () => friendAccept(x.uid), fb: { busy: "Accepting…", fail: "Not accepted" } }
         : { words: true, icon: "user-plus", label: "Add", aria: `Add ${x.name}`, off: x.ek ? "" : "They have to open a newer Hive first", run: () => friendAdd(x.uid, x.ek, x.own || x.name, "server").then(() => false), fb: { busy: "Sending…", fail: "Not sent" } }] }); // (false: the row says that it was sent)

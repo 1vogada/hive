@@ -78,6 +78,9 @@ export function toast(text, opt) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => t.classList.remove("show"), (opt && opt.ms) || 2200);
 }
+// somebody else's words in a sentence of Hive's, in quotes. Their own quotation marks become single ones: else they could close
+// Hive's and go on as if Hive said the rest
+export const quoted = (text) => `“${String(text).replace(/["“”„‟″‶ʺ˝❝❞〝〞〟＂]/g, "'")}”`;
 export function channelSlug(s) { return clean(s, 40).toLowerCase().replace(/[^a-z0-9\-_ ]/g, "").replace(/ /g, "-") || "channel"; }
 export function colorFor(id) {
   let h = 0;

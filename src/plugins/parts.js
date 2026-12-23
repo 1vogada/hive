@@ -1,3 +1,4 @@
+import { quoted } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { cameUp } from "../kit/float.js";
@@ -31,7 +32,7 @@ export const plFaceOf = (r) => plFace(r.man.id, !r.sid && r.rec.src !== "builtin
 export const plWhose = (r) => `Plugin: ${r.man.name}${r.sid ? " (server)" : ""}`;
 export const plEntry = (r, a, more) => ({ label: a.label, by: plWhose(r), pic: () => plFaceOf(r), ...more });
 export const plCareful = () => mkEl("span", { class: "fm-pill bad pl-risk r2", ico: "warn", text: "careful" });
-export const plSays = (text) => mkEl("span", { class: "pl-says" }, "It says: “", text, "”");
+export const plSays = (text) => mkEl("span", { class: "pl-says" }, "It says: ", quoted(text));
 // what it says about itself, in full, in "About it": the line under a page's title is cut on a phone (only shown there)
 export const plAboutSay = (man, own = false) => man.description && fmText(own ? plSays(man.description) : plWords(man.description), "pl-about");
 const PL_RISK_SAYS = ["Harmless. ", "It sees some of your things. ", "Careful, it can read a lot or act as you. "];

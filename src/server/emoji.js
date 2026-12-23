@@ -101,12 +101,13 @@ function cemoFind(s, id) {
   }
   return null;
 }
-// <img> of emoji em (of server s); decrypted once, then from imgReady. Can't be opened: its :name: as text.
-export function cemoImg(s, em, title = true) {
+// <img> of emoji em (of server s); decrypted once, then from imgReady. Can't be opened: its :name: as text, or in a small place
+// of its own with the name beside it (spot: a list, the picker) a symbol, or that name would stand across the other one.
+export function cemoImg(s, em, title = true, spot = false) {
   const n = ":" + em.name + ":", ready = imgReady.get(imgKey(s, em.img));
   const img = mkEl("img", { class: "emoji cemoji", alt: n, draggable: "false", src: ready || CEMO_BLANK });
   if (title) img.title = n;
-  if (!ready) imgUrl(s, em.img).then((u) => { img.src = u; }).catch(() => { if (img.isConnected) img.replaceWith(document.createTextNode(n)); });
+  if (!ready) imgUrl(s, em.img).then((u) => { img.src = u; }).catch(() => { if (img.isConnected) img.replaceWith(spot ? mkEl("span", { class: "cemo-gone", ico: "image", title: `The picture of ${n} can't be loaded` }) : document.createTextNode(n)); });
   return img;
 }
 // a token as the picker shows it (its picture, or :name: when it isn't one of s's); null: not a token
@@ -114,7 +115,7 @@ export function cemoGlyph(u, s = cur()) {
   const t = cemoTok(u);
   if (!t) return null;
   const [, name, id] = CEMO_ONE.exec(t), f = cemoFind(s, id);
-  return f ? cemoImg(f.s, f.em, false) : document.createTextNode(":" + name + ":");
+  return f ? cemoImg(f.s, f.em, false, true) : document.createTextNode(":" + name + ":");
 }
 // replaces the tokens in root's text (not in code, not in the name line) with pictures / ":name:"; counts them
 export function cemoFill(s, root) {
@@ -237,7 +238,7 @@ const CEMO_PAGE = fileKind({
   hint: "Drop pictures anywhere on this page to add them, or paste one.", drop: "Drop them here to make emoji of them",
   none: "Add pictures of your own. Everyone here can use them as :name: in messages and reactions.", none2: "This server has no pictures of its own to use as :name: in messages and reactions.",
   about: "Everyone here can use them as :name: in messages and reactions, and finds them first in the emoji picker. They are stored encrypted with the server's key, like the server's icon. PNG, JPEG, GIF or WebP: a picture becomes a 128 px square, and a GIF under 190 KB stays as it is, so it keeps moving. A name is made of a to z, 0 to 9 and _.",
-  list: cemoList, may: mayEmoji, title: (x) => `:${x.name}:`, face: (s, x) => cemoImg(s, x, false), look: (f) => CEMO_TYPES.has(f.type),
+  list: cemoList, may: mayEmoji, title: (x) => `:${x.name}:`, face: (s, x) => cemoImg(s, x, false, true), look: (f) => CEMO_TYPES.has(f.type),
   make: async (s, f, only) => {
     const bytes = await cemoBytes(f, only);
     if (!bytes) return null;

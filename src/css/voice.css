@@ -73,4 +73,4 @@
   border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }
 .voice-tx-in:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 /* custom server emoji: the pictures in messages (cemoImg; sizes come from img.emoji) */
-img.emoji.cemoji { object-fit: contain; }
+img.emoji.cemoji { object-fit: contain; } .cemo-gone { display: grid; place-items: center; color: var(--muted); font-size: 18px; } /* (its picture can't be loaded) */

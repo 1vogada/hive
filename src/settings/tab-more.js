@@ -26,7 +26,7 @@ export function usStatus(el) {
   const part = customStatusPart(() => { if (bar) bar.saveCheck(); });
   const save = mkEl("button", { type: "submit", class: "primary", text: "Save status" });
   const form = mkEl("form", { noValidate: true, onsubmit: (e) => { e.preventDefault(); if (part.ok()) { part.save(); redraw(); } } },
-    fmGroup({ title: "Custom status", desc: "A line under your name, for everyone in your servers.", more: "Encrypted, like your name. People see it while you're online: not while Hive is closed or you're Invisible.",
+    fmGroup({ title: "Custom status", desc: "A line under your name, for people in your servers and conversations.", more: "Encrypted, like your name. People see it while you're online: not while Hive is closed or you're Invisible.",
       act: prefs.custom && { label: "Clear", icon: "x", ghost: true, aria: "Clear custom status", run: () => { clearCustom(); redraw(); } } }, part),
     bar = saveBar(save, { dirty: part.dirty, discard: redraw }));
   el.append(form);

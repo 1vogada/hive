@@ -153,11 +153,12 @@ export async function govAfterLoad(s) {
   chanSeeChanged(s); // private channels: what I can see, their keys (channel features)
 }
 // every row goes through here: s.evalAt is the row being handled, so permission checks made while
-// handling it (threads, messages) use the server's state as of that row
+// handling it (threads, messages) use the server's state as of that row. A row that breaks on the way (a changed app can put
+// anything in one) is left out by itself: what reads a channel, a thread or held rows goes on with the ones after it
 export async function handleRow(s, row, live) {
   const prev = s.evalAt, prevTs = s.evalTs;
   s.evalAt = Number(row.id); s.evalTs = Date.parse(row.created_at) || Date.now();
-  try { return await handleRowInner(s, row, live); } finally { s.evalAt = prev; s.evalTs = prevTs; splitRow(s, row); } // (two chats side by side)
+  try { return await handleRowInner(s, row, live); } catch (e) { console.error(e); } finally { s.evalAt = prev; s.evalTs = prevTs; splitRow(s, row); } // (two chats side by side)
 }
 
 // --- permissions

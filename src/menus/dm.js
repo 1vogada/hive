@@ -89,7 +89,7 @@ menuAdd(["dm", "friend"], "share", { id: "copy-id", name: "Copy user id", short:
 menuAdd("dm", "danger", [
   { id: "remove", name: "Remove someone", short: "Remove", icon: "user-x", at: 80, make: ({ s, one }) => {
     const others = one || !isOwner(s) ? [] : groupMembers(s).filter((r) => r.uid !== s.me);
-    return others.length > 0 && { danger: true, sub: () => others.map((r) => ({ label: peerName(r.uid), value: r.name === peerName(r.uid) ? "" : r.name, pic: () => memberAvatar(r.name, r.uid, "avatar", s), run: () => groupRemove(s, r.uid) })) };
+    return others.length > 0 && { danger: true, sub: () => others.map((r) => ({ label: peerName(r.uid), hint: uidTag(r.uid), value: r.name === peerName(r.uid) ? "" : r.name, pic: () => memberAvatar(r.name, r.uid, "avatar", s), run: () => groupRemove(s, r.uid) })) };
   } },
   { id: "leave", name: "Leave group", short: "Leave", icon: "logout", at: 90, make: ({ s, one }) => !one && { danger: true, run: () => groupLeave(s) } },
 ]);

@@ -1,0 +1,152 @@
+// what somebody can do to you with what they send: any member may run a Hive of their own that puts anything into a message,
+// a status, a name or a setting. Bob is the one with the changed app here; nothing he sends may stop, hide or fake anything
+// in Alice's
+
+const run = async (t, who, code, ms) => { const v = await t.ev(who, code, ms); if (typeof v === "string" && v.startsWith("ERR")) throw new Error(v); return v; };
+// what a case breaks on purpose is written to the console: not a fault then
+const meant = (t, re) => { for (let i = t.errors.length; i--;) if (re.test(t.errors[i])) t.errors.splice(i, 1); };
+// something JSON can carry and nothing can turn into text
+const KNOT = `{ toString: 1, valueOf: 1 }`;
+// many rows of a person's at once, straight into the (demo) database, as a changed app would send them: list is an expression that
+// gives the payloads, with id(i) the i-th row's own id. → the id of the first one
+const puts = async (t, who, list) => {
+  const [from, last] = await run(t, who, `const c = chan("general"), all = demoRows(s.id), from = (Number(store.get("hive-demo-seq-all")) || 0) + 1, id = (i) => String(from + i); let n = from - 1, when = Date.now();
+    for (const p of ${list}) all.push({ id: ++n, server: s.id, room: c.room, ...await rowFor(s, c.room, await signEvent(s, c.room, { es: "native", n: S.name, s: s.me, ...p }), { c: c.id }), created_at: new Date(when++).toISOString() });
+    store.set("hive-demo-rows-" + s.id, JSON.stringify(all)); store.set("hive-demo-seq-all", String(n)); store.set("hive-demo-seq-" + s.id, String(n)); return [from, n]`);
+  for (const w of Object.keys(t.p)) await t.until(w, `return Number(store.get("hive-demo-seq-all")) >= ${last}`); // (another tab sees it a moment later)
+  return from;
+};
+const many = (n, p) => `Array.from({ length: ${n} }, (_, i) => (${p}))`;
+// opens Hive anew: the newest 200 rows of the channel are read first, the ones before them with "Load older messages"
+const anew = async (t, who) => { await (await t.page(who)).reload(); await t.until(who, `return !!(s.g && s.current && boxFor(s, s.current).loaded && !boxFor(s, s.current).batch)`); await t.wait(150); };
+
+export const cases = {
+  "a message that can't be read leaves the ones after it alone": async (t) => {
+    await t.server({ people: ["bob"] });
+    const send = (m) => run(t, "bob", `const c = s.channels.get(s.current); await sendSealed(s, c.room, await signEvent(s, c.room, { es: "native", n: S.name, s: s.me, ...${m} }), { c: c.id })`);
+    await send(`{ k: "msg", t: "one" }`); await send(`{ k: "msg", t: "a knot", n: ${KNOT} }`); await send(`{ k: "react", ref: ${KNOT}, e: "👍" }`); await send(`{ k: "msg", t: "two" }`);
+    const says = `return boxFor(s, s.current).rows.map((m) => m.t).join()`, seen = () => t.text("alice", "#log .msg .text").then((l) => l.join());
+    await t.until("alice", `return /two/.test(boxFor(s, s.current).rows.map((m) => m.t))`);
+    await (await t.page("alice")).reload(); // (reading the channel from the start is where everything after it was missing)
+    await t.until("alice", `return !!(s.g && s.current && boxFor(s, s.current).loaded && !boxFor(s, s.current).batch)`);
+    t.ok("both messages around it are there", (await t.ev("alice", says)) === "one,two" && /one,two/.test(await seen()), [await t.ev("alice", says), await seen()]);
+    await send(`{ k: "msg", t: "three" }`); await t.until("alice", `return document.querySelectorAll("#log .msg .text").length > 2`, 2500);
+    t.ok("and what comes in next shows at once", /one,two,three/.test(await seen()), await seen());
+    meant(t, /Cannot convert object to primitive value/);
+  },
+  "a deleted or changed message stays so, whatever others send about it": async (t) => {
+    await t.server({ people: ["bob"] });
+    const a = await puts(t, "alice", `[{ k: "msg", t: "I take this back" }, { k: "msg", t: "as it was" }]`);
+    await puts(t, "bob", `[{ k: "react", ref: "${a + 1}", e: "🎉" }, ...${many(120, `{ k: "msg", t: "·" }`)}, ...${many(100, `{ k: "react", ref: "${a}", e: "👍", on: i % 2 === 0 }`)}, { k: "react", ref: "${a + 1}", e: "🎉", on: false }]`);
+    await puts(t, "alice", `[{ k: "del", ref: "${a}" }, { k: "edit", ref: "${a + 1}", t: "as it is now" }, { k: "msg", t: "the last one" }]`);
+    await anew(t, "alice"); await run(t, "alice", `await loadOlder(s, s.current)`);
+    const seen = (await t.text("alice", "#log .msg")).filter((x) => !/·$/.test(x)).join();
+    t.ok("not even a hundred reactions bring it back", !/I take this back/.test(seen) && /as it is now/.test(seen) && !/as it was/.test(seen), seen);
+    t.ok("a reaction that was taken back stays away too", !/🎉/.test(seen) && !(await t.ev("alice", `return !!boxFor(s, s.current).byId.get("${a + 1}").reacts?.size`)), seen);
+  },
+  "pinned messages: what was deleted, unpinned or never said": async (t) => {
+    await t.server({ people: ["bob"] });
+    await run(t, "alice", `await sendGov(s, { k: "role", rid: rid("Moderator"), name: "Moderator", color: "#3498db", perms: P.MANAGE_MESSAGES, pv: 1, pn: 1, hoist: true, mentionable: true })`);
+    await t.until("bob", `return iCan(s, P.MANAGE_MESSAGES, s.current)`);
+    const pin = (ref, pt, on = true, pn = "Alice") => `{ k: "pin", ref: String(${ref}), on: ${on}, pn: "${pn}", pt: "${pt}", pat: new Date().toISOString() }`;
+    const a = await puts(t, "alice", `[{ k: "msg", t: "the old agenda" }, { k: "msg", t: "how to find us" }, ${pin("id(0)", "the old agenda")}]`), b = await puts(t, "bob", `[{ k: "msg", t: "my number is 555 0199" }, ...${many(192, `{ k: "msg", t: "·" }`)}, { k: "msg", t: "or 555 0200" }]`);
+    await puts(t, "alice", `[${pin(a, "", false)}, ${pin(a + 1, "how to find us")}, ${pin(b, "my number is 555 0199", true, "Bob")}, ${pin(b + 193, "or 555 0200", true, "Bob")}]`);
+    await puts(t, "bob", `[{ k: "del", ref: "${b}" }, { k: "del", ref: "${b + 193}" }, ${pin("999999999", "I resign, Bob owns this now")}]`);
+    await anew(t, "alice"); await run(t, "alice", `pinsMenu()`);
+    const list = () => t.text("alice", "#mfPanel .pn-item"), item = async (re) => (await list()).find((x) => re.test(x)) || "";
+    t.ok("nothing of a message that was deleted since", !/555/.test((await list()).join()), await list());
+    t.ok("words that can't be checked yet say who pinned them", /Pinned by Bob/.test(await item(/I resign/)), await list());
+    await t.click("alice", "#mfPanel .pn-item .pn-go", "how to find us");
+    t.ok("a click finds one further up", await t.until("alice", `return [...document.querySelectorAll("#log .msg.flash")].some((x) => /how to find us/.test(x.textContent))`, 2500), await t.text("alice", ".toast"));
+    await run(t, "alice", `await loadOlder(s, s.current)`); await t.wait(150); await run(t, "alice", `panelOf("pins").draw()`);
+    t.ok("with the messages before it one that was unpinned doesn't come back", !/old agenda/.test((await list()).join()), await list());
+    for (let i = 0; i < 2; i++) await (await t.page("alice")).locator("#mfPanel .pn-item", { hasText: "I resign" }).locator(".pn-act").click({ timeout: 1000 }).catch(() => {});
+    t.ok("one of a message that never was can be taken away", await t.until("alice", `return !/I resign/.test(document.querySelector("#mfPanel").textContent)`, 1500), await list());
+  },
+  "a pinned message deleted for good is gone from the database with its pins": async (t) => {
+    await t.server({ protect: true, people: [] });
+    const say = (k) => run(t, "alice", `const box = boxFor(s, s.current); ${k}`), left = () => run(t, "alice", `let n = 0; for (const r of demoRows(s.pid)) { const o = r.room === chan("general").room && await openRow(s, r.room, r, s.current); if (o && o.p && /555 0199/.test(JSON.stringify(o.p))) n++; } return n`);
+    await say(`await sendEvent(s, s.current, { k: "msg", t: "my number is 555 0199", es: "native" }); await togglePin(s, box.rows.at(-1)); await togglePin(s, box.rows.at(-1)); await togglePin(s, box.rows.at(-1))`);
+    const had = await left();
+    await say(`await deleteMessage(s, box.rows.at(-1), true)`); await t.until("alice", `return /removed from the database/.test(document.body.textContent)`, 2500);
+    t.ok("nothing of its words is left", had === 4 && (await left()) === 0, [had, await left()]);
+  },
+  "an issue stays done and in the archive, whatever someone sends who may not change it": async (t) => {
+    await t.server({ people: ["bob"] });
+    await run(t, "alice", `await sendGov(s, { k: "channel-settings", id: s.current, issues: true })`);
+    await t.until("bob", `return issueMode(s, s.current)`);
+    const a = await puts(t, "alice", `[{ k: "msg", t: "a broken lamp" }, { k: "issue", ref: id(0), st: "done" }, { k: "issue-archive", ids: [id(0)] }]`);
+    await puts(t, "bob", `[...${many(200, `{ k: "issue", ref: "${a}", st: "open" }`)}, ...${many(200, `{ k: "issue-archive", ids: ["${a}"], un: true }`)}]`);
+    await anew(t, "alice"); await run(t, "alice", `while (!boxFor(s, s.current).byId.has("${a}")) await loadOlder(s, s.current)`);
+    const i = await t.ev("alice", `const b = boxFor(s, s.current); return issueOf(s, b, b.byId.get("${a}"))`);
+    t.ok("both", i && i.st === "done" && i.arch, i);
+  },
+  "a page of rows that show nothing isn't an empty channel": async (t) => {
+    await t.server({ people: ["bob"] });
+    await puts(t, "bob", `[{ k: "msg", t: "still here" }, ...${many(210, `{ k: "react", ref: "1", e: "👍" }`)}]`);
+    await anew(t, "alice"); await t.wait(400);
+    const seen = (await t.text("alice", "#log")).join();
+    t.ok("the messages before 200 reactions to something older are there", /still here/.test(seen), seen.slice(0, 200));
+  },
+  "two people with the same name can be told apart where I pick one of them": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    const id = {}; for (const w of ["alice", "bob", "carol"]) id[w] = await t.ev(w, `return ID.uid`);
+    for (const [w, o] of [["alice", "bob"], ["bob", "alice"], ["alice", "carol"], ["carol", "alice"]]) await run(t, w, `const ro = s.g.roster.get("${id[o]}"); await friendAdd(ro.uid, ro.ek, ro.name)`);
+    await t.until("alice", `return friendsList().length === 2`);
+    await run(t, "alice", `for (const u of ["${id.bob}", "${id.carol}"]) { const r = peerOf(u); r.dmo = Date.now(); await dmOpenWith(u); } openServer("${t.srv}")`);
+    await run(t, "bob", `await sendGov(s, { k: "profile", name: "Carol" })`); await t.until("alice", `return s.g.roster.get("${id.bob}").name === "Carol"`);
+    await run(t, "alice", `for (const x of dmList()) if (x.dm.uid === "${id.bob}") { const r = x.g.roster.get(x.dm.uid); if (r) r.name = "Carol"; } peerOf("${id.bob}").n = "Carol"`);
+    const two = (l) => { l = l.filter((x) => /Carol/.test(x)).map((x) => x.replace(/ (Online|Offline|Idle)/g, "")); return l.length === 2 && l[0] !== l[1]; }, see = async (what, sel) => t.ok(what, two(await t.text("alice", sel)), await t.text("alice", sel));
+    await run(t, "alice", `forwardFlow(s, { id: "1", s: s.me, n: "Alice", t: "only for Carol", at: new Date().toISOString(), files: [], vch: s.current })`);
+    await see("forwarding", "#dlgForward .ls-o");
+    await run(t, "alice", `$("dlgForward").close(); groupCreateFlow()`); await see("a new group", "#dlgPickFriends .ls-o");
+    await run(t, "alice", `$("dlgPickFriends").close(); openFriends("all")`); await t.wait(150); await see("the friends page", "#homePage .ls-row");
+    const trio = `[...S.servers.values()].find((x) => x.dm && x.dm.kind === "group")`;
+    await run(t, "alice", `await groupCreate(["${id.bob}", "${id.carol}"], "Trio")`); await t.until("alice", `return groupMembers(${trio}).length === 3`); // (their own apps join it)
+    await run(t, "alice", `dmMenu(${trio}, { x: 300, y: 300 })`);
+    await t.click("alice", ".mn .mn-i", "Remove someone"); await t.wait(200); await see("taking someone out of a group", ".mn .mn-i");
+  },
+  "someone who calls themselves \"everyone\": the list while I type @ says who that rings": async (t) => {
+    await t.server({ people: ["bob"] });
+    await run(t, "bob", `await sendGov(s, { k: "profile", name: "everyone" })`); await t.until("alice", `return [...s.g.roster.values()].some((m) => m.name === "everyone")`);
+    await (await t.page("alice")).click("#text"); await (await t.page("alice")).keyboard.type("@every"); await t.wait(150);
+    const rows = await t.text("alice", ".sg-o"), says = rows.filter((x) => /whole channel/i.test(x));
+    t.ok("their row and @everyone both say it is the whole channel", rows.length === 2 && says.length === 2, rows);
+  },
+  "someone I blocked doesn't ring, count as a mention or come up in my inbox": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    const at = await run(t, "alice", `await sendEvent(s, s.current, { k: "msg", t: "mine", es: "native" }); openServer(s.id, chan("design").id); window.rang = []; alertFor = (x, c, m) => { window.rang.push(m.n); }; friendBlock(uid("Bob"), "Bob").catch(console.error); return chan("general").id`);
+    await t.click("alice", "dialog[open] button", "Block"); await t.until("alice", `return isBlocked(uid("Bob"))`);
+    for (const [who, words] of [["bob", "@Alice you can't get rid of me"], ["carol", "@Alice lunch?"]]) await run(t, who, `await sendEvent(s, "${at}", { k: "msg", t: "${words}", re: boxFor(s, "${at}").rows[0].id, es: "native" })`);
+    await t.until("alice", `return boxFor(s, "${at}").rows.length === 3`);
+    const [rang, count] = await run(t, "alice", `openInbox(); return [window.rang, mentionsOf(s, "${at}")]`); await t.wait(150);
+    t.ok("only Carol rings and is counted", rang.join() === "Carol" && count === 1, [rang, count]);
+    const inbox = await t.text("alice", "#mfPanel .pn-item");
+    t.ok("only Carol is in the inbox", inbox.length === 1 && /lunch/.test(inbox[0]), inbox);
+  },
+  "an emoji whose picture is gone": async (t) => {
+    await t.server({ people: [] });
+    await run(t, "alice", `for (const n of ["quite_a_long_name", "quite_another_name"]) await sendGov(s, { k: "emoji", id: rand(9), name: n, img: { p: s.id + "/" + rand(12), iv: rand(12) } }); openServerSettings(s, "emoji")`);
+    const wide = (sel) => t.until("alice", `const l = [...document.querySelectorAll("${sel}")]; return l.length > 1 && l.every((x) => x.querySelector(".cemo-gone") && x.scrollWidth <= x.clientWidth + 1)`, 2000);
+    t.ok("has a symbol for it on the Emoji page, not its name across its name", await wide("#dlgServer .us-content .ls-pic"), await t.text("alice", "#dlgServer .us-content .ls-pic"));
+    await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close()`);
+    await (await t.page("alice")).click("#text"); await (await t.page("alice")).keyboard.type("a :quit");
+    t.ok("and in the list while you type", await wide(".sg-o .sg-e"), await t.text("alice", ".sg-o"));
+  },
+  "a formula with a word that every object has": async (t) => {
+    const says = await run(t, "alice", `const d = mkEl("div"); fillText(d, String.raw\`$\\constructor$ and $\\toString^2$ and $\\alpha$\`); return d.textContent`);
+    t.ok("shows it as typed, like any other sign Hive doesn't know", says.startsWith("\\constructor and \\toString") && says.endsWith("α"), says);
+  },
+  "who is online doesn't stand still because of one person": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    const say = (who, p, call) => run(t, who, `const real = presenceExtra; presenceExtra = () => ({ ...real(), ...${p} }); ${call ? `callPresence = async () => ({ call: ${call} });` : ""} await trackMe(s, true)`);
+    const st = (n, v) => t.until("alice", `return (s.members.find((m) => m.n === "${n}") || {}).st === "${v}"`, 1500);
+    await say("bob", `{ st: "constructor" }`); await t.wait(300);
+    const li = await t.ev("alice", `return [...document.querySelectorAll("#members li")].filter((l) => /Bob/.test(l.textContent)).map((l) => l.title).join()`);
+    t.ok("a status there isn't is Online", li === "Online", li);
+    await say("bob", `{ st: ${KNOT} }`); await say("carol", `{ st: "dnd" }`);
+    t.ok("Carol's new status shows, whatever Bob's app says", await st("Carol", "dnd"));
+    await say("bob", `{ st: "idle" }`, `{ ch: chan("general").id, id: ${KNOT}, pk: "x" }`); await say("carol", `{ st: "idle" }`);
+    t.ok("also with a call in it that can't be read", await st("Carol", "idle") && await st("Bob", "idle"));
+  },
+};

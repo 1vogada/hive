@@ -111,7 +111,7 @@ export function memberText(m, nameEl) {
 }
 // what onPresence makes of one decrypted payload (older clients only send idle)
 export function presenceOf(m) {
-  const st = STATUSES[m.st] && m.st !== "invisible" ? m.st : m.idle === true ? "idle" : "online";
+  const st = Object.hasOwn(STATUSES, m.st) && m.st !== "invisible" ? m.st : m.idle === true ? "idle" : "online";
   return { st, idle: st === "idle", cs: normCustom(m.cs) };
 }
 
@@ -186,7 +186,7 @@ export function customStatusDialog() {
   let w = null;
   const part = customStatusPart(() => { if (w) ready(); });
   const ready = () => w.ready(part.any() || !!prefs.custom, "Type something or pick an emoji first");
-  w = dialogBox({ id: "dlgStatus", size: "md", title: "Custom status", sub: "For everyone in your servers, under your name. Encrypted.", icon: "smile", body: [part], focus: part.input,
+  w = dialogBox({ id: "dlgStatus", size: "md", title: "Custom status", sub: "For people in your servers and conversations, under your name. Encrypted.", icon: "smile", body: [part], focus: part.input,
     acts: [prefs.custom && { label: "Clear status", left: true, run: () => { clearCustom(); return true; } }, { label: "Cancel", close: true },
       { label: "Save", primary: true, fb: false, run: () => { if (!part.ok()) return false; part.save(); return true; } }] });
   ready();

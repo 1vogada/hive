@@ -211,7 +211,7 @@ export function setupWizard({ again = false, step = "how", signin = false, signu
     return { mark: !again && hiveMark(), title: again ? "How do you want to use Hive?" : "Welcome to Hive", lead: again ? "What you write is end-to-end encrypted in your browser either way." : "Chat for you and your friends, end-to-end encrypted in your browser. How do you want to use it?", body: [
       fmGroup({ title: "With an account", level: 3 }, signup, row("key", "Sign in", "You already have a Hive account.", signIn)),
       fmGroup({ title: "Without one", level: 3 },
-        row("monitor", first ? "Use on this device only" : "Keep using this device only", "Everything stays in this browser. You can make an account later.", () => { chose("device"); go("name"); }),
+        row("monitor", first ? "Use on this device only" : "Keep using this device only", "Your identity, servers and settings stay in this browser. You can make an account later.", () => { chose("device"); go("name"); }),
         row("hourglass", "Continue as guest", "Only this tab: it's all gone when you close it. Links opened in another tab start their own setup.", beGuest)),
       fmBtn({ label: "Restore from a backup…", icon: "upload", ghost: true, small: true, cls: "setup-quiet", tip: "A .hivebackup file you made in Hive before", run: () => { backupPick(); } }),
     ] };
@@ -219,7 +219,7 @@ export function setupWizard({ again = false, step = "how", signin = false, signu
   const NAME = () => {
     const says = mkEl("b", {}), hello = mkEl("p", {}), face = mkEl("span", { class: "setup-face" });
     const show = (v) => { const n = clean(v, 30); says.textContent = n || "You"; hello.textContent = n ? `Hi, I'm ${n}` : "Hi everyone"; face.replaceChildren(memberAvatar(n || "You", ID.uid || "", "avatar")); };
-    const name = fmField({ id: "setupName", label: "Your name", value: S.name, max: 30, placeholder: "What people call you", autocomplete: "nickname", emoji: true, enter: "next", hint: "Encrypted too: only people in your servers see it. Change it any time.", input: show });
+    const name = fmField({ id: "setupName", label: "Your name", value: S.name, max: 30, placeholder: "What people call you", autocomplete: "nickname", emoji: true, enter: "next", hint: "Encrypted too: only people in your servers and conversations see it. Change it any time.", input: show });
     show(S.name);
     focus = name.input;
     return { icon: "user", title: "What should people call you?", lead: "This is how you look in a chat.", body: [

@@ -15,6 +15,7 @@ import { postKeyRows, rotateKey } from "../protected/wraps.js";
 import { grantMember } from "../protected/invite-dialog.js";
 import { protTransfer } from "../protected/deletes.js";
 import { quietError } from "../server/role-picker.js";
+import { uidTag } from "../server/settings-dialog.js";
 import { renderLog } from "../render/log.js";
 import { openServer } from "../ui/navigation.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
@@ -157,7 +158,7 @@ function pickFriendsDialog({ title, sub, icon, ok, max, exclude = new Set(), nam
   const none = !friendsList().length ? { title: "No friends yet", text: "A group is made of friends, so add someone first." } : { title: "All your friends are in it already", text: "Add someone new as a friend first." };
   const nameIn = name && list.length > 0 && fmField({ label: "Group name", optional: true, max: 60, placeholder: "Everyone sees it" });
   const pick = lsPick({ on, search: list.length > 0 && "Find a friend", label: "Friends", empty: { icon: "users", ...none, act: { label: "Add a friend", icon: "user-plus", run: () => { w.close(null); openFriends("add"); } } },
-    items: list.map((r) => ({ value: r.uid, label: peerName(r.uid), pic: () => peerAvatarEl(r.uid) })),
+    items: list.map((r) => ({ value: r.uid, label: peerName(r.uid), sub: uidTag(r.uid), pic: () => peerAvatarEl(r.uid) })),
     pick: (it) => {
       if (on.has(it.value)) on.delete(it.value); else if (on.size >= max) return toast(`At most ${max}`); else on.add(it.value);
       w.set({ sub: count() });
