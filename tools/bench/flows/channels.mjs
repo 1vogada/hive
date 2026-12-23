@@ -117,6 +117,72 @@ export const cases = {
     t.ok("Carol can't open it any more", await sees(t, "carol", false));
     t.ok("Bob, who did it, still can, and can change it back", (await still(t, "bob", true)) && (await t.ev("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D})`)) === true);
   },
+  "a manager, and something set for everyone that he isn't allowed himself": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await boss(t);
+    await t.ev("alice", perms("everyone", 0, "P.MANAGE_THREADS"));
+    await t.until("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D}) && !!chanOf(s.g, ${D}).ow.r.get("everyone")`);
+    await page(t, "bob", "access");
+    const priv = t.p.bob.locator(`${PAGE} .fm-row.sw`).filter({ hasText: "Private channel" }).first();
+    t.ok("Access: he can't make it private, and reads why", (await priv.locator("input").isDisabled()) && /Something is set for everyone in Permissions that your own roles don't allow/.test(await priv.evaluate((r) => r.innerText + [...r.querySelectorAll("[title]")].map((x) => x.title).join() + r.title)), await priv.innerText());
+    await page(t, "bob", "perms", '"r:everyone"');
+    const lines = () => t.p.bob.locator(`${PAGE} .fm-row.tri input:not(:disabled)`).count();
+    t.ok("Permissions: no single line either, and it says what he can do", !(await lines()) && /Something is set here that your own roles don't allow.*Clear all first/.test((await t.text("bob", PAGE)).join()), await lines());
+    await t.click("bob", "#dlgChannel .us-head-b button", "Clear all");
+    await t.until("bob", `return !!document.querySelector("${PAGE} .fm-row.tri input:not(:disabled)")`);
+    await tri(t, "bob", "View channel", -1);
+    t.ok("until he saves nothing changes", await still(t, "carol", true));
+    await t.click("bob", SAVE);
+    t.ok("cleared, and View channel denied: Carol can't open it any more", await sees(t, "carol", false));
+    t.ok("Bob still can", await still(t, "bob", true));
+  },
+  "a manager who can't be put on the list": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await boss(t);
+    await t.ev("alice", perms('uid("Bob")', "P.MANAGE_MESSAGES", 0));
+    await t.until("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D}) && chanOf(s.g, ${D}).ow.m.has(s.me)`);
+    await page(t, "bob", "access");
+    await flip(t, "bob", "Private channel");
+    await t.wait(150);
+    t.ok("Private stays off, and he reads why", !(await t.p.bob.locator(`${PAGE} .fm-row.sw input`).first().isChecked()) && /You couldn't open it any more yourself: something is set for you in Permissions/.test((await t.text("bob", "#toasts, #toast, .toast")).join()), await t.text("bob", "#toasts, #toast, .toast"));
+    t.ok("with nothing to save", !(await t.p.bob.locator(SAVE).isVisible()));
+    await page(t, "bob", "perms", '"r:everyone"');
+    await tri(t, "bob", "View channel", -1);
+    await t.wait(150);
+    t.ok("nor does Permissions let him shut himself out", !(await t.p.bob.locator(SAVE).isVisible()) && (await still(t, "carol", true)) && (await still(t, "bob", true)));
+  },
+  "someone who is kept out of an open channel, let in again": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await t.ev("alice", perms('uid("Bob")', 0, "P.VIEW_CHANNEL"));
+    t.ok("to begin with Bob can't open it, Carol can", (await sees(t, "bob", false)) && (await still(t, "carol", true)));
+    await page(t, "alice", "access");
+    await t.p.alice.locator(`${PAGE} .fm-row`).filter({ hasText: "Can't open it, also when a role of theirs could." }).locator(".fm-chip-x").first().click();
+    await t.click("alice", SAVE);
+    await t.wait(150);
+    t.ok("Save asks, by name", /Let Bob into #design\?.*Bob will be able to read back/.test(await asked(t, "alice")), await asked(t, "alice"));
+    await t.click("alice", "#dlgConfirmCancel");
+    t.ok("Cancel: he stays out", await still(t, "bob", false));
+    await t.click("alice", SAVE);
+    await t.click("alice", "#dlgConfirmOk");
+    t.ok("Yes: he is in", await sees(t, "bob", true));
+  },
+  "someone gets the role while the question about it is open": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await t.ev("alice", SHUT);
+    t.ok("nobody is in", (await sees(t, "bob", false)) && (await sees(t, "carol", false)));
+    await page(t, "alice", "access");
+    await pick(t, "alice", "Besides the owner and administrators", "Artist");
+    await t.click("alice", SAVE);
+    await t.wait(150);
+    t.ok("the question is about Bob, the only Artist", /Let Bob into #design\?/.test(await asked(t, "alice")), await asked(t, "alice"));
+    await t.ev("alice", 'await sendGov(s, { k: "member-roles", uid: uid("Carol"), roles: [rid("Artist")] })'); // (by another manager, or on another device)
+    await t.click("alice", "#dlgConfirmOk");
+    await t.wait(250);
+    t.ok("Carol is an Artist by now: it asks about her too", /Let 2 more people into #design\?.*Carol/.test(await asked(t, "alice")), await asked(t, "alice"));
+    t.ok("and until then neither is in", (await still(t, "bob", false)) && (await still(t, "carol", false)));
+    await t.click("alice", "#dlgConfirmOk");
+    t.ok("Yes: both are", (await sees(t, "bob", true)) && (await sees(t, "carol", true)));
+  },
   "Who still writes: someone put in and taken out again": async (t) => {
     await t.server({ people: ["bob"] });
     await t.ev("alice", perms("everyone", 0, "P.SEND"));

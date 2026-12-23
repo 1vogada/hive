@@ -50,9 +50,10 @@ Right-click a channel → **Settings** → **Access** (needs Manage channels; ev
 
 The page **Permissions** has the same right as "View channel", next to writing, reacting and the others: for everyone, a role or one person. What one role allows wins over what another role denies, so a role that is denied keeps nobody out whom another role lets in.
 
-- Nothing changes before **Save**. When a private channel opens to more people, Save asks first and names them: they can read back what was written before, and nobody can take that back.
+- Who can open it only changes with **Save**. When people get in who couldn't open it before, Save asks first and names them: they can read back what was written before, and nobody can take that back.
 - Only what you changed is saved: whom another manager let in or took out meanwhile stays in or out.
 - Whoever changes it stays in: when you would lose the channel yourself, you are put on the list.
+- You can only set what your own roles allow you. Is more than that set for someone, you can't change a part of it: **Clear all** on their page in Permissions takes it all away, then you can set what you may.
 - **What it doesn't hide:** in a protected server nobody else can read a private channel, not even a moderator. But its name can still show in the audit log ([security model](security-model.md)).
 
 ## Folders in the server list

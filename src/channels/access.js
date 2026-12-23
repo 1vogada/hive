@@ -13,7 +13,7 @@ import { createInvite } from "../protected/invites.js";
 import { rosterAll } from "../server/settings-dialog.js";
 import { CH_TABS, chanSet, chDraft, chDrop, chGo, chShow, CS, renderChannelSettings } from "./settings.js";
 import {
-  askOpens, CH_STAY, chIf, opensIn, owMine, owName, owOf, owPills, owTitle, owWhy, setOw, whoItems,
+  askOpens, CH_STAY, chIf, chLost, chShut, opensIn, owCant, owMine, owName, owOf, owPills, owTitle, setOw, whoItems,
 } from "./permissions.js";
 import { canSee, chanPrivate } from "./private.js";
 import { slowExemptAt } from "./slowmode.js";
@@ -60,13 +60,13 @@ function accSteps(s, c, want) {
 const accSend = async (s, c, steps) => { for (const q of steps) await ("min" in q ? sendGov(s, { k: "channel-settings", id: c.id, minRole: q.min || null }) : setOw(s, c, q.id, q.a, q.d)); };
 // could this person open it, once that is saved?
 const accSees = (s, c, want) => { const g = chIf(s, c, accSteps(s, c, want)); return (uid) => opensIn(g, c, uid); };
-// whoever changes it stays in: without that they couldn't open the channel, or change it back
+// whoever changes it stays in: without that they couldn't open the channel, or change it back. null: they can't be put on the list
 function accMe(s, c, want) {
   const me = "m:" + s.me, more = { ...want, see: [...want.see.filter((q) => q !== me), me], out: want.out.filter((q) => q !== me) };
-  return accSees(s, c, want)(s.me) || !accSees(s, c, more)(s.me) ? want : more;
+  return accSees(s, c, want)(s.me) ? want : !owCant(s, c, me) && accSees(s, c, more)(s.me) ? more : null;
 }
 async function saveAccess(s, c, priv, roleSet, min, { people = accNow(s, c).see.filter((q) => q[0] === "m"), out = accNow(s, c).out } = {}) {
-  await accSend(s, c, accSteps(s, c, accMe(s, c, { priv, see: [...[...roleSet].map((r) => "r:" + r), ...people], out, min: min || "" })));
+  await accSend(s, c, accSteps(s, c, accMe(s, c, { priv, see: [...[...roleSet].map((r) => "r:" + r), ...people], out, min: min || "" }) || chLost()));
   return true;
 }
 if (DEMO) window.hiveChan = { canSee, chanPrivate, ckCur, ckOf, ckAt, ckDue, ckAllowed, ckRotate, ckTick, chanLayer, layerOf, openRow, saveAccess: (...a) => saveAccess(...a), createInvite, setMemberRole: (...a) => setMemberRole(...a), openChannel, sendEvent, boxFor, P, sendThreadEvent: (...a) => sendThreadEvent(...a), openThread: (...a) => openThread(...a), slowExemptAt };
@@ -77,15 +77,16 @@ function chAccess(s, el, c) {
   const k = chKey(s, c);
   if (k) el.append(k);
   if (!may || !mine) return;
-  const steps = () => accSteps(s, c, accMe(s, c, accWant(s, c, d)));
+  const steps = () => { const w = accMe(s, c, accWant(s, c, d)); return w && accSteps(s, c, w); };
   const save = fmBtn({ label: "Save", primary: true, fbKey: key, fb: { fail: "Not saved" }, run: async () => {
     if (d.min && !s.g.roles.has(d.min)) throw Object.assign(new Error("bad minimum role"), { refusal: "bad minimum role", quiet: true }); // (before anything is sent: without it more people could open it than was meant)
-    if (!(await askOpens(s, c, steps()))) return false;
-    await accSend(s, c, steps());
+    const send = await askOpens(s, c, () => steps() || chLost());
+    if (!send) return false;
+    await accSend(s, c, send);
     chDrop("access"); chShow(s, c);
     return true;
   } });
-  el.append(saveBar(save, { dirty: () => steps().length > 0, discard: () => { chDrop("access", key); renderChannelSettings(); } }));
+  el.append(saveBar(save, { dirty: () => { const l = steps(); return !l || l.length > 0; }, discard: () => { chDrop("access", key); renderChannelSettings(); } }));
 }
 // who can open it, in a sentence, and what a private channel doesn't hide
 export const ACC_NAME = "Its name can still show in the audit log.";
@@ -100,9 +101,9 @@ const accOpenNote = (s, c) => (!s.g.prot ? fmNote({ tone: "warn", title: "Hidden
   : c.plain ? fmNote({ tone: "warn", title: "Hidden, not secret", text: "This channel isn't encrypted, so hiding it only works in honest apps.", act: { label: "Encryption", run: () => chGo("ai") } }) : null);
 function accForm(s, c, d) {
   const g = s.g, top = topPos(g, s.me), now = accNow(s, c), me = "m:" + s.me, boxes = {}, people = (list) => list.filter((q) => q[0] === "m");
-  let w = accMe(s, c, accWant(s, c, d)), seen = () => {}, roles = () => {}, denied = [];
   d.see ||= {}; d.out ||= {};
-  const cant = (q) => owWhy(s, c, q) || (owOf(s, c, q).some((n) => [P.SEND, P.REACT, P.ATTACH, P.MANAGE_MESSAGES, P.MANAGE_THREADS].some((bit) => n & bit && !owMine(s, bit))) ? "Permissions has something set for them that you aren't allowed yourself" : "");
+  let w = accMe(s, c, accWant(s, c, d)) || accWant(s, c, d), seen = () => {}, roles = () => {}, denied = [];
+  const cant = (q) => owCant(s, c, q);
   // the lists, and what hangs on them, say what the draft comes to now
   const other = (a, b) => a.length !== b.length || a.some((q) => !b.includes(q)), gone = () => w.out.filter((q) => q[0] === "r");
   const paint = () => {
@@ -115,27 +116,34 @@ function accForm(s, c, d) {
     if (on) delete d[k === "see" ? "out" : "see"][q];
     if (on === accNow(s, c)[k].includes(q)) delete d[k][q]; else d[k][q] = on;
   };
+  // one change of the draft. If it would shut me out I'm put on the list, and when I can't be it isn't done
+  const tried = (fn) => {
+    const was = { priv: d.priv, min: d.min, see: { ...d.see }, out: { ...d.out } };
+    fn();
+    const plain = accWant(s, c, d), kept = accMe(s, c, plain);
+    if (!kept) { Object.assign(d, was); toast(chShut(s, c)); return ""; }
+    if (kept !== plain) mark("see", me, true);
+    w = kept;
+    return kept === plain ? "done" : "stay";
+  };
   const change = (k, had, v) => {
     const came = v.filter((q) => !had.includes(q)), went = had.filter((q) => !v.includes(q)), no = [...came, ...went].map(cant).find(Boolean);
     if (no) { toast(no); return false; }
-    for (const q of came) mark(k, q, true);
-    for (const q of went) mark(k, q, false);
-    const plain = accWant(s, c, d);
-    w = accMe(s, c, plain);
-    if (w !== plain) { mark("see", me, true); toast(CH_STAY); }
-    paint();
-    return true;
+    const did = tried(() => { for (const q of came) mark(k, q, true); for (const q of went) mark(k, q, false); });
+    if (did === "stay") toast(CH_STAY);
+    if (did) paint();
+    return !!did;
   };
   const list = (k, o) => (boxes[k] = fmChoose({ many: true, gone: "Someone who left", value: k === "out" ? people(w.out) : w.see, set: (v) => change(k, k === "out" ? people(w.out) : w.see, v), ...o }));
   const pick = (yes) => whoItems(s, yes).map((q) => (q.value[0] === "m" && aiShut(g, q.value.slice(2), c.id) ? { ...q, off: "An AI, and this channel is only for people" } : q));
-  const flip = (priv) => { d.priv = priv; const plain = accWant(s, c, d); if (accMe(s, c, plain) !== plain) mark("see", me, true); renderChannelSettings(); };
+  const flip = (priv) => { const did = tried(() => { d.priv = priv === accNow(s, c).priv ? undefined : priv; }); if (did) renderChannelSettings(); return !!did; };
   return [
-    fmGroup({}, fmSwitch({ icon: "lock", title: "Private channel", desc: accLine(s, c, w), more: ACC_NAME, on: w.priv, set: flip, sub: [
+    fmGroup({}, fmSwitch({ icon: "lock", title: "Private channel", desc: accLine(s, c, w), more: ACC_NAME, on: w.priv, off: cant("r:everyone"), set: flip, sub: [
       w.priv && fmRow({ title: "Who can open it", desc: "Besides the owner and administrators, who always can.", stack: true, ctl: list("see", { add: "Add people or roles", items: () => pick((q) => w.see.includes(q) || (q !== "m:" + g.owner && !cant(q))) }) }),
       (w.priv || w.min) && accOpenNote(s, c),
       w.priv && !now.priv && g.prot && !c.plain && fmNote({ icon: "key", title: "It gets its own key", text: "From then on nobody else can read what is written here, not even a moderator. What was written before stays readable for whoever was here." })] })),
     fmMore({ label: "Limit it further", desc: "A lowest role, or someone who can't open it whatever else they may.", icon: "sliders", open: !!(w.min || w.out.length) || CS.accMore === c.id, toggle: (on) => { CS.accMore = on ? c.id : null; } },
-      fmRow({ title: "Lowest role", desc: "Whoever has no role this high can't open it, whatever else they are allowed.", ctl: fmChoose({ value: w.min, none: "None", gone: "A deleted role: nobody can", items: () => roleItems(s).map((r) => ({ ...r, off: isOwner(s) || rolePos(g, r.value) <= top ? "" : "That role is above your own top role" })), set: (v) => { if (v === accNow(s, c).min) delete d.min; else d.min = v; w = accMe(s, c, accWant(s, c, d)); paint(); } }) }),
+      fmRow({ title: "Lowest role", desc: "Whoever has no role this high can't open it, whatever else they are allowed.", ctl: fmChoose({ value: w.min, none: "None", gone: "A deleted role: nobody can", items: () => roleItems(s).map((r) => ({ ...r, off: isOwner(s) || rolePos(g, r.value) <= top ? "" : "That role is above your own top role" })), set: (v) => { const did = tried(() => { d.min = v === accNow(s, c).min ? undefined : v; }); if (did) paint(); return !!did; } }) }),
       // (people only: a role that is denied, in Permissions, keeps nobody out whom another role lets in. One that is stands under it)
       fmLive((again) => { roles = again; denied = gone(); return fmRow({ title: "Keep out", desc: "Can't open it, also when a role of theirs could.", stack: true, ctl: boxes.out || list("out", { add: "Add people", items: () => pick((q) => q[0] === "m" && (w.out.includes(q) || (q !== "m:" + g.owner && q !== me && !cant(q)))).map((q) => (!w.out.includes(q.value) && permsIn(g, q.value.slice(2)) & P.ADMIN ? { ...q, off: "An administrator can always open it" } : q)) }),
         sub: denied.map((q) => fmRow({ color: g.roles.get(q.slice(2)).color || "var(--muted)", title: owTitle(s, q), desc: "Unless another role lets them in", ctl: fmBtn({ icon: "x", ghost: true, cls: "icon-btn", tip: "Take out", aria: `Take out ${owName(s, q)}`, off: cant(q), run: () => { change("out", [q], []); } }) })) }); })),

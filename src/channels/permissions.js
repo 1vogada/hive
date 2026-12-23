@@ -35,13 +35,16 @@ export const owTitle = (s, id) => mkEl("span", { text: owName(s, id) || "Someone
 export const owPills = (s, ids) => [...ids.slice(0, 12).map((q) => fmPill(owTitle(s, q))), ids.length > 12 && fmPill(`and ${ids.length - 12} more`)].filter(Boolean);
 const owFace = (s, id) => (id === "r:everyone" ? { icon: "users" } : id[0] === "r" ? { color: s.g.roles.get(id.slice(2)).color || "var(--muted)" } : { pic: memberAvatar(owName(s, id), id.slice(2), "avatar sm", s) });
 // why I can't change what is set for one of them, "" when I can (the same rule as checkOverride, which every Hive holds to)
-export function owWhy(s, c, id) {
+function owWhy(s, c, id) {
   const g = s.g, t = id[0], tid = id.slice(2), top = topPos(g, s.me);
   if (!iCan(s, P.MANAGE_CHANNELS, c.id)) return s.dm ? "Only the group's owner can change this" : "You need Manage channels to change this";
   if (isOwner(s) || (t === "r" ? tid === "everyone" || rolePos(g, tid) < top : tid === s.me || (tid !== g.owner && topPos(g, tid) < top))) return "";
   return t === "r" ? "That role isn't below your own top role" : tid === g.owner ? "Nobody changes what the owner may do" : "That person isn't below your own top role";
 }
 export const owMine = (s, bit) => isOwner(s) || !!(permsIn(s.g, s.me) & bit);
+// every change sends all that is set for someone, so whoever isn't allowed all of it can't change a part of it: only clear it
+const owOver = (s, [a, d]) => OW_INFO.some(([bit]) => (a | d) & bit && !owMine(s, bit));
+export const owCant = (s, c, id) => owWhy(s, c, id) || (owOver(s, owOf(s, c, id)) ? `Something is set for ${id === "r:everyone" ? "everyone" : id === "m:" + s.me ? "you" : "them"} in Permissions that your own roles don't allow` : "");
 
 // ---- before it is saved: what it comes to. steps: what would be sent, in that order: {id, a, d} (whose, and the bits) or
 // {min} (another lowest role). The rules themselves say it, on a copy with those steps taken
@@ -52,24 +55,33 @@ export function chIf(s, c, steps) {
   return { ...g, chans: new Map(g.chans).set(c.id, { ...x, ow, minRole: min }) };
 }
 export const opensIn = (g, c, uid) => !!(permsIn(g, uid, c.id, Date.now()) & P.VIEW_CHANNEL);
-// Who comes into a channel reads what was written before, and nobody can take that back. So whatever opens a private channel to
-// more people than now asks first, on every page that can, and says who they are. → true: go on
+// Who comes into a channel reads what was written before, and nobody can take that back. So whatever opens a channel to people
+// who can't open it now asks first, on every page that can, and says who they are. steps() gives what would be sent as things
+// are by then: someone else may change the channel while the question is open, and whoever wasn't named is asked about again.
+// → what to send, null: don't
 export async function askOpens(s, c, steps) {
-  if (!chanPrivate(s.g, c.id)) return true;
-  const g = chIf(s, c, steps), all = !chanPrivate(g, c.id), here = s.dm ? "this group" : "#" + c.name;
-  const more = rosterAll(s).filter((m) => !canSee(s, c.id, m.uid) && opensIn(g, c, m.uid)).map((m) => dispName(s, m.uid, m.name)), n = more.length;
-  if (all) return confirmBox({ title: `Open ${here} to everyone?`, icon: "unlock", danger: true, ok: "Open it to everyone", text: `Everyone will be able to read back, also what was written while it was private. ${n ? `That is ${n === 1 ? more[0] : `${n} more people`} now, and whoever joins later.` : "So will whoever joins later."}` });
-  if (!n) return true;
-  return confirmBox({ title: `Let ${n === 1 ? more[0] : `${n} more people`} into ${here}?`, icon: "user-plus", ok: "Let them in",
-    text: `${n === 1 ? more[0] : n < 6 ? `${more.slice(0, -1).join(", ")} and ${more[n - 1]}` : `${more.slice(0, 5).join(", ")} and ${n - 5} more`} will be able to read back, also what was written before now.` });
+  const here = s.dm ? "this group" : "#" + c.name;
+  for (let said = [], open = false; ;) {
+    const now = steps(), g = chIf(s, c, now), all = chanPrivate(s.g, c.id) && !chanPrivate(g, c.id), come = rosterAll(s).filter((m) => !canSee(s, c.id, m.uid) && opensIn(g, c, m.uid));
+    if ((!all || open) && come.every((m) => said.includes(m.uid))) return now;
+    const more = come.map((m) => dispName(s, m.uid, m.name)), n = more.length;
+    if (!(await confirmBox(all
+      ? { title: `Open ${here} to everyone?`, icon: "unlock", danger: true, ok: "Open it to everyone", text: `Everyone will be able to read back, also what was written while it was private. ${n ? `That is ${n === 1 ? more[0] : `${n} more people`} now, and whoever joins later.` : "So will whoever joins later."}` }
+      : { title: `Let ${n === 1 ? more[0] : `${n} more people`} into ${here}?`, icon: "user-plus", ok: "Let them in",
+        text: `${n === 1 ? more[0] : n < 6 ? `${more.slice(0, -1).join(", ")} and ${more[n - 1]}` : `${more.slice(0, 5).join(", ")} and ${n - 5} more`} will be able to read back, also what was written before now.` }))) return null;
+    said = come.map((m) => m.uid); open = all;
+  }
 }
 // Whoever changes it stays in, or they couldn't change it back either: what would shut me out gets my own permission in front of
 // it. null: nothing would keep me in
 export const CH_STAY = "You stay on the list, or you couldn't open it any more";
+// what would shut me out all the same isn't done, and says why
+export const chShut = (s, c) => { const no = owCant(s, c, "m:" + s.me); return "You couldn't open it any more yourself" + (no ? ": " + no[0].toLowerCase() + no.slice(1) : ""); };
+export const chLost = () => { throw Object.assign(new Error("You couldn't open it any more yourself"), { plain: true, quiet: true }); }; // (at Save: someone else changed it since)
 function chStay(s, c, steps) {
   const me = "m:" + s.me, V = P.VIEW_CHANNEL, [a, d] = owOf(s, c, me), more = [{ id: me, a: a | V, d: d & ~V }, ...steps], sees = (l) => opensIn(chIf(s, c, l), c, s.me);
   if (!canSee(s, c.id) || sees(steps)) return steps;
-  return !steps.some((q) => q.id === me) && owMine(s, V) && sees(more) ? more : null;
+  return !steps.some((q) => q.id === me) && owMine(s, V) && !owCant(s, c, me) && sees(more) ? more : null;
 }
 
 // ---- the list
@@ -93,9 +105,9 @@ function owSays([a, d]) {
 // Each click works at once, one after the other, on what is set at that moment
 function chReadOnly(s, c, x) {
   const SEND = P.SEND, id = "r:everyone", locked = !!(owOf(s, c, id)[1] & SEND), only = locked || x.ann, may = iCan(s, P.MANAGE_CHANNELS, c.id);
-  const why = owWhy(s, c, id) || (owMine(s, SEND) ? "" : "You aren't allowed to send messages in this server yourself, so you can't set this"), foot = may && why ? why + "." : "";
+  const why = owCant(s, c, id) || (owMine(s, SEND) ? "" : "You aren't allowed to send messages in this server yourself, so you can't set this"), foot = may && why ? why + "." : "";
   const list = [...x.ow.r].filter(([r, o]) => r !== "everyone" && o[0] & SEND && s.g.roles.has(r)).map(([r]) => "r:" + r).concat([...x.ow.m].filter(([, o]) => o[0] & SEND).map(([u]) => "m:" + u));
-  const items = () => whoItems(s, (q) => list.includes(q) || (q !== "m:" + s.g.owner && !owWhy(s, c, q)));
+  const items = () => whoItems(s, (q) => list.includes(q) || (q !== "m:" + s.g.owner && !owCant(s, c, q)));
   let said = list, job = Promise.resolve();
   const change = (now) => {
     const was = said, moved = [...new Set([...was, ...now])].filter((q) => was.includes(q) !== now.includes(q));
@@ -141,7 +153,7 @@ function chPermsSub(s, c, id) {
 function owClear(s, c, id) {
   const d = chDraft("perms:" + id), now = owOf(s, c, id);
   d.set = Object.fromEntries(OW_INFO.filter(([bit]) => owLine(now, bit)).map(([bit]) => [bit, 0]));
-  if (!owSteps(s, c, id, d.set)) { delete d.set[P.VIEW_CHANNEL]; toast(CH_STAY); }
+  if (!owSteps(s, c, id, d.set)) { delete d.set[P.VIEW_CHANNEL]; toast(chShut(s, c)); }
   renderChannelSettings();
 }
 // what a line that isn't set here comes to: the same rules, with only this left out. Every line but the first is about
@@ -156,12 +168,12 @@ function owBase(s, c, id, bit) {
 }
 function chPermsOf(s, el, c, id) {
   const why = owWhy(s, c, id), page = "perms:" + id, d = chDraft(page), key = "ch-perm:" + c.id + id, g = s.g, uid = id[0] === "m" ? id.slice(2) : "", V = P.VIEW_CHANNEL;
-  const set = (d.set ||= {}), off = (bit) => (owMine(s, bit) ? "" : "You aren't allowed this yourself, so you can't set it");
+  const set = (d.set ||= {}), stuck = !why && owOver(s, owWant(s, c, id, set)), off = (bit) => (owMine(s, bit) ? stuck : "Your own roles don't allow this, so you can't set it");
   let tell = () => {};
   const put = (bit, to) => {
     const had = set[bit], back = () => { if (had === undefined) delete set[bit]; else set[bit] = had; };
     if (to === owLine(owOf(s, c, id), bit)) delete set[bit]; else set[bit] = to;
-    if (!owSteps(s, c, id, set)) { back(); toast(CH_STAY); return false; }
+    if (!owSteps(s, c, id, set)) { back(); toast(chShut(s, c)); return false; }
     tell();
     return true;
   };
@@ -173,9 +185,9 @@ function chPermsOf(s, el, c, id) {
   };
   const part = (title, want) => fmGroup({ title }, OW_INFO.filter(([b]) => want.includes(b)).map(line));
   const save = async () => {
-    const steps = () => { const l = owSteps(s, c, id, set); if (!l) throw Object.assign(new Error("You couldn't open it any more yourself"), { plain: true, quiet: true }); return l; };
-    if (!(await askOpens(s, c, steps()))) return false;
-    for (const q of steps()) await setOw(s, c, q.id, q.a, q.d);
+    const steps = await askOpens(s, c, () => owSteps(s, c, id, set) || chLost());
+    if (!steps) return false;
+    for (const q of steps) await setOw(s, c, q.id, q.a, q.d);
     chDrop(page); chShow(s, c);
     return true;
   };
@@ -183,6 +195,7 @@ function chPermsOf(s, el, c, id) {
     uid && (uid === g.owner || permsIn(g, uid) & P.ADMIN) ? fmNote({ icon: "crown", text: uid === g.owner ? "Owns the server, and can do everything whatever is set here." : "An administrator can do everything, whatever is set here." }) : null,
     uid && aiShut(g, uid, c.id) ? fmNote({ icon: "bot", title: "An AI, and this channel is only for people", text: "Nothing set here lets it in.", act: { label: "AI", run: () => chGo("ai") } }) : null,
     why && fmNote({ icon: "lock", text: why + "." }),
+    stuck && fmNote({ icon: "lock", text: "Something is set here that your own roles don't allow, so you can't change a single line. Clear all first, then set what you may." }),
     part("Reading and writing", [V, P.SEND, P.REACT, P.ATTACH]),
     !why && fmLive((again) => { tell = again; const l = owSteps(s, c, id, set); return l && l.length > 1 ? fmNote({ icon: "user", text: CH_STAY + "." }) : mkEl("div", { hidden: true }); }),
     part("Keeping order", [P.MANAGE_MESSAGES, P.MANAGE_THREADS]),
