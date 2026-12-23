@@ -74,7 +74,7 @@ export function openGifs({ thread = false, q = "", favs = false } = {}) {
     find.hidden = !mine && !sources.length; find.input.placeholder = mine ? "Search your favourites" : "Search GIFs"; find.input.setAttribute("aria-label", find.input.placeholder);
     words.hidden = mine || !on.size || !!st.q;
     note.replaceChildren(); layout(); paintBy();
-    if (mine) showMine(Math.max(60, had)); else if (!sources.length) say(noKey()); else if (!on.size) say(chickens()); else more();
+    if (mine) showMine(had); else if (!sources.length) say(noKey()); else if (!on.size) say(chickens()); else more();
     if (body.scrollTop !== (had ? was : 0)) body.scrollTop = had ? was : 0;
   }
   const say = (...x) => { tail.replaceChildren(...x.filter(Boolean)); };
@@ -132,11 +132,12 @@ export function openGifs({ thread = false, q = "", favs = false } = {}) {
     if (s === st) found();
   }
   function found() {
-    const lists = st.feeds.map((f) => { const l = f.got.filter((g) => !st.seen.has(g.url) && st.seen.add(g.url)); f.got = []; return l; }), all = [], first = !st.items.length;
+    // (with what is not on the page yet: the slower source's come in among them)
+    const lists = [st.rest, ...st.feeds.map((f) => { const l = f.got.filter((g) => !st.seen.has(g.url) && st.seen.add(g.url)); f.got = []; return l; })], all = [], first = !st.items.length;
     for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length) all.push(l[i]);
-    add(all); ends();
-    if (first && !st.feeds.some((f) => f.busy)) live.textContent = st.items.length ? `${st.items.length} GIFs` : "No GIFs found";
-    fillUp();
+    st.rest = all; inView(); ends();
+    if (first && !st.feeds.some((f) => f.busy)) live.textContent = st.items.length ? `${st.items.length + st.rest.length} GIFs` : "No GIFs found";
+    soon();
   }
   // what stands under the GIFs, or in their place
   const ends = () => kept(drawEnds);
@@ -153,10 +154,13 @@ export function openGifs({ thread = false, q = "", favs = false } = {}) {
     if (!busy && bad.some((f) => f.page) && !st.feeds.some((f) => f.more)) return say(lsEmpty({ small: true, text: "The next ones didn't load. " + why, act: again(true) }));
     return say(busy && mkEl("p", { class: "gf-more", role: "status" }, "Loading more…"));
   }
+  // what is found waits in st.rest until it is near. First come as many as fill the view, so that the picker is there sooner
+  function inView() { const w = (wide() + GIF_GAP) / st.cols.length, h = phone ? innerHeight * 0.7 : size.h || 480; while (st.rest.length && Math.min(...st.high) * w < h) add([st.rest.shift()]); }
+  const soon = () => { requestAnimationFrame(() => setTimeout(fillUp)); };
   // the next ones, while the end is near (the first page may not even fill it)
   function fillUp() {
     if (!st || !el.isConnected || body.scrollTop + body.clientHeight < body.scrollHeight - 600) return;
-    if (st.rest.length) { add(st.rest.splice(0, 60)); fillUp(); } else more();
+    if (st.rest.length) { add(st.rest.splice(0, 20)); fillUp(); } else more();
   }
   const waiting = () => mkEl("div", { class: "gf-cols gf-wait", role: "status", "aria-label": "Loading GIFs" }, st.cols.map((_, i) => mkEl("div", { class: "gf-col" }, [0, 1, 2, 3].map((k) => mkEl("i", { style: `aspect-ratio:${[1.6, 1, 1.3, 0.8, 1.8][(i * 2 + k) % 5]}` })))));
   const noKey = () => lsEmpty({ icon: "image", title: "GIF search isn't set up here", text: "It needs a free key from KLIPY or GIPHY in config.js. You can still paste a GIF's link from klipy.com or giphy.com: it shows up as a GIF.", act: { label: "My favourites", run: () => tab("favs") } });
@@ -167,12 +171,12 @@ export function openGifs({ thread = false, q = "", favs = false } = {}) {
   };
 
   // ---- my favourites, newest first. One whose star was taken off stays until the list is drawn again
-  function showMine(n) {
+  function showMine(had) {
     if (!account.token) return say(lsEmpty({ icon: "star", title: "Keep the GIFs you like", text: "Sign in, and your favourites are there on all your devices.", act: { label: "Sign in or create an account", primary: true, run: async () => { lv.close(); if (await accountDialog("signin", { reason: "Sign in to save favourites on all your devices." })) openGifs({ thread, favs: true }); } } }));
     if (!gifFavs.loaded && gifFavs.failed) return say(lsEmpty({ icon: "alert", title: "Your favourites didn't load", text: navigator.onLine === false ? "You're offline." : "Hive's server didn't answer.", act: { label: "Try again", run: () => { gifFavs.failed = false; start(); } } }));
     if (!gifFavs.loaded) { gifFavs.load(); return say(waiting()); }
     const has = st.q.toLowerCase().split(/\s+/).filter(Boolean), list = gifFavs.list().sort((a, c) => (c.at || 0) - (a.at || 0)).filter((f) => has.every((w) => String(f.title || "").toLowerCase().includes(w)));
-    st.rest = list.slice(n); add(list.slice(0, n)); paintBy(list);
+    st.rest = list.slice(had); add(list.slice(0, had)); inView(); paintBy(list); // (drawn again: as many as before, so that it can stay where it was scrolled to)
     if (st.q) live.textContent = list.length ? `${list.length} favourites` : "No favourites found";
     if (list.length) return say();
     if (st.q) return say(lsEmpty({ icon: "search", title: `No favourite for “${st.q.slice(0, 40)}”`, text: "Only their names are searched.", act: sources.length > 0 && { label: "Look in all GIFs", run: () => tab("all") } }));
@@ -202,7 +206,7 @@ export function openGifs({ thread = false, q = "", favs = false } = {}) {
   const next = (it, k) => {
     const col = st.cols[it.col], side = st.cols[it.col + (k === "ArrowRight" ? 1 : -1)];
     if (k === "ArrowDown") return itOf(it.el.nextElementSibling); if (k === "ArrowUp") return itOf(it.el.previousElementSibling);
-    if (k === "Home") return st.items[0]; if (k === "End") return st.items[st.items.length - 1];
+    if (k === "Home") return st.items[0]; if (k === "End") { add(st.rest.splice(0)); return st.items[st.items.length - 1]; }
     if (k.startsWith("Page")) return near(col, mid(it.el) + (k === "PageDown" ? 1 : -1) * Math.max(100, body.clientHeight - 60));
     return side && side.children.length ? near(side, mid(it.el)) : null;
   };
@@ -242,14 +246,13 @@ export function openGifs({ thread = false, q = "", favs = false } = {}) {
   }
 
   // ---- open
-  const AT = { side: "top", align: "end" }, see = window.ResizeObserver && new ResizeObserver(() => { layout(); fillUp(); });
+  const AT = { side: "top", align: "end" }, see = window.ResizeObserver && new ResizeObserver(() => { layout(); soon(); });
   start();
   lv = openPop(btn, (x) => { lv = x; paintSize(); return el; }, { ...AT, cls: "gf-pop", kind: "gifs", label: "GIFs", fill: true, stay: true, back: ta, focus: () => (isTouch ? el : find.hidden ? tabs.querySelector(".on") : find.input),
     onclose: () => { clearTimeout(typeT); st.stop.abort(); if (see) see.disconnect(); gifNow = null; } });
   lv.el.id = "gifPanel";
   gifNow = { thread: !!th, close: () => lv.close(), stars: () => { if (mine) start(); else for (const it of st.items) it.paint(); } };
-  if (see) see.observe(body);
-  fillUp();
+  if (see) see.observe(body); else soon();
   gifFavs.load(); // (some may have been added on another device)
 }
 async function sendGif(url, th) {
