@@ -9,6 +9,7 @@ import { oneEmoji } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { closeMenu, menuEl } from "../kit/menu.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { fmBtn, fmField, fmGroup, fmLive, fmNote, fmRow } from "../kit/form.js";
 import { fmChoose, fmEmoji } from "../kit/choose.js";
 import { catOf } from "../server/lifecycle.js";
@@ -51,6 +52,8 @@ export function openChannelSettings(s, chId, tab = "", sub = "") {
   if (!dlg.open) dlg.showModal();
   frameFocus(dlg);
 }
+// (a group's are in its menu; everything a direct message has to set is a line of that menu already)
+menuAdd("dm", "edit", { id: "settings", name: "Chat settings", short: "Settings", icon: "gear", at: 5, make: ({ s, ch, one }) => ch && !one && { hint: "What it is about, who may do what", run: () => openChannelSettings(s, ch) } });
 // another page of the open Channel settings, or a page inside one
 export function chGo(id, sub = "") {
   Object.assign(CS, { tab: id, sub, inSection: true, drafts: {} });

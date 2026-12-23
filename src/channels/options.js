@@ -105,7 +105,7 @@ export function chanHeadExtras(s, c) {
 }
 // click its name: everything about the channel in one place
 const chanInfoHead = (s, c) => ({ title: s.dm ? dmTitle(s) : (["#", "🔓"].includes((CH_TYPES[(chanOf(s.g, c.id) || {}).type] || CH_TYPES.text).icon) ? "#" : "") + c.name, sub: s.dm ? "" : s.name,
-  tools: [{ icon: "bell", label: "Notifications for this channel", run: (e) => openMenu(e.currentTarget, () => levelItems({ s, chId: c.id }), { label: "Notify me", align: "end" }) }, { icon: "gear", label: "Channel settings", run: () => openChannelSettings(s, c.id) }] });
+  tools: [{ icon: "bell", label: s.dm ? "Notifications for this chat" : "Notifications for this channel", run: (e) => openMenu(e.currentTarget, () => levelItems({ s, chId: c.id }), { label: "Notify me", align: "end" }) }, { icon: "gear", label: s.dm ? "Chat settings" : "Channel settings", run: () => openChannelSettings(s, c.id) }] });
 export function openChanInfo() {
   const s = cur(), c = curChannel();
   if (s && c) sidePanel("info", { ...chanInfoHead(s, c), icon: "info", btn: $("chanName"), draw: drawChanInfo });
