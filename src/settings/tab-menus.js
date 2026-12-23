@@ -29,7 +29,7 @@ export function usMenus(el, sub) {
   el.append(
     fmGroup({ title: "Look" },
       fmSwitch({ title: "Group long menus", desc: "Sections you open and close, with the danger zone last. Short menus stay as they are.", more: "Each kind of menu remembers which of its sections you left open.", on: prefs.menus.grouped, set: (on) => { setMenusGrouped(on); again(); },
-        sub: prefs.menus.grouped && left ? [fmRow({ title: "Sections you left open", desc: "Open the usual ones again, in every menu.", ctl: fmBtn({ label: "Reset", small: true, run: () => { resetMenuSections(); again(); toast("Menus open their usual sections again"); } }) })] : [] }),
+        sub: prefs.menus.grouped && left ? [fmRow({ title: "Sections you left open", desc: "Open the usual ones again, in every menu.", ctl: fmBtn({ label: "Reset", aria: "Reset the sections you left open", run: () => { resetMenuSections(); again(); toast("Menus open their usual sections again"); } }) })] : [] }),
       fmSwitch({ title: "Smaller menus", desc: "Lower rows: more fits on the screen. On a phone menus keep their size.", on: prefs.menus.small, set: (on) => { setMenusSmall(on); } })),
     fmGroup({ title: "Your menus", desc: "Pick one to hide what you never use, change the order, or choose its quick buttons." },
       menuKinds().map((k) => { const r = fmRow({ icon: k.icon, title: k.name, desc: k.where, badge: menuChanged(k.kind) && "Changed", go: () => usGo("menus", "", k.kind) }); r.dataset.sub = k.kind; return r; })));
@@ -47,11 +47,11 @@ function menuEditor(el, kind) {
   const quick = menuQuick(kind).filter((id) => parts.has(id)), full = quick.length >= QUICK_MAX;
   const add = (id) => { menuSetQuick(kind, [...quick, id]); again(); }, drop = (id) => { menuSetQuick(kind, quick.filter((x) => x !== id)); again(); };
   const free = secs.filter((g) => g.sec !== "plugin").map((g) => ({ ...g, parts: g.parts.filter((p) => !quick.includes(p.id) && !hidden.has(p.id)) })).filter((g) => g.parts.length);
-  const plus = fmBtn({ label: "Add", icon: "plus", small: true, off: full && `${QUICK_MAX} is all that fits: take one out first`, run: (e, b) => openMenu(b, () => free.flatMap((g) => [free.length > 1 && { title: g.title }, ...g.parts.map((p) => ({ label: p.name, icon: p.icon, run: () => add(p.id) }))]), { label: Q.add, search: Q.find, align: "end" }) && undefined });
-  const row = fmGroup({ title: Q.title, desc: Q.desc, act: plus, bare: true },
+  const plus = fmBtn({ label: "Add", icon: "plus", small: quick.length > 0, primary: !quick.length, off: full && `${QUICK_MAX} is all that fits: take one out first`, run: (e, b) => openMenu(b, () => free.flatMap((g) => [free.length > 1 && { title: g.title }, ...g.parts.map((p) => ({ label: p.name, icon: p.icon, run: () => add(p.id) }))]), { label: Q.add, search: Q.find, align: "end" }) && undefined });
+  const row = fmGroup({ title: Q.title, desc: Q.desc, act: quick.length > 0 && plus, bare: true },
     lsList({ label: Q.title, sort: (ids) => { menuSetQuick(kind, ids); again(); },
       rows: quick.map((id) => ({ id, grip: true, icon: parts.get(id).icon, title: parts.get(id).name, off: hidden.has(id), acts: [{ icon: "x", label: Q.drop, run: () => drop(id) }] })),
-      empty: { small: true, icon: "star", ...Q.none } }));
+      empty: { small: true, icon: "star", ...Q.none, act: plus } }));
   const all = secs.map((g, i) => fmGroup({ title: g.title, desc: !i && edit.main, bare: true }, lsList({ label: g.title, sort: (ids) => { menuOrder(kind, g.sec, ids); again(); },
     rows: g.parts.map((p) => {
       const gone = hidden.has(p.id), star = quick.includes(p.id);
