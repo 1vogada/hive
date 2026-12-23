@@ -42,6 +42,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Video messages](video-messages.md): a short clip from your camera
 - [Tables and maths](tables-and-maths.md): tables and formulas drawn in messages
 - [Whiteboard](whiteboard.md): draw together live, then post the result as a picture
+- [Emoji, GIFs and the list while you type](emoji-and-gifs.md): commands, names and emoji above the message box, the two pickers and their keys
 - [Small message tools](message-tools.md): times in everyone's own time zone, jump to a date, message effects, swipe to reply
 - [File previews](file-previews.md): text, CSV, audio, video and PDF files shown under their message
 - [Notes to self](notes-to-self.md): a chat with yourself that only you can read

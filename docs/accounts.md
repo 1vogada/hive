@@ -4,7 +4,7 @@ Accounts are optional; chatting needs no account. A Hive account keeps, for ever
 
 - **your identity**: the signing key your roles and ownership are tied to, so you are the same person (same roles, same servers you own) everywhere,
 - **your server list**: signing in on a new device joins all your servers; joining or leaving a server anywhere updates the list,
-- GIF favorites (star a GIF in the picker, or right-click one in the chat) and your settings.
+- GIF favorites (star a GIF [in the picker](emoji-and-gifs.md#gifs), or right-click one in the chat) and your settings.
 
 How to use it:
 

@@ -696,9 +696,9 @@ or the DM's name; `plain`: a not-encrypted Claude channel).
 
 ### Commands (`ui:command`, API 1, added 9 Nov 2026)
 
-A plugin adds `/commands` from its background frame. They show in the message box's command list with the plugin's
-name ("· Dice and word count (server plugin)") and get the same argument hints and checks as Hive's own (Tab
-completion, values to pick, what's wrong in red before sending).
+A plugin adds `/commands` from its background frame. They show in the message box's command list in a group with the
+plugin's name and picture, and get the same argument hints and checks as Hive's own (Tab completion, values to pick,
+what's wrong in red before sending; the plugin's name stands behind the description).
 
 ```js
 hive.commands.register({
