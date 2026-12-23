@@ -1,5 +1,5 @@
 /* ---- the permission manager (plugins/permissions.js) and the light that shows a plugin using your things ---- */
-.plm-dlg .ls-tabs { position: sticky; top: -16px; z-index: 2; margin-top: -8px; padding-top: 8px; background: var(--panel); } @media (max-width: 680px) { .plm-dlg .ls-tabs { top: -14px; } }
+.plm-dlg .ls-tabs { position: sticky; top: -16px; z-index: 2; margin-top: -8px; padding-top: 8px; background: var(--panel); box-shadow: -20px 0 var(--panel), 20px 0 var(--panel); } @media (max-width: 680px) { .plm-dlg .ls-tabs { top: -14px; } }
 .plm-body, .plm-folds { display: flex; flex-direction: column; gap: 10px; } .plm-body > * { margin: 0; } .plm-folds > .fm-fold { scroll-margin-top: 44px; }
 .fm-fold-in > .plm-log.plm-log { padding: 0; } .plm-log { margin: 0; list-style: none; } .plm-log > li { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px var(--sp-4); font-size: var(--fs-row); } .plm-log > li + li { border-top: 1px solid var(--line); } .plm-log .fm-d { display: block; }
 .pl-privacy { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 130px; padding: 3px 10px 3px 8px; border-radius: 999px; border: 1px solid var(--line);

@@ -93,7 +93,7 @@ export async function plRemove(id) {
   const rec = plReg().list[id];
   if (!rec) return;
   const name = (rec.manifest && rec.manifest.name) || id;
-  if (!(await confirmBox({ title: `Remove ${name}?`, text: rec.src === "builtin" ? "It stops. What you allowed it and what it saved on this device are deleted. You can add it again from Browse plugins." : "It stops. Its code, what you allowed it and what it saved are deleted from this device.", ok: "Remove" }))) return;
+  if (!(await confirmBox({ title: `Remove ${name}?`, text: rec.src === "builtin" ? "It stops. What you allowed it and what it saved on this device are deleted. You can add it again from Browse plugins." : "It stops. Its code, what you allowed it and what it saved are deleted from this device.", ok: "Remove", icon: "trash" }))) return;
   plStop(id);
   PL.stopped.delete(id);
   delete plReg().list[id];

@@ -118,7 +118,7 @@ function srvPluginPerms(s, e, man) {
   const rows = here.map((p) => {
     const fid = `spl-${id}-${p.replace(/[^a-z]/g, "-")}`, careful = PLUGIN_PERMS[p].risk >= 2, opt = plIsOpt(man, p);
     const must = opt && fmSwitch({ title: "Required here", desc: careful ? "Members see that you want it, but each still decides for themselves." : "Members can't deny it for themselves.", id: fid + "-req", on: (e.req || []).includes(p), set: () => {} });
-    const item = plPermRow({ p, man, srv: true, open: true, id: fid, badges: [opt && fmPill("Optional")], say: [careful && "Each member also has to say yes for themselves."], on: e.perms.includes(p), sub: must || undefined, set: (v) => show(v) });
+    const item = plPermRow({ p, man, srv: true, id: fid, badges: [opt && fmPill("Optional")], say: [careful && "Each member also has to say yes for themselves."], on: e.perms.includes(p), sub: must || undefined, set: (v) => show(v) });
     const show = (v) => { if (must) { item.lastChild.hidden = !v; if (!v) must.querySelector("input").checked = false; } };
     on.set(p, item.querySelector("input"));
     if (must) { const c = must.querySelector("input"); c.dataset.splReq = p; req.set(p, c); }
