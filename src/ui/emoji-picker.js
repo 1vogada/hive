@@ -232,18 +232,13 @@ export function openEmojiPicker(at, { title = "Emoji", pick, keep = false, more 
   el.addEventListener("keydown", (e) => {
     const a = document.activeElement, k = e.key, mine = () => { e.preventDefault(); e.stopPropagation(); };
     const round = (all, by) => { const i = all.indexOf(a), n = all.length, to = by[k] === "next" ? i + 1 : by[k] === "prev" ? i - 1 + n : k === "Home" ? 0 : k === "End" ? n - 1 : -1; return to < 0 ? null : all[to % n]; };
-    if (e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return; // (what is being composed in the search box has its own keys)
+    if (e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return; // (what is being composed in the search box has its own keys; Tab goes round: kit/menu.js)
     if (tones && tones.contains(a)) {
       const to = round([...tones.children], { ArrowRight: "next", ArrowDown: "next", ArrowLeft: "prev", ArrowUp: "prev" });
       if (to) { mine(); to.focus(); } else if (k === "Escape" || k === "Tab") { mine(); shutTones(true); }
       return;
     }
     if (k === "Escape" && tones) { mine(); return shutTones(true); }
-    if (k === "Tab") { // (it goes round in here)
-      const all = [...el.querySelectorAll("button, input")].filter((b) => !b.disabled && b.tabIndex >= 0 && b.offsetParent !== null), to = e.shiftKey ? (a === all[0] || a === el) && all[all.length - 1] : a === all[all.length - 1] && all[0];
-      if (to) { mine(); to.focus({ preventScroll: true }); }
-      return;
-    }
     if (a === find.input) {
       if (k === "Enter") { mine(); if (e.repeat) return; if (phone) a.blur(); else if (marked) take(marked.dataset.e, more && e.shiftKey); } // (a phone's keyboard makes room for what was found)
       else if ((k === "ArrowDown" || k === "PageDown") && marked) { mine(); mark(here.x, here.i, true); if (k === "PageDown") walk(k); }
@@ -266,7 +261,7 @@ export function openEmojiPicker(at, { title = "Emoji", pick, keep = false, more 
   const load = () => loadEmojiData().then(() => { failed = false; if (el.isConnected) draw(true); }, (err) => { const was = failed; failed = true; if (el.isConnected && !was) draw(true); throw err; });
   const fit = () => { const n = fits(); if (n !== cols) { cols = n; draw(); } else { look(); near(); ahead(); } };
   paintSkin(); draw();
-  lv = openPop(at, () => el, { cls: "picker", kind: "emoji", label: title, head: phone && title !== "Emoji" ? { title } : null, side, align, stay: true, back: ta, focus: () => (isTouch ? el : find.input),
+  lv = openPop(at, () => el, { cls: "picker", kind: "emoji", label: title, head: phone && title !== "Emoji" ? { title } : null, side, align, fill: true, stay: true, back: ta, focus: () => (isTouch ? el : find.input),
     onclose: () => { clearTimeout(aheadT); clearTimeout(tellT); removeEventListener("resize", fit); } });
   addEventListener("resize", fit);
   written();

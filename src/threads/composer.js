@@ -1,7 +1,7 @@
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
-import { openGifs } from "../features/gifs.js";
+import { openGifs } from "../features/gif-picker.js";
 import { myMaxLen, tooLongText } from "../server/row-gate.js";
 import { IMPORTANT_RE, SILENT_RE } from "../chat/incoming.js";
 import { catchUpDue } from "../chat/live.js";
@@ -71,7 +71,7 @@ export function wireThreads() {
   $("tComposeBarCancel").onclick = () => { cancelThreadCompose(); $("tText").focus(); };
   $("tAttachBtn").onclick = () => $("tFileInput").click();
   $("tFileInput").onchange = () => { addFiles([...$("tFileInput").files], true); $("tFileInput").value = ""; };
-  $("tGifBtn").onclick = () => { S.gifThread = true; openGifs(); };
+  $("tGifBtn").onclick = () => openGifs({ thread: true });
   $("tEmojiBtn").onclick = () => openEmojiPicker(cbAnchor($("tEmojiBtn")), { keep: true, ta: $("tText"), s: T.s || cur(), side: "top", align: "end", pick: (e) => insertAtCaret(e, $("tText")) }); // (cbAnchor: composer drawer)
   // a name clicked in the thread gets mentioned in the thread's composer, not the channel's
   $("threadLog").addEventListener("click", (e) => {

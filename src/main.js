@@ -32,6 +32,7 @@ import "./account/trusted.js";
 import "./account/vault.js";
 import "./account/server-list.js";
 import "./features/gifs.js";
+import "./features/gif-picker.js";
 import "./server/lifecycle.js";
 import "./server/governance.js";
 import "./server/gov-apply.js";

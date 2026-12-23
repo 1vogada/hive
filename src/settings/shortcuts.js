@@ -53,7 +53,7 @@ function stepUnread(dir) {
 // Esc in the chat with nothing else to close: mark the channel read
 function escMarkRead(e) {
   const s = cur();
-  if (!s || !s.current || menuEl || $("viewer") || $("gifPanel") || sideDrag) return;
+  if (!s || !s.current || menuEl || $("viewer") || sideDrag) return;
   const t = e.target;
   if (t && t.closest && t.closest("input, select, [contenteditable], textarea:not(#text)")) return;
   if ($("text").value.trim() || S.compose || S.attach.length || sgOpen()) return;

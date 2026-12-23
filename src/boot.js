@@ -6,7 +6,8 @@ import { iconsRefresh } from "./ui/icons.js";
 import { wireMenuEngine } from "./kit/menu.js";
 import { account } from "./account/accounts.js";
 import { accountAfterServers, accountBoot, accountDialog } from "./account/server-list.js";
-import { closeGifs, openGifs, saveServers } from "./features/gifs.js";
+import { saveServers } from "./features/gifs.js";
+import { openGifs } from "./features/gif-picker.js";
 import { addServer } from "./server/lifecycle.js";
 import { myMaxLen, tooLongText } from "./server/row-gate.js";
 import { claimFlow } from "./server/legacy-claim.js";
@@ -141,9 +142,7 @@ export async function main() {
   $("log").addEventListener("scroll", () => jumpState(), { passive: true });
   $("attachBtn").onclick = () => $("fileInput").click();
   $("fileInput").onchange = () => { addFiles([...$("fileInput").files]); $("fileInput").value = ""; };
-  $("gifBtn").onclick = () => { S.gifThread = false; openGifs(); };
-  // clicks outside close the GIF panel, but not clicks in a dialog it opened (sign in)
-  document.addEventListener("pointerdown", (e) => { const p = $("gifPanel"); if (p && !p.contains(e.target) && e.target !== $("gifBtn") && e.target !== $("tGifBtn") && !(e.target.closest && e.target.closest("dialog"))) closeGifs(); }, true);
+  $("gifBtn").onclick = () => openGifs();
   $("emojiBtn").onclick = () => openEmojiPicker(cbAnchor($("emojiBtn")), { keep: true, ta: $("text"), side: "top", align: "end", pick: (e) => insertAtCaret(e) }); // (cbAnchor: composer drawer)
   applyTheme();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);

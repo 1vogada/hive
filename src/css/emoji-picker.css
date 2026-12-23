@@ -1,6 +1,5 @@
 /* ===== the emoji picker (ui/emoji-picker.js): a pop-up by its button, a sheet on a phone (kit/menu.js openPop). --cell: px of one emoji; --cols: how many in a line ===== */
 .ctx.picker { width: min(392px, calc(100vw - 16px)); max-width: none; height: min(456px, calc(100dvh - 16px)); }
-.picker .mn-list.mn-list, .picker .mn-g.mn-g.mn-g, .picker .mn-gb.mn-gb.mn-gb { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin: 0; padding: 0; border-radius: 0; background: none; overflow: hidden; }
 .pk { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; outline: none; user-select: none; -webkit-user-select: none; }
 .pk img.emoji { width: 24px; height: 24px; margin: 0; object-fit: contain; }
 .pk-top { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 8px 6px; } .pk-top > .ls-find { flex: 1 1 auto; min-width: 0; }

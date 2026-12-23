@@ -6,7 +6,7 @@ import { emojify, msgPack } from "../ui/emoji-packs.js";
 import { icon, iconGlyph, setIconText } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
-import { closeGifs } from "../features/gifs.js";
+import { closeGifs } from "../features/gif-picker.js";
 import { fmtSlow } from "../server/legacy-claim.js";
 import { chanIcon } from "../channels/settings.js";
 import { slowExemptAt } from "../channels/slowmode.js";

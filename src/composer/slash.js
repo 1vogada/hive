@@ -1,7 +1,5 @@
-import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
-import { S } from "../core/state.js";
-import { closeGifs, openGifs } from "../features/gifs.js";
+import { openGifs } from "../features/gif-picker.js";
 import { rpGroupWhy, rpPre, slashRolePicker } from "../server/role-picker.js";
 import { scmdSlash } from "../server/commands.js";
 import {
@@ -61,8 +59,8 @@ export const SLASH = [
   { c: "table", i: "table", w: "grid columns rows", a: "[columns x rows]", d: "Add a table", args: REST("size", false), run: (k, arg) => tableDialog(k, arg) }, // (tables and maths)
   { c: "maths", i: "sigma", w: "math formula equation latex", a: "[formula]", d: "Add a formula", args: REST("formula", false), run: (k, arg) => mathsDialog(k, arg) },
   { c: "whiteboard", i: "easel", w: "draw drawing sketch board paint", a: "", d: "Start a whiteboard to draw on together", run: (k) => wbStart(k) },
-  { c: "gif", i: "image", w: "giphy klipy animation picture", a: "<search>", d: "Search for a GIF", args: REST("search", false), run: (k, arg) => openGifSearch(k, arg) },
-  { c: "giphy", i: "image", as: "gif", a: "<search>", d: "Search for a GIF", args: REST("search", false), run: (k, arg) => openGifSearch(k, arg) },
+  { c: "gif", i: "image", w: "giphy klipy animation picture", a: "<search>", d: "Search for a GIF", args: REST("search", false), run: (k, arg) => openGifs({ thread: k === "thread", q: arg }) },
+  { c: "giphy", i: "image", as: "gif", a: "<search>", d: "Search for a GIF", args: REST("search", false), run: (k, arg) => openGifs({ thread: k === "thread", q: arg }) },
   { c: "me", i: "text", w: "action italics doing", a: "<action>", d: "Say what you're doing, in italics", args: REST("action"), tf: (x) => perLine(x, (l) => "*" + l.replace(/\*/g, "") + "*") },
   { c: "spoiler", i: "eye-off", w: "hide hidden secret", a: "<text>", d: "Hide the message behind a spoiler", args: REST("text"), tf: (x) => perLine(x, (l) => "||" + l.replace(/\|/g, "") + "||") },
   { c: "shrug", i: "smile", w: "face kaomoji", a: "[text]", d: "Adds ¯\\_(ツ)_/¯", args: REST("text", false), tf: (x) => (x ? x + " " : "") + "¯\\_(ツ)_/¯", empty: true },
@@ -180,11 +178,4 @@ export function slashCommand(text, k = "main") {
   if (err) return { err };
   if (cmd.run) return { run: (k) => cmd.run(k, arg) };
   return { text: arg || cmd.empty ? cmd.tf(arg) : "", usage: `Usage: /${cmd.c} ${cmd.a}` };
-}
-function openGifSearch(k, q) {
-  S.gifThread = k === "thread";
-  closeGifs();
-  openGifs();
-  const inp = $("gifPanel") && $("gifPanel").querySelector("input");
-  if (inp && q) { inp.value = q; inp.dispatchEvent(new Event("input")); }
 }

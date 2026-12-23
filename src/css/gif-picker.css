@@ -1,0 +1,41 @@
+/* ===== the GIF picker (features/gif-picker.js): a pop-up by its button, a sheet on a phone (kit/menu.js openPop). --gf-w, --gf-h: the size it was dragged to ===== */
+.ctx.gf-pop { width: min(var(--gf-w, 420px), calc(100vw - 16px)); max-width: none; height: min(var(--gf-h, 460px), calc(100dvh - 16px)); max-height: calc(100dvh - 16px); }
+.gf { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; outline: none; }
+.gf-top { flex: none; padding: 8px 8px 4px; } .gf-top:has(> [hidden]) { display: none; }
+.gf > .ls-tabs { flex: none; padding: 0 8px; }
+.gf-words.gf-words { flex-wrap: nowrap; margin: 0 -4px 8px -8px; padding: 0 32px 0 8px; mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; } .gf-words[hidden] { display: none; } .gf-words > button { flex: none; white-space: nowrap; }
+
+/* the GIFs: columns side by side, each GIF as high as it is */
+.gf-body { position: relative; flex: 1 1 auto; min-height: 0; padding: 8px 4px 8px 8px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; }
+.gf-note:not(:empty) { margin-bottom: 8px; }
+.gf-cols { display: flex; align-items: flex-start; gap: 6px; } .gf-col { flex: 1 1 0; min-width: 0; display: grid; gap: 6px; }
+.gf-tile { position: relative; border-radius: var(--r-md); background: var(--tile); overflow: hidden; }
+.gf-pop button.gf-pick { display: block; width: 100%; padding: 0; border: 0; border-radius: inherit; background: none; color: var(--muted); font-size: var(--fs-cap); cursor: pointer; }
+.gf-pick > img { display: block; width: 100%; height: auto; } .gf-pick > span { display: grid; place-content: center; width: 100%; padding: 8px; overflow: hidden; overflow-wrap: anywhere; }
+.gf-pick:focus-visible { outline: none; } .gf-pick:focus-visible::after { content: ""; position: absolute; inset: 0; border: 3px solid var(--accent); border-radius: inherit; box-shadow: inset 0 0 0 1px var(--panel); pointer-events: none; }
+.gf-pop button.gf-star { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--panel) 86%, transparent); color: var(--text); font-size: 16px; opacity: 0; transition: opacity var(--m-quick, .1s); cursor: pointer; }
+.gf-pop button.gf-star:is(.on, :focus-visible), .gf-pick:focus-visible + .gf-star.gf-star.gf-star { opacity: 1; } .gf-pop button.gf-star.on { color: var(--link); } .gf-pop button.gf-star:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (hover: hover) { .gf-tile:hover > .gf-star.gf-star.gf-star { opacity: 1; } .gf-pop button.gf-star:hover { background: var(--panel); } }
+
+/* on their way; more of them; nothing there */
+.gf-wait i { display: block; border-radius: var(--r-md); background: var(--row-press); animation: mn-wait 1.1s ease-in-out infinite alternate; }
+.gf-cols:has(.gf-tile) + .gf-tail:not(:empty) { margin-top: 6px; } .gf-more { margin: 0; padding: 8px 0 4px; font-size: var(--fs-cap); text-align: center; color: var(--muted); }
+.gf-tail > .ls-empty:not(.small) { padding: 36px 16px; } .gf-hens { margin-bottom: 8px; font-size: 40px; line-height: 1.2; } .gf-hens img.emoji { width: 44px; height: 44px; }
+
+/* the bottom: the name of the marked one, who they come from (each source can be left out) */
+.gf-foot { flex: none; display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 8px 0 14px; border-top: 1px solid var(--line); font-size: var(--fs-cap); color: var(--muted); }
+.gf-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gf-foot:has(> .gf-by:empty) { display: none; } .gf-by { flex: none; display: flex; align-items: center; gap: 6px; min-height: 26px; margin-left: auto; white-space: nowrap; }
+.gf-pop button.gf-src { display: flex; align-items: center; gap: 4px; min-height: 26px; padding: 2px 9px 2px 6px; border: 1px solid var(--btn-line); border-radius: 999px; background: var(--btn); color: var(--text); font-size: 11px; font-weight: 650; letter-spacing: .02em; cursor: pointer; }
+.gf-pop button.gf-src[aria-pressed="false"] { border-style: dashed; background: none; color: var(--muted); } .gf-src[aria-pressed="true"] > .ui-ico { color: var(--link); } @media (hover: hover) { .gf-pop button.gf-src:hover { border-color: var(--muted); color: var(--text); } }
+.gf-pop button.gf-src:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* a computer: the left and the top edge can be dragged, and the corner between them */
+.gf-grip { position: absolute; z-index: 2; touch-action: none; } .gf-grip.x { left: 0; top: 14px; bottom: 14px; width: 7px; cursor: ew-resize; } .gf-grip.y { top: 0; left: 14px; right: 14px; height: 6px; cursor: ns-resize; } .gf-grip.x.y { inset: 0 auto auto 0; width: 14px; height: 14px; cursor: nwse-resize; }
+.gf-grip:not(.x.y)::after { content: ""; position: absolute; border-radius: 2px; background: var(--accent); opacity: 0; transition: opacity .15s; } .gf-grip.x::after { left: 2px; top: 50%; width: 3px; height: 40px; margin-top: -20px; } .gf-grip.y::after { top: 2px; left: 50%; width: 40px; height: 3px; margin-left: -20px; } .gf-grip:is(:hover, :active)::after { opacity: .7; }
+
+/* a phone: along the bottom, over the keyboard while that is open; a finger's sizes */
+@media (hover: none) { .gf-pop button.gf-star { opacity: 1; width: 32px; height: 32px; } .gf-star::before { content: ""; position: absolute; inset: -6px; } .gf-pop .gf-words.gf-words > button { min-height: 36px; padding: 4px 14px; } .gf-pop button.gf-src { min-height: 32px; } .gf-src { position: relative; } .gf-src::before { content: ""; position: absolute; inset: -6px -2px; } .gf-foot { min-height: 46px; } .gf-name { display: none; } }
+.mn-sheet > .mn.gf-pop { height: min(72dvh, 620px); }
+.mn-sheet .gf-top { padding: 6px 12px 4px; } .mn-sheet .gf-top > .ls-find { min-height: 44px; } .mn-sheet .gf-top .fm-in { font-size: 16px; } .mn-sheet .gf > .ls-tabs { padding: 0 12px; } .mn-sheet .gf-words.gf-words { margin: 0 -12px 10px; padding: 0 32px 0 12px; } .mn-sheet .gf-body { padding: 10px 12px; scrollbar-gutter: auto; } .mn-sheet .gf-foot { padding: 0 12px; }
+@media (forced-colors: active) { .gf-star { border: 1px solid ButtonText; } }
