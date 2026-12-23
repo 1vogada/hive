@@ -71,7 +71,7 @@ export function levelButton(c, name) {
 const unmuted = (c, l) => (prefs.notif.u[l.kind + "-" + l.id] || [])[1] || (l.kind === "c" && (chanDefaultLevel(c.s, l.id) || serverLevel(c.s.id)) !== "none" ? null : "all");
 menuAdd(["channel", "server", "dm"], "notify", [
   { id: "mute", name: "Mute", icon: "bell-off", at: 20, make: (c) => { const l = levelOf(c), t = mutedUntil(l); return { on: l.now === "none", hint: t ? "Muted " + untilWords(t) : "", set: (on) => setLevel(l.kind, l.id, on ? "none" : unmuted(c, l)) }; } },
-  { id: "notify", name: "Notify me", icon: "bell", at: 30, make: (c) => { const l = levelOf(c); return { icon: LEVEL_ICON[l.now], value: LEVELS[l.now], sub: () => levelItems(c) }; } },
+  { id: "notify", name: "Notify me", icon: "bell", at: 30, make: (c) => { const l = levelOf(c), t = mutedUntil(l); return { icon: LEVEL_ICON[l.now], value: t ? "Muted " + untilWords(t) : LEVELS[l.now], sub: () => levelItems(c) }; } },
 ]);
 // mentions (and keyword alerts) since the channel was last read, for the quick switcher
 export function countMention(s, chId) {

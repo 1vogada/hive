@@ -211,6 +211,14 @@ export const cases = {
     const w = await t.ev("alice", `const e = [...document.querySelectorAll("#log .msg .who")].find((e) => e.textContent.includes("Bob")); return [e.clientWidth, e.scrollWidth]`);
     t.ok("the bubble is as wide as the name needs", w[1] - w[0] <= 1 && w[0] > 15, w);
   },
+  "a server or a channel muted for an hour: its menu says until when": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), value = async () => { const r = (await t.text("alice", ".mn .mn-i")).find((x) => /^Notify me/.test(x)); return (r || "").replace(/^Notify me ?\|? ?/, ""); };
+    for (const [what, open] of [["the server", `serverMenuAt(s, { x: 200, y: 60 })`], ["a channel", `channelMenu(s, s.current, { x: 200, y: 60 })`]]) {
+      await t.ev("alice", open); await t.wait(100); const before = await value(); await p.getByRole("menuitem", { name: /^Notify me/ }).first().click(); await t.wait(150); await p.getByText("1 hour", { exact: true }).click(); await t.wait(100);
+      await p.keyboard.press("Escape"); await p.keyboard.press("Escape"); await t.wait(200); await t.ev("alice", open); await t.wait(100);
+      t.ok(what, !/until/.test(before) && /^Muted until .*\d/.test(await value()), [before, await value()]); await p.keyboard.press("Escape"); await t.wait(150);
+    }
+  },
   "settings search: the way people put it, with words that are in no setting's name": async (t) => {
     await t.server({ people: [] }); const p = await t.page("alice"), first = async (w) => { await p.locator("dialog[open]").last().getByPlaceholder("Search settings").fill(w); await t.wait(60); return ((await t.text("alice", "dialog[open] .set-hit"))[0] || "nothing").split(" | ")[0]; };
     await t.ev("alice", `openUserSettings("account")`);
