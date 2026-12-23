@@ -7,8 +7,8 @@ import { motion } from "./motion.js";
 // withFeedback(btn, fn, {busy, done, fail}) runs fn with the button disabled and saying `busy`. Then:
 //   ok:     "✓ " + done on the button for a moment (fn may return a string to say instead; false: nothing was
 //           done, the button just comes back)
-//   failed: the button comes back and fail + ": " + why (fbText) shows in red next to it; the inputs stay
-//           as they are. Returns true when it worked.
+//   failed: the button comes back and fail + ": " + why (fbText) shows in red next to it (under the words of the line it
+//           is in); the inputs stay as they are. Returns true when it worked.
 // btn null, or a button that is gone or in a closed dialog by the end (a menu, a dialog that closed): a toast.
 // The state is kept by the button's data-fb key, so a dialog that redraws meanwhile shows it on the new
 // button with the same key (the observer below). Give buttons of dialogs that redraw a stable data-fb.
@@ -19,14 +19,17 @@ let fbSeq = 0;
 const nextFbSeq = () => ++fbSeq; // (dialogs: a key of their own; an imported variable can't be assigned to)
 const fbVisible = (el) => !!el && el.isConnected && (!el.closest("dialog") || el.closest("dialog").open);
 const fbFind = (key, btn) => (btn && btn.isConnected && btn.dataset.fb === key ? btn : document.querySelector(`[data-fb="${CSS.escape(key)}"]`));
+// where the red reason stands: at the end of a line (kit/form.js, kit/list.js) or in a note under its words, which would
+// have no room left beside it; above the buttons of a window; else behind the button
 function fbStatus(btn, make) {
-  const host = btn.parentNode, key = btn.dataset.fb;
+  const line = btn.closest(".fm-ctl, .ls-acts, .fm-note"), words = line && (line.matches(".fm-note") ? line : line.parentNode).querySelector(":scope > :is(.fm-text, .ls-text)");
+  const host = words || btn.parentNode, key = btn.dataset.fb;
   if (!host) return null;
   let el = [...host.children].find((n) => n.classList.contains("fb-status") && n.dataset.fbFor === key);
   if (!el && make) {
     el = document.createElement("span");
     el.className = "fb-status"; el.dataset.fbFor = key; el.setAttribute("role", "alert");
-    if (host.classList.contains("row")) host.prepend(el); else btn.after(el);
+    if (words) host.append(el); else if (host.classList.contains("row")) host.prepend(el); else btn.after(el);
   }
   return el;
 }
