@@ -50,7 +50,7 @@ export function tedMessages(ed) {
     again(); ed.changed();
   }), f.k === "solid" && tedColor("Colour of " + title.toLowerCase(), f.c, put(f, "c")), ...(f.k === "grad" ? tedGrad(f.g, title, ed.changed, { still: true }) : [])];
 
-  const bubbles = fmGroup({ title: "Bubbles" },
+  const bubbles = fmGroup({ title: "Bubbles", more: "How this theme shows messages to whoever uses it. Each person can still choose bubbles, cards or neither for themselves in Settings, Messages." },
     flag("Show messages in bubbles", b, "on", { desc: !b.on && kept(b, HiveTheme.MS_BUB) ? "Your bubble settings are kept for when you turn this on again." : "Each message in a bubble, like in most chat apps." }, ed.again),
     b.on && [cd.on && fmNote({ text: "Message cards are on (below), and they replace the bubbles. Someone who picks bubbles Always for themselves gets these instead." }),
       flag("My messages on the right", b, "mineR", {}, ed.again),

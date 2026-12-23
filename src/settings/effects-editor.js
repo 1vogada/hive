@@ -198,6 +198,7 @@ export function tedEffects(ed) {
       tedSwitch("Chips fly off at the knock", !o.noChip, (on) => { if (on) delete o.noChip; else o.noChip = 1; ed.redo(L.sec + "cards"); ed.changed(); }, { sub: o.noChip ? [] : [r("Number of chips", "chipN", 25, 250, "%"), r("Chip size", "chipS", 50, 250, "%")] }),
       r("Corners", "cRad", 0, 20, "px"), r("Room inside", "cPad", 2, 14, "px"), r(L.mem ? "Space between people" : "Space between cards", "cGap", 0, 16, "px"),
       r("Accent tint", "cTint", 0, 200, "%", { desc: `Never so strong that ${L.names} get hard to read.` })];
+    const asIs = () => !Object.keys(HiveTheme.normCl(o, L.mem ? HiveTheme.ML : HiveTheme.CL) || {}).length, reset = fmBtn({ label: "Reset", small: true, off: asIs(), run: () => { fx[L.o] = {}; again(); ed.changed(); } });
     const glass = () => [r("Tilt", "tilt", 0, 200, "%", { desc: "0: it doesn't lean." }), r("Glass blur", "gBlur", 0, 40, "px", { desc: "Shows over a pattern or a sharp gradient edge." }, ov("gBlur") == null ? fx.glass || 12 : ov("gBlur")),
       !fx[L.clear] && r("Glass opacity", "gFill", 0, 100, "%"), r("Accent tint", "gTint", 0, 50, "%"), r("Corners", "gRad", 0, 28, "px"), r("Margin around it", "gGap", 0, 24, "px"), r("Rim highlight", "gRim", 0, 200, "%")];
     return [
@@ -207,7 +208,7 @@ export function tedEffects(ed) {
       }),
       flag(fx, L.clear, `See-through ${L.noun}`, { desc: "The backdrop shows behind it." + (L.mem ? " Wide windows only." : ""), sub: fx[L.clear] ? [r("Amount", "clear", 0, 100, "%", { desc: fx[L.card] ? "100%: fully clear. Also sets the glass card." : "100%: fully clear." })] : [] }, again),
       flag(fx, L.card, "Floating glass card", { desc: "Rounded corners, and it leans a little toward the mouse.", sub: fx[L.card] ? [ed.sec(L.sec + "glass", "Glass card options", glass)] : [] }, again),
-      Object.keys(HiveTheme.normCl(o, L.mem ? HiveTheme.ML : HiveTheme.CL) || {}).length > 0 && fmRow({ title: `Reset the ${L.noun}`, desc: "Every option above back to how it started.", ctl: fmBtn({ label: "Reset", small: true, run: () => { fx[L.o] = {}; again(); ed.changed(); } }) }),
+      (fx[L.cards] || fx[L.clear] || fx[L.card]) && ed.follow(fmRow({ title: `Reset the ${L.noun}`, desc: "Every option above back to how it started.", ctl: reset }), () => { reset.disabled = asIs(); }),
       tedNote(`Nothing moves with Theme effects on Calm or Off, with reduced motion or on a touch screen. Lighter effects leaves out the chips and the blur.${L.mem ? "" : " A narrow window keeps the plain list."}`)];
   };
   const L1 = { sec: "side", noun: "channel list", names: "channel names", cards: "cards", clear: "sideClear", card: "sideCard", o: "cl", def: HiveTheme.CL_DEF };
