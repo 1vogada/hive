@@ -2,6 +2,7 @@ import { $ } from "../core/constants.js";
 import { clearHash, isTouch, store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { backCloses } from "../kit/float.js";
+import { closePanel } from "../kit/panel.js";
 import { sideGroups } from "../server/lifecycle.js";
 import { canSee } from "../channels/private.js";
 import { nsfwBlocked } from "../channels/options.js";
@@ -25,9 +26,12 @@ export function pickChannel(s) {
   s.current = sideGroups(s).flatMap((g) => g.chs)[0] || null; // the top one in the sidebar
 }
 
+// on a phone, what lies over the chat goes (the lists of channels and of members, a side panel): what was opened is in front
+export function chatInFront() { shutDrawers(); if (phoneLayout()) closePanel(); }
 export async function openServer(id, chId) {
   const s = S.servers.get(id);
   if (!s) return;
+  if (chId || s.dm) shutDrawers(); else $("app").classList.remove("show-members"); // (a server alone: its channels stay in front, to pick one)
   stashDraft("main");
   if (S.current !== id) setCompose(null);
   S.current = id;
@@ -134,6 +138,7 @@ export function navBootPlace() {
 }
 export function navStart() { NAV.ready = true; navNote(); navButtons(); }
 async function navGo(st) {
+  chatInFront(); // (a phone's back: what it leads to is seen)
   NAV.busy = true; // navNote only fixes up this entry: the open*() calls note synchronously, before their first await
   let p = null;
   try {

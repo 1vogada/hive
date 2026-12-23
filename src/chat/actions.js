@@ -15,6 +15,7 @@ import { boxFor } from "./incoming.js";
 import { updateTitle } from "./notifications.js";
 import { snippet } from "./files.js";
 import { cur, renderRail, renderSide } from "../render/render.js";
+import { chatInFront } from "../ui/navigation.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { qrCount } from "../ui/quick-reactions.js";
 import { T } from "../threads/rules.js";
@@ -82,6 +83,7 @@ export function markUnreadFrom(s, m) {
 export function insertMention(name, intoThread = false) {
   const ta = $(intoThread === "split" ? "splitText" : intoThread ? "tText" : "text"); // ("split": the chat beside)
   if (boxOff(ta)) return;
+  chatInFront(); // (from the list of members)
   const add = "@" + name + " ";
   const at = ta.selectionStart ?? ta.value.length;
   const before = ta.value.slice(0, at);

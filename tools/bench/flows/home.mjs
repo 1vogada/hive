@@ -296,4 +296,15 @@ export const cases = {
     await go("mute channel"); t.ok("a switch says what it is now", (await said()) === "#general › Mute: off", await said());
     const name = await t.ev("alice", `return quickResults("change my name")[0].name`); t.ok("my name: the setting, not Copy name", name === "Display name", name);
   },
+  "what is opened from the lists of members and channels is in front (phone)": async (t) => {
+    await t.server({ protect: true, people: ["bob"] }); const p = await t.page("alice"), over = () => t.ev("alice", `const a = $("app").classList; return [a.contains("show-side") && "channels", a.contains("show-members") && "members"].filter(Boolean).join()`);
+    await t.ev("alice", `toggleMemberList()`); await t.wait(300); const drawer = await over();
+    await p.locator("#memberList li").filter({ hasText: "Bob" }).first().tap(); await t.wait(200); await p.locator("#dlgProfile").getByRole("button", { name: "More", exact: true }).tap(); await t.wait(200);
+    await p.locator(".mn").getByText("Mention", { exact: true }).last().tap(); await t.wait(300);
+    const said = await t.ev("alice", `return $("text").value`); t.ok("Mention: the message box", drawer === "members" && (await over()) === "" && said === "@Bob ", [drawer, await over(), said]);
+    await t.ev("alice", `$("text").value = ""; toggleMemberList()`); await t.wait(300); await p.locator("#memberList li").filter({ hasText: "Bob" }).first().tap(); await t.wait(200);
+    await p.locator("#dlgProfile").getByRole("button", { name: "Message", exact: true }).tap(); const dm = await t.until("alice", `return S.current && cur().dm && cur().dm.uid`); await t.wait(200);
+    t.ok("Message: the conversation", !!dm && (await over()) === "", [dm, await over()]);
+    await t.ev("alice", `toggleSide(); history.back()`); const back = await t.until("alice", `return !cur().dm && cur().name`); await t.wait(200); t.ok("back to where I was: the channel", back === "Bench" && (await over()) === "", [back, await over()]);
+  },
 };
