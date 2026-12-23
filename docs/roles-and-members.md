@@ -13,9 +13,9 @@ Who may do what in a server, and who is in it: four pages of **Server settings**
 
 A click opens a role on a page of its own:
 
-- **Look**: the name, the colour (with how a name in it reads in a dark and in a light theme), whether it is a group of its own in the member list, whether anyone can @mention it, and **Delete…**.
+- **Look**: the name, the colour (with how a name in it reads in a dark and in a light theme), whether it is a group of its own in the member list, whether anyone can @mention it, and at the end **Delete role…**.
 - **Permissions**: by subject, with a search box. **Powerful** marks the ones that can do real damage in the wrong hands, **Everyone can** the ones everybody has anyway; the ? says more. You can't switch on what you don't have yourself.
-- **People**: who has it. **Give it to…** gives it to several people at once, for good or [for a while](ends.md). ⌛ changes until when, ✕ takes it away.
+- **People**: who has it. **Give it to…** gives it to several people at once, for good or [for a while](ends.md); for very many it takes a moment, the window says how far it is and closing it stops there. ⌛ changes until when, ✕ takes it away.
 - **Pick it yourself**: whether people can take the role themselves ([Role picker](role-picker.md)).
 
 What you change on Look, Permissions and Pick it yourself waits for **Save changes** at the bottom, over all three. Giving and taking a role works at once. Without Manage roles, or for a role that isn't below yours, the pages can be read and say why nothing can be changed.
@@ -36,11 +36,11 @@ Right-click a person, or ⋯ on their profile card or in Members. All three ask 
 
 In a [protected server](protected-servers.md) a kick or a ban also changes the server's key, so they can't read anything new. In one that isn't protected, someone who kept the invite link may still be able to read along with a tool of their own; the window says so.
 
-**Server settings → Bans** (needs Ban members) shows who is banned, why, by whom and until when, with **Lift the ban**, and **Ban someone…** at the top.
+**Server settings → Bans** (needs Ban members) shows who is banned, why, by whom and until when, with **Lift the ban**, and has **Ban someone…**.
 
 ## Audit log
 
-**Server settings → Audit log** (needs View audit log) has every change to the server, the newest first, by day: who, what, when. Search it, or show only one person (**Who**) or one kind of change (**What**: bans, or all moderation, and so on). A line about a role says which permissions it got or lost, and where it moved to. A long line opens with a click. **Unsigned** marks what an old version of Hive did without signing it. The owner also finds, at the end, the changes every app threw away because they weren't allowed, unsigned or forged; they changed nothing.
+**Server settings → Audit log** (needs View audit log) has every change to the server, the newest first, by day: who (with the start of their user id, so two people with the same name can be told apart), what, when. Search it, or show only one person (**Who**) or one kind of change (**What**: bans, or all moderation, and so on). A line about a role says which permissions it got or lost, and where it moved to. A long line opens with a click. **Unsigned** marks what an old version of Hive did without signing it. The owner also finds, at the end, the changes every app threw away because they weren't allowed, unsigned or forged; they changed nothing.
 
 ## How it works
 

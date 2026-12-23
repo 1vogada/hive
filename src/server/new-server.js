@@ -11,18 +11,19 @@ import { whenText } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { account } from "../account/accounts.js";
 import { accountDialog, hiveMark } from "../account/server-list.js";
-import { createServer } from "./lifecycle.js";
+import { createServer, unmakeServer } from "./lifecycle.js";
 import { PROT, protAvailable, sleep } from "../protected/keys.js";
 import { inviteFrom, inviteKeys } from "../protected/invites.js";
 import { openInviteDialog } from "../protected/invite-dialog.js";
 import { inviteMine, joinInvite, pendingJoins, startJoin } from "../protected/joins.js";
+import { quietError } from "./role-picker.js";
 import { canSee } from "../channels/private.js";
-import { copyable } from "./copy-layout.js";
+import { manySoon } from "./send-many.js";
+import { copyable, copyLayout, copyMissed } from "./copy-layout.js";
 import { uploadImage } from "../people/pictures.js";
 import { cropImage, pickImage } from "../people/crop.js";
 import { serverPic } from "../render/render.js";
 import { openServer } from "../ui/navigation.js";
-import { confirmBox } from "../ui/dialogs.js";
 import { ensureName, joinNow, joinSecret } from "../chat/flows.js";
 import { srvItems } from "../ui/choosers.js";
 import { MSG_HASH } from "../chat/message-links.js";
@@ -59,12 +60,13 @@ export async function createFlow(like = null) {
   // empty, or with the channels and roles of a server I'm in
   const size = (s) => { const n = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`; return [n(s.chOrder.filter((c) => canSee(s, c)).length, "channel"), n(s.g.roleOrder.length, "role"), s.catOrder.length > 0 && (s.catOrder.length === 1 ? "1 category" : `${s.catOrder.length} categories`)].filter(Boolean).join(", "); };
   const renamed = () => { if (!st.typed) { name.value = usual(); letters(); } };
+  const lost = "It isn't there any more. Pick another one"; // (left or deleted while this window is open)
   let redraw = null;
   const start = from.length > 0 && fmPick({ title: "Start with", look: "cards", value: st.copies ? "like" : "", options: [{ value: "", label: "An empty server", icon: "hash", desc: "One channel, #general. The rest is up to you." }, { value: "like", label: "The layout of another one", icon: "copy", desc: "Its channels and roles, without people or messages." }],
     set: (v) => { st.copies = v === "like"; if (st.copies && !st.like) st.like = (from.find((s) => s.id === S.current) || from[0]).id; redraw(); renamed(); } });
   const which = fmLive((again) => {
     redraw = again;
-    return !st.copies ? mkEl("div", { hidden: true }) : fmGroup({}, fmRow({ title: "Copy from", desc: size(other()), more: "Also its categories, topics, channel settings and permissions, the role picker and the welcome screen. Never members, bans, invites, pictures, emoji, commands, plugins or bots. A big server takes a minute or two.",
+    return !st.copies ? mkEl("div", { hidden: true }) : fmGroup({}, fmRow({ title: "Copy from", desc: other() ? size(other()) : lost, more: "Also its categories, topics, channel settings and permissions, the role picker and the welcome screen. Never members, bans, invites, pictures, emoji, commands, plugins or bots. A big server takes a minute or two.",
       ctl: fmChoose({ items: srvItems(from), value: st.like, set: (v) => { st.like = v; again(); renamed(); } }) }));
   });
 
@@ -78,19 +80,23 @@ export async function createFlow(like = null) {
       : fmNote({ tone: "ok", icon: "shield", title: "It is protected", text: what });
   });
 
+  // Closing the window (Cancel, ✕) calls it off, also while it is being made
   const bar = fmProgress({ label: "Making the server" }), making = mkEl("div", { hidden: true }, bar);
   const make = async () => {
     if (!name.ok()) return false;
-    const src = other();
-    w.body.inert = true;
+    const src = other(), gone = () => !w.el.isConnected, others = [...w.body.children].filter((x) => x !== making);
+    if (st.copies && !src) throw quietError("The server to copy from isn't there any more. Pick another one");
+    for (const x of others) x.inert = true;
     try {
       if (src) { making.hidden = false; bar.set(null, `Copying the layout of ${src.name}…`); making.scrollIntoView({ block: "nearest" }); }
-      const { s, part } = await createServer(clean(name.value, NS_NAME), PROT.sql === true && st.prot, src, (i, n) => bar.set(i / n, `Copying the layout of ${src.name}: ${i} of ${n}`));
+      const { s, part, rest } = await createServer(clean(name.value, NS_NAME), PROT.sql === true && st.prot, src, { step: copySays(bar, src), gone, open: false });
       let pic = "";
-      if (st.blob) try { await sendGov(s, { k: "server-profile", icon: await uploadImage(s, new Uint8Array(await st.blob.arrayBuffer()), false) }); }
+      if (st.blob && !gone()) try { await sendGov(s, { k: "server-profile", icon: await uploadImage(s, new Uint8Array(await st.blob.arrayBuffer()), false) }); }
       catch (e) { console.error(e); pic = fbText(e, "Its picture isn't saved") + " You can add it in Server settings → Overview."; }
-      return { s, part: [part, pic].filter(Boolean).join(" ") };
-    } finally { making.hidden = true; w.body.inert = false; }
+      if (gone()) return calledOff(s);
+      if (!rest) await openServer(s.id);
+      return { s, rest, part: [part, pic].filter(Boolean).join(" ") };
+    } finally { making.hidden = true; for (const x of others) x.inert = false; }
   };
   const w = dialogBox({ id: "dlgNewServer", title: "New server", sub: "A place of your own, for the people you invite.", icon: "plus", size: "md", focus: () => (isTouch ? null : name.input),
     body: [mkEl("div", { class: "ns-who" }, face, name), start, which, safe, making],
@@ -99,8 +105,24 @@ export async function createFlow(like = null) {
   ready();
   const made = await w.done;
   if (!made) return;
-  if (made.part) await confirmBox({ title: `${made.s.name} is made`, text: made.part, ok: "Go on", icon: "info" });
+  if (made.part) await madeBox(made);
+  if (made.rest) await openServer(made.s.id);
   openInviteDialog(made.s);
+}
+const copySays = (bar, from) => (i, n, wait) => bar.set(i / n, `Copying the layout of ${from.name}: ${i} of ${n}${manySoon(wait)}`);
+async function calledOff(s) {
+  try { await unmakeServer(s); toast("Stopped. No server was made"); }
+  catch (e) { console.error(e); toast(`${fbText(e, `Stopped, but ${s.name} is still in your server list`)} You can delete it in Server settings → Overview.`, { ms: 9000 }); }
+  return false;
+}
+// it is there, but something in it isn't. rest: what is left of a layout, to go on with
+async function madeBox({ s, part, rest }) {
+  const bar = fmProgress({ label: "Copying the rest" });
+  bar.hidden = true;
+  const again = async () => { bar.hidden = false; try { return await copyLayout(s, rest, copySays(bar, rest), () => !w.el.isConnected); } finally { bar.hidden = true; } };
+  const w = dialogBox({ id: "dlgMade", title: `${s.name} is made`, sub: part, icon: "info", body: rest && bar, focus: "ok",
+    acts: rest ? [{ label: "Open it as it is", close: true }, { label: "Try the rest again", primary: true, fb: { busy: "Copying…", done: "Copied", fail: "Not all of it is copied" }, run: again }] : [] });
+  if (await w.done && rest && rest.skipped) toast(copyMissed(rest));
 }
 
 // ---- joining. What a pasted text is: {kind, ...}. "" nothing; "mine" a server I'm in (s); "asked" one I asked to join

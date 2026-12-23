@@ -56,6 +56,7 @@ dialog .wel-in.wel-in textarea.fm-in.fm-in { min-height: 9lh; }
 
 /* statistics (features/stats.js) */
 .st-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: var(--sp-4); } .st-top > .fm-pick { margin: 0; }
+@media (max-width: 400px) { .st-top > .seg:first-child, .st-top > .seg:first-child > .fm-opts { width: 100%; } .st-top > .seg:first-child > .fm-opts > .fm-opt { flex: 1 1 auto; padding-inline: 5px; text-align: center; } } /* (the five periods share one line, also on a small phone) */
 .st-run { display: grid; grid-template-rows: 1fr; margin-bottom: var(--sp-4); transition: grid-template-rows var(--m-in-big) .9s var(--m-ease), opacity var(--m-in) .9s, margin var(--m-in-big) .9s var(--m-ease), visibility 0s 1.2s; } .st-run.done { grid-template-rows: 0fr; margin-bottom: 0; opacity: 0; visibility: hidden; }
 .st-run > .fm-card { display: flex; align-items: center; gap: var(--sp-4); min-height: 0; overflow: hidden; } .st-run .fm-progress { flex: 1; padding: 14px 0 14px var(--sp-4); } .st-run .fm-btn { margin-right: var(--sp-4); }
 .st-note:not(:empty), .st-tiles { margin-bottom: var(--sp-4); } .st-body { margin-top: var(--sp-8); } .st-tiles:has(+ .st-body) { margin-bottom: 0; }

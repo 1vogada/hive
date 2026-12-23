@@ -1,10 +1,10 @@
 import { clean } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { cleanRp, RP_GROUPS, rpGroups, rpSafe, rpWhy, rsWhy, SELF_SAFE } from "../shared/gov-rules.js";
-import { DEMO } from "../core/constants.js";
+import { $, DEMO } from "../core/constants.js";
 import { rand, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
-import { sendGov } from "../ui/save-bar.js";
+import { saveHolds, sendGov } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
@@ -62,9 +62,10 @@ export function rpChips(s, pick, groups = rpLive(s.g)) {
 }
 // what I hold now among the pickable roles
 export const rpHeld = (s) => { const live = new Set(rpLive(s.g).flatMap((x) => x.roles)); return new Set((s.g.memberRoles.get(s.me) || []).filter((rid) => live.has(rid))); };
-// send the difference between pick and what I hold; false when there's none
-export async function rpSend(s, pick) {
-  const held = rpHeld(s), add = [...pick].filter((rid) => !held.has(rid)), rm = [...held].filter((rid) => !pick.has(rid));
+// send what I changed: pick against was, what I held when the window opened (a moderator may have given or taken one since);
+// false when that is nothing
+export async function rpSend(s, pick, was) {
+  const held = rpHeld(s), add = [...pick].filter((rid) => !was.has(rid) && !held.has(rid)), rm = [...was].filter((rid) => !pick.has(rid) && held.has(rid));
   if (!add.length && !rm.length) return false;
   await sendGov(s, { k: "role-self", add, rm });
   return true;
@@ -73,11 +74,11 @@ export async function rpSend(s, pick) {
 export function openRolePicker(s, { first = false } = {}) {
   const why = rpOffered(s) ? rpBlock(s) : "This server has no roles to pick";
   if (why) return toast(why);
-  const pick = rpHeld(s);
+  const was = rpHeld(s), pick = new Set(was);
   return dialogBox({
     id: "dlgRolePick", title: first ? `What are you into in ${s.name}?` : "Pick your roles", icon: "tag", size: "md",
     sub: "For more channels, a colour for your name, or to be @mentioned with it. You can change this any time in the server's menu.",
-    body: rpChips(s, pick), acts: [{ label: first ? "Skip" : "Cancel", close: true }, { label: "Save", primary: true, run: async () => ((await rpSend(s, pick)) ? "Saved" : "No changes"), fb: { fail: "Roles not changed" } }],
+    body: rpChips(s, pick), acts: [{ label: first ? "Skip" : "Cancel", close: true }, { label: "Save", primary: true, run: async () => ((await rpSend(s, pick, was)) ? "Saved" : "No changes"), fb: { fail: "Roles not changed" } }],
   });
 }
 // composerExtras' hook: the newcomer step opens by itself once (after the rules, if the server has a welcome screen)
@@ -200,7 +201,7 @@ export function rpRolePart(s, d, may, again) {
       set: (v) => { const x = groups.find((y) => y.id === v); if (x) into(x); else pk.group = ""; again(); } }),
     name, fmPick({ title: "How many of its roles can someone have?", desc: known && mates.length ? `The same for every role in ${known.name}: also ${mates.map((x) => x.name).join(", ")}.` : null, look: "seg", off: !may, value: pk.one ? "one" : "any", options: [["any", "As many as they like"], ["one", "Only one"]], set: (v) => { pk.one = v === "one"; } })];
   return [
-    legacy && !unsafe && fmNote({ text: "People pick it on the welcome screen, from its older list.", act: iCan(s, P.MANAGE_SERVER) ? { label: "Open Welcome", run: () => srvGo("welcome") } : null }),
+    legacy && !unsafe && fmNote({ text: "People pick it on the welcome screen, from its older list.", act: iCan(s, P.MANAGE_SERVER) ? { label: "Open Welcome", run: () => { if (!saveHolds($("dlgServer"))) srvGo("welcome"); } } : null }),
     fmGroup({}, fmSwitch({ title: "People can pick it themselves", desc: "Nobody has to give it to them, and they can drop it again.", on: (pk.on || legacy) && !unsafe, off: unsafe ? unsafe + (d.was.pk.on ? " Saving takes it out of the role picker." : "") : !may || legacy,
       more: `Only for a role that allows no more than ${selfSafeNames()}: so nobody can give themselves more rights.`,
       set: (v) => { pk.on = v; if (v && !pk.group && groups.length) into(groups[0]); again(); }, sub: on ? parts() : undefined })),
@@ -222,7 +223,7 @@ export function rpSummary(s) {
   const g = s.g, gs = rpLive(g), manage = iCan(s, P.MANAGE_ROLES);
   if (s.dm || (!gs.length && !manage)) return null;
   return fmGroup({ title: "Roles people pick themselves", act: gs.length && manage ? { label: "Post a role picker…", icon: "send", run: () => { rpPostDialog(s); } } : null },
-    gs.length ? gs.map((x) => fmRow({ title: x.name, desc: mkEl("span", { class: "chips" }, x.roles.map((rid) => roleChip(g.roles.get(rid)))), value: x.one ? "Pick one" : "Pick any" }))
+    gs.length ? gs.map((x) => fmRow({ title: mkEl("span", { text: x.name }), desc: mkEl("span", { class: "chips" }, x.roles.map((rid) => roleChip(g.roles.get(rid)))), value: x.one ? "Pick one" : "Pick any" }))
       : lsEmpty({ small: true, icon: "hand", title: "None yet", text: "For a colour, an interest, or a channel to opt in to: open a role and turn on “People can pick it themselves”." }));
 }
 if (DEMO) window.hiveRolePick = { rpGroups, rpLive, rpSafe, rpWhy, rsWhy, rpNewcomer, openRolePicker, rpText, rpEditList, gov: (ev) => sendGov(cur(), ev).then(() => true), state: () => cur() && cur().g }; // test handle (gov: a settings event in the open server)

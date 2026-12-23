@@ -35,6 +35,7 @@ export const WINDOWS = {
   "ban someone": "banWhom(s)", "lift a ban": "unbanFlow(s, bob, 'Bob')", "nickname": "nickFlow(s, bob)", "private nickname": "myNickFlow(bob, 'Bob')",
   // the server
   "invite people": "openInviteDialog(s)", "invite as a QR code": "qrDialog(s, 'https://hive.example/#join=abc', 'Works for 7 days')", "a link from outside": "inviteConfirm(true)", "asking to join": "joinDialog({ pid: 'x', g: 'y', n: 'Weekend sailors', at: Date.now() - 125000 })", "not let in": "cantJoin(new Error('This invite has expired.'), () => {})", "everyone who asks at once": "(s.joinReqs = new Map(['Gina', 'Henry'].map((n) => [n, { req: n, uid: n, n, inv: '' }])), joinsAll(s, [...s.joinReqs.values()], () => {}))", "welcome": "openWelcome(s)", "roles to pick": "openRolePicker(s)", "post the role picker": "rpPostDialog(s)",
+  "a new server's note": "madeBox({ s, part: 'Its picture isn\\'t saved: couldn\\'t reach the server. You can add it in Server settings → Overview.', rest: null })", "a new server, half copied": "madeBox({ s, part: 'Only a part of the layout is copied: couldn\\'t reach the server.', rest: { skipped: 0 } })",
   "new role": "createRoleFlow(s)", "give a role": "giveRole(s, s.g.roleOrder[0])", "delete a role": "deleteRoleFlow(s, s.g.roleOrder[0])",
   "command": "scmdDialog(s)", "read a command": "scmdLook(s, { c: 'rules', d: 'The rules in short', t: 'Be kind.' })", "badge": "badgeEdit(s)", "give a badge": "badgeGive(s, badgeList(s)[0])", "delete server": "deleteServerFlow(s)",
   // the account

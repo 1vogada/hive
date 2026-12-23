@@ -16,12 +16,13 @@
 .role-msg > div:last-child { min-width: 0; } .role-msg b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } dialog .role-msg p { margin: 0; color: var(--text); }
 .role-n { flex: 1 1 auto; color: var(--muted); font-size: var(--fs-help); }
 
-/* people in a list: the status on their picture, their first roles at the end (under the name where there is no room) */
+/* people in a list: the status on their picture, and at the end their first roles, or until when they have this one (under the name where there is no room) */
 .ls-pic > .avatar[data-st]::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border: 2.5px solid var(--card, var(--panel)); border-radius: 50%; background: var(--ok); }
 .ls-pic > .avatar[data-st="idle"]::after { background: var(--warn); } .ls-pic > .avatar[data-st="dnd"]::after { background: var(--bad); } .ls-pic > .avatar:is([data-st="invisible"], [data-st="offline"])::after { background: var(--muted); }
 .mem-you { font-weight: 400; color: var(--muted); }
-.mem-roles { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; } .mem-roles > .role-chip { flex: 0 1 auto; min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@container (max-width: 560px) { .mem-list > .ls-row { flex-wrap: wrap; } .mem-list > .ls-row > .ls-v { order: 1; flex: 1 1 100%; max-width: none; margin-top: -4px; padding-left: 48px; } .mem-roles { justify-content: flex-start; } }
+.mem-roles { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; } .mem-roles > .role-chip { flex: 0 1 auto; min-width: 0; max-width: 150px; } .role-chip > .rc-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mem-list > .ls-row > .ls-v { max-width: 55%; }
+@container (max-width: 560px) { .mem-list > .ls-row { flex-wrap: wrap; } .mem-list > .ls-row > .ls-v { order: 1; flex: 1 1 100%; max-width: none; margin-top: -4px; padding-left: 48px; text-align: left; } .mem-roles { flex-wrap: wrap; justify-content: flex-start; } }
 .ban-why { color: var(--text); }
 @container (max-width: 480px) { .ban-row.ls-row { flex-wrap: wrap; } .ban-row > .ls-text { flex-basis: calc(100% - 60px); } .ban-row > .ls-acts { flex: 1 1 100%; margin: -2px 0 2px; padding-left: 44px; } }
 
@@ -44,7 +45,7 @@
 .pc-says { --b: color-mix(in srgb, var(--text) 10%, var(--panel)); position: relative; min-width: 0; margin-bottom: 14px; padding: 7px 13px; border: 0; border-radius: 17px; background: var(--b); color: var(--text); font-size: var(--fs-help); font-weight: 400; line-height: 1.35; text-align: left; filter: drop-shadow(0 1px 2px rgba(0,0,0,.22)); }
 .pc-says::before, .pc-says::after { content: ""; position: absolute; border-radius: 50%; background: var(--b); } .pc-says::before { left: -2px; bottom: 1px; width: 11px; height: 11px; } .pc-says::after { left: -9px; bottom: -4px; width: 5px; height: 5px; }
 .pc-says .cstatus { align-items: flex-start; gap: 6px; font-size: inherit; color: inherit; } .pc-says .cs-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; overflow-wrap: anywhere; } .pc-says .cstatus img.emoji { width: 17px; height: 17px; }
-dialog button.pc-says { min-height: 0; cursor: pointer; } dialog button.pc-says:hover { --b: color-mix(in srgb, var(--text) 16%, var(--panel)); background: var(--b); } button.pc-says.none { color: var(--muted); }
+dialog button.pc-says { min-height: 0; cursor: pointer; } dialog button.pc-says:hover { --b: color-mix(in srgb, var(--text) 16%, var(--panel)); background: var(--b); } button.pc-says.none { color: var(--muted-on, var(--muted)); }
 .pc-names { padding: 4px 16px 0; } .pcard > .pc-names:last-child { padding-bottom: 16px; } .pcard .pc-name, dialog .pc-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; font-size: 21px; font-weight: 700; line-height: 1.25; } .pc-nm { min-width: 0; overflow-wrap: anywhere; } .pc-name > :not(.pc-nm) { flex: none; } .pc-crown { display: grid; color: var(--warn); font-size: var(--fs-sec); } .pc-name > .bot-tag { font-size: 11px; }
 .pcard .pc-sub, dialog .pc-sub { margin: 2px 0 0; font-size: var(--fs-help); line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; } .pc-names > .pc-badges { margin-top: 10px; }
 /* what people come for */

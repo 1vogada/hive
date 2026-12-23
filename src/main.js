@@ -68,6 +68,7 @@ import "./server/audit.js";
 import "./server/ends.js";
 import "./server/commands.js";
 import "./server/badges.js";
+import "./server/send-many.js";
 import "./server/copy-layout.js";
 import "./server/new-server.js";
 import "./server/member-list.js";

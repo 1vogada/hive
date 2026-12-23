@@ -63,7 +63,8 @@ async function statLoad(s) {
   renderServerSettings();
   let shown = Date.now(), lost = 0;
   for (const [i, id] of list.entries()) {
-    const c = s.channels.get(id), box = boxFor(s, id);
+    const c = s.channels.get(id), box = c && boxFor(s, id);
+    if (!c) continue; // (deleted since the counting began)
     const step = (p) => { ST.part = (i + Math.max(0, Math.min(1, p))) / list.length; ST.say = `#${c.name}, channel ${i + 1} of ${list.length}`; if (Date.now() - shown > 700) { shown = Date.now(); if (ST.paint) ST.paint(); } };
     step(0);
     try {

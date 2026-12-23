@@ -18,7 +18,8 @@ import { openInviteDialog } from "../protected/invite-dialog.js";
 import { protTransfer } from "../protected/deletes.js";
 import { quietError } from "./role-picker.js";
 import {
-  fmtDate, memberAvatar, openServerSettings, renderServerSettings, roleChip, rosterAll, SD, uidTag,
+  fmtDate, memberAvatar, openServerSettings, refreshServerSettings, renderServerSettings, roleChip, rosterAll, SD,
+  uidTag,
 } from "./settings-dialog.js";
 import { peopleN, setMemberRole } from "./roles.js";
 import { timedOut } from "./moderation.js";
@@ -38,8 +39,8 @@ import { roleItems } from "../ui/choosers.js";
 // Everyone who joined, as rows that are made while scrolling: a click opens the profile card, ⋯ (or a right-click) the menu
 // a person has everywhere, here also with "Transfer ownership" for the owner.
 const MEM_SORTS = [["name", "By name"], ["new", "Newest first"], ["old", "Longest here first"], ["rank", "Highest role first"]];
-let memSort = "name", memOnly = "", memSeen = { s: null, n: 0 };
-export const memberTools = (s) => (iCan(s, P.CREATE_INVITE) && !locked(s) ? [fmBtn({ label: "Invite people", icon: "user-plus", primary: true, run: () => openInviteDialog(s) })] : []);
+let memSort = "name", memOnly = "", memSeen = { s: null, n: 0 }, memSoon = 0;
+export const memberTools = (s) => (!s.dm && iCan(s, P.CREATE_INVITE) && !locked(s) ? [fmBtn({ label: "Invite people", icon: "user-plus", primary: true, run: () => openInviteDialog(s) })] : []);
 // who the filter shows: {value: [label, icon, (m) => is it one of them]}; only what there is here, then the roles
 function memFilters(s, all) {
   const g = s.g, on = new Set(s.members.map((m) => m.s));
@@ -57,7 +58,7 @@ function memRow(s, m, on) {
   return lsRow({
     id: uid, title: uid === s.me ? mkEl("span", {}, nm, mkEl("span", { class: "mem-you", text: " (you)" })) : nm, pic, run: () => openProfile(s, uid, m.name, pic), menuAt: (at, row) => memberActions(s, m, at, row),
     badges: [marks, g.secured && uid === g.owner && mkEl("span", { class: "fm-pill" }, icon("crown"), "Owner"), aiMemberTag(s, uid), until > 0 && { text: `Timed out until ${whenText(until)}`, tone: "warn" }, n > 0 && { text: n === 1 ? "1 warning" : `${n} warnings`, tone: "warn" }].filter(Boolean),
-    sub: [name !== m.name && m.name, uidTag(uid), m.joined && `joined ${fmtDate(m.joined)}`].filter(Boolean).join(" · "),
+    sub: [[name !== m.name && m.name, uidTag(uid), m.joined && `joined ${fmtDate(m.joined)}`].filter(Boolean).join(" · "), on && mkEl("span", { class: "fm-heard", text: ` · ${STATUSES[pic.dataset.st] || "Online"}` })], // (the dot on the picture, in words)
     when: roles.length ? mkEl("span", { class: "mem-roles" }, roles.slice(0, 2).map((rid) => roleChip(g.roles.get(rid), null, roleEnd(g, uid, rid))), roles.length > 2 && mkEl("span", { class: "fm-pill", title: roles.slice(2).map((rid) => g.roles.get(rid).name).join(", "), text: "+" + (roles.length - 2) })) : null,
   });
 }
@@ -78,7 +79,11 @@ export function srvMembers(s, el) {
     empty: () => (all.length ? { icon: "search", title: "Nobody found", text: "Nobody here fits what you picked.", act: { label: "Show everyone", run: () => { SD.memberQ = memOnly = ""; find.input.value = ""; if (only) only.put(""); show(); } } } : { icon: "users", title: "Nobody here yet", text: "People show up once they join with this version of Hive." }) });
   const show = () => { const l = shown(); list.items(l); said(l.length); };
   said(shown().length);
-  el.append(...[all.length > 5 && lsBar(find, only, fmDrop({ label: "Order", options: g.secured ? MEM_SORTS : MEM_SORTS.slice(0, 3), value: memSort, set: (v) => { memSort = v; show(); } })),
+  // the next timeout that runs out: the page says so then
+  clearTimeout(memSoon);
+  const next = Math.min(...all.map((m) => timedOut(s, m.uid) || Infinity));
+  if (next < Infinity) memSoon = setTimeout(() => { if (list.isConnected) refreshServerSettings(); }, Math.min(2 ** 31 - 1, next - Date.now() + 300));
+  el.append(...[(all.length > 5 || SD.memberQ || memOnly) && lsBar(find, only, fmDrop({ label: "Order", options: g.secured ? MEM_SORTS : MEM_SORTS.slice(0, 3), value: memSort, set: (v) => { memSort = v; show(); } })),
     fmGroup({ title: count, more: "Everyone who joined with this version of Hive, online or not. People with an older version only show while they're online.", bare: true }, list)].filter(Boolean));
 }
 // a member's menu, with what only fits here (the owner hands the server over)
@@ -138,7 +143,7 @@ menuAdd("member", "edit", [
 // Open in Server settings: Members, only that person, with their menu and its Roles open
 function openMemberRoles(s, uid) {
   closeProfile();
-  openServerSettings(s, "members");
+  if (!openServerSettings(s, "members")) return;
   SD.memberQ = uidTag(uid); memOnly = "";
   renderServerSettings();
   const row = document.querySelector(`#dlgServer .ls-row[data-id="${CSS.escape(uid)}"]`), b = row && row.querySelector(".ls-act.more");
@@ -153,7 +158,7 @@ function openMemberRoles(s, uid) {
 export function transferFlow(s, at) {
   const people = rosterAll(s).filter((m) => m.uid !== s.me);
   if (!people.length) return toast("Nobody else has joined with this version of Hive yet");
-  return openMenu(at, people.map((m) => ({ label: m.name, value: uidTag(m.uid), pic: () => memberAvatar(m.name, m.uid, "avatar", s), run: () => transferTo(s, m.uid) })),
+  return openMenu(at, people.map((m) => ({ label: m.name, hint: uidTag(m.uid), pic: () => memberAvatar(m.name, m.uid, "avatar", s), run: () => transferTo(s, m.uid) })), // (on a line of its own: beside a long name there was no room for it)
     { kind: "transfer", head: { title: "Transfer ownership to", sub: s.name, icon: "crown" }, search: people.length > 8 && "Search members" });
 }
 export async function transferTo(s, uid) {

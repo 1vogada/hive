@@ -8,6 +8,7 @@ import { nameOrder } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
 import { iCan } from "./governance.js";
 import { nameOf } from "./rekey.js";
+import { quietError } from "./role-picker.js";
 import { fmtDate } from "./settings-dialog.js";
 import { snippet } from "../chat/files.js";
 import { cur } from "../render/render.js";
@@ -17,9 +18,9 @@ import { loadShortcodes, shortcodesWanted } from "../ui/shortcodes.js";
 import { T } from "../threads/rules.js";
 import { prefs } from "../settings/prefs.js";
 import { cbOut } from "../settings/chatbox.js";
-import { ownDelete, ownHere, ownPage, ownShow, ownState, ownTools } from "./own-list.js";
+import { ownDelete, ownFull, ownHere, ownPage, ownShow, ownState, ownTools } from "./own-list.js";
 import { sampleMsg } from "./sample.js";
-import { cemoMsg, cemoOut } from "./emoji.js";
+import { cemoIn, cemoMsg } from "./emoji.js";
 import { plCmdReserved } from "../plugins/commands.js";
 
 // ---------- custom commands ----------
@@ -71,7 +72,7 @@ const scmdSend = (s, value) => sendGov(s, { k: "server-setting", key: "cmd", val
 // who made each: from the audit log, so only for who may read it
 function scmdMade(s) {
   const by = new Map();
-  if (iCan(s, P.VIEW_AUDIT_LOG) || iCan(s, P.MANAGE_SERVER)) for (const a of s.g.audit) if (a.k === "server-setting" && a.actor && a.desc.startsWith("added the command /")) by.set(a.desc.slice(19), a);
+  if (iCan(s, P.VIEW_AUDIT_LOG)) for (const a of s.g.audit) if (a.k === "server-setting" && a.actor && a.desc.startsWith("added the command /")) by.set(a.desc.slice(19), a);
   return by;
 }
 const SCMD_PAGE = {
@@ -100,17 +101,18 @@ const scmdMsg = (s, answer) => fmPreview(sampleMsg(s, s.me, (text, body) => {
   cemoMsg(s, body, { t: answer });
 }));
 // for someone who may not change it: all of the answer
-const scmdLook = (s, x) => dialogBox({ id: "dlgCommand", title: "/" + x.c, sub: x.d, icon: "terminal", size: "md", body: fmLabel({ label: "What it sends as your message" }, mkEl("div", { class: "own-look" }, scmdMsg(s, x.t))), acts: [{ label: "Copy the answer", icon: "copy", keep: true, run: () => { copy(x.t, "Copied"); return "Copied"; } }, { label: "Done", primary: true }] });
-// make one, or change old
+const scmdLook = (s, x) => dialogBox({ id: "dlgCommand", title: "/" + x.c, sub: x.d, icon: "terminal", size: "md", tools: [{ icon: "copy", label: "Copy the answer", run: () => copy(x.t, "Copied") }],
+  body: fmLabel({ label: "What it sends as your message" }, mkEl("div", { class: "own-look" }, scmdMsg(s, x.t))) });
+// make one, or change old. The server's own emoji stand in the box by their names, like people type them
 function scmdDialog(s, old = null) {
-  const out = () => cbOut(prefs.chat.emojiType ? cemoOut(text.value, s) : text.value).trim(); // (:codes: and :) as the message box sends them)
+  const words = (t) => (prefs.chat.emojiType ? cemoIn(t, s) : t), out = () => cbOut(text.value, s).trim(); // (:codes: and :) as the message box sends them, with the emoji of this server)
   const look = mkEl("div", { class: "own-look" }), says = mkEl("span", {});
   const draw = () => {
     if (text.value.includes(":") && shortcodesWanted()) loadShortcodes().then(draw).catch(() => {});
     says.textContent = SCMD_NAME.test(name.value) ? `What /${name.value} sends` : "What it sends";
     look.replaceChildren(scmdMsg(s, out()));
   };
-  const name = fmField({ label: "Name", value: old ? old.c : "", before: "/", max: 17, placeholder: "wifi", spellcheck: false, hint: "Up to 16 letters and digits", input: (v) => {
+  const name = fmField({ label: "Name", value: old ? old.c : "", before: "/", max: 16, over: true, placeholder: "wifi", spellcheck: false, hint: "Up to 16 letters and digits", input: (v) => {
     const to = v.toLowerCase().replace(/^\/+/, ""), at = name.input.selectionStart - (v.length - to.length);
     if (to !== v) { name.value = to; name.input.setSelectionRange(at, at); }
     if (to && !SCMD_NAME.test(to)) name.err(SCMD_WHY);
@@ -118,24 +120,31 @@ function scmdDialog(s, old = null) {
   } });
   name.input.autocapitalize = "none";
   const desc = fmField({ label: "What it is for", optional: true, value: old ? old.d : "", max: SCMD_DESC, placeholder: "How to get online", hint: "Shown in the list of commands" });
-  const text = fmField({ label: "Answer", value: old ? old.t : "", rows: 4, max: SCMD_TEXT, emoji: true, cls: "scmd-in", placeholder: "The message it sends", input: draw });
+  const text = fmField({ label: "Answer", value: old ? words(old.t) : "", rows: 4, max: SCMD_TEXT, emoji: s, cls: "scmd-in", placeholder: "The message it sends", input: (v) => {
+    const to = words(v), at = to !== v && words(v.slice(0, text.input.selectionStart)).length; // (one from the picker, or pasted)
+    if (to !== v) { text.value = to; text.input.setSelectionRange(at, at); }
+    draw();
+  } });
   const wrong = (f, why) => { f.err(why); f.input.focus(); return false; };
-  let kept = "";
+  let kept = "", moved = false; // moved: the old name is gone already, and the new one didn't get through yet
   draw();
   const w = dialogBox({ id: "dlgCommand", title: old ? `Edit /${old.c}` : "New command", icon: "terminal", size: "md", guard: true, focus: (old ? text : name).input,
     body: [mkEl("div", { class: "fm-cols scmd-cols" }, name, desc), text, fmLabel({ label: says }, look)],
-    acts: [{ label: "Cancel", close: true }, { label: old ? "Save" : "Add command", primary: true, fb: { busy: "Saving…", fail: "Not saved" }, run: async () => {
-      const c = name.value.trim(), t = out(), was = old && old.c !== c ? old.c : null;
+    acts: [{ label: "Cancel", close: true }, { label: old ? "Save" : "Create command", primary: true, fb: old ? { busy: "Saving…", fail: "Not saved" } : { busy: "Creating…", fail: "Not created" }, run: async () => {
+      const c = name.value.trim(), was = old && old.c !== c ? old.c : null, all = scmdList(s), now = old && all.find((x) => x.c === old.c);
       if (!SCMD_NAME.test(c)) return wrong(name, SCMD_WHY);
       if (plCmdReserved().has(c)) return wrong(name, `/${c} is one of Hive's own commands`);
-      if ((!old || was) && scmdList(s).some((x) => x.c === c)) return wrong(name, `There's already a /${c}`);
+      if ((!old || was) && all.some((x) => x.c === c)) return wrong(name, `There's already a /${c}`);
+      if (old ? !now && !moved : all.length >= SCMD_MAX) throw Object.assign(quietError(old ? `/${old.c} was deleted meanwhile` : ownFull(s, SCMD_PAGE)), { plain: true });
+      // (what I didn't touch stays as someone else changed it meanwhile)
+      const t = now && text.value === words(old.t) ? now.t : out(), d = now && desc.value === old.d ? now.d : clean(desc.value, SCMD_DESC);
       if (!t) return wrong(text, "Write the answer it sends");
       if (t.length > SCMD_TEXT) return wrong(text, `${t.length - SCMD_TEXT} letters too long, with its emoji`);
-      if (was) await scmdSend(s, { c: was, t: "" });
-      await scmdSend(s, { c, t, d: clean(desc.value, SCMD_DESC) });
+      if (was && now) { await scmdSend(s, { c: was, t: "" }); moved = true; }
+      await scmdSend(s, { c, t, d });
       kept = c;
       if (!old && ownHere(s, SCMD_PAGE)) ownState(s, SCMD_PAGE).fresh.add(c);
-      return old ? "Saved" : `Added /${c}`;
+      return old ? "Saved" : "Created";
     } }] });
   w.done.then(() => { if (kept) ownShow(s, SCMD_PAGE, kept); });
 }

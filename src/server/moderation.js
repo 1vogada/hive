@@ -30,11 +30,11 @@ import { nowSrv } from "../features/disappearing.js";
 const MOD_REASON = 200;
 const TIMEOUTS = [[6e4, "1 minute"], [3e5, "5 minutes"], [6e5, "10 minutes"], [36e5, "1 hour"], [864e5, "1 day"], [6048e5, "1 week"]];
 const MOD_ASK = {
-  timeout: { title: "Time out", icon: "timer", fb: { busy: "Timing out…", done: "Timed out", fail: "Not timed out" }, ready: ["Spam", "Insults", "Arguing", "Off topic"],
+  timeout: { title: "Time out", fb: { busy: "Timing out…", done: "Timed out", fail: "Not timed out" }, ready: ["Spam", "Insults", "Arguing", "Off topic"],
     sub: "They can still read, but not write, react or start threads until it runs out." },
-  kick: { title: "Kick", icon: "user-x", fb: { busy: "Kicking…", done: "Kicked", fail: "Not kicked" }, ready: ["Spam", "Insults", "Inactive"],
+  kick: { title: "Kick", fb: { busy: "Kicking…", done: "Kicked", fail: "Not kicked" }, ready: ["Spam", "Insults", "Inactive"],
     sub: "They leave the server, and can come back with an invite link." },
-  ban: { title: "Ban", icon: "hammer", fb: { busy: "Banning…", done: "Banned", fail: "Not banned" }, ready: ["Spam", "Insults", "Harassment", "Scam"],
+  ban: { title: "Ban", fb: { busy: "Banning…", done: "Banned", fail: "Not banned" }, ready: ["Spam", "Insults", "Harassment", "Scam"],
     sub: "They leave the server and can't come back while the ban lasts." },
 };
 // until when someone is timed out (0: they aren't), for moderators and for themselves
@@ -64,13 +64,13 @@ const banPoints = (s) => fmPoints([
   s.g.prot ? { icon: "key", title: "The server gets a new key", text: "They can't read or post anything new. Open invites are revoked too: with one of them they could come back as someone new." }
     : { icon: "warn", tone: "warn", title: "They may still be able to read along", text: "This server isn't protected: whoever kept its invite link can read it with a tool of their own. A protected server changes its key." },
 ]);
-// the window all of them ask in. o: {title (the button's word too), icon, sub, ready: [reasons], placeholder, max, rows, when:
+// the window all of them ask in. o: {title (the button's word too), sub, ready: [reasons], placeholder, max, rows, when:
 // a fmWhen, more: what comes under it, fb}; run(reason) sends it. → true when it was done
 export async function modAsk(s, uid, name, o, run) {
   const max = o.max || MOD_REASON, why = fmField({ label: "Reason", optional: true, max, rows: o.rows, placeholder: o.placeholder || "Shows in the audit log", ready: o.ready });
   return !!(await dialogBox({
     id: "dlgMod", title: `${o.title} ${name}`, pic: memberAvatar(nameOf(s, uid), uid, "avatar", s), sub: o.sub, focus: isTouch ? "none" : why.input, body: [o.when, why, warnFold(s, uid), o.more],
-    acts: [{ label: "Cancel", close: true }, { label: o.title, icon: o.icon, primary: true, danger: true, fb: o.fb, run: () => (o.when && !o.when.ok() ? false : run(clean(why.value, max)).then(() => true)) }],
+    acts: [{ label: "Cancel", close: true }, { label: o.title, primary: true, danger: true, fb: o.fb, run: () => (o.when && !o.when.ok() ? false : run(clean(why.value, max)).then(() => true)) }],
   }).done);
 }
 // kind: "timeout" | "untimeout" (at once) | "kick" | "ban"
@@ -95,7 +95,8 @@ export async function modFlow(s, uid, name, kind) {
 }
 
 // ---- Server settings → Bans: who, why, by whom, until when; the newest first
-export const banTools = (s) => [fmBtn({ label: "Ban someone…", icon: "hammer", run: () => { banWhom(s); } })];
+const banOne = (s) => ({ label: "Ban someone…", icon: "hammer", run: () => { banWhom(s); } });
+export const banTools = (s) => (s.g.bans.size ? [fmBtn(banOne(s))] : []); // (nobody yet: it stands in the empty list)
 async function banWhom(s) {
   const uid = await pickBox({ id: "dlgBanWho", title: "Ban someone", sub: "People below your own top role.", icon: "hammer", search: "Search members", items: personItems(s, { me: false, only: (m) => mayMod(s, m.uid, P.BAN) }),
     empty: { icon: "users", title: "Nobody you can ban", text: "Only people below your own top role." } });
@@ -110,10 +111,11 @@ export function srvBans(s, el) {
   const row = (b) => lsRow({
     id: b.uid, cls: "ban-row", title: b.name, pic: memberAvatar(b.name, b.uid, "avatar", s), badges: [b.until ? `Ends ${whenText(b.until)}` : ""].filter(Boolean),
     sub: [b.reason && mkEl("div", { class: "ban-why", text: b.reason }), `${b.until ? "" : "For good · "}by ${nameOf(s, b.by)}, ${fmtDate(b.at)} · ${uidTag(b.uid)}`],
-    acts: [{ label: "Lift the ban", words: true, run: () => { unbanFlow(s, b.uid, b.name); } }],
+    acts: [{ label: "Lift the ban", aria: `Lift the ban: ${b.name}`, words: true, run: () => { unbanFlow(s, b.uid, b.name); } }],
   });
-  const list = lsLong({ label: "Banned people", items: all, row, empty: () => (all.length ? { small: true, icon: "search", title: "Nobody found", text: "Try another name or reason." }
-    : { icon: "hammer", title: "Nobody is banned", text: "Ban someone from here, or from their menu: right-click their name, or ⋯ on their profile card." }) });
-  if (all.length > 9) el.append(lsBar(lsFind({ label: "Search bans", input: (v) => { const q = v.trim().toLowerCase().replace(/^#/, ""); list.items(all.filter((b) => `${b.name}\n${b.reason || ""}`.toLowerCase().includes(q) || b.uid.toLowerCase().startsWith(q))); } })));
+  const shown = () => { const q = SD.banQ.trim().toLowerCase().replace(/^#/, ""); return all.filter((b) => `${b.name}\n${b.reason || ""}`.toLowerCase().includes(q) || b.uid.toLowerCase().startsWith(q)); };
+  const list = lsLong({ label: "Banned people", items: shown(), row, empty: () => (all.length ? { small: true, icon: "search", title: "Nobody found", text: "Try another name or reason." }
+    : { icon: "hammer", title: "Nobody is banned", text: "You can also do it from someone's menu.", act: banOne(s) }) });
+  if (all.length > 9 || SD.banQ) el.append(lsBar(lsFind({ label: "Search bans", value: SD.banQ, input: (v) => { SD.banQ = v; list.items(shown()); } })));
   el.append(list, fmMore({ label: "What a ban does", icon: "info" }, banPoints(s)));
 }

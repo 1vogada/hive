@@ -191,6 +191,17 @@ export function cemoOut(text, s = cur()) {
   }
   return text;
 }
+// and back, for a box in which something is changed: the server's emoji stand there as ":name:" again. A token stays where its
+// name alone wouldn't come out the same (in code, right behind a letter, an emoji that was deleted)
+export function cemoIn(text, s = cur()) {
+  if (!text.includes("<:")) return text;
+  const l = text.split(/(<:[a-z0-9_]{2,32}:[A-Za-z0-9_-]{8,24}>)/), sent = (i, x) => { l[i] = x; return cemoOut(l.join(""), s); };
+  for (let i = 1; i < l.length; i += 2) {
+    const raw = l[i], f = cemoFind(s, CEMO_ONE.exec(raw)[2]);
+    if (f && sent(i, `:${f.em.name}:`) !== sent(i, cemoToken(f.em))) l[i] = raw; else if (f) l[i] = `:${f.em.name}:`;
+  }
+  return l.join("");
+}
 // --- Server settings → Emoji (the page itself: own-list.js, own-files.js)
 // the name as someone may type it: ":Party Parrot:" → party_parrot
 const cemoFix = (text) => text.trim().toLowerCase().replace(/^:+|:+$/g, "").replace(/[\s-]+/g, "_");
@@ -240,13 +251,14 @@ const CEMO_PAGE = fileKind({
 });
 // another picture for the same emoji: everywhere it was used shows the new one
 async function cemoSwap(s, x) {
-  const f = await pickImage();
+  const f = await pickImage(), now = () => { const e = cemoFind(s, x.id); if (!e) throw Object.assign(quietError(`:${x.name}: was deleted meanwhile`), { plain: true }); return e.em; }; // (cropping takes a while: someone may have renamed or deleted it)
   if (!f) return;
   try {
     const bytes = await cemoBytes(f, true);
-    if (!bytes) return;
-    await sendGov(s, { k: "emoji", id: x.id, name: x.name, img: await uploadImage(s, bytes, false) });
-    toast(cemoStill(f) || `:${x.name}: has a new picture`);
+    if (!bytes || !now()) return;
+    const img = await uploadImage(s, bytes, false), { id, name } = now();
+    await sendGov(s, { k: "emoji", id, name, img });
+    toast(cemoStill(f) || `:${name}: has a new picture`);
   } catch (e) { if (!e || !e.quiet) console.error(e); toast(fbText(e, "Not changed")); }
   refreshServerSettings();
 }

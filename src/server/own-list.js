@@ -19,7 +19,7 @@ import { confirmBox } from "../ui/dialogs.js";
 export const ownState = (s, k) => (SD.own && SD.own.s === s && SD.own.k === k ? SD.own : (SD.own = { s, k, q: "", edit: null, fresh: new Set() }));
 export const ownHere = (s, k) => SD.s === s && SD.tab === k.id;
 export const ownRow = (id) => $("dlgServer").querySelector(`.own [data-id="${CSS.escape(id)}"]`);
-const ownFull = (s, k) => (k.list(s).length >= k.max ? `All ${k.max} places are taken. Delete one to add another` : "");
+export const ownFull = (s, k) => (k.list(s).length >= k.max ? `All ${k.max} places are taken. Delete one to add another` : "");
 const ownOn = (row) => { const b = row && (row.querySelector(".ls-main") || row.querySelector("button")); if (b) { b.focus({ preventScroll: true }); row.scrollIntoView({ block: "nearest" }); } return !!b; };
 // drawn again, with the keyboard on that one; fresh: it was just added, so it stands on top with a "New" mark until the page is left
 export function ownShow(s, k, id, fresh = false) {
@@ -50,5 +50,5 @@ export function ownPage(s, el, k) {
   };
   draw();
   el.append(fmGroup({ title: `${all.length} of ${k.max} ${k.many}`, more: k.about, bare: true, desc: !may ? "" : full ? full + "." : all.length ? k.hint : "", foot: may ? "" : k.foot },
-    all.length > 9 && lsFind({ label: `Search ${k.many}`, value: st.q, input: (v) => { st.q = v; draw(); } }), box), ...(k.facts ? [fmMore({ label: k.facts.label, icon: "info" }, fmPoints(k.facts.points))] : []));
+    (all.length > 9 || st.q) && lsFind({ label: `Search ${k.many}`, value: st.q, input: (v) => { st.q = v; draw(); } }), box), ...(k.facts ? [fmMore({ label: k.facts.label, icon: "info" }, fmPoints(k.facts.points))] : []));
 }

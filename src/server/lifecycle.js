@@ -15,7 +15,7 @@ import { rosterSync } from "./rekey.js";
 import { postRow, PROT, protInit, sendSealed, serverRpc } from "../protected/keys.js";
 import { postKeyRows } from "../protected/wraps.js";
 import { canSee } from "../channels/private.js";
-import { copyLayout } from "./copy-layout.js";
+import { copyLayout, copyMissed, layoutJob } from "./copy-layout.js";
 import { readMeta } from "./settings-logs.js";
 import { onPresence, onTyping, trackMe } from "../chat/live.js";
 import { renderAll, renderRail } from "../render/render.js";
@@ -92,9 +92,11 @@ export function enqueue(s, fn) {
 
 // prot: a protected server (setup-servers.sql): registered first, its rows only go through the gate
 // from the very first one, and invites instead of the secret link. from: a server whose layout it starts with
-// (copy-layout.js); step(done, all): how far that is. Opens it and gives back {s, part}; part: what of the layout is
-// missing, in words. The window for it: new-server.js createFlow
-export async function createServer(name, prot = false, from = null, step = () => {}) {
+// (copy-layout.js); step(done, all, wait): how far that is. Opens it (unless open is false) and gives back {s, part, rest};
+// part: what of the layout is missing, in words; rest: when only a part of it came through, copyLayout's job to go on with, and
+// it isn't opened yet. gone(): true when someone called it off: it stops between two events, and unmakeServer takes back what
+// is there by then. The window for it: new-server.js createFlow
+export async function createServer(name, prot = false, from = null, { step, gone = () => false, open = true } = {}) {
   const secret = rand(32);
   let keys = null, id = null;
   if (prot) {
@@ -115,21 +117,29 @@ export async function createServer(name, prot = false, from = null, step = () =>
       await sendMeta(s, { k: "genesis", name }); // the very first row: I own it, unsigned changes never count
       if (prot) await postKeyRows(s, 0, [{ u: s.me, ek: ID.ek, x: { e: 0, m: keys.m[0], o: keys.o } }], { k: "protect", pid: s.pid });
     } finally { if (id) { PROT.creating.delete(id); if (s) s.preProt = false; } }
-    await sendMeta(s, { k: "server", name });
-    if (!from) await sendMeta(s, { k: "channel", id: rand(12), name: "general" });
+    if (!gone()) await sendMeta(s, { k: "server", name });
+    if (!gone() && !from) await sendMeta(s, { k: "channel", id: rand(12), name: "general" });
   } catch (e) { // half a server is of no use to anyone: it goes, and a second try starts from the beginning
     if (s) leaveServer(s);
     if (id) store.del("hive-keys-" + id);
     throw e;
   }
-  let part = "";
-  if (from) {
-    try { const n = await copyLayout(from, s, step); if (n) part = `${n} setting${n === 1 ? "" : "s"} of ${from.name} couldn't be copied.`; }
-    catch (e) { console.error(e); part = `Only a part of ${from.name}'s layout is copied: ${fbText(e, "").replace(/^./, (x) => x.toLowerCase())}`; }
+  let part = "", rest = null;
+  if (from && !gone()) {
+    const job = layoutJob(from, s);
+    try { await copyLayout(s, job, step, gone); part = copyMissed(job); }
+    catch (e) { console.error(e); rest = job; part = `Only a part of ${from.name}'s layout is copied: ${fbText(e, "").replace(/^./, (x) => x.toLowerCase())}`; }
   }
-  await rosterSync(s);
-  await openServer(s.id);
-  return { s, part };
+  if (!gone()) await rosterSync(s);
+  if (open && !rest && !gone()) await openServer(s.id);
+  return { s, part, rest };
+}
+// called off while it was being made: it goes again, a protected one from the database too. Nobody else is in it yet, so nobody has
+// to be told. When the database can't be asked this throws, and the server is still in my list
+export async function unmakeServer(s) {
+  if (s.g.prot) await serverRpc("hive_server_delete", { p_server: s.pid, p_owner: s.ks.o });
+  leaveServer(s);
+  store.del("hive-keys-" + s.id);
 }
 
 export function leaveServer(s, at) { // at: when I left it (another device of mine did); now, if not given

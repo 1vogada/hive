@@ -2,6 +2,7 @@ import { clean, UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
 import { colorFor, initials, secretFrom, unb64u } from "../core/helpers.js";
+import { saveHolds } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
@@ -46,7 +47,9 @@ import { srvStats } from "../features/stats.js";
 // ---------- server settings dialog, member list, profiles ----------
 // A full-screen dialog with tabs. Tabs are a list, so later ones (bans, channels, welcome screen)
 // only need an entry here and a render function.
-export const SD = { s: null, tab: "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", q: "", inSection: true, sub: "" };
+// (memberQ, auditQ, banQ, people: what is typed in the search box of Members, the audit log, Bans and a role's people. It is
+// kept here because a page is drawn again whenever something changes elsewhere)
+export const SD = { s: null, tab: "overview", role: null, draft: null, auditUser: "", auditKind: "", auditQ: "", memberQ: "", banQ: "", people: null, q: "", inSection: true, sub: "" };
 // (settings regroup) the nav shows the tabs in groups (grp, in this order); ids are unchanged, so every
 // openServerSettings(s, "<id>") from elsewhere still lands on its tab
 // A page: {id, label, icon, lead: the line under its title, render(s, el, sub), show(s), badge(s), grp}. tools(s) → buttons
@@ -91,7 +94,7 @@ export function memberAvatar(name, uid, cls = "avatar sm", s = SD.s || cur()) {
   return av;
 }
 export function roleChip(r, onRemove, end = 0) {
-  const c = mkEl("span", { class: "role-chip" }, mkEl("i", { style: `background:${r.color || "var(--muted)"}` }), r.name);
+  const c = mkEl("span", { class: "role-chip" }, mkEl("i", { style: `background:${r.color || "var(--muted)"}` }), mkEl("span", { class: "rc-n", text: r.name }));
   if (end) { c.title = `Until ${fmtEnd(end)}`; c.append(icon("hourglass")); }
   if (onRemove) c.append(mkEl("button", { type: "button", class: "x", title: "Remove role", "aria-label": "Remove " + r.name, ico: "x", onclick: onRemove }));
   return c;
@@ -103,18 +106,22 @@ export function rosterAll(s) { // everyone known: the roster plus whoever is onl
   return [...out.values()].sort((a, b) => nameOrder(a.name, b.name));
 }
 
-// tab: open that page; without it the first one (on a phone: the list of pages). sub: a page inside it
+// tab: open that page; without it the first one (on a phone: the list of pages). sub: a page inside it. False: it is open
+// already, with something on its page that isn't saved yet (that asks once more, saveHolds)
 export function openServerSettings(s, tab = "", sub = "") {
-  if (!s || !s.g) return;
+  if (!s || !s.g) return false;
   closeMenu();
+  const now = $("dlgServer");
+  if (now && now.open && saveHolds(now)) return false;
   const dlg = settingsDialog("dlgServer", "Server settings", (d) => {
     d.addEventListener("close", () => { SD.s = null; });
   });
   if (!dlg.open || SD.s !== s) SD.q = ""; // the search box starts empty
-  Object.assign(SD, { s, tab: tab || "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", pic: null, own: null, sub, inSection: !!tab || !phoneLayout() });
+  Object.assign(SD, { s, tab: tab || "overview", role: null, draft: null, auditUser: "", auditKind: "", auditQ: "", memberQ: "", banQ: "", people: null, pic: null, own: null, sub, inSection: !!tab || !phoneLayout() });
   renderServerSettings({ nav: !dlg.open });
   if (!dlg.open) dlg.showModal();
   frameFocus(dlg);
+  return true;
 }
 // another page of the open Server settings, or a page inside one
 export function srvGo(id, sub = "") {

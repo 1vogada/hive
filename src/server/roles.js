@@ -1,22 +1,24 @@
 import { clean } from "../shared/basics.js";
 import { P, permsIn, rolePos, topPos } from "../shared/governance.js";
 import { nickScopeWhy } from "../shared/gov-rules.js";
-import { copy, rand } from "../core/helpers.js";
+import { $ } from "../core/constants.js";
+import { copy, rand, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
-import { sendGov } from "../ui/save-bar.js";
+import { saveHolds, sendGov } from "../ui/save-bar.js";
 import { mkEl } from "../kit/el.js";
-import { fmBtn, fmColor, fmField, fmGroup, fmPick } from "../kit/form.js";
+import { fmBtn, fmColor, fmField, fmGroup, fmPick, fmProgress } from "../kit/form.js";
 import { lsEmpty, lsRow, lsSort } from "../kit/list.js";
 import { pickBox } from "../kit/choose.js";
 import { fmWhen } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { iCan, isOwner, PERM_INFO } from "./governance.js";
 import { nameOf } from "./rekey.js";
-import { rpLive, rpSummary } from "./role-picker.js";
+import { quietError, rpLive, rpSummary } from "./role-picker.js";
 import { renderServerSettings, rosterAll, SD, srvGo } from "./settings-dialog.js";
 import { rolePage, roleTabGo } from "./role-page.js";
 import { memberRoleWhy } from "./members.js";
 import { END_STEPS } from "./ends.js";
+import { sendManyIn } from "./send-many.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { personItems } from "../ui/choosers.js";
 import { nowSrv } from "../features/disappearing.js";
@@ -48,7 +50,8 @@ function roleMakeWhy(s, r = null) {
 }
 
 // beside the page's title
-export const roleTools = (s) => (s.g.secured && iCan(s, P.MANAGE_ROLES) ? [fmBtn({ label: "New role", icon: "plus", primary: true, off: roleMakeWhy(s), run: () => { createRoleFlow(s); } })] : []);
+const roleNew = (s) => ({ label: "New role", icon: "plus", primary: true, off: roleMakeWhy(s), run: () => { createRoleFlow(s); } });
+export const roleTools = (s) => (s.g.secured && s.g.roleOrder.length > 0 && iCan(s, P.MANAGE_ROLES) ? [fmBtn(roleNew(s))] : []); // (none yet: it stands in the empty list)
 
 let roleMoved = null; // {s, ids, t}: an order someone just made. It is sent once it stays like that for a moment (the arrow keys go past every place on the way)
 function roleOrderSoon(s, ids) {
@@ -71,7 +74,7 @@ function roleGist(g, r) {
 export function srvRoles(s, el, sub) {
   const g = s.g;
   if (!g.secured) {
-    el.append(lsEmpty({ icon: "tag", title: "Roles need an owner", text: "Until someone claims this server, anyone in it can change anything.", act: { label: "Open Overview", icon: "home", run: () => srvGo("overview") } }));
+    el.append(lsEmpty({ icon: "tag", title: "Roles need an owner", text: "Until someone claims this server, anyone in it can change anything.", act: { label: "Open Overview", icon: "home", primary: true, run: () => srvGo("overview") } }));
     return;
   }
   if (sub) { rolePage(s, el, sub); return; }
@@ -93,7 +96,7 @@ export function srvRoles(s, el, sub) {
   const list = mkEl("div", { class: "ls fm-card", role: "group", "aria-label": "Roles, the highest first" }, order.map(row), row("everyone"));
   lsSort(list, { row: ":scope > .ls-row:has(> .ls-grip)", done: (ids) => roleOrderSoon(s, [...order.filter((rid) => !free.includes(rid)), ...ids]) });
   if (!order.length) { // a new server
-    el.append(lsEmpty({ icon: "tag", title: "No roles yet", text: "A role gives the people who have it more rights, a colour for their name, or a channel of their own.", act: manage && { label: "New role", icon: "plus", run: () => createRoleFlow(s) } }), list);
+    el.append(lsEmpty({ icon: "tag", title: "No roles yet", text: "A role gives the people who have it more rights, a colour for their name, or a channel of their own.", act: manage && roleNew(s) }), list);
     return;
   }
   const rank = order.length > 1 ? "A role outranks the ones below it. " : "";
@@ -132,7 +135,11 @@ async function createRoleFlow(s) {
   });
   if (await w.done && s.g.roles.has(rid) && SD.s === s) { roleTabGo("people"); srvGo("roles", rid); } // (how it looks and what it may do is said: who gets it is next)
 }
+// someone deleted it while its menu was open
+const roleGone = (s, rid) => { if (s.g.roles.has(rid)) return false; toast("That role was deleted meanwhile"); return true; };
 async function copyRole(s, rid) {
+  if (roleGone(s, rid)) return;
+  if (saveHolds($("dlgServer"))) return; // (its page opens: what isn't saved on this one would be gone)
   const r = s.g.roles.get(rid), id = rand(9), name = clean(r.name, 35) + " copy";
   const ok = await withFeedback(null, () => sendGov(s, { k: "role", rid: id, name, color: r.color, perms: r.perms, pv: 1, pn: 1, nickSame: !!r.nickSame, nickHigher: !!r.nickHigher, hoist: !!r.hoist, mentionable: !!r.mentionable }),
     { done: `${name} is the lowest role now`, fail: "Not duplicated" });
@@ -160,18 +167,22 @@ export function roleGiveWhy(s, rid) {
   return roleLockWhy(s, rid) || (isOwner(s) ? "" : r.perms & ~permsIn(g, s.me) ? "It has permissions you don't have, so you can't give it" : nickScopeWhy(g, s.me, r, null) ? "It may change nicknames that you may not, so you can't give it" : "");
 }
 export async function giveRole(s, rid) {
-  const g = s.g, r = g.roles.get(rid), has = (uid) => (g.memberRoles.get(uid) || []).includes(rid);
+  if (roleGone(s, rid)) return;
+  const r = s.g.roles.get(rid), has = (uid) => (s.g.memberRoles.get(uid) || []).includes(rid); // (s.g every time: while the window is open a new one can take its place)
   const items = personItems(s, { only: (m) => !has(m.uid) && !memberRoleWhy(s, m.uid, rid) });
-  const when = fmWhen({ title: "For how long", none: "For good", options: END_STEPS, now: nowSrv });
+  const when = fmWhen({ title: "For how long", none: "For good", options: END_STEPS, now: nowSrv }), bar = fmProgress({ label: "Giving the role" });
+  bar.hidden = true;
   const got = await pickBox({
-    id: "dlgGiveRole", title: `Give ${r.name} to`, icon: "tag", items, many: true, ok: "Give role", search: "Search members", extra: items.length ? when : null,
+    id: "dlgGiveRole", title: `Give ${r.name} to`, icon: "tag", items, many: true, ok: "Give role", search: "Search members", extra: items.length ? [when, bar] : null,
     empty: { icon: "users", title: "Nobody left to give it to", text: "Everyone you may give roles to has it already." },
     run: async (uids) => {
       if (!when.ok()) return false;
       const end = when.value;
-      for (const uid of uids) if (!has(uid)) await sendGov(s, { k: "member-roles", uid, roles: [...(g.memberRoles.get(uid) || []), rid], ...(end ? { ends: { [rid]: end } } : {}) }); // (one after the other: what went through stays when a later one fails)
-      return true;
-    }, fb: { busy: "Giving…", done: "Given", fail: "Not given to all of them" },
+      return sendManyIn(bar, s, uids, (uid) => {
+        if (!s.g.roles.has(rid)) throw quietError("The role was deleted meanwhile");
+        return !has(uid) && sendGov(s, { k: "member-roles", uid, roles: [...(s.g.memberRoles.get(uid) || []), rid], ...(end ? { ends: { [rid]: end } } : {}) });
+      }, { say: "Given to", fail: "Not given" });
+    }, fb: { busy: "Giving…", done: "Given", fail: "" },
   });
   if (got && SD.s === s) renderServerSettings();
 }

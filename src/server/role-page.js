@@ -1,6 +1,7 @@
 import { clean } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
 import { nickScope } from "../shared/gov-rules.js";
+import { toast } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
@@ -13,7 +14,7 @@ import { lsBar, lsEmpty, lsFind, lsLong, lsRow, lsTabs } from "../kit/list.js";
 import { whenText } from "../kit/when.js";
 import { isOwner, PERM_INFO } from "./governance.js";
 import { rpDraft, rpEditSave, rpRolePart } from "./role-picker.js";
-import { memberAvatar, renderServerSettings, SD, uidTag } from "./settings-dialog.js";
+import { memberAvatar, refreshServerSettings, renderServerSettings, SD, srvGo, uidTag } from "./settings-dialog.js";
 import {
   canEditRole, deleteRoleFlow, giveRole, peopleN, ROLE_COLORS, roleGiveWhy, roleHolders, roleLockWhy, roleMenu, rolePic,
   setMemberRole,
@@ -49,12 +50,14 @@ const roleEdited = (d) => d.perms !== d.was.perms || ROLE_KEYS.some((k) => !alik
 // "✓ Saved" only once the replay accepted it; refused (hierarchy, a permission I don't have): the reason next to the
 // button, and the draft stays
 async function saveRole(s, btn) {
-  const d = SD.draft;
-  if (!d) return;
+  const rid = SD.draft && SD.draft.id;
+  if (!rid) return;
+  if (!s.g.roles.has(rid)) { srvGo("roles"); toast("The role was deleted meanwhile"); return; } // (saving would make it again)
+  const d = roleDraft(s, rid), sent = { ...d, pk: { ...d.pk } }; // (the page isn't drawn again while something in it isn't saved: what someone else changed comes in here)
   const nk = { pn: 1, nickSame: !!d.nickSame, nickHigher: !!d.nickHigher }; // pn: 1 = this app knows Change nickname and the nickname scopes (normRole)
   const ev = d.id === "everyone" ? { k: "role", rid: "everyone", perms: d.perms, pv: 1, ...nk }
     : { k: "role", rid: d.id, name: clean(d.name, 40) || d.was.name, color: d.color || null, perms: d.perms, pv: 1, ...nk, hoist: !!d.hoist, mentionable: !!d.mentionable };
-  if (await withFeedback(btn, async () => { if (roleEdited(d)) await sendGov(s, ev); await rpEditSave(s, d); }, { done: "Saved", fail: "Not saved" }) && SD.draft === d) { SD.draft = null; renderServerSettings(); } // (role picker: rpEditSave)
+  if (await withFeedback(btn, async () => { if (roleEdited(d)) await sendGov(s, ev); await rpEditSave(s, sent); }, { done: "Saved", fail: "Not saved" }) && SD.draft === d) { d.was = sent; refreshServerSettings(); } // (role picker: rpEditSave; what was changed while it was on its way waits for the next Save)
 }
 
 // ---- the page: srvRoles draws it for srvGo("roles", rid); its name and buttons are roleHead's
@@ -67,8 +70,8 @@ export function roleHead(s, rid) {
 }
 export function rolePage(s, el, rid) {
   const every = rid === "everyone", may = canEditRole(s, rid), d = roleDraft(s, rid);
-  const bar = may && saveBar(mkEl("button", { type: "button", class: "primary", text: "Save changes", "data-fb": "role-save:" + rid, onclick: (e) => saveRole(s, e.currentTarget) }), {
-    dirty: () => roleEdited(d) || !pkAlike(d.pk, d.was.pk), discard: () => { SD.draft = null; fbReset("role-save:" + rid); renderServerSettings(); } });
+  const key = `role-save:${s.id}:${rid}`, bar = may && saveBar(mkEl("button", { type: "button", class: "primary", text: "Save changes", "data-fb": key, onclick: (e) => saveRole(s, e.currentTarget) }), {
+    dirty: () => roleEdited(d) || !pkAlike(d.pk, d.was.pk), discard: () => { SD.draft = null; fbReset(key); renderServerSettings(); } });
   const tabs = every ? [] : [
     { id: "look", label: "Look", draw: roleLook }, { id: "perms", label: "Permissions", draw: rolePerms }, { id: "people", label: "People", n: roleHolders(s, rid).length, draw: rolePeople },
     !s.dm && { id: "pick", label: "Pick it yourself", draw: rpRolePart }].filter(Boolean);
@@ -100,7 +103,7 @@ function roleLook(s, d, may) {
       fmColor({ title: "Colour", desc: "A name has the colour of the highest role that has one.", value: d.color, palette: ROLE_COLORS, def: "No colour", off, live: (v) => { d.color = v; paint(); }, set: (v) => { d.color = v; paint(); } }), box),
     fmGroup({}, fmSwitch({ title: "Show separately in the member list", desc: "People who are online get a group of their own there.", on: d.hoist, off, set: (on) => { d.hoist = on; } }),
       fmSwitch({ title: "Anyone can @mention it", desc: "Everyone who has it gets a ping.", more: "People with Mention @everyone can ping any role, also with this off.", on: d.mentionable, off, set: (on) => { d.mentionable = on; } })),
-    may && fmGroup({}, fmRow({ title: "Delete this role", tone: "danger", desc: n ? `${peopleN(n)} ${n === 1 ? "loses" : "lose"} it, and what it lets them do.` : "Nobody has it.", ctl: fmBtn({ label: "Delete…", danger: true, run: () => { deleteRoleFlow(s, d.id); } }) })),
+    may && fmGroup({}, fmRow({ icon: "trash", tone: "danger", title: "Delete role…", desc: n ? `${peopleN(n)} ${n === 1 ? "loses" : "lose"} it, and what it lets them do.` : "Nobody has it.", go: () => { deleteRoleFlow(s, d.id); } })),
   ].filter(Boolean);
 }
 
@@ -116,13 +119,13 @@ const LACK = "You can't give what you don't have yourself";
 function rolePerms(s, d, may, again) {
   const g = s.g, owner = isOwner(s), mine = permsIn(g, s.me), scope = nickScope(g, s.me), every = d.id === "everyone", all = g.roles.get("everyone").perms;
   const rows = []; // [row, words] for the search box
-  // Manage nicknames' reach (nickSame, nickHigher): part of that permission, and of Administrator
+  // Manage nicknames' reach (nickSame, nickHigher): part of that permission, and of Administrator. Both on: it stands under that one alone
   const reach = () => [["nickSame", scope.same, "Also rename people with the same top role"], ["nickHigher", scope.higher, "Also rename people with a higher role"]]
     .map(([k, ok, title]) => fmSwitch({ title, on: d[k], off: may && !ok && !d.was[k] ? LACK : !may, set: (on) => { d[k] = on; } }));
   const perm = (key) => {
     const [, title, desc, more] = PERM_INFO.find((x) => x[0] === key), bit = P[key], on = !!(d.perms & bit), wide = key === "ADMIN" || key === "MANAGE_NICKNAMES";
     const row = fmSwitch({ title, desc, more, badge: bit & PERM_STRONG ? { text: "Powerful", tone: "warn" } : null, value: !every && all & bit ? "Everyone can" : "", on, off: may && !owner && !(mine & bit) && !(d.was.perms & bit) ? LACK : !may,
-      set: (x) => { d.perms = x ? d.perms | bit : d.perms & ~bit; if (wide) again(); }, sub: wide && on ? reach() : undefined });
+      set: (x) => { d.perms = x ? d.perms | bit : d.perms & ~bit; if (wide) again(); }, sub: wide && on && (key === "ADMIN" || !(d.perms & P.ADMIN)) ? reach() : undefined });
     rows.push([row, `${title} ${desc}`.toLowerCase()]);
     return row;
   };
@@ -145,7 +148,8 @@ function rolePerms(s, d, may, again) {
 // ---- People
 function rolePeople(s, d) {
   const g = s.g, rid = d.id, r = g.roles.get(rid), all = roleHolders(s, rid), no = roleGiveWhy(s, rid);
-  let q = "";
+  if (!SD.people || SD.people.rid !== rid) SD.people = { rid, q: "", n: 0 }; // (n: how many rows there were, kit/list.js lsLong)
+  const at = SD.people;
   const row = (m) => {
     const end = roleEnd(g, m.uid, rid), can = !memberRoleWhy(s, m.uid, rid), name = srvName(s, m.uid, m.name);
     const x = lsRow({ id: m.uid, title: name, pic: memberAvatar(m.name, m.uid, "avatar", s), run: () => openProfile(s, m.uid, m.name, x.querySelector(".ls-pic")), when: end ? `until ${whenText(end)}` : "",
@@ -154,7 +158,7 @@ function rolePeople(s, d) {
     return x;
   };
   const give = { label: "Give it to…", icon: "user-plus", off: no, run: () => { giveRole(s, rid); } };
-  const shown = () => all.filter((m) => !q || `${m.name} ${srvName(s, m.uid, m.name)}`.toLowerCase().includes(q));
-  const list = lsLong({ label: `People with the role ${r.name}`, items: shown(), row, empty: () => (q ? { small: true, icon: "search", title: "Nobody found", text: "Try another name." } : { icon: "users", title: "Nobody has this role yet", text: no || "Give it to the people it is for.", act: no ? null : { ...give, primary: true } }) });
-  return [(all.length > 0 || no) && lsBar(all.length > 10 ? lsFind({ label: "Search these people", input: (v) => { q = v.trim().toLowerCase(); list.items(shown()); } }) : mkEl("span", { class: "role-n", text: peopleN(all.length) }), all.length > 0 && !roleLockWhy(s, rid) && fmBtn(give)), list].filter(Boolean);
+  const shown = () => { const q = at.q.trim().toLowerCase(); return all.filter((m) => !q || `${m.name} ${srvName(s, m.uid, m.name)}`.toLowerCase().includes(q)); };
+  const list = lsLong({ label: `People with the role ${r.name}`, items: shown(), seen: at, cls: "mem-list", row, empty: () => (at.q.trim() ? { small: true, icon: "search", title: "Nobody found", text: "Try another name." } : { icon: "users", title: "Nobody has this role yet", text: no || "Give it to the people it is for.", act: no ? null : { ...give, primary: true } }) });
+  return [(all.length > 0 || no) && lsBar(all.length > 10 || at.q ? lsFind({ label: "Search these people", value: at.q, input: (v) => { at.q = v; list.items(shown()); } }) : mkEl("span", { class: "role-n", text: peopleN(all.length) }), all.length > 0 && !roleLockWhy(s, rid) && fmBtn(give)), list].filter(Boolean);
 }

@@ -4,8 +4,9 @@ import { rand } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { catOf, sideGroups } from "./lifecycle.js";
-import { locked, sleep } from "../protected/keys.js";
+import { locked } from "../protected/keys.js";
 import { canSee } from "../channels/private.js";
+import { sendMany } from "./send-many.js";
 
 // ---------- copy a server's layout ----------
 // A new server that starts with the same roles, categories and channels as one I'm in: the window New server → The layout of
@@ -13,7 +14,6 @@ import { canSee } from "../channels/private.js";
 // mcp/lib/layouts.mjs.) Only structure: roles and their permissions, categories, the channels I can see with their
 // topic, settings and role permissions, the role picker, the welcome screen. Never messages, members, who has which role,
 // bans, invites, pictures, emoji, commands, plugins or bots. Everything gets new ids, sent as the owner's ordinary signed events.
-const COPY_FREE = 50, COPY_GAP = 700; // events sent at full speed, then ms between them (the database takes 120 rows a minute from one network)
 // the servers one can start from
 export const copyable = () => S.order.map((id) => S.servers.get(id)).filter((s) => s && !s.dm && s.ready && s.g && !s.g.deleted && !locked(s));
 // the events that build s's layout in an empty server I own (prot: a protected one, where channels have AI modes)
@@ -45,15 +45,19 @@ function layoutEvents(s, prot) {
   if (g.welcome && g.welcome.on) out.push({ k: "welcome", on: true, rules: g.welcome.rules, roles: rids(g.welcome.roles) });
   return out;
 }
-// createServer's step instead of making #general; returns how many events were refused. step(done, all): how far it is
-export async function copyLayout(from, s, step = () => {}) {
+// what there is to do for that in s, createServer's step instead of making #general. at: how much of it is done; skipped: how many
+// of those the rules refused
+export function layoutJob(from, s) {
   const evs = layoutEvents(from, !!s.g.prot);
   if (!evs.some((e) => e.k === "channel")) evs.push({ k: "channel", id: rand(12), name: "general" });
-  let skipped = 0;
-  for (let i = 0; i < evs.length; i++) {
-    if (i >= COPY_FREE) await sleep(COPY_GAP);
-    step(i, evs.length);
-    try { await sendGov(s, evs[i]); } catch (e) { if (!e.refusal) throw e; skipped++; }
-  }
-  return skipped;
+  return { name: from.name, evs, at: 0, skipped: 0 };
 }
+// does it, as fast as the database takes it (send-many.js; step(done, all, wait) and gone() as there). true: all of it is there, false:
+// it was stopped. When it fails, the same job can be done again later: it goes on where it was
+export async function copyLayout(s, job, step = () => {}, gone = () => false) {
+  const from = job.at, all = job.evs.length;
+  const one = (ev) => sendGov(s, ev).catch((e) => { if (!e.refusal) throw e; job.skipped++; });
+  try { job.at += await sendMany(s, job.evs.slice(from), one, { step: (n, wait) => step(from + n, all, wait), gone }); } catch (e) { job.at += e.n; throw e; }
+  return job.at === all;
+}
+export const copyMissed = (job) => (job.skipped ? `${job.skipped} setting${job.skipped === 1 ? "" : "s"} of ${job.name} couldn't be copied.` : "");
