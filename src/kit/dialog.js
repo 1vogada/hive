@@ -126,7 +126,7 @@ export function dialogBox(o) {
   // on: the main button can be pressed; why not is its tooltip
   w.ready = (on, why = "") => { const b = main(); if (b && b.getAttribute("aria-busy") !== "true") { b.disabled = !on; b.title = on ? (b._act.tip || "") : why; } };
   w.set = (p) => {
-    const had = body.contains(document.activeElement);
+    const at = document.activeElement, had = body.contains(at), btn = foot.contains(at) && at.textContent;
     Object.assign(o, p);
     if (["title", "sub", "icon", "pic", "tone", "tools", "back", "step"].some((k) => k in p)) drawHead();
     if ("acts" in p) drawActs();
@@ -135,6 +135,8 @@ export function dialogBox(o) {
       if (p.dir) motion.in(body, p.dir > 0 ? "from-right" : "from-left");
       if (had || p.dir) land();
     }
+    // (the button with the focus was drawn again: the one with its words has it now, else the main one)
+    if (btn && !el.contains(document.activeElement)) { const b = [...foot.querySelectorAll("button:not(:disabled)")].find((x) => x.textContent === btn) || main(); if (b) b.focus({ preventScroll: true }); }
     marks();
     return w;
   };

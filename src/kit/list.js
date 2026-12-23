@@ -128,7 +128,8 @@ function fuzzy(q, text) {
   }
   return score - t.length * 0.5;
 }
-// ---- a list to pick from. The search box keeps the focus; ↑ ↓ move, Enter picks.
+// ---- a list to pick from. The search box keeps the focus; ↑ ↓ move, Enter picks. Without a box, letters go to what starts
+// with them, as in any drop-down
 //   items    [{value, label, sub, words, pic: () => element | color | icon, group, note, badge, off}] or (q) => those
 //   pick(item, e)   one was picked         on: a Set of values: several can be ticked (pick again takes it back)
 //   search   the box's words (false: no box)   empty: lsEmpty's words when nothing matches   max  rows drawn at once
@@ -151,7 +152,15 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
     const n = shown.length;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (n) mark((at + (e.key === "ArrowDown" ? 1 : -1) + n) % n); }
     else if (e.key === "PageDown" || e.key === "PageUp") { e.preventDefault(); if (n) mark(Math.max(0, Math.min(n - 1, at + (e.key === "PageDown" ? 8 : -8)))); }
-    else if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.isComposing) { e.preventDefault(); choose(shown[at], e); }
+    else if ((e.key === "Enter" || (!find && e.key === " ")) && !e.ctrlKey && !e.metaKey && !e.isComposing) { e.preventDefault(); choose(shown[at], e); }
+    else if (!find && (e.key === "Home" || e.key === "End")) { e.preventDefault(); if (n) mark(e.key === "Home" ? 0 : n - 1); }
+    else if (!find && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); jump(e.key.toLowerCase()); }
+  };
+  let typed = "", typedAt = 0;
+  const jump = (c) => {
+    typed = Date.now() - typedAt > 800 ? c : typed + c; typedAt = Date.now();
+    const again = [...typed].every((x) => x === c), w = again ? c : typed, from = again ? at + 1 : Math.max(0, at); // (the same letter again: the next one)
+    for (let i = 0; i < shown.length; i++) { const j = (from + i) % shown.length; if (shown[j].label.toLowerCase().startsWith(w)) return mark(j); }
   };
   const find = search === false ? null : lsFind({ label: search, keys, input: (v) => { q = v; draw(); } });
   if (find) for (const [k, v] of [["role", "combobox"], ["aria-expanded", "true"], ["aria-controls", lid], ["aria-autocomplete", "list"]]) find.input.setAttribute(k, v);
