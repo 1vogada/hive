@@ -32,7 +32,7 @@ export function openWelcome(s, look = null) {
   if (!s || !s.g) return null;
   const g = s.g, gated = !look && needsWelcome(s), rules = look ? look.rules : g.welcome.rules, about = (g.profile.desc || "").trim();
   const roles = rpOffered(s) ? rpLive(g) : []; // (a newcomer may not be in the roster yet: their join row is on its way)
-  const pick = rpHeld(s); // the role picker's groups (the older welcome list is one of them)
+  const was = rpHeld(s), pick = new Set(was); // the role picker's groups (the older welcome list is one of them)
   const text = mkEl("div", { class: "text wel-rules" });
   fillText(text, rules);
   const start = async () => {
@@ -41,7 +41,7 @@ export function openWelcome(s, look = null) {
       store.set(rpSeenKey(s), "1"); // the roles were on this screen: no separate step after it (role picker)
       if (cur() === s) renderHead(); // (the rules count as accepted, also when the roles don't get through)
     }
-    const sent = roles.length > 0 && await rpSend(s, pick);
+    const sent = roles.length > 0 && await rpSend(s, pick, was);
     if (gated) toast("Welcome. You can chat now");
     return sent ? "Saved" : gated ? "Welcome" : "Saved";
   };

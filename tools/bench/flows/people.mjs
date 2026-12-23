@@ -411,4 +411,13 @@ export const cases = {
     await t.until("alice", `return s.g.profile.desc === "For sailors"`); await t.wait(250); await first.press("Tab"); await t.wait(100);
     t.ok("the overview", (await first.inputValue()) === "Bench two" && (await t.text("alice", bar)).join() === "Unsaved changes", [await first.inputValue(), await t.text("alice", "#dlgServer .save-bar")]);
   },
+  "picking roles while a moderator takes one away": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `await sendGov(s, { k: "role-pick", groups: [{ id: rand(9), name: "Interests", one: false, roles: [rid("Artist"), rid("Moderator")] }] })`);
+    await t.until("bob", `return rpHeld(s).size === 2`); await t.ev("bob", `openRolePicker(s)`);
+    await t.ev("alice", `await sendGov(s, { k: "member-roles", uid: uid("Bob"), roles: [rid("Moderator")] })`); await t.until("bob", `return rpHeld(s).size === 1`);
+    await t.click("bob", "#dlgRolePick label", "Moderator"); await t.click("bob", "#dlgRolePick footer button.primary");
+    await t.until("bob", `return !rpHeld(s).has(rid("Moderator"))`); await t.wait(200);
+    t.ok("what was taken doesn't come back with Save", (await t.ev("bob", `return rpHeld(s).size`)) === 0, await t.ev("bob", `return [...rpHeld(s)].map((r) => s.g.roles.get(r).name)`));
+  },
 };

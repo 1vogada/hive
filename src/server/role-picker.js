@@ -62,9 +62,10 @@ export function rpChips(s, pick, groups = rpLive(s.g)) {
 }
 // what I hold now among the pickable roles
 export const rpHeld = (s) => { const live = new Set(rpLive(s.g).flatMap((x) => x.roles)); return new Set((s.g.memberRoles.get(s.me) || []).filter((rid) => live.has(rid))); };
-// send the difference between pick and what I hold; false when there's none
-export async function rpSend(s, pick) {
-  const held = rpHeld(s), add = [...pick].filter((rid) => !held.has(rid)), rm = [...held].filter((rid) => !pick.has(rid));
+// send what I changed: pick against was, what I held when the window opened (a moderator may have given or taken one since);
+// false when that is nothing
+export async function rpSend(s, pick, was) {
+  const held = rpHeld(s), add = [...pick].filter((rid) => !was.has(rid) && !held.has(rid)), rm = [...was].filter((rid) => !pick.has(rid) && held.has(rid));
   if (!add.length && !rm.length) return false;
   await sendGov(s, { k: "role-self", add, rm });
   return true;
@@ -73,11 +74,11 @@ export async function rpSend(s, pick) {
 export function openRolePicker(s, { first = false } = {}) {
   const why = rpOffered(s) ? rpBlock(s) : "This server has no roles to pick";
   if (why) return toast(why);
-  const pick = rpHeld(s);
+  const was = rpHeld(s), pick = new Set(was);
   return dialogBox({
     id: "dlgRolePick", title: first ? `What are you into in ${s.name}?` : "Pick your roles", icon: "tag", size: "md",
     sub: "For more channels, a colour for your name, or to be @mentioned with it. You can change this any time in the server's menu.",
-    body: rpChips(s, pick), acts: [{ label: first ? "Skip" : "Cancel", close: true }, { label: "Save", primary: true, run: async () => ((await rpSend(s, pick)) ? "Saved" : "No changes"), fb: { fail: "Roles not changed" } }],
+    body: rpChips(s, pick), acts: [{ label: first ? "Skip" : "Cancel", close: true }, { label: "Save", primary: true, run: async () => ((await rpSend(s, pick, was)) ? "Saved" : "No changes"), fb: { fail: "Roles not changed" } }],
   });
 }
 // composerExtras' hook: the newcomer step opens by itself once (after the rules, if the server has a welcome screen)
