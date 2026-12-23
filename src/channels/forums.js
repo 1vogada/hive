@@ -111,7 +111,7 @@ export function renderPosts(s, c, log, box, top) {
   posts.sort((a, b) => postRank(s, a) - postRank(s, b) || (when(a) < when(b) ? 1 : when(a) > when(b) ? -1 : 0));
   const list = mkEl("div", { class: type === "media" ? "post-grid" : "post-list" });
   posts.forEach((t, i) => list.append(type === "media" ? mediaTile(s, t, box) : postCard(s, t, box, i < 40)));
-  log.append(posts.length ? list : !box.loaded ? lsWait(3) : v.tag ? lsEmpty({ icon: "tag", title: "No posts with that tag", act: { label: "Show all", small: true, run: () => { v.tag = null; again('.post-filter [data-tag=""]'); } } })
+  log.append(posts.length ? list : !box.loaded ? lsWait(3) : v.tag ? lsEmpty({ icon: "tag", title: "No posts with that tag", act: { label: "Show all", run: () => { v.tag = null; again('.post-filter [data-tag=""]'); } } })
     : lsEmpty({ icon: type === "media" ? "image" : "chat", title: "No posts yet", text: !may || no ? "What people post here shows in this place." : type === "media" ? "Post a picture or a video, and it hangs here for everyone." : "Start the first one: a title, and what it is about." }));
   if (box.more) log.append(mkEl("button", { type: "button", class: "older", text: "Load older posts", onclick: (e) => { e.target.disabled = true; loadOlder(s, c.id); } }));
   emojify(log);
