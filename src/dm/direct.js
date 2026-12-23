@@ -7,7 +7,7 @@ import { dbRpc } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { addServer, applyMeta, leaveServer, sendMeta } from "../server/lifecycle.js";
 import { nameOf } from "../server/rekey.js";
-import { protAvailable, serverRpc } from "../protected/keys.js";
+import { PROT, protAvailable, serverRpc } from "../protected/keys.js";
 import { inRoster } from "../protected/wraps.js";
 import { myProfile, rosterOf } from "../people/profiles.js";
 import { boxFor, loadChannel } from "../chat/incoming.js";
@@ -120,9 +120,16 @@ async function dmSetTokens(pid, auth, t) {
   const info = await serverRpc("hive_server_info", { p_server: pid });
   return serverRpc("hive_server_rotate", { p_server: pid, p_auth: t.o, p_epoch: info.epoch + 1, p_write_hash: h.p_write_hash, p_manage_hash: h.p_manage_hash });
 }
+// can the database lock and protect (setup-servers.sql)? No answer isn't a no: this throws then. Taken for a no, unblocking
+// forgot the only tokens that open the DM again, and a new group was made without protection
+export async function dmCanLock() {
+  const yes = await protAvailable();
+  if (PROT.sql == null) throw new Error("Couldn't reach the server. Check your connection and try again.");
+  return yes;
+}
 // lock (on) or unlock our DM in the database. false: it can only hide (no setup-servers.sql, or no DM key)
 export async function dmDbBlock(r, on) {
-  if (!(await protAvailable())) return false;
+  if (!(await dmCanLock())) return false;
   if (!r.sec) { if (!r.ek) return false; r.sec = await dmSecretFor(r); }
   const { d, derived } = await dmTokens(r.sec);
   const tryAuth = async (list, t) => {

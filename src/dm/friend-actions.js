@@ -11,7 +11,7 @@ import { fmPoints } from "../kit/form.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { idVault } from "../account/vault.js";
 import { nameOf } from "../server/rekey.js";
-import { protAvailable, sleep } from "../protected/keys.js";
+import { PROT, protAvailable, sleep } from "../protected/keys.js";
 import { quietError } from "../server/role-picker.js";
 import { rosterOf } from "../people/profiles.js";
 import { confirmBox } from "../ui/dialogs.js";
@@ -78,7 +78,7 @@ export async function friendDrop(uid, why = "remove") {
 export async function friendBlock(uid, name, shown = "") {
   const r = peerOf(uid, true);
   if (!r || r.blk) return;
-  const locks = await protAvailable();
+  const locks = (await protAvailable()) || PROT.sql == null; // (no answer from the database: Block itself says so)
   await confirmBox({
     title: `Block ${shown || name || peerName(uid)}?`, ok: "Block", fb: { busy: "Blocking…", done: "Blocked", fail: "Not blocked" },
     extra: () => fmPoints([

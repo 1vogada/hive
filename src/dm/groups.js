@@ -10,7 +10,7 @@ import { dialogBox } from "../kit/dialog.js";
 import { addServer, leaveServer, sendMeta } from "../server/lifecycle.js";
 import { isOwner } from "../server/governance.js";
 import { joiningNow, nameOf, rosterSync } from "../server/rekey.js";
-import { hasKey, PROT, protAvailable, serverRpc } from "../protected/keys.js";
+import { hasKey, PROT, serverRpc } from "../protected/keys.js";
 import { postKeyRows, rotateKey } from "../protected/wraps.js";
 import { grantMember } from "../protected/invite-dialog.js";
 import { protTransfer } from "../protected/deletes.js";
@@ -20,7 +20,7 @@ import { openServer } from "../ui/navigation.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
 import { ensureName } from "../chat/flows.js";
 import { DM, DM_GROUP_MAX, friendsList, nowMs, peerOf, socialSave } from "./friends.js";
-import { dmChan, dmLoad } from "./direct.js";
+import { dmCanLock, dmChan, dmLoad } from "./direct.js";
 import { groupMembers, peerAvatarEl, peerName } from "./names.js";
 import { inboxSend } from "./inbox.js";
 import { homeSoon, openHome } from "./home.js";
@@ -31,7 +31,7 @@ export async function groupCreate(uids, name) {
   const people = uids.map((u) => peerOf(u)).filter((r) => r && r.st === "friend" && !r.blk && r.ek).slice(0, DM_GROUP_MAX - 1);
   if (!people.length) throw new Error("pick at least one friend");
   const label = clean(name, 60) || clean([S.name, ...people.map((r) => peerName(r.uid, true))].join(", "), 60); // (everyone in the group sees it: no private nicknames)
-  const secret = rand(32), d = await deriveServer(secret), prot = await protAvailable();
+  const secret = rand(32), d = await deriveServer(secret), prot = await dmCanLock();
   let keys = null, s = null;
   try {
     if (prot) {
