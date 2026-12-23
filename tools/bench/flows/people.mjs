@@ -400,4 +400,15 @@ export const cases = {
     await t.ev("alice", `openWelcome(s)`); t.ok("Welcome, with nothing to pick", (await foot("#dlgWelcome")) === "true,0,true", await foot("#dlgWelcome"));
     await t.ev("alice", `document.querySelector("#dlgWelcome")._w.close(); madeBox({ s, part: "Its picture isn't saved.", rest: null })`); t.ok("what is missing in a new server", (await foot("#dlgMade")) === "true,0,true", await foot("#dlgMade"));
   },
+  "what is changed while a role or the overview is being saved waits for the next Save": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), first = p.locator(`${page} input[type=text]`).first();
+    await t.ev("alice", `const real = s.conn.send; s.conn.send = async (...a) => { await new Promise((r) => setTimeout(r, 400)); return real.apply(s.conn, a); }; roleTabGo("look"); openServerSettings(s, "roles", rid("Artist"))`);
+    await first.fill("Painter"); await t.click("alice", save); await t.click("alice", `${page} label.fm-row`, "Anyone can @mention it");
+    await t.until("alice", `return !!rid("Painter")`); await t.wait(250);
+    t.ok("a role", (await t.ev("alice", `return !!SD.draft && SD.draft.mentionable !== s.g.roles.get(rid("Painter")).mentionable`)) && (await t.text("alice", bar)).join() === "Unsaved changes" && (await t.text("alice", title)).join() === "Painter", [await t.text("alice", title), await t.text("alice", "#dlgServer .save-bar")]);
+    await t.ev("alice", `SD.draft = null; srvGo("overview")`);
+    await p.locator(`${page} textarea`).first().fill("For sailors"); await t.click("alice", save); await first.fill("Bench two");
+    await t.until("alice", `return s.g.profile.desc === "For sailors"`); await t.wait(250); await first.press("Tab"); await t.wait(100);
+    t.ok("the overview", (await first.inputValue()) === "Bench two" && (await t.text("alice", bar)).join() === "Unsaved changes", [await first.inputValue(), await t.text("alice", "#dlgServer .save-bar")]);
+  },
 };

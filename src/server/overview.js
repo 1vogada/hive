@@ -16,7 +16,8 @@ import { claimable, claimFlow, claimOpensAt, isCreator, mayClaim } from "./legac
 import { locked, PROT, protAvailable } from "../protected/keys.js";
 import { keyless, keyMembers, protectServer, rotateKey } from "../protected/wraps.js";
 import {
-  closeServerSettings, fmtDate, memberAvatar, renderServerSettings, rosterAll, safetyNumber, SD, uidTag,
+  closeServerSettings, fmtDate, memberAvatar, refreshServerSettings, renderServerSettings, rosterAll, safetyNumber, SD,
+  uidTag,
 } from "./settings-dialog.js";
 import { deleteServerFlow, transferFlow } from "./members.js";
 import { createFlow } from "./new-server.js";
@@ -41,16 +42,17 @@ const ovPic = (s, d, k) => (k in d ? d[k] : s.g.profile[k] || null);
 const ovDirty = (s, d) => (d.name !== undefined && clean(d.name, OV_NAME) !== s.name) || (d.desc !== undefined && d.desc.trim() !== (s.g.profile.desc || ""))
   || OV_PICS.some((k) => k in d && (typeof d[k] === "string" || canon(d[k]) !== canon(s.g.profile[k] || null)));
 async function ovSave(s, d) {
-  const g = s.g, name = d.name === undefined ? s.name : clean(d.name, OV_NAME), ev = {};
+  const now = { ...d }, name = now.name === undefined ? s.name : clean(now.name, OV_NAME), ev = {}; // (what is changed while this is on its way waits for the next Save)
   if (name && name !== s.name) await sendGov(s, { k: "rename-server", name });
-  if (d.desc !== undefined && d.desc.trim() !== (g.profile.desc || "")) ev.desc = d.desc.trim().slice(0, OV_DESC);
+  if (now.desc !== undefined && now.desc.trim() !== (s.g.profile.desc || "")) ev.desc = now.desc.trim().slice(0, OV_DESC);
   for (const k of OV_PICS) {
-    if (!(k in d)) continue;
+    if (!(k in now)) continue;
     // (uploaded, encrypted with the server's key, only now; when what comes after it is refused it isn't uploaded again)
-    if (typeof d[k] === "string") d[k] = await uploadImage(s, new Uint8Array(await d[k + "Blob"].arrayBuffer()), false);
-    if (canon(d[k]) !== canon(g.profile[k] || null)) ev[k] = d[k];
+    if (typeof now[k] === "string") { const url = now[k]; now[k] = await uploadImage(s, new Uint8Array(await now[k + "Blob"].arrayBuffer()), false); if (d[k] === url) d[k] = now[k]; }
+    if (canon(now[k]) !== canon(s.g.profile[k] || null)) ev[k] = now[k];
   }
   if (Object.keys(ev).length) await sendGov(s, { k: "server-profile", ...ev });
+  for (const k of Object.keys(now)) if (k !== "s" && d[k] === now[k]) delete d[k];
 }
 
 export const srvPeople = (s, made = true) => {
@@ -98,7 +100,7 @@ export function srvOverview(s, el) {
     el.append(fmGroup({}, card, name, about));
     const key = "srv-overview-save:" + s.id, save = fmBtn({ label: "Save", primary: true, fbKey: key, fb: { done: "Saved", fail: "Not saved" }, run: () => {
       if (!name.ok()) return null;
-      return ovSave(s, d).then(() => { if (SD.pic === d) SD.pic = null; if (SD.s === s) setTimeout(renderServerSettings, 0); });
+      return ovSave(s, d).then(() => { if (SD.s === s) setTimeout(refreshServerSettings, 0); });
     } });
     bar = saveBar(save, { dirty: () => ovDirty(s, d), discard: () => { SD.pic = null; fbReset(key); renderServerSettings(); } });
   }

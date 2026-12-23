@@ -14,7 +14,7 @@ import { lsBar, lsEmpty, lsFind, lsLong, lsRow, lsTabs } from "../kit/list.js";
 import { whenText } from "../kit/when.js";
 import { isOwner, PERM_INFO } from "./governance.js";
 import { rpDraft, rpEditSave, rpRolePart } from "./role-picker.js";
-import { memberAvatar, renderServerSettings, SD, srvGo, uidTag } from "./settings-dialog.js";
+import { memberAvatar, refreshServerSettings, renderServerSettings, SD, srvGo, uidTag } from "./settings-dialog.js";
 import {
   canEditRole, deleteRoleFlow, giveRole, peopleN, ROLE_COLORS, roleGiveWhy, roleHolders, roleLockWhy, roleMenu, rolePic,
   setMemberRole,
@@ -53,11 +53,11 @@ async function saveRole(s, btn) {
   const rid = SD.draft && SD.draft.id;
   if (!rid) return;
   if (!s.g.roles.has(rid)) { srvGo("roles"); toast("The role was deleted meanwhile"); return; } // (saving would make it again)
-  const d = roleDraft(s, rid); // (the page isn't drawn again while something in it isn't saved: what someone else changed comes in here)
+  const d = roleDraft(s, rid), sent = { ...d, pk: { ...d.pk } }; // (the page isn't drawn again while something in it isn't saved: what someone else changed comes in here)
   const nk = { pn: 1, nickSame: !!d.nickSame, nickHigher: !!d.nickHigher }; // pn: 1 = this app knows Change nickname and the nickname scopes (normRole)
   const ev = d.id === "everyone" ? { k: "role", rid: "everyone", perms: d.perms, pv: 1, ...nk }
     : { k: "role", rid: d.id, name: clean(d.name, 40) || d.was.name, color: d.color || null, perms: d.perms, pv: 1, ...nk, hoist: !!d.hoist, mentionable: !!d.mentionable };
-  if (await withFeedback(btn, async () => { if (roleEdited(d)) await sendGov(s, ev); await rpEditSave(s, d); }, { done: "Saved", fail: "Not saved" }) && SD.draft === d) { SD.draft = null; renderServerSettings(); } // (role picker: rpEditSave)
+  if (await withFeedback(btn, async () => { if (roleEdited(d)) await sendGov(s, ev); await rpEditSave(s, sent); }, { done: "Saved", fail: "Not saved" }) && SD.draft === d) { d.was = sent; refreshServerSettings(); } // (role picker: rpEditSave; what was changed while it was on its way waits for the next Save)
 }
 
 // ---- the page: srvRoles draws it for srvGo("roles", rid); its name and buttons are roleHead's
