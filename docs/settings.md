@@ -14,5 +14,17 @@ where that setting is now.
 - **Plugins & AI:** Plugins, AI keys.
 
 Server settings: Server (Overview, Emoji, Welcome), People (Roles, Members, Invites), Moderation (Bans, Audit log),
-Privacy (Read receipts, View-once mode, Edit history), Bots & plugins (Plugins, Bots, Bot approvals). Channel settings:
-Channel (Overview, Type & options), Who can see and post (Access, Permissions), AI. Each has a search box at the top. All three are drawn by `src/settings/frame.js`, so they look and behave the same.
+Privacy (Read receipts, View-once mode, Edit history), Bots & plugins (Plugins, Bots, Bot approvals).
+
+Channel settings (right-click a channel → Channel settings, or the gear beside its name):
+
+- **Channel:** Overview (name, icon, topic, description, guidelines, category, make a copy, export, clear, delete),
+  Type & options (the type, a forum's tags and order, who writes, slow mode, disappearing messages, notifications, when
+  quiet threads close, issue mode, age-restricted).
+- **Who can see and post:** Access (private or not and who can open it, the lowest role, its own key), Permissions
+  (read only, and what one role or person may do here).
+- **AI:** who can read the channel, the AI helper, who is an AI member.
+
+A group has the pages that make sense there as **Chat settings** in its ⋯ menu.
+
+Each has a search box at the top. All three are drawn by `src/settings/frame.js`, so they look and behave the same.

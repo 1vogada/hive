@@ -1,6 +1,6 @@
 # Issue mode
 
-A channel can track its messages as issues, for example an #improvements channel where people post ideas and bugs. Turn it on in Channel settings → Overview → **Issue mode** (needs Manage channels and a server with an owner).
+A channel can track its messages as issues, for example an #improvements channel where people post ideas and bugs. Turn it on in Channel settings → Type & options → **Issue mode** (needs Manage channels and a server with an owner).
 
 - **What's an issue**: every new top-level message posted while issue mode is on starts as **Open** (replies and thread messages don't). Older messages can be marked by hand. Statuses: Open, In progress, Done, Won't fix, or "Not an issue".
 - **Who changes a status**: the author of the message (Open, Done, Won't fix on their own), anyone with **Manage messages** in the channel (any status), and, when "Who can change an issue's status" is set to **Everyone in the channel**, every member. Archive / unarchive: Manage messages, or the author for their own. The person an issue was [given to](tasks.md) may set any status.

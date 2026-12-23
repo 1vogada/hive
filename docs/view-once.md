@@ -1,6 +1,6 @@
 # View-once mode (disappear after seen)
 
-A server setting: Server settings → View-once mode (needs Manage server; in a server nobody owns, anyone can change it). Every member can open that page and read the rules. The change is a signed settings event and shows in the audit log; older apps ignore it.
+A server setting: Server settings → Privacy → View-once mode (needs Manage server; in a server nobody owns, anyone can change it). The switch is at the top, with the two times under it: **Goes away** (after everyone has seen it) and **At the latest**. Every member can open that page and read the rules ("How it works"). The change is a signed settings event and shows in the audit log; older apps ignore it.
 
 While it's on, every new message (and every thread message) works like this:
 
@@ -8,7 +8,7 @@ While it's on, every new message (and every thread message) works like this:
 - **Gone from your own screens once you've seen it**: the same time after you saw someone else's message, on all your devices, even while others still haven't seen it. In a one-on-one server both happen at the same moment; in a group, everyone gets "view once" for themselves and the sender keeps it until the last one has seen it. (Chosen this way because "disappear after seen" should hold for each viewer, and the sender is the one who needs to know who saw it.)
 - **At the latest** after 1 day or 7 days (the fallback), whether or not everyone saw it: messages are sent as disappearing messages with that time. Channel timers and the ⏱ button still apply; the earliest time wins.
 - **Seen** means the message was on the screen of a visible, focused Hive window (scrolled into view, not in a background tab), or Claude read it through the MCP server (`hive_read`, `hive_search`, `hive_wait_for_messages`). Each Hive sends one small signed "seen" row per channel or thread every couple of seconds while you read, encrypted like the messages, naming the message ids. Those rows are what make it work after a reload and on your other devices, and they disappear with the messages.
-- **Read receipts are on for everyone** and locked while the mode is on (the receipts menu says so): every member's Hive reports what they've seen, and every view-once message shows who has seen it (hover for the times).
+- **Read receipts are on for everyone** and locked while the mode is on (Server settings → Read receipts says so): every member's Hive reports what they've seen, and every view-once message shows who has seen it (hover for the times).
 - Edits, reactions, pins, threads and replies to it go with the message, like for disappearing messages. Saving and forwarding are off for view-once messages.
 - **Turning it off** only changes new messages. What was sent while it was on still disappears after it's seen (or at its fallback time), and nothing that already disappeared comes back.
 

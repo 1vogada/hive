@@ -12,7 +12,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Badges and name styles](badges.md): small marks a server gives to people, and colors for your own name
 - [Mini games](games.md): chess, four in a row and quizzes in a channel (the Games plugin)
 - [Custom commands](commands.md): a server's own /commands with a fixed answer
-- [Invites that give a role](invites.md): a role and a label on an invite link
+- [Invites that give a role](invites.md): a role and a name on an invite link
 - [Friends and direct messages](friends-and-dms.md): Home, friends, DMs and group DMs, blocking
 - [Role picker](role-picker.md): members give themselves roles
 - [Nicknames](nicknames.md): a name for one server, and who may set it

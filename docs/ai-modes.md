@@ -25,7 +25,8 @@ and Channel settings → AI. Pick it when you make the channel.
 - `{k:"channel-settings", id, ai: "none" | "members"}` (Manage channels) changes the mode; `{k:"channel", …, ai: "members"}`
   makes an AI + users channel. Without `ai`, an encrypted channel of a protected server is user only.
 - **Unprotected (legacy) servers can't enforce it:** anyone with the invite link has the key to every channel, AI included.
-  There the choice is greyed out and the channel says so; protect the server to get user-only channels.
+  There User only can't be picked for a new channel, and Channel settings → AI says why; protect the server to get
+  user-only channels.
 - DMs and groups have no AI modes (no AI members there).
 - Not covered: messages from before a channel got its own key (an existing channel, from before this version) stay sealed
   with the server key, which AI members have. An older Hive app doesn't know any of this: it can hand a user-only key to
