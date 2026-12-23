@@ -93,7 +93,7 @@ export function qrDialog(s, link, note) {
   dialogBox({ id: "dlgQr", title: "Scan to join", sub: name, pic: serverPic(s, "avatar sm"), size: "md", focus: "ok",
     body: mkEl("figure", { class: "qr-card" }, window.HiveQR.toSvg(m, { label: "QR code of an invite to " + name }), note && mkEl("figcaption", {}, note)),
     acts: [{ label: "Save picture", icon: "download", left: true, keep: true, fb: { done: "Saved" }, run: () => saveQr(m, name) },
-      { label: "Copy link", icon: "copy", primary: true, keep: true, fb: { done: "Copied" }, run: () => copyLink(link) }] });
+      { label: "Copy link", primary: true, keep: true, fb: { done: "Copied" }, run: () => copyLink(link) }] });
 }
 // for a window's button: "Copied" on the button itself, and where the browser says no, the link to copy by hand
 async function copyLink(link) {

@@ -234,6 +234,39 @@ export const cases = {
     await flip(t, "alice", "Only managers write");
     t.ok("and everyone can write in it again", await t.until("alice", "return chanOf(s.g, dmChan(s)).ann === false", 2500));
   },
+  "an invite for one person, and the window opened again": async (t) => {
+    await t.server({ protect: true, people: [] });
+    const link = () => t.ev("alice", 'const i = document.querySelector("#dlgInvite input[readonly]"); return (i && i.value) || ""'), make = async () => { await t.click("alice", "#dlgInviteOk", "Create link"); return t.until("alice", 'const i = document.querySelector("#dlgInvite input[readonly]"); return i && i.value'); };
+    const again = async () => { await t.wait(400); await t.p.alice.keyboard.press("Escape"); await t.ev("alice", "openInviteDialog(s)"); await t.wait(100); return link(); };
+    await t.ev("alice", "openInviteDialog(s)");
+    await t.p.alice.locator("#dlgInvite label").filter({ hasText: /^1$/ }).first().click();
+    const one = await make();
+    t.ok("it is made", /#i\./.test(one), one);
+    const next = await again();
+    t.ok("the link that somebody has by now isn't shown again", next === "", next);
+    const many = await make();
+    t.ok("a new one is another one", /#i\./.test(many) && many !== one);
+    t.ok("one for any number of people is shown again", (await again()) === many);
+  },
+  "the page Invites": async (t) => {
+    await t.server({ protect: true, people: [] });
+    await t.ev("alice", 'for (const x of [...s.g.invites.values()]) await revokeInvite(s, x); openServerSettings(s, "invites")'); // (the bench made one)
+    const head = () => t.text("alice", "#dlgServer .us-head-b button"), list = () => t.text("alice", "#dlgServer .ls-empty button");
+    t.ok("without a link only the empty list has the button for one", !(await head()).length && (await list()).join() === "New invite", [await head(), await list()]);
+    await t.ev("alice", "await createInvite(s, 3600, 0); await createInvite(s, 3600, 0); renderServerSettings()");
+    t.ok("with one only the page's header", (await head()).join() === "New invite" && !(await list()).length, [await head(), await list()]);
+    const all = t.p.alice.locator("#dlgServer .us-content button").filter({ hasText: /Revoke all/ }).first();
+    await t.ev("alice", 'const b = [...document.querySelectorAll("#dlgServer .us-content button")].find((x) => /Revoke all/.test(x.innerText)); window.__said = []; new MutationObserver(() => window.__said.push(b.innerText)).observe(b, { childList: true, subtree: true, characterData: true })');
+    await all.click();
+    await t.click("alice", "#dlgConfirmCancel");
+    await t.wait(300);
+    const said = await t.ev("alice", "return window.__said");
+    t.ok("Revoke all, then Cancel: the button says nothing, and has the focus", !said.length && (await t.ev("alice", "return document.activeElement.innerText")) === "Revoke all…", [said, await t.ev("alice", "return document.activeElement.innerText")]);
+    t.ok("both links still work", (await t.ev("alice", "return [...s.g.invites.values()].filter((x) => !x.revoked).length")) === 2);
+    await all.click();
+    await t.click("alice", "#dlgConfirmOk");
+    t.ok("Revoke all: none does", await t.until("alice", "return [...s.g.invites.values()].every((x) => x.revoked)", 4000));
+  },
   "a private channel in a protected server: who gets its key": async (t) => {
     await t.server({ protect: true, people: ["bob", "carol"] });
     // (whose Hive hands a key out first is by chance: here Alice's does, at once)
