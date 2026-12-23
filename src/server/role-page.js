@@ -70,8 +70,8 @@ export function roleHead(s, rid) {
 }
 export function rolePage(s, el, rid) {
   const every = rid === "everyone", may = canEditRole(s, rid), d = roleDraft(s, rid);
-  const bar = may && saveBar(mkEl("button", { type: "button", class: "primary", text: "Save changes", "data-fb": "role-save:" + rid, onclick: (e) => saveRole(s, e.currentTarget) }), {
-    dirty: () => roleEdited(d) || !pkAlike(d.pk, d.was.pk), discard: () => { SD.draft = null; fbReset("role-save:" + rid); renderServerSettings(); } });
+  const key = `role-save:${s.id}:${rid}`, bar = may && saveBar(mkEl("button", { type: "button", class: "primary", text: "Save changes", "data-fb": key, onclick: (e) => saveRole(s, e.currentTarget) }), {
+    dirty: () => roleEdited(d) || !pkAlike(d.pk, d.was.pk), discard: () => { SD.draft = null; fbReset(key); renderServerSettings(); } });
   const tabs = every ? [] : [
     { id: "look", label: "Look", draw: roleLook }, { id: "perms", label: "Permissions", draw: rolePerms }, { id: "people", label: "People", n: roleHolders(s, rid).length, draw: rolePeople },
     !s.dm && { id: "pick", label: "Pick it yourself", draw: rpRolePart }].filter(Boolean);

@@ -70,7 +70,7 @@ export function openProfile(s, uid, name, anchor, into) {
   // ---- the big buttons
   const status = () => { closeProfile(); customStatusDialog(); };
   const call = async () => { await dmOpenFrom(s, uid); const d = dmServerOf(uid); if (d && d === cur()) joinCall(d, dmChan(d)); };
-  const friendBtn = (label, icon, fn, fb, primary = false) => fmBtn({ label, icon, primary, fbKey: "card-friend", run: (e, b) => { socialDo(b, async () => { await fn(); return { friend: "Friends", out: "Request sent" }[cardFriend(s, uid)]; }, fb); } }); // (short: the button is small)
+  const friendBtn = (label, icon, fn, fb, primary = false) => fmBtn({ label, icon, primary, fbKey: "card-friend:" + uid, run: (e, b) => { socialDo(b, async () => { await fn(); return { friend: "Friends", out: "Request sent" }[cardFriend(s, uid)]; }, fb); } }); // (short: the button is small)
   const acts = () => {
     if (me) return [fmBtn({ label: "Edit profile", icon: "edit", primary: true, run: () => { closeProfile(); editProfileDialog(); } }), fmBtn({ label: "Set status", icon: "smile", run: status })];
     const st = cardFriend(s, uid), ro = rosterOf(s, uid);

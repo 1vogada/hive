@@ -2,7 +2,7 @@ import { clean, UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
-import { withFeedback } from "../ui/feedback.js";
+import { fbReset, withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { emojify, oneEmoji } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
@@ -105,7 +105,7 @@ function badgePage(s, el, b) {
   draw();
   const pic = may && fmEmoji({ label: "Emoji of the badge", title: "Badge", value: d.e, set: (e) => { if (!badgeStd(e)) return false; d.e = oneEmoji(e); draw(); return true; } });
   const name = may && fmField({ aria: "Name of the badge", front: pic, value: d.n, max: BADGE_NAME, placeholder: "Winner 2026", check: (v) => (clean(v, BADGE_NAME) ? "" : "Give it a name"), input: (v) => { d.n = v; draw(); } });
-  const save = may && fmBtn({ label: "Save", primary: true, fbKey: "badge-save", fb: { busy: "Saving…", fail: "Not saved" }, run: () => (name.ok() ? badgeSend(s, "badge", { id: b.id, e: d.e, n: clean(d.n, BADGE_NAME) }).then(() => { st.edit = null; setTimeout(refreshServerSettings, 0); return "Saved"; }) : null) });
+  const key = "badge-save:" + b.id, save = may && fmBtn({ label: "Save", primary: true, fbKey: key, fb: { busy: "Saving…", fail: "Not saved" }, run: () => (name.ok() ? badgeSend(s, "badge", { id: b.id, e: d.e, n: clean(d.n, BADGE_NAME) }).then(() => { st.edit = null; setTimeout(refreshServerSettings, 0); return "Saved"; }) : null) });
   // who has it
   const box = lsLong({ items: has, label: "Who has it", row: (x) => ({
     id: x.uid, pic: memberAvatar(x.name, x.uid, "avatar", s), title: x.name, sub: x.gone ? "Left the server" : "", tone: x.gone ? "dim" : "", run: x.gone ? null : (e) => openProfile(s, x.uid, x.name, e.currentTarget.closest(".ls-row")),
@@ -117,7 +117,7 @@ function badgePage(s, el, b) {
     fmGroup({ title: "How it looks", bare: !may }, name, look),
     fmGroup({ title: "Who has it", bare: true, foot: may ? "" : BADGE_PAGE.foot }, has.length > 9 && lsFind({ label: "Search who has it", value: st.q, input: find }), mkEl("div", { class: "bdg-who" }, box)),
     may && fmGroup({}, fmRow({ title: "Delete this badge…", icon: "trash", tone: "danger", desc: BADGE_PAGE.gone(s, b), go: () => { ownDelete(s, BADGE_PAGE, b); } })),
-    may && saveBar(save, { dirty: () => d.e !== b.e || clean(d.n, BADGE_NAME) !== b.n, discard: () => { st.edit = null; renderServerSettings(); } })].filter(Boolean));
+    may && saveBar(save, { dirty: () => d.e !== b.e || clean(d.n, BADGE_NAME) !== b.n, discard: () => { st.edit = null; fbReset(key); renderServerSettings(); } })].filter(Boolean));
 }
 async function badgeTake(s, b, x, btn) {
   const row = btn.closest(".ls-row"), at = [...row.parentNode.children].indexOf(row);

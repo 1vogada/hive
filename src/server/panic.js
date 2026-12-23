@@ -64,7 +64,7 @@ export function panicLine(s) {
 // --- Server settings → Panic button: how it is now and the button, then what it does
 export function srvPanic(s, el) {
   const on = s.g.panic, n = panicJoins(s).length;
-  const btn = fmBtn({ label: on ? "Lift it" : "Press the panic button", primary: true, danger: !on, fbKey: "panic", fb: false, run: async (e, b) => {
+  const btn = fmBtn({ label: on ? "Lift it" : "Press the panic button", primary: true, danger: !on, fbKey: "panic:" + s.id, fb: false, run: async (e, b) => {
     await (on ? panicOff(s, b) : panicOn(s, b));
     if (SD.s !== s || SD.tab !== "panic") return;
     renderServerSettings();

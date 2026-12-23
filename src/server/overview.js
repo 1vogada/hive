@@ -1,6 +1,7 @@
 import { clean } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { initials, toast } from "../core/helpers.js";
+import { fbReset } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
 import { S } from "../core/state.js";
@@ -95,11 +96,11 @@ export function srvOverview(s, el) {
     const name = fmField({ label: "Name", value: d.name === undefined ? s.name : d.name, max: OV_NAME, count: true, check: (v) => (clean(v, OV_NAME) ? "" : "A server needs a name"), input: (v) => { d.name = v; card.say(); } });
     const about = fmField({ label: "Description", optional: true, value: d.desc === undefined ? g.profile.desc || "" : d.desc, rows: 3, max: OV_DESC, count: true, placeholder: "What is this server about?", hint: "People see it on the welcome screen, and on an invite link in a chat.", input: (v) => { d.desc = v; card.say(); } });
     el.append(fmGroup({}, card, name, about));
-    const save = fmBtn({ label: "Save", primary: true, fbKey: "srv-overview-save", fb: { done: "Saved", fail: "Not saved" }, run: () => {
+    const key = "srv-overview-save:" + s.id, save = fmBtn({ label: "Save", primary: true, fbKey: key, fb: { done: "Saved", fail: "Not saved" }, run: () => {
       if (!name.ok()) return null;
       return ovSave(s, d).then(() => { if (SD.pic === d) SD.pic = null; if (SD.s === s) setTimeout(renderServerSettings, 0); });
     } });
-    bar = saveBar(save, { dirty: () => ovDirty(s, d), discard: () => { SD.pic = null; renderServerSettings(); } });
+    bar = saveBar(save, { dirty: () => ovDirty(s, d), discard: () => { SD.pic = null; fbReset(key); renderServerSettings(); } });
   }
   el.append(...[ovOwner(s), ovProtection(s), ovMe(s), ovCopy(s), ovEnd(s), bar].filter(Boolean));
 }

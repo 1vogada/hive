@@ -4,6 +4,8 @@
 const boss = (t) => t.ev("alice", `const r = rand(9); await sendGov(s, { k: "role", rid: r, name: "Boss", color: null, perms: P.ADMIN, pv: 1, pn: 1, hoist: false, mentionable: false });
   await sendGov(s, { k: "role-order", ids: [r, ...s.g.roleOrder.filter((x) => x !== r)] }); await sendGov(s, { k: "member-roles", uid: uid("Carol"), roles: [r] });`);
 const page = "#dlgServer .us-content", title = "#dlgServer .us-head h2", save = "#dlgServer .save-bar button.primary", bar = "#dlgServer .save-bar.dirty .save-note";
+// failures that a case makes on purpose are written to the console: not a fault then
+const meant = (t, re) => { for (let i = t.errors.length; i--;) if (re.test(t.errors[i])) t.errors.splice(i, 1); };
 
 export const cases = {
   "saving a role keeps what someone else changed in it meanwhile": async (t) => {
@@ -42,5 +44,23 @@ export const cases = {
       const found = await t.text("alice", `${page} .aud .ls-t`);
       t.ok("the tag can be searched for", found.length > 0 && found.every((x) => x.includes(theirs)), found);
     }
+  },
+  "what a button says stays with the person, or the badge, it is about": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await t.until("alice", "return !!DM.social");
+    await t.ev("alice", `const r = s.g.roster.get(uid("Bob")), q = peerOf(r.uid); r.ek = null; if (q) delete q.ek; openProfile(s, r.uid, "Bob", null)`); // (Bob's Hive is too old to be asked)
+    await t.click("alice", "#dlgProfile .pc-acts button", "Add friend");
+    await t.until("alice", `return !!document.querySelector("#dlgProfile .fb-status")`);
+    t.ok("Bob's card says why it can't", /newer Hive/.test(await t.text("alice", "#dlgProfile .pc-acts")), await t.text("alice", "#dlgProfile .pc-acts"));
+    await t.ev("alice", `openProfile(s, uid("Carol"), "Carol", null)`); await t.wait(150);
+    t.ok("Carol's card doesn't", !/newer Hive/.test(await t.text("alice", "#dlgProfile .pc-acts")), await t.text("alice", "#dlgProfile .pc-acts"));
+    await t.ev("alice", `closeProfile(); for (const [id, n] of [["badge-one", "One"], ["badge-two", "Two"]]) await sendGov(s, { k: "server-setting", key: "badge", value: { id, e: "🏆", n } }); openServerSettings(s, "badges", "badge-one")`);
+    const name = (await t.page("alice")).locator(`${page} input[type=text]`).first();
+    await name.fill("First"); await t.ev("alice", `store.set("hive-demo-fail-meta-once", "1")`); await t.click("alice", save);
+    await t.until("alice", `return !!document.querySelector("#dlgServer .fb-status.err")`);
+    await t.click("alice", "#dlgServer .save-bar button", "Discard");
+    await t.ev("alice", `srvGo("badges", "badge-two")`); await name.fill("Second"); await t.wait(100);
+    t.ok("one badge's failed Save isn't on another's page", !/Not saved/.test(await t.text("alice", "#dlgServer .save-bar")), await t.text("alice", "#dlgServer .save-bar"));
+    meant(t, /newer Hive|Simulated network failure/);
   },
 };
