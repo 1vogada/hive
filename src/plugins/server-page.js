@@ -16,7 +16,7 @@ import {
 import { changeRows } from "../bots/changes.js";
 import { PL, plDeclared, plIsOpt, PLUGIN_BUILTIN_REG, PLUGIN_PERMS } from "./plugins.js";
 import { plSource } from "./source.js";
-import { plForgetBuilt, plLoadBuiltin, plName, plRegEntry } from "./pictures.js";
+import { plForgetBuilt, plLoadMissing, plName, plRegEntry } from "./pictures.js";
 import { plPermText } from "./runtime.js";
 import { PL_USER_ONLY } from "./overlay.js";
 import { plAboutSay, plByRisk, plFace, plFrom, plNamed, plPermRow, plWords } from "./parts.js";
@@ -46,7 +46,7 @@ const splRules = () => fmMore({ label: "What a plugin can and can't do here", ic
 // ---- one that is on in server s, as it is for me. open(key): its page; where: say which server
 export function splMineRow(s, e, redraw, open, where = false) {
   const known = plServerable(e.id), key = splKey(s.id, e.id), b = PL.built.get(e.id), man = known && b && b.man, on = known && !splMine(s.id, e.id).off, stopped = on && PL.stopped.get(key), name = plName(e.id);
-  if (known && !b) plLoadBuiltin(e.id).then(redraw);
+  if (known) plLoadMissing([e.id], redraw);
   const about = !known ? "This version of Hive doesn't have it, so it doesn't run." : stopped ? `Stopped: ${stopped}` : man ? man.description : b ? `Couldn't be loaded: ${b.err}` : "Loading…";
   return { id: key, title: name, pic: plFace(known ? e.id : ""), sub: [where && [`In ${s.name}`, about && " · "], about].flat().filter(Boolean), page: man && key, run: man && (() => open(key)),
     badges: [stopped && fmPill("Stopped", "bad"), man && on && splAsks(s, e.id, man) && fmPill("Asks for your yes", "warn")],
@@ -64,8 +64,7 @@ export function srvPluginsSub(s, id) {
 export function srvPlugins(s, el, sub) {
   const may = mayPlug(s), all = [...s.g.plugins.values()].map((e) => [plName(e.id), e]).sort((a, b) => a[0].localeCompare(b[0])).map(([, e]) => e);
   const on = all.filter((e) => e.on), off = may ? all.filter((e) => !e.on && plServerable(e.id)) : [];
-  const missing = [...on, ...off].map((e) => e.id).filter((id) => plServerable(id) && !PL.built.has(id));
-  if (missing.length) Promise.all(missing.map(plLoadBuiltin)).then(() => { if (SD.s === s && SD.tab === "plugins") refreshServerSettings(); });
+  plLoadMissing([...on, ...off].map((e) => e.id).filter(plServerable), () => { if (SD.s === s && SD.tab === "plugins") refreshServerSettings(); });
   if (sub) return el.append(...srvPluginPage(s, sub, may));
   const log = iCan(s, P.VIEW_AUDIT_LOG) && s.g.audit.filter((a) => a.k === "server-plugin");
   return el.append(...[

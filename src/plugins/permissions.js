@@ -18,7 +18,7 @@ import {
   plReg, plSave, plStateOk, PLUGIN_PERMS,
 } from "./plugins.js";
 import { hasOwn } from "./source.js";
-import { plLoadBuiltin } from "./pictures.js";
+import { plLoadMissing } from "./pictures.js";
 import { plPost, plStop } from "./runtime.js";
 import { plCurrent } from "./rpc.js";
 import { plSlashChanged } from "./commands.js";
@@ -113,7 +113,7 @@ export function plTargets() {
     for (const e of splList(s)) {
       if (!plServerable(e.id)) continue;
       const b = PL.built.get(e.id);
-      if (!b) { plLoadBuiltin(e.id).then(plmRedraw); continue; }
+      if (!b) { plLoadMissing([e.id], plmRedraw); continue; }
       if (b.man) out.push({ key: splKey(sid, e.id), id: e.id, sid, s, man: b.man, name: b.man.name, on: !splMine(sid, e.id).off, scope: "In " + s.name, face: () => plFace(e.id) });
     }
   }

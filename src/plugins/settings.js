@@ -5,7 +5,7 @@ import { fmBtn, fmFlip, fmGroup, fmMore, fmNote, fmPill, fmRow, fmSwitch } from 
 import { lsList } from "../kit/list.js";
 import { usGo, usIsOpen, usRefresh, usRenderSection } from "../settings/page.js";
 import { PL, plGranted, plReg } from "./plugins.js";
-import { plLoadBuiltin, plName } from "./pictures.js";
+import { plGone, plLoadMissing, plName } from "./pictures.js";
 import { PL_OFF } from "./runtime.js";
 import { plOvSetOff } from "./overlay.js";
 import { plFace, plWords } from "./parts.js";
@@ -15,7 +15,7 @@ import {
   plApplyUpdate, plDevFlow, plFileFlow, plPending, plUpdateAll, plUpdateInfo, plUpdatesPart, plUrlFlow,
 } from "./updates.js";
 import { plServerable, splList } from "./server-plugins.js";
-import { plAsleep, plPage, plTargetBy } from "./plugin-page.js";
+import { PL_GONE, plAsleep, plPage, plTargetBy } from "./plugin-page.js";
 import { splMineRow } from "./server-page.js";
 import { plGallery } from "./gallery.js";
 
@@ -33,9 +33,7 @@ export function usPlugins(el, key) {
   const t = key && plTargetBy(key), reg = plReg(), recs = Object.values(reg.list), pend = plPending().filter((u) => !u.down);
   if (t) return el.append(...plPage(t, uspAgain));
   const srv = S.order.flatMap((sid) => { const s = S.servers.get(sid); return splList(s).map((e) => ({ s, e })); });
-  // (what isn't on this device yet: its name, icon and "is there an update" come with it)
-  const missing = [...new Set([...recs.filter((r) => r.src === "builtin").map((r) => r.id), ...srv.map(({ e }) => e.id).filter(plServerable)])].filter((id) => !PL.built.has(id));
-  if (missing.length) Promise.all(missing.map(plLoadBuiltin)).then(() => { if (usIsOpen()) usRefresh(); });
+  plLoadMissing([...recs.filter((r) => r.src === "builtin").map((r) => r.id), ...srv.map(({ e }) => e.id).filter(plServerable)], () => { if (usIsOpen()) usRefresh(); });
   return el.append(...[
     PL_OFF && fmNote({ tone: "warn", title: "Plugins are off for this visit", text: "Because of ?noplugins in the address. Nothing is lost." }),
     pend.length > 0 && fmNote({ icon: "refresh", title: pend.length === 1 ? "One update" : `${pend.length} updates`, text: pend.map((u) => `${u.b.man.name} ${u.to}`).join(", "), act: fmBtn({ label: pend.length === 1 ? "Update" : "Update all", small: true, primary: true, fbKey: "pl-src-user-all", fb: { busy: "Updating…", fail: "Not updated" }, run: plUpdateAll }) }),
@@ -61,8 +59,8 @@ function usPluginRow(rec) {
     up && !up.down && { label: `Update to ${up.to}${up.newPerms.length ? "…" : ""}`, icon: "download", run: () => { plApplyUpdate(id).catch((e) => toast(fbText(e, "Not updated"))); } }, "-",
     { label: "Remove…", icon: "trash", danger: true, run: () => { plRemove(id); } }].filter(Boolean);
   const base = { id, title: t ? t.name : plName(id), pic: plFace(id, own), menu, acts: [fmFlip({ id: "pl-on-" + id, on, label: `${t ? t.name : plName(id)} on`, set: (v) => plSetOn(id, v) })] };
-  if (!t) return { ...base, sub: b && b.err ? `Couldn't be loaded: ${b.err}` : "Loading…" };
+  if (!t) return { ...base, sub: plGone(rec) ? PL_GONE : b && b.err ? `Couldn't be loaded: ${b.err}` : "Loading…" };
   const waits = t.man.permissions.some((p) => !(rec.seen || []).includes(p));
-  return { ...base, page: id, run: () => usGo("plugins", "", id), sub: PL.stopped.has(id) && on ? `Stopped: ${PL.stopped.get(id)}` : on && plAsleep(t) ? "It waits for developer mode" : t.man.description || "",
+  return { ...base, page: id, run: () => usGo("plugins", "", id), sub: PL.stopped.has(id) && on ? `Stopped: ${PL.stopped.get(id)}` : on && plAsleep(t) ? "It waits for developer mode" : plGone(rec) ? PL_GONE : t.man.description || "",
     badges: [plWords(t.man.version, "pl-ver"), own && fmPill(rec.src === "url" ? "From a link" : "From a file", "warn"), PL.stopped.has(id) && on && fmPill("Stopped", "bad"), up && !up.down && fmPill(`Update ${up.to}`, "ok"), waits && fmPill("Asks for more", "warn")] };
 }

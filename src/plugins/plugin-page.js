@@ -11,7 +11,7 @@ import { confirmBox } from "../ui/dialogs.js";
 import { fmtAgo } from "../threads/rules.js";
 import { PL, plDeclared, plReg, plSave, PLUGIN_DATA, PLUGIN_MAX_DATA, PLUGIN_PERMS, PLUGIN_SDATA } from "./plugins.js";
 import { plSource } from "./source.js";
-import { plRegEntry } from "./pictures.js";
+import { plGone, plRegEntry } from "./pictures.js";
 import { plPermText, plStart, plStop } from "./runtime.js";
 import { plOvSetOff } from "./overlay.js";
 import { plAboutSay, plFrom, plWaysList, plWords } from "./parts.js";
@@ -34,6 +34,7 @@ export const plTargetBy = (key) => plTargets().find((t) => t.key === key) || nul
 const plRecOf = (t) => (t.sid ? null : plReg().list[t.id] || null);
 const plOutside = (t) => { const rec = plRecOf(t); return !!rec && rec.src !== "builtin"; };
 export const plAsleep = (t) => plOutside(t) && !plReg().dev; // (from a link or a file, and developer mode is off)
+export const PL_GONE = "It isn't on the plugin list any more";
 export function plStateBadge(t) {
   if (!t.on) return fmPill(t.sid ? "Off for you" : "Off");
   return PL.stopped.has(t.key) ? fmPill("Stopped", "bad") : null;
@@ -42,6 +43,7 @@ function plStateLine(t) {
   if (!t.on) return t.sid ? "Off for you: it doesn't run and gets nothing." : "Off: it doesn't run and gets nothing.";
   if (PL.stopped.has(t.key)) return "It was stopped.";
   if (plAsleep(t)) return "It waits for developer mode.";
+  if (!t.sid && plGone(plRecOf(t)) && !PL.run.has(t.key)) return "It doesn't run.";
   if (PL.run.has(t.key)) return t.sid ? "Running, and only sees this server." : "Running, wherever you are in Hive.";
   return t.sid && (S.home || S.current !== t.sid) ? "It runs while you have this server open." : "It starts in a moment.";
 }
@@ -76,6 +78,7 @@ function plPageNotes(t, again, forAll) {
   const waiting = rec ? man.permissions.filter((p) => !(rec.seen || []).includes(p)) : [], neu = t.sid ? splNewPerms(t.s, t.id) : [];
   if (t.on && PL.stopped.has(t.key)) out.push(fmNote({ tone: "bad", icon: "stop", title: "It was stopped", text: PL.stopped.get(t.key), act: { label: "Start it again", run: () => { PL.stopped.delete(t.key); if (t.sid) splSync(); else plStart(t.id); again(); } } }));
   if (plAsleep(t)) out.push(fmNote({ icon: "moon", title: "It doesn't run", text: "It came from outside Hive, and developer mode is off.", act: { label: "Developer mode…", run: () => { plDevFlow(true); } } }));
+  if (rec && plGone(rec)) out.push(fmNote({ icon: "info", title: PL_GONE, text: typeof rec.code === "string" ? `You keep version ${man.version}, but no updates come for it. You can remove it at the end of this page.` : "Its code isn't on this device, so it doesn't run. You can remove it at the end of this page." }));
   if (up && !up.down) out.push(fmNote({ tone: up.newPerms.length ? "warn" : "", icon: "refresh", title: `${up.to} is out, you have ${up.from}`, text: up.changes, cls: "pl-up",
     body: [up.newPerms.length > 0 && mkEl("span", {}, "It asks for more: ", words(up.newPerms), ". You see that first."), up.gone.length > 0 && mkEl("span", {}, "No longer asks for: ", words(up.gone), ".")],
     act: fmBtn({ label: up.newPerms.length ? "Update…" : "Update", small: true, primary: true, fbKey: "pl-up-" + t.id, fb: { busy: "Updating…", fail: "Not updated" }, run: () => plApplyUpdate(t.id) }) }));

@@ -11,7 +11,7 @@ import {
   PL, plDeclared, plIsOpt, plStateOk, PLUGIN_BUILTIN_REG, PLUGIN_PERMS, PLUGIN_SDATA, PLUGIN_SRV,
 } from "./plugins.js";
 import { hasOwn, plRefreshRegistry } from "./source.js";
-import { plLoadBuiltin, plName, plSandbox } from "./pictures.js";
+import { plLoadMissing, plName, plSandbox } from "./pictures.js";
 import { plLaunch, plPermText, plSalt, plStop } from "./runtime.js";
 import { PL_USER_ONLY } from "./overlay.js";
 import { plUseForget } from "./permissions.js";
@@ -228,7 +228,7 @@ export function splSync() {
     if (PL.run.has(key) || PL.stopped.has(key)) continue;
     if (!PL.sandbox) { if (!PL.sandboxErr) plSandbox().then(splSoon, () => {}); continue; }
     const b = PL.built.get(e.id);
-    if (!b) { plLoadBuiltin(e.id).then(splSoon); continue; }
+    if (!b) { plLoadMissing([e.id], splSoon); continue; }
     const w = splWant(here, e.id);
     if (!w) continue;
     plLaunch({ key, sid: here.id, sig: w.sig, src: b, dataKey: PLUGIN_SDATA + here.id + ":" + e.id,

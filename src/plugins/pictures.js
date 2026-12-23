@@ -129,6 +129,15 @@ export function plLoadBuiltin(id) {
 }
 // forget what was loaded for id (a check found a new list): the next use loads it again
 export function plForgetBuilt(id) { PL.built.delete(id); PL.loading.delete(id); }
+// a page shows plugins that aren't on this device yet: they are loaded (their name, icon and "is there an update" come with
+// it), then draw() draws it again. Only when one did come in: a page asks for them each time it is drawn, so one that never
+// comes (it left the plugin list) would have it load and draw for ever
+export function plLoadMissing(ids, draw) {
+  const missing = [...new Set(ids)].filter((id) => hasOwn(PLUGIN_BUILTIN_REG, id) && !PL.built.has(id));
+  if (missing.length) Promise.all(missing.map(plLoadBuiltin)).then(() => { if (missing.some((id) => PL.built.has(id))) draw(); });
+}
+// one of mine that was on the plugin list once and isn't any more: what I have stays, nothing new comes
+export const plGone = (rec) => rec.src === "builtin" && !!PL.regx.list && !hasOwn(PL.regx.list, rec.id);
 // loaded because someone asked for it: what failed before (no connection then) is tried again
 export function plLoadAsked(id) { const b = PL.built.get(id); if (b && !b.man) plForgetBuilt(id); return b && b.man ? Promise.resolve(b) : plLoadBuiltin(id); }
 export const plLoadWhy = (id) => { const b = PL.built.get(id); return `${plName(id)} couldn't be loaded${b && b.err ? ": " + b.err : ""}`; };
