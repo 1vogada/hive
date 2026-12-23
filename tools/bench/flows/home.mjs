@@ -323,4 +323,11 @@ export const cases = {
     await key("Enter"); await t.wait(400); const card = await t.text("alice", "#dlgProfile"); await t.ev("alice", `renderMembers()`); await key("Escape"); await t.wait(300);
     t.ok("Enter opens the card, Esc goes back to the row, also when it was drawn again meanwhile", card.length > 0 && (await at()) === next, await at());
   },
+  "an invite link on a first visit: the set-up says at once that it waits, and asks at its end": async (t) => {
+    const made = await t.server({ people: [] }), p = await t.page("alice"), q = await p.context().newPage(); q.setDefaultTimeout(6000);
+    await q.goto(p.url().split("?")[0] + "?demo=zoe#" + made.secret); await q.locator("#dlgSetup").waitFor();
+    const first = await q.locator("#dlgSetup .dlg-body").innerText(); t.ok("the first question says so", /Welcome to Hive/.test(first) && /invited to a server/.test(first), first.slice(0, 200));
+    await q.getByRole("button", { name: "Skip setup" }).click(); const ask = q.locator("dialog[open]:not(#dlgSetup)"); await ask.waitFor();
+    t.ok("then Hive asks", /join/i.test(await ask.innerText()), await ask.innerText()); await q.close();
+  },
 };
