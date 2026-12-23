@@ -71,7 +71,12 @@ export function srvWelcome(s, el) {
   const rules = fmField({ aria: "Rules", cls: "wel-in", rows: 8, max: WEL_RULES, count: true, value: d.rules === null ? w.rules : d.rules, placeholder: "1. Be kind.\n2. No spam.", hint: "Written like a message: lists, **bold** and links work.", input: (v) => { d.rules = v; example.hidden = !!v.trim(); } });
   const example = fmBtn({ label: "Start from an example", small: true, run: () => { rules.put(WEL_EXAMPLE); rules.input.focus(); } });
   example.hidden = !!rules.value.trim();
-  const key = "welcome-save:" + s.id, save = fmBtn({ label: "Save", primary: true, fbKey: key, fb: { done: "Saved", fail: "Not saved" }, run: () => welSend(s, { rules: rules.value.trim().slice(0, WEL_RULES) }).then(() => { d.rules = null; setTimeout(refreshServerSettings, 0); }) });
+  const key = "welcome-save:" + s.id, save = fmBtn({ label: "Save", primary: true, fbKey: key, fb: { done: "Saved", fail: "Not saved" }, run: async () => {
+    const was = rules.value;
+    await welSend(s, { rules: was.trim().slice(0, WEL_RULES) });
+    if (rules.value === was) d.rules = null; // (not what was typed since)
+    setTimeout(refreshServerSettings, 0);
+  } });
   el.append(...[
     fmGroup({}, fmSwitch({ title: "Show it to new people", desc: w.rules ? "They read the rules and agree to them before they can chat." : "They see what this server is about before they can chat. There are no rules yet.",
       more: "It comes up for everyone who joins while this is on, not for people who were here before, nor for those with Manage server. Hive's own apps keep to it: someone with an old or a changed version can still write without agreeing.",
@@ -81,7 +86,7 @@ export function srvWelcome(s, el) {
       groups.length ? groups.map((x) => fmRow({ title: x.name, desc: x.one ? "Pick one" : "Pick any", stack: true, ctl: mkEl("div", { class: "chips" }, x.roles.map((rid) => roleChip(g.roles.get(rid)))) }))
         : lsEmpty({ small: true, icon: "tag", title: "No roles to pick yet", text: "Open a role and let people pick it themselves. It then shows here too.", act: { label: "Open Roles", run: welRoles } })),
     welOld(s),
-    saveBar(save, { dirty: () => rules.value.trim() !== w.rules, discard: () => { d.rules = null; fbReset(key); renderServerSettings(); } })].filter(Boolean));
+    saveBar(save, { dirty: () => rules.value.trim() !== s.g.welcome.rules, discard: () => { d.rules = null; fbReset(key); renderServerSettings(); } })].filter(Boolean));
 }
 const welRoles = () => { if (!saveHolds($("dlgServer"))) srvGo("roles"); };
 // the list from before there were role groups: only while it has something in it
