@@ -4,7 +4,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 
 ## Servers, channels and people
 
-- [Making servers and channels](servers-and-channels.md): a new server, joining one, new channels and categories, folders in the server list
+- [Making servers and channels](servers-and-channels.md): a new server, joining one, new channels and categories, who can open a channel, folders in the server list
 - [Protected servers](protected-servers.md): a server key that changes when someone is kicked or banned, invites with limits, a database that refuses posts without the key
 - [Copy a server's layout](copy-layout.md): a new server with the same channels and roles
 - [Welcome screen and rules](welcome-screen.md): what new people see first, and what they agree to before they can write
@@ -26,7 +26,6 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Issue mode](issue-mode.md): a channel that tracks its messages as issues
 - [Tasks](tasks.md): a checklist item or an issue given to someone with a day, and the My tasks list
 - [Clearing a channel](clearing-a-channel.md): every message of a channel removed at once
-
 - [Your devices](devices.md): where you're signed in, signing a device out or erasing it, the new sign-in warning
 - [Encrypted backup](backup.md): keys and chats in one locked file, restoring it, and the warning that it was exported
 - [Deleting your account](delete-account.md): what goes and what stays
@@ -69,7 +68,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 
 - [Plugins](plugins.md): finding and turning on plugins, their permissions, server plugins (the API: [PLUGINS.md](../PLUGINS.md))
 - [What's new](whats-new.md): the list after an update, and how to add to it
-- [Where settings are](settings.md): the Settings groups and their pages
+- [Where settings are](settings.md): every page of your settings, a server's and a channel's, and what is on it
 - [Changing the shortcuts](shortcuts.md): your own keys, and what the quick switcher (Ctrl+K) finds
 - [Chat box settings](chat-box-settings.md): greentext, preview before sending and the other message box options
 - [Menus](menus.md): hide and move entries, quick buttons, sections, smaller menus
