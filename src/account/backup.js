@@ -340,8 +340,8 @@ function backupRead(o) {
 export function backupPart() {
   const k = expLoad();
   return [fmGroup({ title: "Encrypted backup", desc: "Your whole Hive in one file, locked with a password.", more: "In it: your identity, servers and their keys, friends, private nicknames and notes, drafts, settings and, if you like, the text of every chat you can read. Not in it: pictures and other files, view-once and disappearing messages, your sign-in, AI keys and plugins." },
-    fmRow({ title: "Back up your keys and chats", icon: "download", desc: "Whoever has the file and its password can read it all and write as you.", ctl: fmBtn({ label: "Make a backup…", run: () => { backupFlow(); } }) }),
-    fmRow({ title: "Open a backup", icon: "upload", desc: "Restore it on this device, or only read the chats in it.", ctl: fmBtn({ label: "Choose a file…", aria: "Open a backup: choose a file", run: () => { backupPick(); } }) })),
+    fmRow({ title: "Back up your keys and chats", icon: "download", desc: "Anyone with the file and its password can act as you.", ctl: fmBtn({ label: "Make a backup…", run: () => { backupFlow(); } }) }),
+    fmRow({ title: "Open a backup", icon: "upload", desc: "Restore it here, or only read its chats.", ctl: fmBtn({ label: "Choose a file…", aria: "Open a backup: choose a file", run: () => { backupPick(); } }) })),
   k.list.length > 0 && fmGroup({ title: `Exported ${k.list.length === 1 ? "once" : k.list.length + " times"}`, bare: true, level: 3, desc: "Copies of your Hive may still exist. Delete the ones you don't need." },
     lsList({ label: "Backups that were made", few: 3, rows: [...k.list].reverse().map((x) => ({ icon: "warn", tone: "bad", title: x.dev || "A device without a name", sub: `Made ${whenText(x.at)}` })) }))].filter(Boolean);
 }
