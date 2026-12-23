@@ -195,7 +195,7 @@ export const cases = {
   },
   "lifting the panic button turns down everyone who asked, however many": async (t) => {
     await t.server({ protect: true, people: [] });
-    await t.ev("alice", `await sendGov(s, { k: "server-setting", key: "panic", value: "on" }); for (let i = 1; i <= 9; i++) s.joinReqs.set("req-raider-" + i, { req: "req-raider-" + i, uid: s.me.slice(0, -4) + String(1000 + i), n: "Raider " + i, at: new Date(Date.now() + 1000).toISOString(), inv: "none", ek: ID.ek });`);
+    await t.ev("alice", `await sendGov(s, { k: "server-setting", key: "panic", value: "on" }); for (let i = 9001; i <= 9009; i++) s.joinReqs.set(String(i), { req: String(i), uid: s.me.slice(0, -4) + String(i), n: "Raider " + i, at: new Date(Date.now() + 1000).toISOString(), inv: "none", ek: ID.ek });`);
     await brake(t, 5, 600);
     await t.ev("alice", "panicOff(s)"); await t.click("alice", "#dlgConfirm button.primary");
     await t.until("alice", `return !document.querySelector("#dlgConfirm") || !!document.querySelector("#dlgConfirm .fb-status.err")`, 9000);
@@ -347,13 +347,13 @@ export const cases = {
   "who asks to join shows up on the open panic page, and beside Invites": async (t) => {
     await t.server({ protect: true, people: [] });
     await t.ev("alice", `await createInvite(s, 604800, 0); await sendGov(s, { k: "server-setting", key: "approval", value: "manual" }); await sendGov(s, { k: "server-setting", key: "panic", value: "on" }); protSoon(s, 0); openServerSettings(s, "panic")`); await t.wait(700);
-    // (as a request arrives: lobbyRow)
-    await t.ev("alice", `s.joinReqs.set("req-one", { req: "req-one", uid: s.me.slice(0, -4) + "1001", n: "Zoe", at: new Date(Date.now() + 1000).toISOString(), inv: [...s.g.invites.keys()][0], ek: ID.ek }); protSoon(s, 0)`);
+    // (as a request arrives: lobbyRow. Its id is its row's)
+    await t.ev("alice", `s.joinReqs.set("9001", { req: "9001", uid: s.me.slice(0, -4) + "1001", n: "Zoe", at: new Date(Date.now() + 1000).toISOString(), inv: [...s.g.invites.keys()][0], ek: ID.ek }); protSoon(s, 0)`);
     await t.wait(500);
     t.ok("the panic page counts her", /One person asked to join/.test(await t.text("alice", `${page} .pan-now`)), await t.text("alice", `${page} .pan-now`));
     await t.ev("alice", `await sendGov(s, { k: "server-setting", key: "panic", value: "off" }); srvGo("overview")`); await t.wait(700);
     const tab = async () => (await t.text("alice", "#dlgServer .us-tab")).find((x) => /^Invites/.test(x));
-    const one = await tab(); await t.ev("alice", `s.joinReqs.set("req-two", { ...s.joinReqs.get("req-one"), req: "req-two", uid: s.me.slice(0, -4) + "1002", n: "Yan" }); protSoon(s, 0)`); await t.wait(500);
+    const one = await tab(); await t.ev("alice", `s.joinReqs.set("9002", { ...s.joinReqs.get("9001"), req: "9002", uid: s.me.slice(0, -4) + "1002", n: "Yan" }); protSoon(s, 0)`); await t.wait(500);
     t.ok("the menu counts the next one too", /1/.test(one) && /2/.test(await tab()), [one, await tab()]);
   },
   "an emoji that has finished uploading leaves the name someone is typing alone": async (t) => {
