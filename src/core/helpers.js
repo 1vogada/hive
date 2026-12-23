@@ -76,7 +76,7 @@ export function toast(text, opt) {
   }
   t.classList.add("show");
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove("show"), (opt && opt.ms) || 2200);
+  toast.timer = setTimeout(() => t.classList.remove("show"), Math.max((opt && opt.ms) || 2200, Math.min(9000, 900 + String(text).length * 50))); // (as long as it takes to read it)
 }
 export function channelSlug(s) { return clean(s, 40).toLowerCase().replace(/[^a-z0-9\-_ ]/g, "").replace(/ /g, "-") || "channel"; }
 export function colorFor(id) {

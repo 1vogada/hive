@@ -415,4 +415,10 @@ export const cases = {
     await t.ev("alice", `sidePanel("test", { title: "A panel", draw: () => [] }); openInviteDialog(s)`); await t.wait(80);
     const got = [await open(), await back(), await back()]; t.ok("a window over a panel: one at a time", got.join() === "panel window,panel,", got);
   },
+  "a notice stays as long as it takes to read it": async (t) => {
+    await t.server({ people: [] }); const up = () => t.ev("alice", `return $("toast").classList.contains("show")`);
+    await t.ev("alice", `toast("Copied")`); await t.wait(2450); const short = await up();
+    await t.ev("alice", `toast("Hive may not use your microphone. Allow it in the browser's address bar, then press the button again.")`); await t.wait(2450); const long = await up();
+    t.ok("a word is gone after two seconds, two sentences aren't", !short && long, { short, long });
+  },
 };
