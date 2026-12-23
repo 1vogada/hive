@@ -95,8 +95,9 @@ title once there is one; deleting is one red row at the very end of a page; a wi
   `tools/bench/pickers.mjs`, `tools/bench/flows.mjs`, `tools/bench/contrast.mjs` (new: text 4.5:1, icons and edges 3:1, in all
   23 themes).
 - **Security:** the encryption, the signatures, the rules in `src/shared/`, the check of every incoming row and the MCP server
-  are the code from before. 327 forged rows changed nothing, and no markup or script got into a page. The plugin attack suite:
-  554 checks pass, none fails ([how it is run](../../PLUGINS.md)).
+  are the code from before. 327 rows from a member without rights, many made to look like the owner's, changed nothing but that
+  member's own name, nickname and bot mark (tried again after the fixes), and no markup or script got into a page. The plugin
+  attack suite: 554 checks pass, none fails ([how it is run](../../PLUGINS.md)).
 - The Node tests, except claude-bot's "a killed bot process", which fails on main in a cloud container too.
 - Every way named in What's new was clicked through, and every "Show me", as an owner, as a member without rights and as
   someone new, on a computer and a phone.
