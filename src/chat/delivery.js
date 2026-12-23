@@ -2,7 +2,7 @@ import { P } from "../shared/governance.js";
 import { $, DEMO } from "../core/constants.js";
 import { copy, rand, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
-import { sendGov } from "../ui/save-bar.js";
+import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { PACK_KEYS } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
@@ -12,6 +12,7 @@ import { menuAdd } from "../kit/menu-parts.js";
 import { fmGroup, fmMore, fmNote, fmPick, fmPoints, fmPreview, fmRow } from "../kit/form.js";
 import { can } from "../server/governance.js";
 import { NO_CHAN_KEY } from "../protected/keys.js";
+import { fmtLeft, quietError } from "../server/role-picker.js";
 import { memberAvatar, openServerSettings, rosterAll, srvGo } from "../server/settings-dialog.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { scmdApply } from "../server/commands.js";
@@ -28,7 +29,7 @@ import { sendEvent } from "./actions.js";
 import { curThread, T } from "../threads/rules.js";
 import { sendThreadEvent } from "../threads/sending.js";
 import { renderThreadMessage, scheduleThreadRender } from "../threads/panel.js";
-import { obBehind, obBrake, obDone, obNetErr, obNow, obPark, obSeen } from "./outbox.js";
+import { obBehind, obBrake, obDone, obNetErr, obNow, obPark, obSeen, obSlowLeft } from "./outbox.js";
 import { seenCovers, seenDraw } from "./seen-heads.js";
 import { openUserSettings } from "../settings/page.js";
 import { DIS, disDraw, expTrack, outExp } from "../features/disappearing.js";
@@ -36,6 +37,7 @@ import { laterBase, laterSend } from "../features/send-later.js";
 import { voSet } from "../features/view-once.js";
 import { ehSet } from "../features/edit-history.js";
 import { vofMove } from "../features/view-once-files.js";
+import { sendNo } from "./extras.js";
 import { plActErr } from "../plugins/activity.js";
 import { issueMode } from "../features/issues.js";
 import { inSplit, logFor, splitAdopted, splitChat, splitView } from "../features/split.js";
@@ -146,8 +148,9 @@ export function localMsg(s, where, payload, attach) {
   return m;
 }
 export async function deliverLocal(s, m) {
-  const { where, payload, attach } = m.send, cn = m.cn, first = obBehind(s, m);
-  if (first) return obPark(s, m, first.obKey); // after the ones that are waiting already (outbox.js)
+  const { where, payload, attach } = m.send, cn = m.cn, first = obBehind(s, m), no = first ? "" : sendNo(s, where, payload, attach);
+  if (first) return obPark(s, m, first.obFor); // after the ones that are waiting already (outbox.js)
+  if (no) return failLocal(s, m, no, true); // (it would reach nobody)
   try {
     if (DEMO && store.get("hive-demo-fail-once")) { store.del("hive-demo-fail-once"); throw new Error("Simulated failure (hive-demo-fail-once)"); }
     if (attach.length && !payload.f && !payload.vf) {
@@ -160,18 +163,29 @@ export async function deliverLocal(s, m) {
       }
     }
     if (where.t) await sendThreadEvent(s, where.t, payload); else await sendEvent(s, where.chId, payload);
+    // my own app left it out (what I may do, or the channel's key, changed while it was on its way), so every app does
+    if (m.local) return m.state === "sending" ? failLocal(s, m, "Something changed here while it was on its way. Try again", true) : undefined;
     obDone(cn);
     pushPing(s, where.t ? where.t.chId : where.chId, where.t || null, payload);
   } catch (e) {
     if (!m.local) return; // the row got in after all
-    if (obNetErr(e) || (m.obGo && obBrake(e)) || (e && e.noKey)) return obPark(s, m, !!(e && e.noKey)); // goes out by itself later
+    if (obNetErr(e) || (m.obGo && obBrake(e)) || (e && e.noKey)) return obPark(s, m, e && e.noKey ? "key" : ""); // goes out by itself later
     if (!e || !e.quiet) console.error(e);
-    m.state = "failed";
     plActErr(); // (plugins)
-    m.error = String(e && (e.message || e.error) || e || "error").slice(0, 300);
-    drawLocal(s, m, false);
+    failLocal(s, m, String(e && (e.message || e.error) || e || "error").slice(0, 300), !!(e && e.quiet));
     if (/upload|set up|too long/i.test(m.error)) toast(m.error);
   }
+}
+// it stays in the log, red, with Retry. own: why is in the app's own words, so it stands there too (else only in the menu and the tooltip)
+export function failLocal(s, m, error, own = false) {
+  obDone(m.cn);
+  Object.assign(m, { state: "failed", error, own });
+  drawLocal(s, m, false);
+}
+// handleRow's hook: every app leaves this message of mine out (too soon for slowmode, or a link while the panic button is on)
+export function refuseLocal(s, box, cn) {
+  const m = box.local && box.local.get(cn);
+  if (m) failLocal(s, m, sendNo(s, m.send.where, m.send.payload) || "It came too soon for slowmode", true);
 }
 function localBox(s, m) {
   if (m.th) { const t = s.thr && s.thr.byId.get(m.th); return t ? t.box : null; }
@@ -188,6 +202,8 @@ export function drawLocal(s, m, fresh) {
 }
 function retryLocal(s, m) {
   if (!m.local || m.state !== "failed") return;
+  const wait = obSlowLeft(s, m);
+  if (wait) return toast(`Slowmode: you can send again in ${fmtLeft(wait)}`);
   m.state = "sending"; m.error = "";
   drawLocal(s, m, false);
   deliverLocal(s, m);
@@ -251,22 +267,24 @@ export function localDecorate(s, m, row, body, acts) {
   if (m.state === "sending") return;
   const wait = m.state === "queued";
   const st = document.createElement("div"); st.className = "local-status" + (wait ? " wait" : "");
-  const why = document.createElement("span"); why.textContent = wait ? `Waiting for ${m.obKey ? "this channel's key" : "the internet"}, then it sends itself` + (m.obFiles ? ". Keep this tab open, its files aren't saved" : "") : "Couldn't send"; why.title = wait && m.obKey ? NO_CHAN_KEY : m.error || "";
+  const why = document.createElement("span"); why.textContent = wait ? `${OB_FOR[m.obFor]}, then it sends itself` + (m.obFiles ? ". Keep this tab open, its files aren't saved" : "") : m.own ? fbText(quietError(m.error), "Couldn't send") : "Couldn't send"; why.title = wait && m.obFor === "key" ? NO_CHAN_KEY : m.own ? "" : m.error || "";
   if (wait) st.append(icon("hourglass"));
   const btn = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "link-btn"; b.textContent = label; b.onclick = (e) => { e.stopPropagation(); fn(); }; return b; };
-  st.append(why, " · ", btn(wait ? "Try now" : "Retry", () => (wait ? obNow(s, m) : retryLocal(s, m))), " · ", btn("Delete", () => dropLocal(s, m)));
+  st.append(why, " · ", ...(wait && m.obFor === "slow" ? [] : [btn(wait ? "Try now" : "Retry", () => (wait ? obNow(s, m) : retryLocal(s, m))), " · "]), btn("Delete", () => dropLocal(s, m))); // (slowmode: trying now changes nothing)
   body.append(st);
 }
+// what a waiting one waits for (m.obFor, outbox.js)
+const OB_FOR = { "": "Waiting for the internet", key: "Waiting for this channel's key", slow: "Waiting its turn (slowmode)" };
 // its menu instead of a message's
 export function localMenu(s, m, at) {
   const wait = m.state === "queued", bad = m.state === "failed";
   return openMenu(at, [
-    wait && { label: "Try now", icon: "refresh", run: () => obNow(s, m) },
+    wait && m.obFor !== "slow" && { label: "Try now", icon: "refresh", run: () => obNow(s, m) },
     bad && { label: "Send again", icon: "refresh", run: () => retryLocal(s, m) },
     m.t && { label: "Copy text", icon: "copy", run: () => copy(m.t, "Message copied") },
     m.state !== "sending" && "-",
     m.state !== "sending" && { label: "Delete", icon: "trash", danger: true, run: () => dropLocal(s, m) },
-  ], { kind: "local", label: "Message", head: { title: bad ? "Couldn't send" : wait ? `Waiting for ${m.obKey ? "this channel's key" : "the internet"}` : "Sending…", sub: bad ? m.error || "" : wait ? "It sends itself when " + (m.obKey ? "someone who has it opens Hive" : "you're back") : "", icon: bad ? "warn" : "hourglass" } });
+  ], { kind: "local", label: "Message", head: { title: bad ? "Couldn't send" : wait ? OB_FOR[m.obFor] : "Sending…", sub: bad ? m.error || "" : wait ? "It sends itself when " + (m.obFor === "key" ? "someone who has it opens Hive" : m.obFor === "slow" ? "it may" : "you're back") : "", icon: bad ? "warn" : "hourglass" } });
 }
 
 // ---- the status line on my own last message

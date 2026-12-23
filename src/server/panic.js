@@ -30,9 +30,9 @@ import { setFlash } from "../settings/search.js";
 // An older Hive ignores all this until it is reloaded.
 export const mayPanic = (s) => !!s && !s.dm && !!s.g && s.g.secured && iCan(s, P.MANAGE_SERVER);
 export function panicDrop(s, row, uid, chId, p) { return panicLinkNo(authAt(s, Number(row.id), Date.parse(row.created_at) || Date.now()), uid, chId, p); }
-export function panicCheck(s, chId, payload) {
-  if (s && s.g && panicLinkNo(s.g, s.me, chId, payload)) throw quietError("The panic button is on: links and GIFs are off until a moderator lifts it");
-}
+// why a message of mine doesn't go out now (it has a link), or ""
+export const panicNo = (s, chId, payload) => (s && s.g && panicLinkNo(s.g, s.me, chId, payload) ? "The panic button is on: links and GIFs are off until a moderator lifts it" : "");
+export function panicCheck(s, chId, payload) { const no = panicNo(s, chId, payload); if (no) throw quietError(no); }
 function panicOn(s, btn = null) {
   return withFeedback(btn, () => sendGov(s, { k: "server-setting", key: "panic", value: "on" }), { busy: "Locking down…", done: btn ? "On" : "Panic button is on: no new members, slowmode and no links", fail: "Not turned on" });
 }

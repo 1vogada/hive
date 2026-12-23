@@ -11,6 +11,7 @@ import { canSee } from "../channels/private.js";
 import { dispName } from "../people/profiles.js";
 import { serverPic } from "../render/render.js";
 import { railOrder } from "./server-folders.js";
+import { nowSrv } from "../features/disappearing.js";
 import { dmChan } from "../dm/direct.js";
 import { dmList, dmTitle, groupAvatarEl, peerAvatarEl } from "../dm/names.js";
 
@@ -31,7 +32,7 @@ export const roleItems = (s, rids = s.g.roleOrder) => rids.filter((rid) => rid !
 const chanItem = (s, c) => { const x = chanIcon(s, c), cat = catOf(s, c.id); return { value: c.id, label: c.name, group: cat ? s.cats.get(cat).name : "Channels", pic: () => mkEl("span", { class: "ch-pic" }, x ? chanIconEl(s, c) : icon("hash")) }; };
 export const chanItems = (s, { only = null } = {}) => sideGroups(s).flatMap((g) => g.chs).map((id) => s.channels.get(id)).filter((c) => c && (!only || only(c))).map((c) => chanItem(s, c));
 export function placeItems({ only = null } = {}) {
-  const out = [], may = (s, ch) => canSee(s, ch) && (!s.g || (permsIn(s.g, s.me, ch, Date.now()) & P.SEND) === P.SEND) && (!only || only(s, ch));
+  const out = [], may = (s, ch) => canSee(s, ch) && (!s.g || (permsIn(s.g, s.me, ch, nowSrv()) & P.SEND) === P.SEND) && (!only || only(s, ch));
   for (const s of dmList()) { const ch = dmChan(s); if (ch && may(s, ch)) out.push({ value: s.id + "|" + ch, label: dmTitle(s), group: "Direct messages", sub: S.current === s.id ? "Where you are" : "", pic: () => (s.dm.kind === "dm" ? peerAvatarEl(s.dm.uid) : groupAvatarEl(s)) }); }
   for (const id of railOrder()) {
     const s = S.servers.get(id);

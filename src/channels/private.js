@@ -7,6 +7,7 @@ import { fmtSlow } from "../server/legacy-claim.js";
 import { CH_TYPES, normTags } from "./forums.js";
 import { ARCH_STEPS, archLabel } from "./options.js";
 import { aiSettingWhy } from "../server/ai-modes.js";
+import { nowSrv } from "../features/disappearing.js";
 import { SPK_MAX } from "../calls/stage.js";
 
 // ---------- channel features: private channels and their keys ----------
@@ -43,7 +44,7 @@ import { SPK_MAX } from "../calls/stage.js";
 // may uid (default: me) see this channel? Legacy servers nobody owns: everything is visible.
 export function canSee(s, chId, uid = s && s.me) {
   if (!s || !s.g || !s.g.secured) return true;
-  return !!(permsIn(s.g, uid, chId, Date.now()) & P.VIEW_CHANNEL);
+  return !!(permsIn(s.g, uid, chId, nowSrv()) & P.VIEW_CHANNEL);
 }
 // does a member with no roles (and no own override) miss it? (the sidebar's lock)
 export function chanPrivate(g, chId) {

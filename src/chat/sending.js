@@ -1,6 +1,4 @@
-import { P } from "../shared/governance.js";
 import { S } from "../core/state.js";
-import { iCan } from "../server/governance.js";
 import { composerBlock, composerExtras, lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
 import { boxFor, IMPORTANT_RE, SILENT_RE } from "./incoming.js";
@@ -13,6 +11,7 @@ import { gtMark, sendCheck } from "../settings/chatbox.js";
 import { disappearCmd, replyExp } from "../features/disappearing.js";
 import { laterBase, laterCheck, laterCmd } from "../features/send-later.js";
 import { vofOut } from "../features/view-once-files.js";
+import { attachNo } from "./extras.js";
 import { mfxCmd, mfxSet } from "../features/message-effects.js";
 
 // ---------- sending ----------
@@ -45,8 +44,8 @@ export async function submitComposer(text) {
   if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
   else if (IMPORTANT_RE.test(text)) { payload.t = text.replace(IMPORTANT_RE, "").trim(); payload.im = true; }
   if (!payload.t && !S.attach.length) return;
-  if (S.attach.length && s.g.secured && !iCan(s, P.ATTACH, s.current)) throw quietError("You don't have permission to attach files in this channel");
-  const wait = slowLeft(s, s.current);
+  const noFiles = S.attach.length && attachNo(s, s.current), wait = slowLeft(s, s.current);
+  if (noFiles) throw quietError(noFiles);
   if (wait) throw quietError(`Slowmode: you can send again in ${fmtLeft(wait)}`);
   if (c && c.mode === "reply") { payload.re = c.id; replyExp(boxFor(s, s.current), payload); }
   gtMark(payload); // greentext (chat box settings)

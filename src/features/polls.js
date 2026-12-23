@@ -2,7 +2,7 @@ import { clean } from "../shared/basics.js";
 import { POLL_GRACE, POLL_MAX } from "../shared/messages.js";
 import { toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
-import { anonVoteKey, signEvent } from "../core/identity.js";
+import { anonVoteKey, CLOCK_WRONG, clockMissed, clockWrong, signEvent } from "../core/identity.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { fmField, fmGroup, fmPick, fmSwitch } from "../kit/form.js";
@@ -11,6 +11,7 @@ import { dialogBox } from "../kit/dialog.js";
 import { enqueue } from "../server/lifecycle.js";
 import { handleRow } from "../server/governance.js";
 import { sendSealed } from "../protected/keys.js";
+import { quietError } from "../server/role-picker.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { scheduleRender } from "../render/log.js";
 import { fillInline } from "../render/markdown.js";
@@ -19,7 +20,7 @@ import { ensureName } from "../chat/flows.js";
 import { sendFor } from "../threads/sending.js";
 import { scheduleThreadRender } from "../threads/panel.js";
 import { outExp } from "./disappearing.js";
-import { postTarget } from "../chat/extras.js";
+import { postTarget, reactNo } from "../chat/extras.js";
 
 // ---- 5. polls: {k:"msg", t:"📊 <question>", poll:{q, a:[2-10 answers], multi, end: ms|null, anon?: true}}
 // Votes: {k:"vote", ref: poll message id, answers:[answer indexes]} in the same room; per sender the
@@ -122,7 +123,9 @@ export function renderPoll(s, box, m, poll, body, text, log) {
 }
 // the poll's row drawn again (only it, when that is enough), or its thread's panel
 function pollRedraw(s, m) { if (m.th) scheduleThreadRender(); else if (!patchMessage(s, m.vch, m, "vote")) scheduleRender(); }
-export async function castVote(s, m, answers) { // true when it was sent
+export async function castVote(s, m, answers, what = "vote") { // true when it was sent
+  const no = reactNo(s, m, what); // (an anonymous vote is asked nowhere else: nobody can check whose it is)
+  if (no) { toast(no); return false; }
   try { await (m.poll && m.poll.anon ? sendAnonVote(s, m, answers) : sendFor(s, m, { k: "vote", ref: m.id, answers })); return true; }
   catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Vote not counted")); return false; }
 }
@@ -143,8 +146,10 @@ async function sendAnonVote(s, m, answers) {
   const key = await anonVoteKey(s.id, m.id);
   const body = { k: "vote", ref: m.id, answers, an: 1 }; // signEvent adds s = the poll key's id, never mine
   outExp(s, chId, t, body);
-  const row = await sendSealed(s, room, await signEvent(s, room, body, key), c.plain ? "plain" : { c: chId });
+  const signed = await signEvent(s, room, body, key), row = await sendSealed(s, room, signed, c.plain ? "plain" : { c: chId });
   await enqueue(s, () => handleRow(s, row, false));
+  if (clockMissed(signed, row)) return sendAnonVote(s, m, answers);
+  if (clockWrong(signed, row)) throw quietError(CLOCK_WRONG); // (rowTaken can't tell: the row isn't signed as mine)
 }
 export function openPollDialog(k, question) {
   const chat = postTarget(k);

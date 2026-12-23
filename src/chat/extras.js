@@ -1,15 +1,18 @@
+import { P } from "../shared/governance.js";
+import { anyFiles } from "../shared/messages.js";
 import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
-import { asNow } from "../server/governance.js";
+import { asNow, iCan } from "../server/governance.js";
 import { myMaxLen, tooLongText } from "../server/row-gate.js";
-import { composerBlock, composerExtras, lastSent, slowLeft } from "../server/legacy-claim.js";
+import { composerBlock, composerExtras, fmtUntilShort, lastSent, myTimeout, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
 import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
 import { isPostChan } from "../channels/forums.js";
 import { nsfwBlocked } from "../channels/options.js";
+import { panicNo } from "../server/panic.js";
 import { IMPORTANT_RE, SILENT_RE } from "./incoming.js";
 import { cur, curChannel } from "../render/render.js";
 import { fillText } from "../render/highlight.js";
@@ -53,10 +56,23 @@ export const boxOff = (ta) => { const off = boxShut(ta), c = curChannel(); if (o
 export function lockNo(s, t, chId) {
   const c = s.channels.get(chId), lock = c ? composerBlock(s, c) : "That channel is gone";
   if (lock) return lock.replace(/^[^\p{L}]+/u, ""); // (without its icon)
-  return !t ? "" : !(s.thr && s.thr.byId.get(t.id) === t) ? "That thread is gone" : asNow(s, () => canPostInThread(s, t, s.me)) ? "" : "This thread is closed";
+  return !t ? "" : t.gone || !(s.thr && s.thr.byId.get(t.id) === t) ? "That thread is gone" : asNow(s, () => canPostInThread(s, t, s.me)) ? "" : "This thread is closed";
 }
 // the same for a message, also when it would be seen nowhere (in a forum only posts show)
 export const postNo = (s, t, chId) => lockNo(s, t, chId) || (t ? "" : isPostChan(s, chId) ? POSTS_ONLY : nsfwBlocked(s, s.channels.get(chId)) ? "This channel is age-restricted: open it first" : "");
+// why I can't attach files there, or ""
+export const attachNo = (s, chId) => (s.g && s.g.secured && !iCan(s, P.ATTACH, chId) ? "You don't have permission to attach files in this channel" : "");
+// the same for a whole message with its files and links, right before it goes to where ({chId} or {t: thread}): it may have waited
+// (outbox.js), have failed and be tried again, or been written in a window that was open for a while
+export function sendNo(s, { t = null, chId }, payload, attach = []) {
+  const ch = t ? t.chId : chId;
+  return postNo(s, t, ch) || (attach.length || anyFiles(payload) ? attachNo(s, ch) : "") || panicNo(s, ch, payload);
+}
+// why I can't react to message m, or vote in it, or ""
+export function reactNo(s, m, what = "add reactions") {
+  const to = myTimeout(s), chId = m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : m.vch || s.current;
+  return to ? `You're timed out until ${fmtUntilShort(to.until)}` : s.g && s.g.secured && !iCan(s, P.REACT, chId) ? `You can't ${what} in this channel` : "";
+}
 // the chat of box k as it is now, for a window that posts into it: {s, post(payload)}, or null (why not is said then). post asks
 // all of it again, for the window may have been open for a while, and throws what is wrong
 export function postTarget(k) {

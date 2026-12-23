@@ -40,7 +40,7 @@ const MOD_ASK = {
 // until when someone is timed out (0: they aren't), for moderators and for themselves
 export function timedOut(s, uid) {
   const g = s.g, to = g && g.secured && g.timeouts.get(uid);
-  return to && to.until > Date.now() && (uid === s.me || !!(permsIn(g, s.me, null, Date.now()) & WARN_PERMS)) ? to.until : 0;
+  return to && to.until > nowSrv() && (uid === s.me || !!(permsIn(g, s.me, null, nowSrv()) & WARN_PERMS)) ? to.until : 0;
 }
 // may I do this to them (the same rules as checkMod)
 export function mayMod(s, uid, perm) {
@@ -51,7 +51,7 @@ menuAdd("member", "mod", [
   { id: "timeout", name: "Timeout", icon: "timer", at: 50, make: ({ s, uid, shown, signed }) => {
     if (!signed || !mayMod(s, uid, P.TIMEOUT)) return null;
     const to = s.g.timeouts.get(uid);
-    return to && to.until > Date.now() ? { label: "Remove timeout", run: () => modFlow(s, uid, shown, "untimeout") } : { danger: true, run: () => modFlow(s, uid, shown, "timeout") };
+    return to && to.until > nowSrv() ? { label: "Remove timeout", run: () => modFlow(s, uid, shown, "untimeout") } : { danger: true, run: () => modFlow(s, uid, shown, "timeout") };
   } },
   { id: "kick", name: "Kick", icon: "user-x", at: 60, make: ({ s, uid, shown, signed }) => signed && mayMod(s, uid, P.KICK) && { danger: true, run: () => modFlow(s, uid, shown, "kick") } },
   { id: "ban", name: "Ban", icon: "hammer", at: 70, make: ({ s, uid, shown, signed }) => signed && mayMod(s, uid, P.BAN) && { danger: true, run: () => modFlow(s, uid, shown, "ban") } },
@@ -80,7 +80,7 @@ export async function modFlow(s, uid, name, kind) {
   else {
     const m = MOD_ASK[kind], prot = !!s.g.prot, ends = (ms) => `Ends ${whenText(ms)}`;
     const when = kind === "ban" ? fmWhen({ title: "For how long", none: "For good", options: END_STEPS, now: nowSrv, say: ends })
-      : kind === "timeout" ? fmWhen({ title: "For how long", options: TIMEOUTS, start: 2, max: TIMEOUT_MAX, late: "A timeout can last 8 days at most", say: ends }) : null;
+      : kind === "timeout" ? fmWhen({ title: "For how long", options: TIMEOUTS, start: 2, now: nowSrv, max: TIMEOUT_MAX, late: "A timeout can last 8 days at most", say: ends }) : null;
     const more = kind === "ban" ? fmMore({ label: "What a ban does", icon: "info" }, banPoints(s)) : kind === "kick" && prot && fmNote({ icon: "key", text: "The server gets a new key, so they can't read anything new until they're back." });
     if (!(await modAsk(s, uid, name, { ...m, when, more }, (reason) => sendGov(s, { k: kind, uid, ...(reason ? { reason } : {}), ...(when && when.value ? { until: when.value } : {}) })))) return;
     toast(kind === "timeout" ? `${name} is timed out` : kind === "kick" ? `${name} was kicked` : `${name} was banned`);

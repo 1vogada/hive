@@ -20,6 +20,7 @@ import { renderHead } from "../render/log.js";
 import { fmtTime } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { cbChips } from "../settings/chatbox.js";
+import { nowSrv } from "../features/disappearing.js";
 import { lenCount } from "../chat/extras.js";
 import { voiceSync } from "../features/voice.js";
 import { dmBlockNote } from "../dm/direct.js";
@@ -57,7 +58,7 @@ export function renderGovHead(s, c) {
   lenCount("main"); // the limit depends on my roles in this channel
 }
 export const fmtUntilShort = (ms) => (new Date(ms).toDateString() === new Date().toDateString() ? fmtTime(new Date(ms)) : fmtEnd(ms));
-export function myTimeout(s) { const t = s && s.g && s.g.secured && s.g.timeouts.get(s.me); return t && t.until > Date.now() ? t : null; }
+export function myTimeout(s) { const t = s && s.g && s.g.secured && s.g.timeouts.get(s.me); return t && t.until > nowSrv() ? t : null; }
 // why I can't post in channel c right now (the placeholder), or null
 export function composerBlock(s, c) {
   if (s && c && s.dm) { const b = dmBlockNote(s); if (b) return b; } // a DM where one of us blocks the other
@@ -66,7 +67,7 @@ export function composerBlock(s, c) {
   const to = myTimeout(s);
   if (to) {
     clearTimeout(composerBlock.timer); // unlocks by itself when it runs out
-    composerBlock.timer = setTimeout(() => { if (cur() === s) renderHead(); }, Math.min(2 ** 31 - 1, to.until - Date.now() + 300));
+    composerBlock.timer = setTimeout(() => { if (cur() === s) renderHead(); }, Math.min(2 ** 31 - 1, to.until - nowSrv() + 300));
     return `You're timed out until ${fmtUntilShort(to.until)}`;
   }
   if (needsWelcome(s)) return "Accept the server rules to start chatting";

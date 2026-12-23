@@ -22,11 +22,12 @@ import { alertFor, away } from "../chat/notifications.js";
 import { cleanFiles } from "../chat/files.js";
 import { renderSide } from "../render/render.js";
 import { refDrawn } from "../render/message.js";
+import { rowLost } from "../chat/actions.js";
 import { shouldNotify } from "../channels/notify-types.js";
 import {
   refreshThreadBar, renderThread, renderThreadHead, renderThreadMessage, renderThreadsBtn, scheduleThreadRender,
 } from "./panel.js";
-import { adoptLocal, dropLocal } from "../chat/delivery.js";
+import { adoptLocal, refuseLocal } from "../chat/delivery.js";
 import { ackLoaded, fxNote, queueAck } from "../chat/acks.js";
 import { expGoneOnArrival, expTrack, rowExp } from "../features/disappearing.js";
 import { laterHold } from "../features/send-later.js";
@@ -165,7 +166,7 @@ async function handleThreadRow(s, t, row, live) {
   if (!p || typeof p !== "object") return;
   if (!rowAllowed(s, row, L, t.chId, cv)) return;
   const gate = await gateEvent(s, row, p, t.chId);
-  if (!gate) return;
+  if (!gate) return rowLost(s, id);
   const kind = p.k || "msg";
   const open = curThread() === t;
   const draw = open && !box.batch;
@@ -189,7 +190,7 @@ async function handleThreadRow(s, t, row, live) {
     expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
     botMsgMark(s, box, row, msg, gate); // (bot settings)
-    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, t.chId, true) || panicDrop(s, row, msg.s, t.chId, p))) { if (box.local && box.local.has(p.cn)) dropLocal(s, box.local.get(p.cn)); return; } // too soon for the thread slowmode
+    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, t.chId, true) || panicDrop(s, row, msg.s, t.chId, p))) return refuseLocal(s, box, p.cn); // too soon for the thread slowmode
     msgExtras(s, msg, p, live); // poll, forwarded-from
     if (laterHold(s, box, t.chId, t, msg, row, p)) return; // send later (see the channel's)
     if (msg.s === s.me) joinThread(s, t); // posting makes me a participant

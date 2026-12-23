@@ -20,7 +20,7 @@ import { ensureName } from "../chat/flows.js";
 import { T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
 import { dropLocal } from "../chat/delivery.js";
-import { DM, dmOpen, DMREG, groupOn, isBlocked, nowMs, peerOf, socialSave } from "./friends.js";
+import { DM, dmNoted, dmOpen, DMREG, groupOn, isBlocked, nowMs, peerOf, socialSave } from "./friends.js";
 import { dmkCare } from "./turns.js";
 import { peerName } from "./names.js";
 import { inboxSend } from "./inbox.js";
@@ -246,11 +246,11 @@ export function dmUnload(s) {
   if (s.dm && s.dm.uid && DM.byUid.get(s.dm.uid) === s.id) DM.byUid.delete(s.dm.uid);
   if (S.current === s.id) openHome(); else homeSoon();
 }
-// leaveServer's hook for DM and group servers (instead of the account's server list)
-export function dmLeft(s, at = nowMs()) {
+// leaveServer's hook for DM and group servers (instead of the account's server list). Left now is later than I came in (dmNoted)
+export function dmLeft(s, at = 0) {
   if (s.dm && s.dm.kind === "group" && DM.social) {
     const g = DM.social.g[s.id];
-    if (g && groupOn(g)) { g.gone = at; socialSave(); }
+    if (g && groupOn(g)) { g.gone = at || Math.max(nowMs(), g.at); socialSave(); }
   }
   if (s.dm && s.dm.uid) DM.byUid.delete(s.dm.uid);
 }
@@ -263,7 +263,7 @@ export function dmRowOk(s, p, live, kind) {
   if (s.dm.kind === "dm" && from !== s.me && from !== s.dm.uid) return false;
   if (liveMsg && s.dm.kind === "dm") {
     const r = peerOf(s.dm.uid);
-    if (r && !dmOpen(r)) { r.dmo = nowMs(); socialSave(); }
+    if (r && !dmOpen(r)) dmNoted(r, true);
   }
   if (liveMsg) dmkCare(s);
   if (kind === "msg") homeSoon(); // the list's preview
@@ -278,8 +278,7 @@ export async function dmOpenWith(uid, info = {}) {
   if (info.n && !r.n) r.n = clean(info.n, 30);
   if (!r.ek) return toast(`${peerName(uid)} needs to open a newer Hive before you can message them`);
   if (!(await ensureName())) return;
-  r.dmo = nowMs();
-  socialSave();
+  dmNoted(r, true);
   let s;
   try { s = await dmEnsure(r); } catch (e) { console.error(e); return toast("Couldn't open the conversation: " + e.message); }
   await openServer(s.id, dmChan(s));
@@ -296,6 +295,6 @@ export function dmOpenFrom(s, uid) {
 }
 export function dmClose(s) {
   const r = s.dm && s.dm.uid && peerOf(s.dm.uid);
-  if (r) { r.dmc = nowMs(); socialSave(); }
+  if (r) dmNoted(r, false);
   if (S.current === s.id) openHome(); else homeSoon();
 }

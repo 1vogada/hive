@@ -22,6 +22,7 @@ import { renderBell } from "../chat/notifications.js";
 import { cur } from "./render.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { renderMyStatus } from "../settings/status.js";
+import { nowSrv } from "../features/disappearing.js";
 import { pluginsView } from "../plugins/rpc.js";
 import { plActTyping } from "../plugins/activity.js";
 import { splitTyping } from "../features/split.js";
@@ -48,7 +49,7 @@ export function renderMembers() {
     if (!groups.length) ul.append(mkEl("li", { class: "mempty", text: tab === "out" ? `Everyone here can see #${c.name}` : `Nobody can see #${c.name}` }));
   } else memTabsDraw(null);
   if (!s) return;
-  s.memAt = Date.now(); // drawn as of now (onPresence: timeoutEnded)
+  s.memAt = nowSrv(); // drawn as of now (onPresence: timeoutEnded)
   groups = groups || memberGroups(s); // hoisted roles, Online, Offline
   for (const g of groups) {
     if (groups.length > 1 || g.title !== "Online") ul.append(mkEl("li", { class: "mgroup", text: `${g.title} — ${g.list.length}` }));
@@ -110,7 +111,7 @@ function chanAccSees(g, ch, uid, a, d) {
   const x = { ...g, chans: new Map(g.chans) }, c = chanOf(g, ch), m = new Map(c ? c.ow.m : []);
   if (a || d) m.set(uid, [a, d]); else m.delete(uid);
   setChan(x, ch, { ow: { r: c ? c.ow.r : new Map(), m } });
-  return !!(permsIn(x, uid, ch, Date.now()) & P.VIEW_CHANNEL);
+  return !!(permsIn(x, uid, ch, nowSrv()) & P.VIEW_CHANNEL);
 }
 // what I may do for uid in the open channel: null (nothing to offer) or {add, c, uid, label, o, why?, link?}
 //   why: shown disabled with that reason; link: the Channel settings tab the reason points to

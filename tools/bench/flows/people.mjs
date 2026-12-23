@@ -195,7 +195,7 @@ export const cases = {
   },
   "lifting the panic button turns down everyone who asked, however many": async (t) => {
     await t.server({ protect: true, people: [] });
-    await t.ev("alice", `await sendGov(s, { k: "server-setting", key: "panic", value: "on" }); for (let i = 1; i <= 9; i++) s.joinReqs.set("req-raider-" + i, { req: "req-raider-" + i, uid: s.me.slice(0, -4) + String(1000 + i), n: "Raider " + i, at: new Date(Date.now() + 1000).toISOString(), inv: "none", ek: ID.ek });`);
+    await t.ev("alice", `await sendGov(s, { k: "server-setting", key: "panic", value: "on" }); for (let i = 9001; i <= 9009; i++) s.joinReqs.set(String(i), { req: String(i), uid: s.me.slice(0, -4) + String(i), n: "Raider " + i, at: new Date(Date.now() + 1000).toISOString(), inv: "none", ek: ID.ek });`);
     await brake(t, 5, 600);
     await t.ev("alice", "panicOff(s)"); await t.click("alice", "#dlgConfirm button.primary");
     await t.until("alice", `return !document.querySelector("#dlgConfirm") || !!document.querySelector("#dlgConfirm .fb-status.err")`, 9000);
@@ -246,6 +246,24 @@ export const cases = {
     const made = await t.ev("alice", `const v = cur(); return [v.name, v.g.roleOrder.length, v.chOrder.map((c) => v.channels.get(c).name).join(), v.chOrder.some((c) => v.channels.get(c).topic === "Drafts")].join(" | ")`);
     t.ok("then everything is there", made === "Bench 2 | 2 | general,design | true", made);
     meant(t, /Failed to fetch/);
+  },
+  // not in the log that was on its way, and the live feed came a moment later: that Hive had other roles, members or keys than everybody else until it was opened again
+  "a setting that changes while someone's Hive is opening the server": async (t) => {
+    const made = await t.server({ people: ["bob"] });
+    await t.ev("alice", 'await sendGov(s, { k: "topic", id: chan("design").id, topic: "Changed just then" })');
+    await t.ev("bob", `leaveServer(s); const old = demoConn; demoConn = (...a) => { const c = old(...a), read = c.history; let first = true; c.history = async (...b) => { const l = await read(...b); if (!first) return l; first = false; await sleep(80); return l.slice(0, -1); }; return c; };
+      await addServer(${JSON.stringify(made.secret)}); demoConn = old; return 0`);
+    t.ok("he has it too", (await t.until("bob", 'return (chan("design") || {}).topic === "Changed just then"', 2500)) === true);
+  },
+  // its first row was refused, and there it was: a server that nobody owns
+  "a new server on a computer whose clock is an hour off": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", "const real = Date.now.bind(Date); Date.now = () => real() + 36e5; CLOCK.off = 0; createFlow(); return 0"); await t.wait(420);
+    await t.click("alice", "#dlgNewServer button.primary"); await t.wait(700);
+    const says = (await t.text("alice", "#dlgNewServer")).join();
+    t.ok("it says what is wrong, and there is no server yet", /Not created: the clock of this device is wrong/.test(says) && (await t.ev("alice", "return S.order.length")) === 1, says.slice(-200));
+    await t.click("alice", "#dlgNewServer button.primary").catch(() => {}); await t.until("alice", 'return !!document.querySelector("#dlgInvite")');
+    t.ok("again, and it is there and mine", (await t.ev("alice", "return S.order.length === 2 && cur().g.owner === cur().me && !!cur().g.prot")) === true, await t.ev("alice", "return cur().g.ignoredList"));
   },
   "a badge's page while someone else changes the badge": async (t) => {
     await t.server({ people: ["carol"] }); await boss(t);
@@ -329,13 +347,13 @@ export const cases = {
   "who asks to join shows up on the open panic page, and beside Invites": async (t) => {
     await t.server({ protect: true, people: [] });
     await t.ev("alice", `await createInvite(s, 604800, 0); await sendGov(s, { k: "server-setting", key: "approval", value: "manual" }); await sendGov(s, { k: "server-setting", key: "panic", value: "on" }); protSoon(s, 0); openServerSettings(s, "panic")`); await t.wait(700);
-    // (as a request arrives: lobbyRow)
-    await t.ev("alice", `s.joinReqs.set("req-one", { req: "req-one", uid: s.me.slice(0, -4) + "1001", n: "Zoe", at: new Date(Date.now() + 1000).toISOString(), inv: [...s.g.invites.keys()][0], ek: ID.ek }); protSoon(s, 0)`);
+    // (as a request arrives: lobbyRow. Its id is its row's)
+    await t.ev("alice", `s.joinReqs.set("9001", { req: "9001", uid: s.me.slice(0, -4) + "1001", n: "Zoe", at: new Date(Date.now() + 1000).toISOString(), inv: [...s.g.invites.keys()][0], ek: ID.ek }); protSoon(s, 0)`);
     await t.wait(500);
     t.ok("the panic page counts her", /One person asked to join/.test(await t.text("alice", `${page} .pan-now`)), await t.text("alice", `${page} .pan-now`));
     await t.ev("alice", `await sendGov(s, { k: "server-setting", key: "panic", value: "off" }); srvGo("overview")`); await t.wait(700);
     const tab = async () => (await t.text("alice", "#dlgServer .us-tab")).find((x) => /^Invites/.test(x));
-    const one = await tab(); await t.ev("alice", `s.joinReqs.set("req-two", { ...s.joinReqs.get("req-one"), req: "req-two", uid: s.me.slice(0, -4) + "1002", n: "Yan" }); protSoon(s, 0)`); await t.wait(500);
+    const one = await tab(); await t.ev("alice", `s.joinReqs.set("9002", { ...s.joinReqs.get("9001"), req: "9002", uid: s.me.slice(0, -4) + "1002", n: "Yan" }); protSoon(s, 0)`); await t.wait(500);
     t.ok("the menu counts the next one too", /1/.test(one) && /2/.test(await tab()), [one, await tab()]);
   },
   "an emoji that has finished uploading leaves the name someone is typing alone": async (t) => {
@@ -378,6 +396,25 @@ export const cases = {
       const r = await t.ev("alice", `return [...document.querySelectorAll("#dlgServer .us-content .fm-row .fm-t")].filter((x) => /Club|fans/.test(x.textContent)).map((x) => x.textContent + (x.querySelector(".ui-ico") ? " (an icon)" : ""))`);
       t.ok("on the page " + tab, r.join() === "🔒 Club,music fans", r);
     }
+  },
+  "deleting a role that is the lowest one of a channel": async (t) => {
+    await t.server({ people: ["bob"] });
+    const asks = async (role) => { await t.ev("alice", `deleteRoleFlow(s, rid("${role}")); return 0`); const says = (await t.text("alice", "#dlgConfirm")).join(); await t.ev("alice", 'document.querySelector("#dlgConfirm")._w.close(); return 0'); return says; };
+    await t.ev("alice", 'await sendGov(s, { k: "channel-settings", id: chan("design").id, minRole: rid("Artist") })');
+    const says = await asks("Artist"), other = await asks("Moderator");
+    t.ok("the question says that the channel closes, also for Bob, whose top role is higher", /1 person loses it, and what it lets them do\. It is the lowest role of #design: after that only the owner and administrators can open it/.test(says), says);
+    t.ok("and nothing of it for another role", !/lowest role/.test(other), other);
+    await t.ev("alice", 'await sendGov(s, { k: "role-delete", rid: rid("Artist") })');
+    t.ok("so it is", (await t.until("bob", 'return !canSee(s, chan("design").id)', 2500)) === true && (await t.ev("alice", 'return canSee(s, chan("design").id)')) === true);
+  },
+  "one more group of roles than a server can have": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `const l = []; for (let i = 0; i < 10; i++) { const r = rand(9); await sendGov(s, { k: "role", rid: r, name: "Colour " + i, color: null, perms: 0, pv: 1, pn: 1 }); l.push({ id: "group-" + i, name: "Group " + i, one: false, roles: [r] }); }
+      await sendGov(s, { k: "role-pick", groups: l }); roleTabGo("pick"); openServerSettings(s, "roles", rid("Artist"))`);
+    await t.click("alice", `${page} label.fm-row`, "People can pick it themselves"); await t.click("alice", `${page} .fm-pick button, ${page} .fm-opt, ${page} .chip`, "New group");
+    await (await t.page("alice")).locator(`${page} input[type=text]`).first().fill("One more"); await t.click("alice", save); await t.wait(400);
+    const says = (await t.text("alice", "#dlgServer .save-bar")).join(), on = await t.ev("alice", `return document.querySelector("${page} .us-switch").checked`);
+    t.ok("it says why it isn't saved, and what was chosen stays", /Not saved: there are 10 groups already/.test(says) && on, [says, on]);
   },
   "a new picture for an emoji that someone renames or deletes meanwhile": async (t) => {
     await t.server({ people: [] }); const p = await t.page("alice");

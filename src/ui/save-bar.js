@@ -107,8 +107,8 @@ const FB_START = /^(The|A|An|This|That|That's|These|It|You|Your|You're|Too|Only|
 export function fbText(e, fail = "Not saved") {
   if (e && e.pending) return e.message;
   let why;
-  if (e && e.plain) why = e.message; // already written for people (warnings: "you need … Timeout members" isn't a network timeout)
-  else if (e && e.refusal) why = refusalText(e.refusal);
+  if (e && e.refusal) why = refusalText(e.refusal);
+  else if (e && (e.plain || e.quiet)) why = e.message; // already written for people ("You're timed out until 9:41" isn't a network timeout)
   else {
     const m = String((e && e.message) || e || "");
     if (/too many/i.test(m)) why = m;
@@ -150,6 +150,7 @@ const REFUSALS = {
   "can't grant nickname scopes they don't have": "you can't let a role change same-role or higher members' nicknames unless one of your own roles can",
   "no self-assignable roles here": "this server has no roles to pick",
   "the server already has an owner": "the server already has an owner",
+  "signature stale": "the clock of this device is wrong. Try again, or set it right if that doesn't help", // (often Hive has the right time by now: noteClock)
   // a channel's settings: a role that was picked, and deleted before it was saved
   "bad target": "that role was deleted",
   "bad minimum role": "the role you picked as the lowest was deleted",

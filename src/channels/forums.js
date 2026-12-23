@@ -23,8 +23,9 @@ import { memberAvatar } from "../server/settings-dialog.js";
 import { chanIcon } from "./settings.js";
 import { CK_MISSING, ckBeforeSend, ckMissing } from "./keys.js";
 import { archLabel, chSaid, guideRead, threadArchived } from "./options.js";
+import { panicNo } from "../server/panic.js";
 import { dispName } from "../people/profiles.js";
-import { loadOlder } from "../chat/incoming.js";
+import { boxFor, loadOlder } from "../chat/incoming.js";
 import { pushPing } from "../chat/push.js";
 import { fileUrl, fmtSize, IMG_TYPES, isImage, snippet } from "../chat/files.js";
 import { attachOf, uploadAttachments } from "../composer/attachments.js";
@@ -39,6 +40,7 @@ import {
 } from "../threads/rules.js";
 import { openThread, renderThread } from "../threads/panel.js";
 import { prefs } from "../settings/prefs.js";
+import { attachNo } from "../chat/extras.js";
 import { draftCtx, stashDraft } from "../composer/drafts.js";
 import { isVideo, VIDEO_TYPES } from "../features/embeds.js";
 import { cemoMsg } from "../server/emoji.js";
@@ -186,9 +188,12 @@ function npHalf(s, c, d, x) { // its first message, when that is out already and
 async function npSend(s, c, d, x) {
   let h = npHalf(s, c, d, x);
   if (!h) {
+    const no = (x.files.length ? attachNo(s, c.id) : "") || panicNo(s, c.id, { t: npFirst(x) }); // (the rest is asked while the window is open: npWhy)
+    if (no) throw quietError(no);
     await ckBeforeSend(s, c.id);
     if (x.files.length && !(d.up && d.up.key === npUp(x))) d.up = { key: npUp(x), f: await uploadAttachments(s, c, x.files) };
     const row = await sendEvent(s, c.id, { k: "msg", t: npFirst(x), ...(x.files.length ? { f: d.up.f } : {}) });
+    if (!boxFor(s, c.id).byId.has(String(row.id))) throw quietError("something changed here while it was on its way. Try again"); // (every app leaves it out: no post without its message)
     lastSent.set(c.id, Date.now()); // (slowmode: a post that didn't go out doesn't count)
     h = d.half = { key: npKey(x), ref: String(row.id), id: rand(12) };
   }

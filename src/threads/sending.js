@@ -3,7 +3,7 @@ import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { fbText } from "../ui/save-bar.js";
-import { signEvent } from "../core/identity.js";
+import { clockMissed, signEvent } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { PACK_KEYS } from "../ui/emoji-packs.js";
 import { GIF_HOST } from "../features/gifs.js";
@@ -18,7 +18,7 @@ import { IMPORTANT_RE, SILENT_RE } from "../chat/incoming.js";
 import { snippet } from "../chat/files.js";
 import { renderTray } from "../composer/attachments.js";
 import { ask } from "../ui/dialogs.js";
-import { sendEvent } from "../chat/actions.js";
+import { rowTaken, sendEvent } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
 import { canStartThread, curThread, mayEditThread, T, THREAD_NAME_MAX, threadOf } from "./rules.js";
 import { openThread } from "./panel.js";
@@ -28,7 +28,7 @@ import { gtMark, sendCheck } from "../settings/chatbox.js";
 import { disappearCmd, outExp, replyExp } from "../features/disappearing.js";
 import { laterBase, laterCheck, laterCmd } from "../features/send-later.js";
 import { vofOut } from "../features/view-once-files.js";
-import { postNo, postTarget } from "../chat/extras.js";
+import { attachNo, postNo, postTarget } from "../chat/extras.js";
 import { mfxCmd, mfxSet } from "../features/message-effects.js";
 import { msgGone } from "../chat/message-links.js";
 
@@ -43,6 +43,9 @@ export async function sendThreadEvent(s, t, payload) {
   const signed = await signEvent(s, t.room, body);
   const row = await sendSealed(s, t.room, signed, c.plain ? "plain" : { c: t.chId });
   await enqueue(s, () => handleRow(s, row, false));
+  if (clockMissed(signed, row)) return sendThreadEvent(s, t, payload);
+  rowTaken(s, t, t.chId, row, signed);
+  return row;
 }
 // an event about message m goes where m lives: its thread's room, or the open channel's
 export function sendFor(s, m, payload) {
@@ -80,7 +83,8 @@ export async function submitThread(text) {
   if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
   else if (IMPORTANT_RE.test(text)) { payload.t = text.replace(IMPORTANT_RE, "").trim(); payload.im = true; }
   if (!payload.t && !T.attach.length) return;
-  const wait = threadSlowLeft(s, t); // the channel's thread slowmode
+  const noFiles = T.attach.length && attachNo(s, t.chId), wait = threadSlowLeft(s, t); // the channel's thread slowmode
+  if (noFiles) throw quietError(noFiles);
   if (wait) throw quietError(`Slowmode: you can send again in ${fmtLeft(wait)}`);
   if (st && st.mode === "reply") { payload.re = st.id; replyExp(t.box, payload); }
   gtMark(payload); // (chat box settings)

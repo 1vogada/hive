@@ -1,5 +1,4 @@
 import { clean, LONG_MAX } from "../shared/basics.js";
-import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
@@ -8,7 +7,6 @@ import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
-import { iCan } from "../server/governance.js";
 import { myMaxLen, tooLongText } from "../server/row-gate.js";
 import { composerBlock, lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
@@ -40,7 +38,7 @@ import { cbOut, gtMark, sendCheck, sendKey } from "../settings/chatbox.js";
 import { appendTtlNote, replyExp, replyGone, ttlNotes } from "./disappearing.js";
 import { vofOut } from "./view-once-files.js";
 import { growTa } from "../composer/box.js";
-import { boxOff } from "../chat/extras.js";
+import { attachNo, boxOff } from "../chat/extras.js";
 import { SLASH } from "../composer/slash.js";
 import { sgClose, sgWire } from "../composer/suggest.js";
 import { draftIn, draftKeep } from "../composer/drafts.js";
@@ -337,8 +335,8 @@ async function submitSplit(text) {
   if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
   else if (IMPORTANT_RE.test(text)) { payload.t = text.replace(IMPORTANT_RE, "").trim(); payload.im = true; }
   if (!payload.t && !SP.attach.length) return;
-  if (SP.attach.length && s.g.secured && !iCan(s, P.ATTACH, chId)) throw quietError("You don't have permission to attach files in this channel");
-  const wait = slowLeft(s, chId);
+  const noFiles = SP.attach.length && attachNo(s, chId), wait = slowLeft(s, chId);
+  if (noFiles) throw quietError(noFiles);
   if (wait) throw quietError(`Slowmode: you can send again in ${fmtLeft(wait)}`);
   if (c && c.mode === "reply") { payload.re = c.id; replyExp(box, payload); }
   gtMark(payload);

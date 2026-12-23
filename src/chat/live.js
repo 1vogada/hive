@@ -9,6 +9,7 @@ import { seenReack } from "./seen-heads.js";
 import { friendPresence } from "../dm/friend-online.js";
 import { prefs } from "../settings/prefs.js";
 import { myStatus, presenceExtra, presenceOf } from "../settings/status.js";
+import { nowSrv } from "../features/disappearing.js";
 import { homeSoon } from "../dm/home.js";
 import { CALL, callPresence, callsIn } from "../calls/core.js";
 
@@ -85,7 +86,7 @@ export async function onPresence(s, list) {
   if (s.dm) homeSoon(); // friends' online dots
 }
 // a timeout that ended after the member list was last drawn for this server (memberRow shows a timer while it lasts)
-const timeoutEnded = (s) => !!(s.g && s.g.timeouts) && [...s.g.timeouts.values()].some((t) => t.until <= Date.now() && t.until > (s.memAt || 0));
+const timeoutEnded = (s) => !!(s.g && s.g.timeouts) && [...s.g.timeouts.values()].some((t) => t.until <= nowSrv() && t.until > (s.memAt || 0));
 export async function onTyping(s, p) {
   let m;
   try { m = await unsealLive(s, "typing:" + s.id, p.iv, p.ct); } catch { return; }

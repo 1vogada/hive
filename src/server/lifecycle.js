@@ -3,7 +3,7 @@ import { setChan } from "../shared/gov-rules.js";
 import { KEY_KINDS } from "../shared/keys.js";
 import { DEMO } from "../core/constants.js";
 import { channelSlug, clearHash, rand, store, toast } from "../core/helpers.js";
-import { fbText } from "../ui/save-bar.js";
+import { fbText, sendGov } from "../ui/save-bar.js";
 import { deriveServer, sha256hex } from "../core/crypto.js";
 import { ID, signEvent } from "../core/identity.js";
 import { demoConn, supabaseConn } from "../core/transport.js";
@@ -16,7 +16,7 @@ import { postRow, PROT, protInit, sendSealed, serverRpc } from "../protected/key
 import { postKeyRows } from "../protected/wraps.js";
 import { canSee } from "../channels/private.js";
 import { copyLayout, copyMissed, layoutJob } from "./copy-layout.js";
-import { readMeta } from "./settings-logs.js";
+import { catchUp, readMeta } from "./settings-logs.js";
 import { onPresence, onTyping, trackMe } from "../chat/live.js";
 import { renderAll, renderRail } from "../render/render.js";
 import { closedKey } from "../render/sidebar.js";
@@ -25,7 +25,7 @@ import { setChannelMode } from "../channels/notify-types.js";
 import { rememberKey, T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
 import { applyServerSetting } from "../chat/delivery.js";
-import { obFlush } from "../chat/outbox.js";
+import { obFlush, obLeft } from "../chat/outbox.js";
 import { connStatus, onAck } from "../chat/acks.js";
 import { SEEN, seenKey } from "../chat/seen-heads.js";
 import { dmChannel, dmInit, dmLeft } from "../dm/direct.js";
@@ -80,6 +80,7 @@ export async function addServer(secret, cachedName, at = Date.now(), opts = {}) 
   s.ready = true;
   trackMe(s); // after the settings log: a protected server's presence is sealed with its current key
   await govAfterLoad(s);
+  if (s.status === "SUBSCRIBED") catchUp(s); // (the live feed was there before the log was read: what came between the two. Else it does this when it comes, connStatus)
   obFlush(s); // messages that waited for the internet
   renderRail();
   return s;
@@ -114,7 +115,7 @@ export async function createServer(name, prot = false, from = null, { step, gone
   try {
     try {
       s = await addServer(secret, name);
-      await sendMeta(s, { k: "genesis", name }); // the very first row: I own it, unsigned changes never count
+      await sendGov(s, { k: "genesis", name }); // the very first row: I own it, unsigned changes never count. It has to be taken: nobody could own the server later
       if (prot) await postKeyRows(s, 0, [{ u: s.me, ek: ID.ek, x: { e: 0, m: keys.m[0], o: keys.o } }], { k: "protect", pid: s.pid });
     } finally { if (id) { PROT.creating.delete(id); if (s) s.preProt = false; } }
     if (!gone()) await sendMeta(s, { k: "server", name });
@@ -153,6 +154,7 @@ export function leaveServer(s, at) { // at: when I left it (another device of mi
   if (s.dm) dmLeft(s, at); else noteLeft(s.id, at); // off my account's server list too (DMs: off the DM list)
   saveServers();
   store.del("hive-chan-" + s.id);
+  obLeft(s); // what waited to be sent there
   store.del(closedKey(s));
   pluginsServerLeft(s.id); // its server plugins stop, their data on this device goes (plugins)
   if (S.current === s.id) {

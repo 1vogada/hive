@@ -1,4 +1,4 @@
-import { aiModeOf } from "../shared/governance.js";
+import { aiModeOf, P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
 import { rand } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
@@ -32,11 +32,14 @@ function layoutEvents(s, prot) {
     out.push({ k: "channel", id, name: c.name, ...(cat ? { cat } : {}), ...(x.ann ? { ann: true } : {}), ...(x.type && x.type !== "text" ? { type: x.type } : {}),
       ...(c.mode && c.mode !== "normal" ? { mode: c.mode } : {}), ...(prot && (c.plain || aiModeOf(g, c.id) === "members") ? { ai: "members" } : {}) }); // (an open channel becomes AI + users: encrypted)
     if (c.topic) out.push({ k: "topic", id, topic: c.topic });
-    // role permissions, @everyone last; the ones for single members stay behind
-    for (const [r, o] of x.ow ? [...x.ow.r].sort(([a], [b]) => (a === "everyone") - (b === "everyone")) : []) if (rid.has(r) && (o[0] || o[1])) out.push({ k: "channel-perms", id, t: "r", tid: rid.get(r), a: o[0], d: o[1] });
+    // role permissions, @everyone last; the ones for single members stay behind. A lowest role that was deleted keeps everybody
+    // out but the owner and administrators, and can't be set any more: View channel does the same in the copy
+    const ows = new Map(x.ow ? x.ow.r : []), V = P.VIEW_CHANNEL;
+    if (x.minRole && !rid.has(x.minRole)) for (const r of [...ows.keys(), "everyone"]) { const [a, d] = ows.get(r) || [0, 0]; ows.set(r, [a & ~V, r === "everyone" ? d | V : d]); }
+    for (const [r, o] of [...ows].sort(([a], [b]) => (a === "everyone") - (b === "everyone"))) if (rid.has(r) && (o[0] || o[1])) out.push({ k: "channel-perms", id, t: "r", tid: rid.get(r), a: o[0], d: o[1] });
     const patch = {};
-    for (const [k, v] of Object.entries(x)) if (!["ow", "ann", "type", "ai", "plain", "aiAt", "aiBy"].includes(k) && v != null && v !== false && v !== 0 && !(Array.isArray(v) && !v.length)) patch[k] = v;
-    if (patch.minRole) patch.minRole = rid.get(patch.minRole) || null;
+    for (const [k, v] of Object.entries(x)) if (!["ow", "ann", "type", "ai", "plain", "aiAt", "aiBy", "encAt", "spk"].includes(k) && v != null && v !== false && v !== 0 && !(Array.isArray(v) && !v.length)) patch[k] = v; // (spk: who may speak on a stage, people)
+    if (patch.minRole && !(patch.minRole = rid.get(patch.minRole))) delete patch.minRole;
     if (patch.sx) patch.sx = rids(patch.sx);
     if (Object.keys(patch).length) out.push({ k: "channel-settings", id, ...patch });
   }

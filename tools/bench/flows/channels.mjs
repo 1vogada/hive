@@ -12,9 +12,28 @@ const flip = (t, who, row) => t.p[who].locator(`${PAGE} .fm-row.sw`).filter({ ha
 const pick = async (t, who, row, words) => { await t.p[who].locator(`${PAGE} .fm-row`).filter({ hasText: row }).locator(".fm-chip-add").last().click(); await t.p[who].locator(".mn-pick [role=option]").filter({ hasText: words }).first().click(); await t.p[who].keyboard.press("Escape"); await t.wait(80); };
 const meant = (t, re) => { for (let i = t.errors.length; i--;) if (re.test(t.errors[i])) t.errors.splice(i, 1); }; // (an error the case itself made)
 const asked = async (t, who) => (await t.text(who, "#dlgConfirm[open]")).join(" ");
+// someone without internet for a while: off(true / false), write into the box, what stands under the messages that wait or failed, and what the others have
+const away = (t, who) => ({ off: (on) => t.ev(who, on ? 'store.set("hive-offline-demo", "1"); return 0' : 'store.del("hive-offline-demo"); obFlush(s); return 0'),
+  write: async (words) => { await t.p[who].locator("#text").fill(words); await t.p[who].keyboard.press("Enter"); await t.wait(150); },
+  waits: (re) => t.until(who, `const l = [...document.querySelectorAll("#log .local-status")].map((e) => e.innerText.replace(/\\s+/g, " ").trim()).join(" | "); return ${re}.test(l) && l`, 4000),
+  here: () => t.ev("alice", 'return boxFor(s, chan("general").id).rows.filter((m) => m.n === "Bob" && m.v).map((m) => m.t).join()') });
 // asking to join a protected server of Alice's: a link, somebody who opens it, how many requests wait, who is in, and her page Invites
 const joins = (t) => ({ link: () => t.ev("alice", "return createInvite(s, 3600, 5)"), ask: (who, l) => t.ev(who, `for (const d of document.querySelectorAll("dialog[open]")) d.close(); joinInvite(inviteFrom(${JSON.stringify(l)})).catch(console.error)`),
   waiting: (n) => t.until("alice", `return openJoins(s).length === ${n}`, 6000), isIn: (who) => t.ev(who, `return S.servers.has(${JSON.stringify(t.srv)})`), invites: () => t.ev("alice", 'openServerSettings(s, "invites")') });
+const GEN = 'chan("general").id';
+// Bob, new in a protected server of Alice's: her Hive lets people in, and hands no channel key over until key()
+const newcomer = async (t) => {
+  await t.server({ protect: true, people: [] });
+  const link = await t.ev("alice", "s.ckBusy = true; return createInvite(s, 3600, 5)");
+  await t.ev("alice", `sendOptimistic(s, { chId: ${GEN} }, { k: "msg", t: "written before" }); return 0`);
+  await t.ev("bob", `joinInvite(inviteFrom(${JSON.stringify(link)})).catch(console.error); return 0`);
+  await t.until("bob", `const v = S.servers.get(${JSON.stringify(t.srv)}); return !!(v && v.g && v.current && hasKey(v, v.g.epoch))`, 20000);
+  await t.ev("bob", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); if (S.current !== s.id) await openServer(s.id); return 0`);
+  return { log: async (who) => (await t.text(who, "#log")).join(" "), write: async (words) => { await t.p.bob.locator("#text").fill(words); await t.p.bob.keyboard.press("Enter"); },
+    key: () => t.ev("alice", "s.ckBusy = false; s.ckTry = new Map(); await ckTick(s); return 0") };
+};
+// in with the server's current key and in the member list; out of it
+const inAndOut = (t, who, id = JSON.stringify(t.srv)) => ({ in: () => t.until(who, `const v = S.servers.get(${id}); return !!v && !!v.g && !locked(v) && inRoster(v)`), out: () => t.until(who, `return !S.servers.has(${id})`) });
 
 export const cases = {
   "Clear all on a private channel's Everyone": async (t) => {
@@ -198,6 +217,17 @@ export const cases = {
     await t.wait(150);
     t.ok("nor does Permissions let him shut himself out", !(await t.p.bob.locator(SAVE).isVisible()) && (await still(t, "carol", true)) && (await still(t, "bob", true)));
   },
+  "what the pages say when someone is kept out of an open channel": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    const glance = async () => { await page(t, "alice", "overview"); return (await t.text("alice", `${PAGE} .fm-row`)).filter((x) => /^Who can/.test(x)).join(" | "); };
+    t.ok("nobody is yet", /Who can open it \| Everyone \| Who can write \| Everyone$/.test(await glance()), await glance());
+    await t.ev("alice", `${perms('rid("Artist")', 0, "P.VIEW_CHANNEL")} ${perms('uid("Carol")', 0, "P.SEND")} return 0`); await sees(t, "bob", false); // (Bob is an Artist)
+    t.ok("a role that can't open it, and a person who can't write: Overview", /Who can open it \| Everyone except one person \| Who can write \| Only some$/.test(await glance()), await glance());
+    await page(t, "alice", "access"); const line = (await t.text("alice", `${PAGE} .fm-row.sw`)).join(" | ");
+    t.ok("Access", /Everyone in the server can open it, except who is kept out\./.test(line), line);
+    await t.ev("alice", `closeChannelSettings(); openChanInfo(); return 0`); await t.wait(150); const info = (await t.text("alice", "#mfPanel")).join(" | ");
+    t.ok("and Channel info", /Who can open it \| Everyone except one person/.test(info), info);
+  },
   "someone who is kept out of an open channel, let in again": async (t) => {
     await t.server({ people: ["bob", "carol"] });
     await t.ev("alice", perms('uid("Bob")', 0, "P.VIEW_CHANNEL"));
@@ -306,6 +336,18 @@ export const cases = {
     await t.wait(300);
     t.ok("(she can)", (await t.ev("carol", 'return canSee(s, chan("design-copy").id)')) === true);
   },
+  // who may speak on a stage was sent along as a setting: refused, and all the others with it
+  "a copy of a stage with speakers, and of a channel whose lowest role was deleted": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await t.ev("alice", `const id = rand(12); await sendGov(s, { k: "channel", id, name: "talks", type: "stage" }); await sendGov(s, { k: "channel-settings", id, slow: 30, minRole: rid("Moderator") }); await sendGov(s, { k: "channel-settings", id, spk: { uid: uid("Bob"), on: true } });
+      await sendGov(s, { k: "channel-settings", id: ${D}, minRole: rid("Artist") }); await sendGov(s, { k: "role-delete", rid: rid("Artist") }); cloneChannelFlow(s, id); return 0`);
+    await t.click("alice", "dialog[open] button.primary", "Clone"); await t.until("alice", 'return !!chan("talks-copy") && !document.querySelector("dialog[open]")');
+    const is = await t.ev("alice", 'const id = chan("talks-copy").id, c = chanOf(s.g, id); return [canSee(s, id, uid("Carol")), canSee(s, id, uid("Bob")), c.slow, (c.spk || []).length]'), says = (await t.text("alice", "#toast")).join();
+    t.ok("the stage's copy: for moderators only, with its slowmode, and nobody may speak yet", is.join() === "false,true,30,0" && says === "#talks-copy made", [is, says]);
+    await t.ev("alice", "createFlow(s); return 0"); await t.click("alice", "#dlgNewServer button.primary"); await t.until("alice", 'return !!document.querySelector("#dlgInvite")');
+    const made = await t.ev("alice", 'const v = cur(), p = (n) => { const c = [...v.channels.values()].find((x) => x.name === n), x = chanOf(v.g, c.id); return [n, chanPrivate(v.g, c.id) ? "private" : "open", x.slow].join(" "); }; return [v.id !== s.id, p("talks"), p("design"), p("general")].join()');
+    t.ok("the server's copy: both are as private as they were", made === "true,talks private 30,design private 0,general open 0", made);
+  },
   "a copy that stops halfway": async (t) => {
     await t.server({ people: ["bob"] });
     await t.ev("alice", `${SHUT} await sendGov(s, { k: "channel-settings", id: ${D}, slow: 30 })`);
@@ -366,6 +408,18 @@ export const cases = {
     const said = await t.ev("alice", "return window.__said");
     t.ok("and the button never shows its id", !said.some((x) => /[A-Za-z0-9_-]{16}/.test(x)), [...new Set(said)]);
   },
+  "a new post with a link while the panic button is on": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `await sendGov(s, { k: "channel-settings", id: ${D}, type: "forum" }); await sendGov(s, { k: "server-setting", key: "panic", value: "on" }); return 0`); await t.until("bob", "return !!s.g.panic");
+    await t.ev("bob", `await openServer(s.id, ${D}); newPostDialog(s, s.channels.get(${D})); return 0`);
+    await t.p.bob.locator("#dlgNewPost input[type=text]").first().fill("A find"); await t.p.bob.locator("#dlgNewPost textarea").first().fill("Look: https://example.com/x");
+    const posts = (who) => t.ev(who, `return [...(s.thr ? s.thr.byId.values() : [])].map((x) => x.name + ": " + ((x.box && boxFor(s, x.chId).byId.get(x.ref)) || {}).t).join()`);
+    await t.click("bob", "#dlgNewPostOk"); await t.wait(500);
+    t.ok("nothing is posted, and the window says why", /Not posted: the panic button is on/.test((await t.text("bob", "#dlgNewPost")).join()) && !(await posts("alice")), [await t.text("bob", "#dlgNewPost"), await posts("alice")]);
+    await t.ev("alice", 'await sendGov(s, { k: "server-setting", key: "panic", value: "off" }); return 0'); await t.until("bob", "return !s.g.panic");
+    await t.click("bob", "#dlgNewPostOk");
+    t.ok("lifted: it goes out whole", (await t.until("alice", "return !!(s.thr && s.thr.byId.size)", 4000)) === true && (await posts("alice")) === "A find: Look: https://example.com/x", await posts("alice"));
+  },
   "a group that an older Hive made announcements only": async (t) => {
     await t.server({ people: ["bob"] });
     t.srv = await t.ev("alice", `const b = uid("Bob"); Object.assign(peerOf(b, true), { st: "friend", ek: new Map(keyMembers(s)).get(b) }); await groupCreate([b], "Weekend trip"); return S.current`);
@@ -413,6 +467,55 @@ export const cases = {
     await t.click("alice", "#dlgConfirmOk");
     t.ok("Revoke all: none does", await t.until("alice", "return [...s.g.invites.values()].every((x) => x.revoked)", 4000));
   },
+  "a link for one person that was opened and given up, and a clock that is an hour off": async (t) => {
+    await t.server({ protect: true, people: ["carol"] });
+    const { ask, waiting, invites } = joins(t), page = async () => { await invites(); await t.wait(400); return (await t.text("alice", "#dlgServer .us-content")).join(); };
+    await t.ev("alice", 'await sendGov(s, { k: "server-setting", key: "approval", value: "manual" })');
+    await ask("bob", await t.ev("alice", 'return createInvite(s, 3600, 1, null, null, { label: "Only for Bob" })')); await waiting(1);
+    const said = await page(), at = said.indexOf("Links that work");
+    t.ok("the link is used up: it doesn't stand under the ones that work", at >= 0 && !said.slice(at).split("Links that stopped working")[0].includes("Only for Bob") && /Links that stopped working \| 1/.test(said), said);
+    // (new Date() is what the demo's database goes by)
+    await t.ev("alice", `closeServerSettings(); await createInvite(s, 1800, 0); const real = Date.now.bind(Date); Date.now = () => real() + 36e5; await sendGov(s, { k: "topic", id: s.current, topic: "x" }).catch(() => {}); return 0`); // (the first one is how Hive notices the clock)
+    t.ok("a clock an hour ahead: a ban still revokes the links that end within the hour", (await t.ev("alice", "await banRevokeInvites(s); return [...s.g.invites.values()].filter((x) => !x.revoked).length")) === 0);
+    await t.ev("alice", `const real = Date.now.bind(Date); Date.now = () => real() - 72e5; await sendGov(s, { k: "topic", id: s.current, topic: "y" }).catch(() => {}); modFlow(s, uid("Carol"), "Carol", "timeout"); return 0`);
+    await t.click("alice", "#dlgMod button", /^Time out$/);
+    const left = await t.until("carol", "const x = myTimeout(s); return x && (x.until - Date.now()) / 6e4", 4000);
+    t.ok("an hour behind: ten minutes are ten minutes", left > 9 && left < 11, left);
+    meant(t, /signature stale/);
+  },
+  // nobody takes a signature from another time, so the first thing such a computer sent was lost, a request to join for good
+  "joining and writing on a computer whose clock is an hour ahead": async (t) => {
+    await t.server({ protect: true, people: ["carol"] });
+    await t.ev("dave", "const real = Date.now.bind(Date); Date.now = () => real() + 36e5; return 0");
+    await joins(t).ask("dave", await t.ev("alice", "return createInvite(s, 864e3, 5)"));
+    t.ok("he gets in", (await t.until("dave", `const v = S.servers.get(${JSON.stringify(t.srv)}); return !!(v && v.g && v.current && hasKey(v, v.g.epoch))`)) === true, await t.text("dave", "dialog[open]"));
+    await t.ev("alice", "s.ckTry = new Map(); await ckTick(s); return 0"); await t.ev("dave", "CLOCK.off = 0; return 0"); // (the channel's key now, not in a few seconds; and as after a reload)
+    await t.p.dave.locator("#text").fill("hello", { timeout: 1500 }).catch(() => {}); await t.p.dave.keyboard.press("Enter");
+    t.ok("and the first thing he writes gets there, once", (await t.until("alice", `return boxFor(s, ${GEN}).rows.filter((m) => m.t === "hello").length`, 2500)) === 1, await t.text("dave", "#log"));
+  },
+  // so far off that Hive doesn't put it right by itself (noteClock): then it says that it is the clock
+  "joining and writing on a computer whose clock is a month behind": async (t) => {
+    await t.server({ protect: true, people: ["bob", "carol"] });
+    const clock = (who) => t.ev(who, "const real = Date.now.bind(Date); Date.now = () => real() - 30 * 864e5; CLOCK.off = 0; return 0"), wrong = /the clock of this device is wrong/i;
+    await t.ev("alice", "s.ckTry = new Map(); await ckTick(s); return 0"); await t.until("bob", `return !lockNo(s, null, ${GEN})`); // (the channel's key now, not in a few seconds)
+    await clock("bob"); await t.p.bob.locator("#text").fill("hello"); await t.p.bob.keyboard.press("Enter");
+    t.ok("what he wrote stays, and says so", (await t.until("bob", `return ${wrong}.test(document.querySelector("#log").textContent)`, 2500)) === true, (await t.text("bob", "#log")).join().slice(-200));
+    await t.ev("alice", `await sendEvent(s, ${GEN}, { k: "msg", t: "Poll", poll: { q: "Where?", a: ["Here", "There"], multi: false, end: null, anon: true } })`); await t.until("bob", 'return !!document.querySelector("#log .poll-opt")');
+    await t.click("bob", "#log .poll-opt");
+    t.ok("nor does an anonymous vote just do nothing", (await t.until("bob", `return ${wrong}.test(document.querySelector("#toast").textContent)`, 2500)) === true, await t.text("bob", "#toast"));
+    await clock("dave"); await joins(t).ask("dave", await t.ev("alice", "return createInvite(s, 864e3, 5)"));
+    t.ok("and a request to join that nobody there sees isn't waited for", (await t.until("dave", `return ${wrong}.test((document.querySelector("#dlgJoinWait") || document.body).innerText)`, 2500)) === true, await t.text("dave", "#dlgJoinWait"));
+    meant(t, /The clock of this device is wrong/);
+  },
+  "a timeout on a computer whose clock is an hour off": async (t) => {
+    await t.server({ people: ["bob"] });
+    const clock = (h) => t.ev("bob", `const real = Date.now.bind(Date); Date.now = () => real() + ${h} * 36e5; await sendEvent(s, ${GEN}, { k: "msg", t: "hi" }).catch(() => {}); return 0`); // (his first message tells his Hive the time)
+    const out = (ms) => t.ev("alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: ${ms} && nowSrv() + ${ms} })`), box = (re) => t.until("bob", `const el = document.querySelector("#text"); return ${re}.test(el.placeholder) && (el.disabled ? "off" : "on")`, 2500);
+    await clock(1); await out(6e5);
+    t.ok("ahead: ten minutes aren't over at once", (await box("/timed out/")) === "off", await t.ev("bob", 'return document.querySelector("#text").placeholder'));
+    await out(0); await clock(-2); await out(1000); await box("/timed out/");
+    t.ok("behind: nor do they last an hour longer", (await box("/^Message/")) === "on", await t.ev("bob", 'return document.querySelector("#text").placeholder'));
+  },
   "two people ask to join, and are turned down": async (t) => {
     await t.server({ protect: true, people: ["carol"] });
     const { link, ask, waiting, isIn, invites } = joins(t);
@@ -443,6 +546,23 @@ export const cases = {
     await ask("dave", await link());
     t.ok("a new one does, by itself", (await t.until("dave", `return S.servers.has(${JSON.stringify(t.srv)})`)) === true && (await t.ev("dave", "return pendingJoins().length")) === 0);
   },
+  // a link's lobby still has the answer from the first time: that opened the server without its new key, and nobody was asked
+  "the same invite link again after a kick": async (t) => {
+    await t.server({ protect: true, people: ["bob"] });
+    const { link, ask } = joins(t), { in: isIn, out } = inAndOut(t, "bob"), l = await link();
+    await t.ev("bob", "await sendLeave(s); leaveServer(s)"); await out(); await ask("bob", l);
+    t.ok("in with a link", await isIn());
+    await t.ev("alice", 'await sendGov(s, { k: "kick", uid: uid("Bob") }); await rotateKey(s)'); await out(); await ask("bob", l);
+    t.ok("kicked, and the same link again: he is in, with the new key", await isIn(), await t.text("bob", "#legacyBar, #toast"));
+  },
+  // the others still have him in their list, with the key: they didn't answer
+  "an invite link after leaving without internet": async (t) => {
+    await t.server({ protect: true, people: ["bob"] });
+    const { link, ask } = joins(t), { in: isIn, out } = inAndOut(t, "bob");
+    await t.ev("bob", 'store.set("hive-offline-demo", "1"); leaveFlow(s); return 0'); await t.click("bob", "#dlgConfirmOk"); await out(); await t.ev("bob", 'store.del("hive-offline-demo")');
+    await ask("bob", await link());
+    t.ok("he is let in again", await isIn(), await t.text("bob", "#dlgJoinWait")); meant(t, /Couldn't reach the server/);
+  },
   "someone asks with a second link before the first was answered": async (t) => {
     await t.server({ protect: true, people: ["carol"] });
     const { link, ask, waiting, isIn, invites } = joins(t), rows = async (who) => (await t.text("alice", '#dlgServer .us-content [aria-label="Asking to join"] .ls-row')).filter((x) => x.includes(who));
@@ -463,20 +583,27 @@ export const cases = {
     t.ok("let in, he doesn't stand there any more", (await t.until("alice", 'return !/Bob/.test(document.querySelector("#dlgServer .us-content").innerText)', 3000)) === true, await rows("Bob"));
   },
   "someone new writes before the channel's key is theirs": async (t) => {
-    await t.server({ protect: true, people: [] });
-    const G = 'chan("general").id', link = await t.ev("alice", "s.ckBusy = true; return createInvite(s, 3600, 5)"); // (ckBusy: her Hive lets people in, and hands no channel key over)
-    await t.ev("alice", `sendOptimistic(s, { chId: ${G} }, { k: "msg", t: "written before" }); return 0`);
-    await t.ev("bob", `joinInvite(inviteFrom(${JSON.stringify(link)})).catch(console.error); return 0`);
-    await t.until("bob", `const v = S.servers.get(${JSON.stringify(t.srv)}); return !!(v && v.g && v.current && hasKey(v, v.g.epoch))`, 20000);
-    await t.ev("bob", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); if (S.current !== s.id) await openServer(s.id); return 0`);
-    const log = async (who) => (await t.text(who, "#log")).join(" "), write = async (words) => { await t.p.bob.locator("#text").fill(words); await t.p.bob.keyboard.press("Enter"); };
+    const { log, write, key } = await newcomer(t);
     t.ok("the channel says why it is empty", /shows once you have this channel's key/.test(await log("bob")), await log("bob"));
     await write("hello, I am new"); await write("and a second one");
     const wait = await t.until("bob", 'const l = [...document.querySelectorAll("#log .local-status")].map((e) => e.innerText); return l.length > 1 && l.join(" | ")') || "";
     t.ok("what I write waits, and says for what", (wait.match(/Waiting for this channel's key, then it sends itself/g) || []).length === 2, wait);
-    await t.ev("alice", "s.ckBusy = false; s.ckTry = new Map(); await ckTick(s); return 0");
-    t.ok("then it goes out by itself, in order", await t.until("alice", `const l = boxFor(s, ${G}).rows.filter((m) => m.v && !m.local && m.n === "Bob").map((m) => m.t).join(); return l === "hello, I am new,and a second one"`, 9000), await log("alice"));
+    await key();
+    t.ok("then it goes out by itself, in order", await t.until("alice", `const l = boxFor(s, ${GEN}).rows.filter((m) => m.v && !m.local && m.n === "Bob").map((m) => m.t).join(); return l === "hello, I am new,and a second one"`, 9000), await log("alice"));
     t.ok("and what was written before is there", await t.until("bob", 'const l = document.querySelector("#log"); return /written before/.test(l.innerText) && !l.querySelector(".local-status") && /This is the start of the channel/.test(l.innerText)'), await log("bob"));
+  },
+  "what waits for a channel's key, after a reload and in a second tab": async (t) => {
+    const { write, key } = await newcomer(t), up = async (who) => { await t.p[who].waitForFunction(() => !!(window.hiveGov && window.__e)); await t.until(who, `const v = S.servers.get(${JSON.stringify(t.srv)}); return !!v && v.ready`); await t.ev(who, `await openServer(s.id, ${GEN})`); };
+    const says = (who, n) => t.until(who, `const l = [...document.querySelectorAll("#log .local-status")].map((e) => e.innerText); return l.length === ${n} && l.every((x) => /this channel's key/.test(x))`, 4000), look = (who) => t.text(who, "#log .local-status");
+    await write("one"); await write("two"); await t.p.bob.reload(); await up("bob");
+    t.ok("after a reload both still wait, for the key", await says("bob", 2), await look("bob"));
+    const p = t.p.bob2 = await t.p.bob.context().newPage(); p.setDefaultTimeout(6000); await p.goto(t.p.bob.url()); await up("bob2");
+    t.ok("in a second tab too", await says("bob2", 2), await look("bob2"));
+    await key();
+    const got = (who) => t.ev(who, `return boxFor(s, ${GEN}).rows.filter((m) => m.n === "Bob").map((m) => m.t + (m.local ? " waits" : "")).join()`);
+    await t.until("alice", `return boxFor(s, ${GEN}).rows.filter((m) => m.n === "Bob").length > 1`); await t.wait(700);
+    const now = [await got("alice"), await got("bob"), await got("bob2")];
+    t.ok("then each went out once, in order", now.every((x) => x === "one,two"), now);
   },
   "someone added to a private channel from the list of members": async (t) => {
     await t.server({ people: ["bob", "carol"] });
@@ -503,6 +630,52 @@ export const cases = {
     await t.ev("alice", 'store.del("hive-offline-demo"); obFlush(s); return 0');
     t.ok("and go out in order, once each", await t.until("bob", 'return boxFor(s, chan("general").id).rows.filter((m) => m.n === "Alice" && m.v).map((m) => m.t).join() === "first,second"', 9000));
     t.ok("nothing is left waiting", await t.until("alice", 'return !document.querySelector("#log .local-status") && !store.get("hive-outbox")')); meant(t, /Failed to fetch/);
+  },
+  "what I wrote without internet, when I may not send it any more": async (t) => {
+    await t.server({ people: ["bob"] });
+    const { off, write, waits, here } = away(t, "bob");
+    await off(true); await write("hello");
+    await t.ev("alice", 'await sendGov(s, { k: "timeout", uid: uid("Bob"), until: Date.now() + 6e5 }); return 0'); await off(false);
+    const no = await waits("/^Couldn't send: you're timed out until \\S+ .*Retry/i");
+    t.ok("timed out meanwhile: it says so, and keeps it", !!no, await waits("/./"));
+    await t.click("bob", "#log .local-status button", "Retry"); await t.wait(500);
+    t.ok("Retry says it again", !!(await waits("/^Couldn't send: you're timed out/i")) && (await here()) === "", [await waits("/./"), await here()]);
+    await t.ev("alice", 'await sendGov(s, { k: "timeout", uid: uid("Bob"), until: 0 }); return 0'); await t.until("bob", "return !myTimeout(s)");
+    await t.click("bob", "#log .local-status button", "Retry");
+    t.ok("and sends it once he may", await t.until("alice", 'return boxFor(s, chan("general").id).rows.some((m) => m.n === "Bob" && m.t === "hello")', 4000));
+    await off(true); await t.ev("bob", 'await addFiles([new File(["hello"], "a.txt", { type: "text/plain" })]); return 0'); await write("with a file");
+    await t.ev("alice", 'const e = s.g.roles.get("everyone"); await sendGov(s, { ...e, k: "role", rid: "everyone", perms: e.perms & ~P.ATTACH, pv: 1, pn: 1 }); return 0'); await off(false);
+    t.ok("the same for a file, when files aren't allowed any more", !!(await waits("/^Couldn't send: you don't have permission to attach files/i")) && (await here()) === "hello", [await waits("/./"), await here()]);
+    meant(t, /Failed to fetch/);
+  },
+  "what waits while slowmode or the panic button is on": async (t) => {
+    await t.server({ people: ["bob"] });
+    const { off, write, waits, here } = away(t, "bob");
+    const slow = async (n) => { await t.ev("alice", `await sendGov(s, { k: "channel-settings", id: chan("general").id, slow: ${n} }); return 0`); await t.until("bob", `return chanOf(s.g, chan("general").id).slow === ${n}`); };
+    await slow(5); await off(true); for (const w of ["one", "two"]) await t.ev("bob", `await sendOptimistic(s, { chId: chan("general").id }, { k: "msg", t: "${w}" }); return 0`);
+    await off(false);
+    t.ok("the second one says that it waits its turn", !!(await waits("/^Waiting its turn \\(slowmode\\), then it sends itself . Delete$/")) && (await here()) === "one", await waits("/./"));
+    await slow(0); await off(false);
+    t.ok("and goes once it may", await t.until("alice", 'return boxFor(s, chan("general").id).rows.filter((m) => m.n === "Bob").map((m) => m.t).join() === "one,two"', 4000), await here());
+    await off(true); await write("look: https://example.com/x"); await write("no link");
+    await t.ev("alice", 'await sendGov(s, { k: "server-setting", key: "panic", value: "on" }); return 0'); await off(false);
+    const l = await waits("/panic button is on.*Waiting its turn/");
+    t.ok("the panic button: the link isn't sent and says why, the other one waits its turn", !!l && (await here()) === "one,two", [await waits("/./"), await here()]);
+    meant(t, /Failed to fetch/);
+  },
+  "what waits for a channel that is deleted, or a server I am kicked from": async (t) => {
+    await t.server({ people: ["bob"] });
+    const { off } = away(t, "bob"), kept = () => t.ev("bob", 'return store.get("hive-outbox")');
+    await t.ev("bob", `await openChannel(s, ${D}); return 0`); await off(true);
+    await t.ev("bob", `await sendOptimistic(s, { chId: ${D} }, { k: "msg", t: "for #design" }); return 0`);
+    await t.ev("alice", `await sendGov(s, { k: "delete-channel", id: ${D} }); return 0`); await t.until("bob", `return !(${D.replace(".id", "")})`); await off(false);
+    const said = await t.until("bob", 'const x = $("toast"); return /^Not sent: that channel is gone/i.test(x.innerText) && x.innerText.replace(/\\s+/g, " ")', 4000);
+    t.ok("the channel is gone: said, with the text to copy, and it isn't tried for ever", /Copy the text/.test(said || "") && !(await kept()), [said, await t.text("bob", "#toast"), await kept()]);
+    await off(true); await t.ev("bob", 'await sendOptimistic(s, { chId: chan("general").id }, { k: "msg", t: "before the kick" }); return 0');
+    t.ok("(one waits)", !!(await kept()));
+    await t.ev("alice", 'await sendGov(s, { k: "kick", uid: uid("Bob") }); return 0');
+    t.ok("kicked: nothing of it goes out when he is back one day", (await t.until("bob", 'return !S.servers.size')) === true && !(await kept()));
+    await t.ev("bob", 'store.del("hive-offline-demo"); return 0'); meant(t, /Failed to fetch/);
   },
   "a private channel in a protected server: who gets its key": async (t) => {
     await t.server({ protect: true, people: ["bob", "carol"] });
@@ -531,6 +704,15 @@ export const cases = {
     await t.click("alice", "#dlgConfirmOk");
     t.ok("then he has the key", (await key("bob", true)) === true);
     t.ok("and reads what was written before", (await reads("bob")) === true);
+  },
+  // it was asked whether he may in the channel in the middle: the message was hidden, and stayed in the database without a word
+  "a moderator deletes a message in the chat beside": async (t) => {
+    await t.server({ protect: true, people: ["bob"] });
+    await t.ev("alice", `const r = s.g.roles.get(rid("Moderator")), c = chan("design").id; await sendGov(s, { ...r, k: "role", rid: r.id, perms: P.MANAGE_MESSAGES, pv: 1, pn: 1 }); await sendGov(s, { k: "channel-perms", id: ${GEN}, t: "r", tid: r.id, a: 0, d: P.MANAGE_MESSAGES }); await sendEvent(s, c, { k: "msg", t: "rude" }); s.ckTry = new Map(); await ckTick(s); return 0`);
+    await t.until("bob", "return !!s.ks.m[s.g.epoch]", 12000); await t.ev("bob", `await openServer(s.id, ${GEN}); openSplit(s, chan("design").id); return 0`);
+    await t.until("bob", 'return boxFor(s, chan("design").id).rows.some((m) => m.t === "rude")', 12000);
+    const id = await t.ev("bob", 'const m = boxFor(s, chan("design").id).rows.find((x) => x.t === "rude"); deleteMessage(s, m, true); return m.id');
+    t.ok("it is gone from the database too", (await t.until("alice", `return !demoRows(s.pid).some((r) => String(r.id) === "${id}")`, 2500)) === true);
   },
   "Edit history of a message that a member edited over and over": async (t) => {
     await t.server({ people: ["bob"] });

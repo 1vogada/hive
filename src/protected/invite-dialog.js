@@ -29,7 +29,8 @@ import { readForward } from "../chat/incoming.js";
 import { trackMe } from "../chat/live.js";
 import { sendEvent } from "../chat/actions.js";
 import { chanItems, roleItems } from "../ui/choosers.js";
-import { dmOpen, friendsList, nowMs, peerOf, socialSave } from "../dm/friends.js";
+import { nowSrv } from "../features/disappearing.js";
+import { dmNoted, dmOpen, friendsList, peerOf } from "../dm/friends.js";
 import { dmBlockNote, dmChan, dmServerOf } from "../dm/direct.js";
 import { dmList, dmTitle, groupAvatarEl, peerAvatarEl, peerName, peerStatus, ST_LABEL } from "../dm/names.js";
 
@@ -40,7 +41,7 @@ import { dmList, dmTitle, groupAvatarEl, peerAvatarEl, peerName, peerStatus, ST_
 // invite); opt.inv, joined: show this link, which was made before (a row of the page Invites)
 const INV_LAST = new Map(); // server id -> {link, inv}: what I made last in this tab, shown again for as long as it works. Never one with a limit: it is copied as it is made, so somebody has it by now, and the next friend would find it used up
 const invLogged = (s, link) => [...s.g.invites.values()].find((v) => inviteLink(v.i) === link);
-const invWorks = (s, x) => { const v = x && invLogged(s, x.link); return !!v && !v.revoked && !v.max && (!v.exp || v.exp > Date.now() + 36e5); };
+const invWorks = (s, x) => { const v = x && invLogged(s, x.link); return !!v && !v.revoked && !v.max && (!v.exp || v.exp > nowSrv() + 36e5); };
 const invRoleName = (s, rid) => (s.g.roles.get(rid) || {}).name || "";
 const invChName = (s, id) => (id && s.channels.has(id) ? "#" + s.channels.get(id).name : "");
 export function openInviteDialog(s, opt = {}) {
@@ -142,7 +143,7 @@ export function openInviteDialog(s, opt = {}) {
 // the link as a message of mine in a conversation (a direct message with a friend, a group)
 async function inviteSend(d, link) {
   const r = d.dm.uid && peerOf(d.dm.uid);
-  if (r && !dmOpen(r)) { r.dmo = nowMs(); socialSave(); } // (one I closed is in my list again)
+  if (r && !dmOpen(r)) dmNoted(r, true); // (one I closed is in my list again)
   if (!inRoster(d)) await sendMeta(d, { k: "member", name: S.name, ...myProfile(d) });
   await sendEvent(d, dmChan(d), { k: "msg", t: link });
 }
@@ -201,8 +202,14 @@ export function joinWhy(s, r) {
   if (g.moved.has(r.uid)) return "an old key of someone";
   return null;
 }
-// join requests nobody has answered yet
-export function openJoins(s) { return [...s.joinReqs.values()].filter((r) => !s.g.reqDone.has(r.req) && !(inRoster(s, r.uid) && (s.g.access.get(r.uid) ?? -1) >= s.g.epoch)); }
+// join requests nobody has answered yet. An answer counts for what the same person asked before it (they may have opened two
+// links), and so does being in. Whoever is in and has asked since lost the server, by leaving it without internet, say
+export function openJoins(s) {
+  const g = s.g, all = [...s.joinReqs.values()], done = new Map();
+  for (const r of all) if (g.reqDone.has(r.req)) done.set(r.uid, Math.max(done.get(r.uid) || 0, Number(r.req)));
+  const inSince = (uid) => (inRoster(s, uid) && (g.access.get(uid) ?? -1) >= g.epoch ? Number(g.roster.get(uid).joinedId) || 0 : 0);
+  return all.filter((r) => Number(r.req) > Math.max(done.get(r.uid) || 0, inSince(r.uid)));
+}
 // let a newcomer in: version e for them in the settings log, the secret for them in the lobby
 export async function grantJoin(s, r) {
   if (s.granting.has(r.req)) return;

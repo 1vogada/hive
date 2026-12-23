@@ -27,9 +27,10 @@ import { renderHead, renderLog, scheduleRender } from "../render/log.js";
 import { dropMessage, patchMessage, refDrawn, renderMessage } from "../render/message.js";
 import { renderTyping } from "../render/members.js";
 import { openChannel, pickChannel } from "../ui/navigation.js";
+import { rowLost } from "./actions.js";
 import { shouldNotify } from "../channels/notify-types.js";
 import { threadEvent, threadRow } from "../threads/rules.js";
-import { adoptLocal, dropLocal } from "./delivery.js";
+import { adoptLocal, refuseLocal } from "./delivery.js";
 import { obFlush } from "./outbox.js";
 import { ackLoaded, fxNote, queueAck } from "./acks.js";
 import { countMention, keywordHit } from "../settings/notify-levels.js";
@@ -159,7 +160,7 @@ export async function handleRowInner(s, row, live) {
   if (!p || typeof p !== "object") return;
   if (!rowAllowed(s, row, L, chId, cv)) return; // protected: not through the gate, or sealed with an old key
   const gate = await gateEvent(s, row, p, chId); // signature + permission as of this row; null: ignore it
-  if (!gate) return;
+  if (!gate) return rowLost(s, id);
   const kind = p.k || "msg";
   if (s.dm && !dmRowOk(s, p, live, kind)) return; // DMs: blocked people, only the two of us
   const viewing = S.current === s.id && s.current === chId;
@@ -189,7 +190,7 @@ export async function handleRowInner(s, row, live) {
     expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
     botMsgMark(s, box, row, msg, gate); // a bot's message its settings don't allow: folded (bot settings)
-    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, chId, false) || panicDrop(s, row, msg.s, chId, p))) { if (box.local && box.local.has(p.cn)) dropLocal(s, box.local.get(p.cn)); return; } // too soon for the slowmode
+    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, chId, false) || panicDrop(s, row, msg.s, chId, p))) return refuseLocal(s, box, p.cn); // too soon for the slowmode
     msgExtras(s, msg, p, live); // poll, forwarded-from
     if (laterHold(s, box, chId, null, msg, row, p)) return; // send later: not due yet, hidden until its time (or placed at it)
     if (live) pluginMsgLive(s, chId, msg); // (plugins)

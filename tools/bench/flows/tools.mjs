@@ -96,6 +96,24 @@ export const cases = {
     await t.click("alice", "#dlgLaterList .later-row button"); await t.click("alice", ".ctx button, .ctx [role^=menuitem]", "Delete"); await t.wait(200);
     t.ok("Delete says when it has gone out already", /has gone out already/.test((await t.text("alice", "#dlgLaterList")).join()) && (await t.ev("alice", `return ${all}.length`)) === 1, await t.text("alice", "#dlgLaterList .later-row"));
   },
+  "a scheduled message where I may not write any more": async (t) => {
+    await t.server({ people: ["bob"] });
+    const mine = () => t.ev("bob", `return laterMine(s, "main").map((m) => m.t).join()`), others = () => t.ev("alice", `const b = boxFor(s, s.current); return [...b.rows, ...(b.later ? b.later.values() : [])].filter((m) => m.n === "Bob" && !m.deleted).map((m) => m.t).join()`);
+    await t.ev("bob", `LATER.next.main = nowSrv() + 36e5; await submitComposer("see you there")`); await t.until("bob", `return laterMine(s, "main").length`);
+    await t.ev("alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: Date.now() + 6e5 })`); await t.until("bob", "return !!myTimeout(s)");
+    await t.ev("bob", `laterList("main")`);
+    const pick = async (what) => { await t.click("bob", "#dlgLaterList .ls-act.more"); await t.click("bob", ".mn .mn-i", what); await t.wait(300); return (await t.text("bob", "#dlgLaterList .later-row")).join(); };
+    const now = await pick("Send now");
+    t.ok("Send now says why not, and it stays scheduled", /Not sent: you're timed out until/.test(now) && (await mine()) === "see you there" && (await others()) === "see you there", [now, await mine(), await others()]);
+    const move = await t.ev("bob", `try { const m = laterMine(s, "main")[0]; await laterRepost(s, m, m.lat + 36e5); return "moved"; } catch (e) { return e.message; }`);
+    t.ok("nor is it moved", /timed out/.test(move) && (await others()) === "see you there", [move, await others()]);
+    await t.ev("alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: 0 }); await sendGov(s, { k: "channel-settings", id: s.current, slow: 5 })`); await t.until("bob", "return !myTimeout(s) && chanOf(s.g, s.current).slow === 5");
+    await t.ev("bob", `await sendOptimistic(s, { chId: s.current }, { k: "msg", t: "hello" })`);
+    const slow = await pick("Send now");
+    t.ok("nor sooner than slowmode allows", /Not sent: slowmode: you can send again in/i.test(slow) && (await mine()) === "see you there", [slow, await mine()]);
+    await pick("Delete");
+    t.ok("it can be called off", !(await mine()) && (await others()) === "hello", [await mine(), await others()]);
+  },
   "a text that is there already is written on, not wiped by the first key": async (t) => {
     await t.server({ people: [] });
     const page = await t.page("alice");
@@ -237,6 +255,22 @@ export const cases = {
       await t.ev("bob", `const d = document.getElementById("${id}"); if (d) d.close()`);
     }
     t.ok("nothing hangs in the channel", !(await t.ev("bob", `return boxFor(s, chan("design").id).rows.length`)));
+  },
+  "a vote, an answer and new items while I am timed out": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `const say = (x) => sendOptimistic(s, { chId: s.current }, { k: "msg", ...x }), e = { t: "Party", at: Date.now() + 72e5 }; await say({ t: "Tea?", poll: { q: "Tea?", a: ["yes", "no"], multi: false, end: null } });
+      await say({ t: "Secret?", poll: { q: "Secret?", a: ["yes", "no"], multi: false, end: null, anon: true } }); await say({ t: "Party", evt: e, poll: evtPoll(e) }); await say({ t: "Shop", cl: { t: "Shop", i: ["milk"], open: true } })`);
+    await t.until("bob", `return document.querySelectorAll("#log .poll").length === 3 && !!document.querySelector("#log .evt")`);
+    await t.click("bob", "#log .cl-add"); await (await t.page("bob")).locator("#dlgChecklistAdd input").first().fill("bread"); // (the window is open when it happens)
+    await t.ev("alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: Date.now() + 6e5 })`); await t.until("bob", "return !!myTimeout(s)");
+    await t.ev("bob", `[...document.querySelectorAll("#dlgChecklistAdd button.primary")].pop().click()`); await t.wait(300);
+    const win = (await t.text("bob", "#dlgChecklistAdd")).join();
+    t.ok("items aren't added, and the window says why", /Items not added: you're timed out until/.test(win) && (await t.ev("alice", `return clItemsOf(s, boxFor(s, s.current).rows.at(-1)).length`)) === 1, win);
+    await t.ev("bob", `for (const d of document.querySelectorAll("dialog[open]")) d.remove()`);
+    const press = async (sel) => { await t.ev("bob", `$("toast").textContent = ""; document.querySelector(${JSON.stringify(sel)}).click()`); await t.wait(250); return (await t.text("bob", "#toast")).join(); }, all = [];
+    for (const x of ["#log .poll:not(.anon) .poll-opt", "#log .poll.anon .poll-opt", "#log .evt-btn"]) all.push(await press(x));
+    t.ok("a vote, an anonymous vote and Coming say it too", all.every((x) => /^You're timed out until/.test(x)), all);
+    t.ok("nobody counts them, and no reminder is set", (await t.ev("alice", `return [...document.querySelectorAll("#log .poll-foot, #log .evt-btn.mine, #log .evt-who")].map((x) => x.innerText).join()`)).replace(/ · .*?(?=,|$)/g, "") === "0 votes,0 votes,0 of 1 done" && !(await t.ev("bob", `return store.get("hive-reminders")`)), await t.ev("alice", `return [...document.querySelectorAll("#log .poll-foot")].map((x) => x.innerText)`));
   },
   "a poll, a checklist and an event for a thread when another one was opened meanwhile": async (t) => {
     await t.server({ people: [] });

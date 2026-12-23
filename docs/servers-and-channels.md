@@ -47,7 +47,7 @@ The **+** next to "Channels", or right-click a category → **New channel here**
 Right-click a channel → **Settings** → **Access** (needs Manage channels; everyone else sees there how it is):
 
 - **Private channel**: only the owner, administrators and the people and roles on the list can open it.
-- **Limit it further**: a **Lowest role** (whoever has no role that high can't open it, whatever else they are allowed) and **Keep out** (people who can't open it, also when a role of theirs could).
+- **Limit it further**: a **Lowest role** (whoever has no role that high can't open it, whatever else they are allowed; when that role is deleted only the owner and administrators can, and deleting it says so first) and **Keep out** (people who can't open it, also when a role of theirs could).
 - **"5 people can open it"** lists them and says why, with what you have chosen so far.
 
 The page **Permissions** has the same right as "View channel", next to writing, reacting and the others: for everyone, a role or one person. What one role allows wins over what another role denies, so a role that is denied keeps nobody out whom another role lets in.
