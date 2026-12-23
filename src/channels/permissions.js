@@ -3,7 +3,7 @@ import { toast } from "../core/helpers.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { mkEl } from "../kit/el.js";
 import { fmBtn, fmGroup, fmLive, fmNote, fmPill, fmRow, fmSwitch } from "../kit/form.js";
-import { lsFind, lsLong } from "../kit/list.js";
+import { lsFind, lsLong, nameOrder } from "../kit/list.js";
 import { fmChoose, fmTri, pickBox } from "../kit/choose.js";
 import { iCan, isOwner } from "../server/governance.js";
 import { OW_INFO } from "../server/gov-apply.js";
@@ -87,7 +87,7 @@ function chStay(s, c, steps) {
 // ---- the list
 function chPerms(s, el, c) {
   const x = chanSet(s.g, c.id), g = s.g, may = iCan(s, P.MANAGE_CHANNELS, c.id);
-  const ids = ["r:everyone", ...g.roleOrder.filter((r) => x.ow.r.has(r)).map((r) => "r:" + r), ...[...x.ow.m.keys()].map((u) => "m:" + u).sort((a, b) => owName(s, a).localeCompare(owName(s, b)))];
+  const ids = ["r:everyone", ...g.roleOrder.filter((r) => x.ow.r.has(r)).map((r) => "r:" + r), ...[...x.ow.m.keys()].map((u) => "m:" + u).sort((a, b) => nameOrder(owName(s, a), owName(s, b)))];
   const title = s.dm ? "Who may do what" : "What is different here", f = CS.find && CS.find.id === c.id ? CS.find : (CS.find = { id: c.id, q: "", seen: {} }), many = ids.length > 12;
   const hits = () => (many && f.q.trim() ? ids.filter((id) => owName(s, id).toLowerCase().includes(f.q.trim().toLowerCase())) : ids);
   const list = lsLong({ label: title, items: hits(), seen: f.seen, empty: { small: true, text: "Nobody by that name" },

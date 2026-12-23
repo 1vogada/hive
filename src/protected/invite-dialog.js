@@ -8,7 +8,7 @@ import { ID, signEvent, verifyEvent } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { fmFacts, fmField, fmGroup, fmLive, fmMore, fmNote, fmRow } from "../kit/form.js";
-import { lsFind, lsList } from "../kit/list.js";
+import { lsFind, lsList, nameOrder } from "../kit/list.js";
 import { fmChoose } from "../kit/choose.js";
 import { fmAmount } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
@@ -104,7 +104,7 @@ export function openInviteDialog(s, opt = {}) {
   };
 
   // ---- friends who aren't in this server yet, and my groups: it goes there as a message of mine
-  const to = [...friendsList().filter((r) => !inRoster(s, r.uid) && !s.g.bans.has(r.uid)).map((r) => ({ id: r.uid, d: dmServerOf(r.uid), name: peerName(r.uid), st: peerStatus(r.uid), pic: () => peerAvatarEl(r.uid) })).sort((x, y) => (x.st === "offline") - (y.st === "offline") || x.name.localeCompare(y.name)),
+  const to = [...friendsList().filter((r) => !inRoster(s, r.uid) && !s.g.bans.has(r.uid)).map((r) => ({ id: r.uid, d: dmServerOf(r.uid), name: peerName(r.uid), st: peerStatus(r.uid), pic: () => peerAvatarEl(r.uid) })).sort((x, y) => (x.st === "offline") - (y.st === "offline") || nameOrder(x.name, y.name)),
     ...dmList().filter((d) => d.dm.kind === "group").map((d) => ({ id: d.id, d, name: dmTitle(d), pic: () => groupAvatarEl(d) }))].filter((x) => x.d && dmChan(x.d) && !dmBlockNote(x.d));
   let q = "", again = () => {};
   const given = new Set(); // who got this link from here
