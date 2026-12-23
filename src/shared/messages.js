@@ -304,6 +304,11 @@ export function cardText(m, items = null) {
     default: return null;
   }
 }
+// the addresses in a text that the app shows as GIFs (src/features/gifs.js)
+export const GIF_HOST = /^https:\/\/(static\.klipy\.com|media\d?\.tenor\.com|media\d?\.giphy\.com|i\.giphy\.com)\/[^\s]+$/i;
+export const gifUrlsIn = (t) => (String(t || "").match(/https:\/\/\S+/g) || []).filter((u) => GIF_HOST.test(u)).slice(0, 4);
+// a message that is nothing but one of them: the app shows the picture in the place of the address
+export const gifOnly = (m) => !m.edited && m.t.trim() === gifUrlsIn(m.t)[0];
 
 // --- pins, and the thread that a message starts
 // what a "pin" row keeps of its message: who wrote it, the words, when, and who pinned it

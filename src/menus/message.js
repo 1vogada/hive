@@ -1,11 +1,11 @@
 import { UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { isImage } from "../shared/messages.js";
+import { gifUrlsIn, isImage } from "../shared/messages.js";
 import { copy, isTouch, toast } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
 import { menuAsSheet, menuEl, menuShift } from "../kit/menu.js";
 import { menuAdd, menuFor, menuKind, openKind } from "../kit/menu-parts.js";
-import { gifFavs, gifUrlsIn, toggleGifFav } from "../features/gifs.js";
+import { gifFavs, toggleGifFav } from "../features/gifs.js";
 import { iCan } from "../server/governance.js";
 import { rpOf } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";

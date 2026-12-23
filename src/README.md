@@ -106,7 +106,7 @@ is why `src/package.json` says `"type": "module"`.
 | `governance.js` | Permission bits and `permsIn` / `chanPerms` / `rolePos`, the kinds of settings events and what each needs, AI modes (`aiModeOf`, `aiShut`, `isBotIn`), bot marks |
 | `gov-rules.js` | The role picker, the welcome screen's check, channel settings and overrides (`setChan`, `chanOf`), nicknames, `normRole` / `normOrder` |
 | `keys.js` | Which key layer a row may use (`layerOf`, `protLayerWhy`), key events, invites and private channels' keys: which count and what they change (`protWhy`, `applyProt`, `chanKeyWhy`, `applyChanKeys`, `wrapList`) |
-| `messages.js` | `textLimit`, `govFx`, `mayEdit` / `mayDelete`, `rowPlain`, disappearing times, edit history's warning, what a message can hold (`cleanFile`, `cleanFw`, `cleanPoll`, `cleanDice`, …) and which of it is drawn (`cardOf`), checklists, issues (`issKeep`, `issState`) |
+| `messages.js` | `textLimit`, `govFx`, `mayEdit` / `mayDelete`, `rowPlain`, disappearing times, edit history's warning, what a message can hold (`cleanFile`, `cleanFw`, `cleanPoll`, `cleanDice`, …) and which of it is drawn (`cardOf`, `gifOnly`), checklists, issues (`issKeep`, `issState`) |
 | `bots.js` | Bot settings (`botCfgWhy`, `botWhy`, `botCmdWhy`) and bot approvals (`botGovWhy`, `propWhy`, `selfRaiseWhy`, …) |
 | `rows.js` | Which rows of a channel count and show: the gate (`rowGate`), slowmode (`slowFor`, `slowSoon`), a bot's rate (`botOver`), media and forum channels (`mediaNo`, `postsOnly`) |
 | `gov-check.js` | Which settings events count (`govWhy`: the whole check, every kind and every field), what the ones for channels, warnings and rekeys change |

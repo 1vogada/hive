@@ -1,4 +1,5 @@
 import { enc } from "../shared/basics.js";
+import { GIF_HOST, gifOnly, gifUrlsIn } from "../shared/messages.js";
 import { cfg } from "../core/constants.js";
 import { rand, store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
@@ -10,7 +11,6 @@ import { mergeEntries, sameSettings } from "../settings/merge.js";
 // ---------- GIFs (KLIPY / Giphy) ----------
 // What a search asks for, my favourites, and the GIFs in messages; the picker is gif-picker.js.
 // Searching needs API keys in config.js. Pasting a KLIPY, Giphy or (old) Tenor GIF link works without keys.
-export const GIF_HOST = /^https:\/\/(static\.klipy\.com|media\d?\.tenor\.com|media\d?\.giphy\.com|i\.giphy\.com)\/[^\s]+$/i;
 export const gifProviders = () => [cfg.klipyKey && "klipy", cfg.giphyKey && "giphy"].filter(Boolean);
 export const GIF_NAMES = { klipy: "KLIPY", giphy: "GIPHY", tenor: "Tenor" };
 function klipyCustomer() {
@@ -59,7 +59,6 @@ async function giphySearch(q, page, signal) {
   return { list, more };
 }
 // GIF links in a message text (the ones that show as inline GIFs)
-export const gifUrlsIn = (t) => (String(t || "").match(/https:\/\/\S+/g) || []).filter((u) => GIF_HOST.test(u)).slice(0, 4);
 const gifProviderOf = (url) => { const m = /(klipy|giphy|tenor)\.com\//i.exec(url); return m ? m[1].toLowerCase() : ""; };
 // Favourite GIFs are saved in your Hive account (key gif_favs), so they show on every device you
 // sign in on. This is the in-memory copy: loaded at start, on sign-in and whenever the picker
@@ -165,7 +164,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) gifFa
 export function renderGifs(m, body, textEl) {
   const urls = gifUrlsIn(m.t);
   if (!urls.length) return;
-  if (textEl && m.t.trim() === urls[0] && !m.edited) textEl.remove();
+  if (textEl && gifOnly(m)) textEl.remove();
   const wrap = document.createElement("div"); wrap.className = "files";
   for (const u of urls) {
     const b = document.createElement("div"); b.className = "gif";

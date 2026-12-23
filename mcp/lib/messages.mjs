@@ -3,7 +3,8 @@ import { chanOf, cleanRp, panicLinkNo } from "../../src/shared/gov-rules.js";
 import { isBotIn, P, permsIn } from "../../src/shared/governance.js";
 import {
   cardOf, CARDS, cardText, cleanChecklist, cleanDice, cleanEvent, cleanFw, cleanGame, cleanPin, cleanPoll, cleanWb,
-  clEvent, clState, expField, govFx, issKeep, mayDelete, mayEdit, oneEmoji, rowPlain, textLimit, threadStart, waitIn,
+  clEvent, clState, expField, gifOnly, govFx, issKeep, mayDelete, mayEdit, oneEmoji, rowPlain, textLimit, threadStart,
+  waitIn,
 } from "../../src/shared/messages.js";
 import { botOver, mediaNo, postsOnly, rowGate, SLOW_GRACE, slowFor, slowSoon } from "../../src/shared/rows.js";
 import { fail, log } from "./core.mjs";
@@ -93,9 +94,9 @@ function toMsg(srv, ch, ev) {
   return m;
 }
 // a message that the apps draw as a card (a poll, a checklist, a dice roll…): the card's words are its text. The ones that came with
-// it are for older apps, nobody sees them
+// it are for older apps, nobody sees them. Nor an address that only its GIF is shown of
 function cardWords(srv, m) {
-  const t = m.rp ? rpText(rpView(srv, m.rp)) : cardText(m, m.clItems);
+  const t = m.rp ? rpText(rpView(srv, m.rp)) : cardText(m, m.clItems) ?? (gifOnly(m) ? "[GIF]" : null);
   if (t != null) m.t = t;
 }
 // when a message disappears (0: never): its own exp, or its channel's timer as of its row (created_at + ttl),

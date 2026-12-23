@@ -1,5 +1,5 @@
 import { channelSlug } from "../shared/basics.js";
-import { isImage, isVideo } from "../shared/messages.js";
+import { gifUrlsIn, isImage, isVideo } from "../shared/messages.js";
 import { $ } from "../core/constants.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
@@ -7,7 +7,6 @@ import { mkEl } from "../kit/el.js";
 import { fmBtn } from "../kit/form.js";
 import { lsEmpty, lsFind, lsWait } from "../kit/list.js";
 import { pnItem, sidePanel } from "../kit/panel.js";
-import { gifUrlsIn } from "../features/gifs.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { canSee } from "../channels/private.js";
 import { dispName } from "../people/profiles.js";

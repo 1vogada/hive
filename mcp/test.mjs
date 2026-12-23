@@ -3253,6 +3253,7 @@ section("2e. reading goes by the app's rules: what no person sees, Claude doesn'
   await row(C.general, { k: "check", ref: String(list.id), add: ["rope"], n: "Ivo" }, carol);
   const unseen = await row(C.general, { k: "msg", t: "see you" + [..."HIDDEN"].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("") + " at\u200b 9 🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}" }, bob);
   const answer = await row(C.general, { k: "msg", t: "an answer", re: "HIDDEN words in the place of an id" }, bob);
+  for (const t of ["https://i.giphy.com/abc.gif?HIDDEN-words-in-the-address", "look: https://i.giphy.com/abc.gif"]) await row(C.general, { k: "msg", t }, bob);
   await row(C.general, { k: "pin", ref: String(first.id), pn: bad, pt: "x" });
   await row(C.general, { k: "pin", ref: String(fwd.id), pn: "Bob", pt: "good news" });
   await row(C.private, { k: "msg", t: "HIDDEN in a channel it may not see" });
@@ -3296,7 +3297,7 @@ section("2e. reading goes by the app's rules: what no person sees, Claude doesn'
     let g = await read("general");
     const texts = g.texts.replace(/x{2000}/, "x*2000").replace(/y{3000}/, "y*3000");
     check("#general: a forward that no app can read, an edit past what its sender may write, somebody kicked, a bot over its limit: as the app shows it", !/HIDDEN/.test(g.r.text)
-      && texts === "hello everybody | good news | sign in anew | from another channel | from one it may not see | x*2000 | y*3000 | before the kick | beep 1 | beep 2 | 📊 Lunch?\n- Pizza\n- Soup | ☑️ Trip\n✅ tent\n☐ map\n☐ rope | see you at 9 🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f} | an answer", texts);
+      && texts === "hello everybody | good news | sign in anew | from another channel | from one it may not see | x*2000 | y*3000 | before the kick | beep 1 | beep 2 | 📊 Lunch?\n- Pizza\n- Soup | ☑️ Trip\n✅ tent\n☐ map\n☐ rope | see you at 9 🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f} | an answer | [GIF] | look: https://i.giphy.com/abc.gif", texts);
     check("...and the reaction of somebody kicked doesn't count", !g.get(first).reactions, g.get(first));
     check("a forwarded message says from where", JSON.stringify(g.get(fwd).forwarded_from) === JSON.stringify({ channel: "#news-room", thread: "Plans", author: "Ann", time: "2026-12-20T10:00:00.000Z", attachments_lost: 2 }), g.get(fwd));
     const from = (x) => { const f = { ...g.get(x).forwarded_from }; if (f.time === new Date(first.created_at).toISOString()) f.time = "the original's"; return JSON.stringify(f); };

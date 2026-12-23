@@ -1,5 +1,5 @@
 import { clean } from "../shared/basics.js";
-import { THREAD_NAME_MAX } from "../shared/messages.js";
+import { GIF_HOST, THREAD_NAME_MAX } from "../shared/messages.js";
 import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
@@ -7,7 +7,6 @@ import { fbText } from "../ui/save-bar.js";
 import { clockMissed, signEvent } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { PACK_KEYS } from "../ui/emoji-packs.js";
-import { GIF_HOST } from "../features/gifs.js";
 import { enqueue } from "../server/lifecycle.js";
 import { handleRow } from "../server/governance.js";
 import { sendSealed } from "../protected/keys.js";
