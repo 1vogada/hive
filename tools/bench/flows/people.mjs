@@ -311,6 +311,13 @@ export const cases = {
     await f.locator("input").first().fill("last"); await f.locator("textarea").fill("One too many"); await t.ev("alice", `for (let i = 0; i < 50; i++) s.g.cmds.set("c" + i, { c: "c" + i, t: "x", d: "" })`); await go.click(); await t.wait(400);
     t.ok("a 51st isn't made, and the window says why", /All 50 places are taken/.test(await t.text("alice", "#dlgCommand footer")) && !(await t.ev("alice", `return s.g.audit.some((a) => / \\/last$/.test(a.desc))`)), await t.text("alice", "#dlgCommand footer"));
   },
+  "a new badge when someone else has just made the last one that fits": async (t) => {
+    await t.server({ people: [] }); await t.ev("alice", `openServerSettings(s, "badges"); badgeEdit(s)`);
+    await (await t.page("alice")).getByPlaceholder("Winner 2026").fill("One too many"); await t.wait(420);
+    await t.ev("alice", `s.g.badges = new Map(Array.from({ length: 40 }, (_, i) => ["badge-no" + i, { id: "badge-no" + i, e: "🏆", n: "No " + i }]))`);
+    await t.click("alice", "#dlgBadge footer button.primary"); await t.wait(400);
+    t.ok("it isn't made, and the window says why", /All 40 places are taken/.test(await t.text("alice", "#dlgBadge footer")) && !(await t.ev("alice", `return s.g.audit.some((a) => /One too many/.test(a.desc))`)), await t.text("alice", "#dlgBadge footer"));
+  },
   "who asks to join shows up on the open panic page, and beside Invites": async (t) => {
     await t.server({ protect: true, people: [] });
     await t.ev("alice", `await createInvite(s, 604800, 0); await sendGov(s, { k: "server-setting", key: "approval", value: "manual" }); await sendGov(s, { k: "server-setting", key: "panic", value: "on" }); protSoon(s, 0); openServerSettings(s, "panic")`); await t.wait(700);
