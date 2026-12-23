@@ -65,7 +65,7 @@ function plainPart() {
     lsList({ label: "Channels that aren't encrypted", few: 8, rows: list.map(([s, c]) => ({ icon: "unlock", tone: "warn", title: "#" + c.name, sub: s.name, go: true, run: () => { closeUserSettings(); openServer(s.id, c.id); } })) }));
 }
 const encryptedPart = () => fmMore({ label: "What is encrypted, and what isn't", icon: "lock" }, fmPoints([
-  { icon: "lock", tone: "ok", title: "Encrypted in your browser", text: "Messages, files, your name, profile and status, and the names of servers and channels. Only people with a server's invite link can read them." },
+  { icon: "lock", tone: "ok", title: "Encrypted in your browser", text: "Messages, files, your name, profile and status, and the names of servers and channels. Only the people in that server or conversation can read them. In a server that isn't protected, so can anyone with its invite link." },
   { icon: "key", tone: "ok", title: "Your password and recovery code stay here", text: "Your Hive account never sees them, only a stretched form that can't be turned back." },
   { icon: "database", title: "What the database still sees", text: "Random-looking ids, how much is sent, when, and how big it is." }]));
 

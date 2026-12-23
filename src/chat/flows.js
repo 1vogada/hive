@@ -32,7 +32,7 @@ import { clearChannelFlow, mayClear } from "../channels/clear.js";
 // ---------- flows ----------
 export async function ensureName() {
   while (!S.name) {
-    const n = await ask({ title: "What should people call you?", hint: "Your name is encrypted too: only people in your servers see it.", label: "Your name", ok: "Save", icon: "user", max: 30, emoji: true, need: true });
+    const n = await ask({ title: "What should people call you?", hint: "Your name is encrypted too: only people in your servers and conversations see it.", label: "Your name", ok: "Save", icon: "user", max: 30, emoji: true, need: true });
     if (n === null) return false;
     if (clean(n, 30)) setName(clean(n, 30));
   }
