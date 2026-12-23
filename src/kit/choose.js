@@ -34,10 +34,13 @@ function tries(el, r, back) {
 //   items   lsPick's [{value, label, sub, pic, icon, color, group, words, off}], or () => those: asked each time it opens
 //   none    the words for "nothing" ("Nobody", "No role"): value ""       empty   lsEmpty's words when there is nothing to pick
 //   hold    what it says while nothing is chosen yet ("Pick a channel")   label   its name for a screen reader (a row gives its own)
-//   many    several: value is a list; each shows as a chip with a ✕. max: at most that many; add: the words of the button
+//   many    several: value is a list; each shows as a chip with a ✕ (of very many the first ones, and a button for the rest).
+//           max: at most that many; add: the words of the button
+const CHIPS = 20;
 export function fmChoose(o) {
   const list = () => (typeof o.items === "function" ? o.items() : o.items).filter(Boolean);
   const many = !!o.many, m = memo("");
+  let whole = false; // (every chip shows, however many)
   let v = many ? [...(o.value || [])] : o.value === undefined || o.value === null ? "" : o.value, name = o.label || "";
   const find = (x, all = list()) => all.find((it) => it.value === x);
   const face = (it) => (it.pic ? mkEl("span", { class: "fm-ch-pic" }, it.pic()) : it.color ? mkEl("i", { class: "fm-ch-dot", style: `background:${it.color}` }) : it.icon ? icon(it.icon) : null);
@@ -51,13 +54,16 @@ export function fmChoose(o) {
       el.setAttribute("aria-label", named(name && name + ":", it ? it.label : o.none || o.hold || "nothing chosen"));
     } else {
       el.setAttribute("aria-label", name || "Chosen");
-      el.replaceChildren(...v.map((x) => { const it = find(x, all) || { label: o.gone || "Not there any more", icon: "x" }; return mkEl("span", { class: "fm-chip" }, face(it), mkEl("span", { class: "fm-ch-t" }, it.label), !o.off && mkEl("button", { type: "button", class: "icon-btn fm-chip-x", ico: "x", title: "Take out", "aria-label": `Take out ${it.label}`, onclick: (e) => { e.stopPropagation(); change(v.filter((y) => y !== x)); const next = el.querySelector(".fm-chip-x, .fm-chip-add"); if (next) next.focus(); } })); }),
+      const few = whole || v.length <= CHIPS + 4 ? v.length : CHIPS;
+      el.replaceChildren(...v.slice(0, few).map((x) => { const it = find(x, all) || { label: o.gone || "Not there any more", icon: "x" }; return mkEl("span", { class: "fm-chip" }, face(it), mkEl("span", { class: "fm-ch-t" }, it.label), !o.off && mkEl("button", { type: "button", class: "icon-btn fm-chip-x", ico: "x", title: "Take out", "aria-label": `Take out ${it.label}`, onclick: (e) => { e.stopPropagation(); change(v.filter((y) => y !== x)); const next = el.querySelector(".fm-chip-x, .fm-chip-add"); if (next) next.focus(); } })); }),
+        ...(few === v.length ? [] : [mkEl("button", { type: "button", class: "fm-chip fm-chip-rest", ico: "chevdown", onclick: () => { whole = true; paint(); const b = el.querySelectorAll(".fm-chip-x")[few]; if (b) b.focus({ preventScroll: true }); } }, `Show ${v.length - few} more`)]),
         ...(o.off || (o.max && v.length >= o.max) ? [] : [mkEl("button", { type: "button", class: "fm-chip fm-chip-add", ico: "plus", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: (e) => open(e.currentTarget) }, o.add || "Add")]), m);
     }
     emojify(el);
   };
   const change = (to) => {
     const was = v;
+    if (many && to.length > v.length) whole = true; // (who was just added is the last one)
     v = to; paint();
     if (o.set) tries(el, o.set(many ? [...v] : v), () => { v = was; paint(); changed(m, m.value); });
     changed(m, m.value);
