@@ -232,7 +232,7 @@ function lsSort(box, { done, row = ":scope > .ls-row", grip = ".ls-grip" }) {
 // Home and End to the first and the last. → again(): call it after what is in it changed, so that one of them can be reached
 export function lsKeys(el, sel = "button") {
   const all = () => [...el.querySelectorAll(sel)], stop = (b) => { for (const x of all()) x.tabIndex = x === b ? 0 : -1; };
-  const again = () => { const l = all().filter((x) => !x.disabled); stop(l.find((x) => x.tabIndex === 0) || l[0]); };
+  const again = () => { const l = all().filter((x) => !x.disabled && !x.closest("[hidden]")); stop(l.find((x) => x.tabIndex === 0) || l[0]); };
   el.addEventListener("focusin", (e) => { const b = e.target.closest(sel); if (b && el.contains(b)) stop(b); });
   el.addEventListener("keydown", (e) => {
     const l = all().filter((x) => !x.disabled && x.offsetParent), i = l.indexOf(document.activeElement), dy = { ArrowUp: -1, ArrowDown: 1 }[e.key];
