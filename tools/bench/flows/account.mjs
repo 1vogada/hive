@@ -321,7 +321,7 @@ export const cases = {
   },
   "leaving: with Hive open in two tabs": async (t) => {
     await t.server({ people: ["bob"] }); await mark(t, "bob", "alice");
-    const p = await tab(t, "bob");
+    const p = await tab(t, "bob"); await p.evaluate((id) => __e(`S.servers.get("${id}").joinedAt += 864e5, 0`), t.srv); // (joined with a clock that is a day ahead)
     const n = await posts(t, "alice"); await quit(t, "bob"); await gone(t, "bob"); await t.wait(600);
     t.ok("the other tab doesn't join again", (await seen(t, "alice")).left && (await posts(t, "alice")) === n + 1 && !(await p.evaluate((id) => __e(`S.servers.has("${id}")`), t.srv)), [await seen(t, "alice"), n, await posts(t, "alice")]);
   },

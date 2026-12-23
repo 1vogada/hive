@@ -66,7 +66,8 @@ export async function readMeta(s, live) {
     await keyPrepass(s, all);
     await enqueue(s, async () => { for (const r of all) { try { await handleRow(s, r, false); } catch (e) { console.error(e); } } });
   } else ({ last, capped } = await readForward(s, s.metaRoom, s.metaLastId, live));
-  s.metaLastId = last; s.metaRead = true; // (rosterNext: not before the log was read)
+  s.metaLastId = last;
+  if (!capped) s.metaRead = true; // (rosterNext: not before the whole log was read)
   if (capped && !s.metaCapped) {
     s.metaCapped = true;
     console.warn("settings log of", s.id, "has more than", MAX_PAGES * PAGE, "rows, reading the rest later");

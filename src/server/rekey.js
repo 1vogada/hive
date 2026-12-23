@@ -312,11 +312,11 @@ function rosterLearn(s, r) {
   else if (!m.sav[s.id]) { if (there) store.set(key, JSON.stringify(there)); else store.del(key); }
   if (canon(m) !== was) myCopySave();
 }
-// I left with another device of mine (or this page was reloaded in the middle of leaving), and didn't come back since. For a
-// group: since I was added (friends.js); others keep the time I joined with the saved servers
+// I left with another device of mine (or this page was reloaded in the middle of leaving), and didn't come back since. This page
+// saw me in it before (s.wasIn), or it goes by the time I joined; for a group, the time I was added (friends.js)
 function rosterLeft(s, r) {
   if (!r || !r.left || !r.leftAt || s.joining || (s.dm && s.dm.kind === "dm")) return false;
-  return Date.parse(r.leftAt) > (s.dm ? DM.social?.g[s.id]?.at || 0 : s.joinedAt);
+  return s.wasIn || Date.parse(r.leftAt) > (s.dm ? DM.social?.g[s.id]?.at || 0 : s.joinedAt);
 }
 // what to post about me in s now; null: nothing. Runs between two rows (enqueue), so it never sees half of a change
 function rosterNext(s) {
@@ -326,6 +326,7 @@ function rosterNext(s) {
   if (locked(s)) return null; // protected, and I don't have its key (yet): nothing I post would count
   const r = g.roster.get(s.me);
   if (r) rosterLearn(s, r);
+  if (r && !r.left) s.wasIn = true;
   if (rosterLeft(s, r)) { // off the member list, so off this device too: it would only join me again
     s.gone = true;
     if (SD.s === s) closeServerSettings();
