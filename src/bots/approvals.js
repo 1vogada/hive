@@ -7,7 +7,7 @@ import {
   propNeed, propSelfWhy, propState,
 } from "../shared/bots.js";
 import { $, DEMO } from "../core/constants.js";
-import { channelSlug, toast } from "../core/helpers.js";
+import { channelSlug, quoted, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { refusalText, sendGov } from "../ui/save-bar.js";
 import { CLOCK } from "../core/identity.js";
@@ -98,7 +98,7 @@ function baStep(s, a, made = baMade()) {
       return T(`Create ${kind} #${channelSlug(a.name)}${typeof a.cat === "string" ? " in category " + cat(a.cat) : ""}${mode ? ` · ${mode.choice.toLowerCase()}` : ""}${g.prot ? (a.ai === "members" ? " · AI + users (bots can read it)" : " · user only (no bot can read it)") : ""}`);
     }
     case "rename-channel": return T(`Rename ${ch(a.id)} to #${channelSlug(a.name)}`);
-    case "topic": return T(clean(a.topic, 200) ? `Set the topic of ${ch(a.id)} to “${clean(a.topic, 200)}”` : `Clear the topic of ${ch(a.id)}`);
+    case "topic": return T(clean(a.topic, 200) ? `Set the topic of ${ch(a.id)} to ${quoted(clean(a.topic, 200))}` : `Clear the topic of ${ch(a.id)}`);
     case "delete-channel": return T(`Delete ${ch(a.id)} for everyone`, true);
     case "order": return T(`Reorder the channels: ${(Array.isArray(a.ids) ? a.ids : []).filter((id) => s.channels.has(id) || made.ch.has(id)).slice(0, 8).map(ch).join(", ")}${Array.isArray(a.ids) && a.ids.length > 8 ? ", …" : ""}`);
     case "channel-category": return T(typeof a.cat === "string" ? `Move ${ch(a.id)} to category ${cat(a.cat)}` : `Move ${ch(a.id)} out of its category`);
@@ -138,9 +138,9 @@ function baStep(s, a, made = baMade()) {
     case "unban": return T(`Unban ${who(a.uid)}`);
     case "invite": return T(`Create an invite: ${a.exp ? "works for " + fmtTtl(a.exp) : "never expires"} · ${a.max ? "up to " + a.max + (a.max === 1 ? " person" : " people") : "no use limit"}${a.ch ? " · opens " + ch(a.ch) : ""}. The bot gets the link.`);
     case "invite-revoke": { const inv = g.invites.get(a.id); return T(`Revoke ${inv && inv.by ? who(inv.by) + "'s" : "an"} invite${inv && inv.exp ? " (expires " + fmtDate(inv.exp) + ")" : ""}`); }
-    case "nick": return T(clean(a.nick, 32) ? `Change ${who(a.uid)}'s nickname to “${clean(a.nick, 32)}”` : `Reset ${who(a.uid)}'s nickname`);
+    case "nick": return T(clean(a.nick, 32) ? `Change ${who(a.uid)}'s nickname to ${quoted(clean(a.nick, 32))}` : `Reset ${who(a.uid)}'s nickname`);
     case "role-pick": return T(`Set the role picker: ${(Array.isArray(a.groups) ? a.groups : []).map((x) => `${clean(x && x.name, 40) || "Roles"}${x && x.one ? " (pick one)" : ""}: ${(x && Array.isArray(x.roles) ? x.roles : []).map(role).join(", ")}`).join(" · ") || "no groups (turns it off)"}`);
-    case "rename-server": return T(`Rename the server to “${clean(a.name, 60)}”`);
+    case "rename-server": return T(`Rename the server to ${quoted(clean(a.name, 60))}`);
     case "server-profile": return T(baText(a.desc, 1000) ? "Set the server description" : "Clear the server description", false, baText(a.desc, 1000));
     case "server-setting":
       if (a.key === "edithist") return T(a.value === "on" ? "Turn edit history ON. " + EH_WARN : "Turn edit history off (earlier versions are hidden again)", a.value === "on");
@@ -153,7 +153,7 @@ function baStep(s, a, made = baMade()) {
 }
 // what a step would replace, as it is now, in a few words ("" when that adds nothing, or isn't mine to see)
 function baIsNow(s, a) {
-  const g = s.g, c = s.channels.get(a.id), x = chanOf(g, a.id) || {}, q = (v, max) => (clean(v, max) ? `“${clean(v, max)}”` : ""), role = (rid) => (g.roles.get(rid) || { name: "a deleted role" }).name;
+  const g = s.g, c = s.channels.get(a.id), x = chanOf(g, a.id) || {}, q = (v, max) => (clean(v, max) ? quoted(clean(v, max)) : ""), role = (rid) => (g.roles.get(rid) || { name: "a deleted role" }).name;
   if (BOT_MGMT[a.k] === "channels" && (!c || !canSee(s, a.id))) return "";
   switch (a.k) {
     case "topic": return q(c.topic, 200) || "no topic";
@@ -179,7 +179,7 @@ function baIsNow(s, a) {
 // (odd: a step with something in it that can't be put in words. It says so, the page and the other requests stay as they are, and
 // nobody can approve it: baNever)
 const baSteps = (s, acts) => { const made = baMade(); return (Array.isArray(acts) ? acts : []).map((a) => { try { return baStep(s, a, made); } catch { return { text: "Something that Hive can't show", danger: true, says: "", odd: true }; } }); };
-const baLine = (acts, steps) => steps.map((x, i) => (acts[i].k === "member-roles" ? x.text : x.text.charAt(0).toLowerCase() + x.text.slice(1)) + (x.says ? `: “${clean(x.says, 200)}”` : "")).join("; "); // (those start with someone's name)
+const baLine = (acts, steps) => steps.map((x, i) => (acts[i].k === "member-roles" ? x.text : x.text.charAt(0).toLowerCase() + x.text.slice(1)) + (x.says ? `: ${quoted(clean(x.says, 200))}` : "")).join("; "); // (those start with someone's name)
 // The words of a request that is over are those from when it was made (said, kept as it is applied): on the server as it is now
 // "Create role Helper" would read "Change role Helper: no change", once somebody approved it
 export const baKeep = (s, id) => { const p = s.g.props.get(id); if (p) p.said = baSteps(s, p.acts); };
@@ -192,7 +192,7 @@ function baNever(s, p) {
 }
 // the audit log's lines (describeMeta)
 export function baDesc(s, m) {
-  if (m.k === "bot-proposal") return "asked for approval: " + baLine(m.acts, baSteps(s, m.acts)) + (typeof m.why === "string" && m.why ? ` (“${clean(m.why, PROP_WHY)}”)` : "");
+  if (m.k === "bot-proposal") return "asked for approval: " + baLine(m.acts, baSteps(s, m.acts)) + (typeof m.why === "string" && m.why ? ` (${quoted(clean(m.why, PROP_WHY))})` : "");
   const p = s.g.props.get(m.ref), what = p ? baLine(p.acts, p.said || baSteps(s, p.acts)) : "a request", bot = p ? nameOf(s, p.by) : "a bot";
   if (m.w === 1) return "withdrew its request: " + what;
   return `${m.ok ? "approved" : "rejected"} ${bot}'s request: ${what}` + (typeof m.note === "string" && m.note ? ` (${clean(m.note, PROP_WHY)})` : "");
@@ -335,7 +335,7 @@ function baPast(s, now) {
     const when = fmtTime(new Date(at));
     if (a) return { pic: baFace(s, a.actor), title: mkEl("span", { text: a.desc.replace(/ · applied directly by the bot.*$/, "").replace(/^./, (x) => x.toUpperCase()) }), badges: [{ text: "Applied directly", tone: "warn" }], sub: `${baName(s, a.actor)} did this without approval`, when };
     const steps = baWords(s, p), [state, tone] = BA_STATE[propState(p, now)], id = String(p.id);
-    return { pic: baFace(s, p.by), title: mkEl("span", { text: steps[0].text + (steps.length > 1 ? ` (and ${steps.length - 1} more)` : "") }), badges: [{ text: state, tone }], sub: baEnded(s, p) + (p.done && p.done.note ? ` · “${p.done.note}”` : ""), when, page: id, run: () => srvGo("approvals", id) };
+    return { pic: baFace(s, p.by), title: mkEl("span", { text: steps[0].text + (steps.length > 1 ? ` (and ${steps.length - 1} more)` : "") }), badges: [{ text: state, tone }], sub: baEnded(s, p) + (p.done && p.done.note ? ` · ${quoted(p.done.note)}` : ""), when, page: id, run: () => srvGo("approvals", id) };
   };
   return lsLong({ label: "History", cls: "ba-past", seen: BA.past, items: list.sort((x, y) => y.at - x.at), row, group: (x) => dayText(dayValue(new Date(x.at))), empty: { small: true, icon: "history", title: "Nothing yet", text: "What was approved, rejected or done by a bot shows here." } });
 }

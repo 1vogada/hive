@@ -1,5 +1,5 @@
 import { $ } from "../core/constants.js";
-import { store } from "../core/helpers.js";
+import { quoted, store } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
@@ -88,7 +88,7 @@ function plAskPerm(r, fr, p, reason, denied) {
     head: `Allow ${r.man.name}${r.sid ? " (server plugin)" : ""} to ${plAskText(r, p)}?`,
     sub: plAsker(r),
     body: [
-      (why || reason) && mkEl("div", { class: "pl-ask-says" }, mkEl("b", {}, r.man.name, " says"), [why, reason].filter(Boolean).map((x) => mkEl("p", {}, "“", x, "”"))),
+      (why || reason) && mkEl("div", { class: "pl-ask-says" }, mkEl("b", {}, r.man.name, " says"), [why, reason].filter(Boolean).map((x) => mkEl("p", {}, quoted(x)))),
       mkEl("p", { class: "pl-ask-means" + (d.risk >= 2 ? " careful" : ""), ico: d.risk >= 2 ? "warn" : "info" }, mkEl("span", {}, d.risk >= 2 && mkEl("b", {}, "Careful. "), r.sid ? splDescOf(p) : d.desc)),
       denied > 0 && mkEl("p", { class: "pl-ask-means", ico: "history" }, mkEl("span", {}, "You said no to this before. Say no again and it won't ask any more.")),
       keep],
