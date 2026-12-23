@@ -248,7 +248,6 @@ html.m-ready button.fb-done { transition: background-color var(--m-in) var(--m-e
   .app.show-side .scrim { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 20; }
   .only-sm { display: inline-block; }
   .hide-sm { display: none; }
-  .chan-head { padding-left: 4px; }
   .side-grip { display: none; }
   .msg { padding: 2px 12px; gap: 10px; }
   .composer { padding-left: 12px; padding-right: 12px; }
@@ -282,7 +281,5 @@ html.m-ready button.fb-done { transition: background-color var(--m-in) var(--m-e
 @media (max-width: 260px) {
   .gutter { display: none; }
   .msg .gutter { display: none; }
-  .chan-head .hash { display: none; }
-  #toggleMembers span { display: none; }
   #emojiBtn { display: none; }
 }

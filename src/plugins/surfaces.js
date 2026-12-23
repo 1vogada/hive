@@ -21,6 +21,7 @@ import { plCalm, plFace } from "./parts.js";
 import { plPermsChanged, plPrivacySoon } from "./permissions.js";
 import { splDialog } from "./server-page.js";
 import { plGallery, plgOpenUser } from "./gallery.js";
+import { topBarDraw } from "../ui/top-bar.js";
 
 // ---- surfaces: the floating window and the panel
 // a plugin's page: mine in Settings → Plugins, a server's in "Plugins in this server"
@@ -137,21 +138,11 @@ function plEmitSurface(r) {
 }
 
 // ---- extension points in Hive's UI
-// the 🧩 button in the channel header: open a plugin's window or panel
-export function plToolbar() {
-  let b = $("plToolbarBtn");
-  const list = [...PL.run.values()].filter((r) => plGranted(r, "ui:pip") || plGranted(r, "ui:panel") || (!r.sid && plGranted(r, "ui:overlay")));
-  if (!b) {
-    if (!list.length) return;
-    b = mkEl("button", { type: "button", class: "icon-btn", id: "plToolbarBtn", title: "Plugins", "aria-label": "Plugins", ico: "puzzle" });
-    b.onclick = () => plToolbarMenu(b);
-    const anchor = $("dmMenuBtn");
-    if (anchor) anchor.before(b); else return;
-  }
-  b.hidden = !list.length;
-}
+// the 🧩 button on top of the channel: open a plugin's window or panel. It is there while a plugin has one
+export const plHasPlace = () => [...PL.run.values()].some((r) => plGranted(r, "ui:pip") || plGranted(r, "ui:panel") || (!r.sid && plGranted(r, "ui:overlay")));
+export function plToolbar() { topBarDraw(); } // (a plugin started, stopped or was given a permission)
 // a row for each place a plugin has here (its window, its panel, what it draws on the chat): whose it is, where, on or off
-function plToolbarMenu(at) {
+export function plToolbarMenu(at) {
   const items = () => [...[...PL.run.values()].flatMap((r) => {
     const name = r.man.name + (r.sid ? " (server)" : ""), pic = () => plFace(r.man.id, !r.sid && r.rec.src !== "builtin");
     const sw = (hint, on, set) => ({ label: name, hint, pic, on, set });

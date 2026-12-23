@@ -60,15 +60,3 @@ html.cb-drag-on, html.cb-drag-on * { cursor: grabbing !important; }
 @media (max-width: 560px) { .cb-lay { grid-template-columns: minmax(0, 1fr); padding: var(--sp-3); } .cb-lay-chat { display: none; } .cb-lay-list.dr { justify-self: end; grid-template-columns: repeat(var(--cols, 4), minmax(0, 82px)); } }
 /* an empty box shows its placeholder on one line (cut with …) instead of wrapping it onto a second one */
 .composer textarea:placeholder-shown { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* phones: the channel header has up to 8 buttons; tighter ones leave the channel name more than a letter or two */
-@media (max-width: 420px) {
-  .chan-head { gap: 0; padding-right: 4px; }
-  .chan-head .icon-btn { padding: 6px 5px; }
-}
-/* a narrow chat column on a wide screen (thread panel open at ~1100 px): the header's buttons used to squeeze the
-   channel name down to one letter. Measured on the header itself, so it follows the column, not the window. */
-.main > .chan-head { container-type: inline-size; }
-@container (max-width: 560px) {
-  .chan-head .icon-btn { padding: 6px 5px; }
-  .chan-head #invite .hide-sm, .chan-head .topic { display: none; }
-}

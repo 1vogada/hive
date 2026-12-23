@@ -16,7 +16,7 @@ import { openServerSettings, rosterAll, SRV_TABS } from "../server/settings-dial
 import { addCategoryFlow } from "../channels/new-channel.js";
 import { createFlow, joinFlow } from "../server/new-server.js";
 import { editProfileDialog } from "../people/edit-profile.js";
-import { cur, serverPic, unreadOf } from "../render/render.js";
+import { serverPic, unreadOf } from "../render/render.js";
 import { markRead, openServer } from "../ui/navigation.js";
 import { newKinds } from "./channel.js";
 import { leaveFlow, renameServer } from "../chat/flows.js";
@@ -73,13 +73,10 @@ export function addMenu(at) {
     { label: "Join with an invite", icon: "link", hint: "Paste a link someone sent you", run: () => joinFlow() },
   ], { kind: "add", label: "Add a server", side: "right", head: { title: "Add a server", icon: "plus" } });
 }
-// ---- the invite button in the channel header: right-click for the quick ways
-export function inviteMenu(at) {
-  const s = cur();
-  return s && openMenu(at, [
-    { label: "Invite people", icon: "user-plus", run: () => openInviteDialog(s) },
-    invites(s) && { label: gated(s) ? "Copy a 7-day link" : "Copy invite link", icon: "link", run: () => copyInvite(s) },
-    invites(s) && { label: "Show QR code", icon: "qr", run: () => showInviteQr(s) },
-  ], { kind: "invite", label: "Invite people", align: "end" });
-}
+// ---- the invite button on top of a channel: a right-click has the quick ways (ui/top-bar.js)
+export const inviteWays = (s) => [
+  { label: "Invite people", icon: "user-plus", run: () => openInviteDialog(s) },
+  invites(s) && { label: gated(s) ? "Copy a 7-day link" : "Copy invite link", icon: "link", run: () => copyInvite(s) },
+  invites(s) && { label: "Show QR code", icon: "qr", run: () => showInviteQr(s) },
+];
 const folderPic = (color) => mkEl("span", { class: "mn-folder", style: `--fc:${color}`, ico: "folder" });

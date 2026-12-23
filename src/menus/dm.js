@@ -37,7 +37,7 @@ import { canJumpDate, jumpDateDialog } from "../chat/jump-date.js";
 // {s, ch: its one channel, one: between two people}, and who the other one is (menus/member.js personCtx), so that what
 // other features add for a person fits here too. A friend's c has no ch, and s is any server we share (or null).
 const dmCtx = (s) => ({ ...(s.dm.kind === "dm" ? { ...personCtx(s, s.dm.uid, peerName(s.dm.uid, true)), shown: peerName(s.dm.uid), said: peerName(s.dm.uid, true) } : {}), s, ch: dmChan(s), one: s.dm.kind === "dm" });
-export const dmMenu = (s, at) => openKind("dm", at, dmCtx(s));
+export const dmMenu = (s, at, o) => openKind("dm", at, dmCtx(s), o); // (o: more entries, from whoever opens it)
 export function friendMenu(uid, at) {
   const r = peerOf(uid);
   return openKind("friend", at, { s: dmServerOf(uid) || serverWith(uid) || null, uid, name: peerName(uid, true), shown: peerName(uid), said: peerName(uid, true), me: uid === ID.uid, signed: true, ek: (r && r.ek) || null });

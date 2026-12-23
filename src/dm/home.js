@@ -242,7 +242,7 @@ export function homeContextAt(target, at) {
 }
 // renderHead's hook: Home's header, the friends page or a DM's name; restores the server look outside Home
 export function homeHead(s, c) {
-  const page = $("homePage"), app = $("app"), btn = $("dmMenuBtn");
+  const page = $("homePage"), app = $("app");
   if ($("dmBlockBanner") && !(s && s.dm)) $("dmBlockBanner").hidden = true;
   const friends = !!S.home && !s;
   if (page && page.hidden && friends) homeFresh();
@@ -251,13 +251,11 @@ export function homeHead(s, c) {
   const one = !!(s && s.dm && s.dm.kind === "dm"); // a 1-on-1 DM: no member list (the ⋯ menu has the profile)
   const noMem = friends || one || store.get("hive-members") === "0";
   if (app.classList.contains("no-members") !== noMem) { app.classList.toggle("no-members", noMem); applyPaneWidths(); }
-  if (btn) btn.hidden = !(s && s.dm);
   if (!S.home) return;
-  $("invite").hidden = true;
   if (friends) {
     setIcon($("chanIcon"), "users"); $("chanName").textContent = "Friends";
     $("chanTopic").textContent = ""; $("chanTopic").title = "";
-    for (const id of ["welcome", "log", "composer", "toggleMembers", "threadsBtn", "searchBtn", "pinsBtn", "plainBanner", "aiBanner", "claimBanner", "jump", "laterChip"]) { const el = $(id); if (el) el.hidden = true; }
+    for (const id of ["welcome", "log", "composer", "plainBanner", "aiBanner", "claimBanner", "jump", "laterChip"]) { const el = $(id); if (el) el.hidden = true; }
     if (DM.view === "notes") notesDraw(); else homeDraw();
     return;
   }
@@ -267,8 +265,6 @@ export function homeHead(s, c) {
   let nb = $("dmBlockBanner");
   if (!nb) { nb = mkEl("div", { id: "dmBlockBanner", class: "banner prot", hidden: true, role: "status" }); $("claimBanner").after(nb); }
   nb.hidden = !note; setIconText(nb, note ? "⛔ " + note : "");
-  $("toggleMembers").hidden = one;
-  if (one) $("threadsBtn").hidden = true; // room for the name on phones (threads still open from a message)
   const ta = $("text");
   if (c && !ta.disabled) ta.placeholder = s.dm.kind === "dm" ? `Message @${dmTitle(s)}` : `Message ${s.name}`;
 }

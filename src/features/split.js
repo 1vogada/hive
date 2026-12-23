@@ -143,7 +143,6 @@ function splitFit() {
   $("splitPane").hidden = !on;
   $("app").classList.toggle("split-open", on);
   if (on && SP.sid) { SP.n = -1; renderSplit(); }
-  $("splitBtn").classList.toggle("on", on);
 }
 function splitGrip(px, save) {
   const w = splitWidth();
@@ -152,8 +151,8 @@ function splitGrip(px, save) {
   if (save) store.set("hive-split-w", String(px));
 }
 
-// ---- the button in the channel header, and the menu entry of a channel or DM
-function splitMenu() {
+// ---- the button on top of the channel, and the menu entry of a channel or DM
+export function splitMenu() {
   const s = cur(), here = s && s.current && !isPostChan(s, s.current), nm = here ? splitName(s, s.current) : "", open = !!SP.sid, other = splitS();
   openMenu($("splitBtn"), [
     here && !splitSame() && { label: `Keep ${nm} open beside`, icon: "pin", hint: "Then open another chat, this one stays", run: () => { openSplit(s, s.current); if (splitShown()) toast("Now open another chat, this one stays beside it"); } },
@@ -351,7 +350,6 @@ async function submitSplit(text) {
 }
 export function wireSplit() {
   const pane = $("splitPane"), ta = $("splitText"), form = $("splitForm"), grip = $("splitGrip");
-  $("splitBtn").onclick = splitMenu;
   $("splitX").onclick = () => closeSplit();
   $("splitSwap").onclick = splitSwap;
   $("splitBarCancel").onclick = () => { cancelSplitCompose(); ta.focus(); };

@@ -15,7 +15,7 @@ import { deleteMessage, insertMention } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
 import { catchUpThreads, curThread, T, threadMsg } from "./rules.js";
 import { renameThreadFlow, setThreadClosed, submitThread } from "./sending.js";
-import { closeThread, refreshThreadBar, renderThreadsBtn, threadBar, threadsMenu } from "./panel.js";
+import { closeThread, refreshThreadBar, renderThreadsBtn, threadBar } from "./panel.js";
 import { prefs } from "../settings/prefs.js";
 import { cbOut, sendKey } from "../settings/chatbox.js";
 import { cbAnchor } from "../composer/drawer.js";
@@ -62,7 +62,6 @@ export function clearThreadAttach() {
 }
 
 export function wireThreads() {
-  $("threadsBtn").onclick = threadsMenu;
   $("threadX").onclick = closeThread;
   $("threadBack").onclick = closeThread;
   $("threadCloseBtn").onclick = () => { const t = curThread(); if (t) setThreadClosed(T.s, t, !t.closed); };

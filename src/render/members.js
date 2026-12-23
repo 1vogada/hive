@@ -24,6 +24,7 @@ import { renderMyStatus } from "../settings/status.js";
 import { pluginsView } from "../plugins/rpc.js";
 import { plActTyping } from "../plugins/activity.js";
 import { splitTyping } from "../features/split.js";
+import { topBarNum } from "../ui/top-bar.js";
 
 export function renderMembers() {
   pluginsView("members"); // (plugins)
@@ -32,7 +33,7 @@ export function renderMembers() {
   ul.textContent = "";
   const list = s ? s.members : [];
   const online = list.filter((m) => m.st !== "invisible").length;
-  $("onlineCount").textContent = online;
+  topBarNum("members", online);
   $("onlineCount2").textContent = online;
   const c = memTabChan(s);
   let groups = null;

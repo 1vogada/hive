@@ -11,7 +11,7 @@ import { isPostChan } from "./forums.js";
 import { chanHeadExtras, nsfwBlocked } from "./options.js";
 import { mentionsMe } from "../chat/incoming.js";
 import { curThread, T, threadUnreadIn } from "../threads/rules.js";
-import { closeThread, renderThreadHead, renderThreadsBtn } from "../threads/panel.js";
+import { closeThread, renderThreadHead } from "../threads/panel.js";
 import { prefs } from "../settings/prefs.js";
 import { inDnd } from "../settings/status.js";
 import { keywordHit, notifLevel } from "../settings/notify-levels.js";
@@ -88,8 +88,6 @@ export function renderHeadExtras(s, c) {
   el.title = MODE_INFO[mode].hint;
   renderTtlHead(s, c); // ⏱ while the channel has disappearing messages
   ehHead(s, c); // "Edit history visible" while it's on
-  $("threadsBtn").hidden = !c;
-  renderThreadsBtn(s);
   const t = curThread();
   if (t && (T.s !== s || !c || t.chId !== c.id || !s.channels.has(t.chId))) closeThread();
   else if (t) renderThreadHead();

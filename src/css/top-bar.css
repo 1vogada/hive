@@ -1,0 +1,51 @@
+/* ---- the top of a channel: its name and the buttons beside it (ui/top-bar.js), and the pictures of that in the settings.
+   The first lines are for the heads of a thread and of the chat beside too ---- */
+.chan-head { display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 6px; border-bottom: 1px solid var(--line); min-height: 52px; min-width: 0; }
+.chan-head :is(h1, .tb-h1) { font-size: 16px; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chan-head .hash { color: var(--muted); font-size: 20px; flex: none; }
+.chan-head .info-link { cursor: pointer; } .chan-head :is(h1, .topic).info-link:hover { text-decoration: underline; }
+@media (max-width: 680px) { .chan-head { padding-left: 4px; } }
+@media (max-width: 420px) { .chan-head { gap: 0; padding-right: 4px; } .chan-head > .icon-btn { padding: 6px 5px; } }
+
+.nav-btns { display: inline-flex; flex: none; margin-right: 4px; } .nav-btn { padding: 0 6px; } .nav-btn:disabled { opacity: .35; cursor: default; }
+/* half the width (two chats side by side), and a phone: no back and forward (the keys, the mouse's buttons and a phone's own way still work) */
+.main > .top-bar { container-type: inline-size; }
+.top-bar, .top-bar * { transition-property: none; } /* (with less motion everything has a very short transition: a size read right after a change would be the old one) */
+@container (max-width: 480px) { .app.split-open .nav-btns { display: none; } }
+@media (max-width: 680px) { .nav-btns { display: none; } }
+
+/* the name with its marks, then the topic: that needs room for a few words, else it wraps into the line below, which isn't seen */
+.tb-title { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; row-gap: 12px; height: 24px; overflow: hidden; }
+.tb-name { flex: 0 1 auto; display: flex; align-items: center; min-width: 0; max-width: 100%; height: 24px; }
+.tb-name > :is(h1, .tb-h1) { flex: 0 1 auto; } .tb-h1 { font-weight: 700; }
+.topic { flex: 1 1 90px; min-width: 0; max-width: max-content; margin-left: 8px; padding-left: 10px; border-left: 1px solid var(--line); color: var(--muted); font-size: var(--fs-help); line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topic:empty { display: none; }
+.tb-name > .chan-mode { font-size: var(--fs-row); margin-left: 6px; }
+.tb-name > .chan-eh { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-cap); padding: 2px 7px; border-radius: var(--r-md); color: var(--warn); border: 1px solid currentColor; cursor: pointer; white-space: nowrap; flex: 1000 1 0; max-width: max-content; min-width: 28px; overflow: hidden; } /* takes only the room that is left: the channel name never gives way to it */
+.chan-eh .eh-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* the buttons. data-fit: 0 as they are, 1 without words, 2 narrower too (what stands before the name as well); tb-in: in the ⋯ menu; tb-all: being measured */
+.tb-acts { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.tb-b { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 34px; padding: 0 8px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.tb-b[aria-expanded="true"] { background: var(--row-on); color: var(--text); } .tb-b.on { color: var(--accent); }
+.tb-b.has-new::after { content: ""; position: absolute; top: 5px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--badge); }
+.tb-in, .top-bar:not([data-fit="0"]) .tb-w, .top-bar[data-fit="2"] .pl-privacy-text { display: none; } .tb-all .tb-in { display: inline-flex; }
+.top-bar[data-fit="2"] :is(.tb-b, .side-toggle) { padding: 0 5px; } .top-bar[data-fit="2"] .pl-privacy { padding: 6px; } .top-bar[data-fit="2"] .nav-btns { margin-right: 0; } .top-bar[data-fit="2"] .nav-btn { padding: 0 4px; }
+
+/* for a finger: 44 px each */
+.tb-big.chan-head { padding: 4px 4px 3px; } .tb-big .tb-acts { gap: 0; }
+.tb-big :is(.tb-b, .side-toggle) { min-width: 44px; min-height: 44px; padding: 0 6px; border-radius: var(--r-md); } .tb-big .side-toggle { display: inline-flex; align-items: center; justify-content: center; }
+.tb-big :is(.tb-b, .side-toggle) > .ui-ico { font-size: 18px; }
+.tb-big .mf-badge { top: 5px; right: 4px; } .tb-big .tb-b.has-new::after { top: 10px; right: 9px; }
+.tb-big .pl-privacy { justify-content: center; min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; } .tb-big .pl-privacy-text { display: none; }
+/* a phone: the topic (in a conversation: who is online) under the name */
+.tb-phone.chan-head { gap: 0; } .tb-phone .hash { margin-right: 6px; }
+.tb-phone .tb-title { flex-flow: column nowrap; align-items: stretch; justify-content: center; gap: 0; height: 44px; }
+.tb-phone .tb-name { flex: none; height: 21px; } .tb-phone .topic { flex: none; margin: 0; padding: 0; border: 0; font-size: var(--fs-cap); line-height: 16px; } .tb-phone .eh-txt { display: none; }
+@media (forced-colors: active) { .tb-b.has-new::after { background: CanvasText; } .tb-b .mf-badge { border: 1px solid CanvasText; line-height: 14px; } .tb-b:is(.on, [aria-expanded="true"]) { outline: 2px solid Highlight; outline-offset: -2px; } }
+
+/* Settings → Menus → Top of a channel: what it looks like */
+.tb-figs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-6); }
+.tb-fig { margin: 0; min-width: 0; } .tb-fig > figcaption { margin-bottom: 6px; font-size: var(--fs-cap); color: var(--muted); } .tb-fig:not(.phone) { grid-column: 1 / -1; }
+.tb-pic.tb-pic { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg); overflow: hidden; }
+@media (max-width: 680px) { .tb-figs { grid-template-columns: minmax(0, 1fr); } .tb-fig:not(.phone) { display: none; } }

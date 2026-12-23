@@ -12,6 +12,7 @@ import { snippet } from "./files.js";
 import { fmtWhen } from "../render/message.js";
 import { jumpToMessage } from "./message-links.js";
 import { dmTitle } from "../dm/names.js";
+import { topBarNum } from "../ui/top-bar.js";
 
 // ---- 9. inbox: @mentions of you, @everyone/@here and replies to your messages, from everything
 // loaded in this session; opening it also loads the newest ~200 messages of every channel
@@ -39,10 +40,7 @@ export function inboxSoon() { clearTimeout(inboxTimer); inboxTimer = setTimeout(
 export function renderInboxBadge() {
   const read = store.get(INBOX_READ) || "";
   const n = inboxItems().filter((x) => x.m.at > read).length;
-  const b = $("inboxBadge");
-  b.hidden = !n;
-  b.textContent = n > 99 ? "99+" : String(n);
-  $("inboxBtn").title = n ? `Inbox: ${n} new mention${n > 1 ? "s" : ""} or repl${n > 1 ? "ies" : "y"}` : "Inbox: mentions and replies";
+  topBarNum("inbox", n);
   const p = panelOf("inbox");
   if (p) { if (p._new !== n > 0) { p._new = n > 0; p.set({ tools: inboxTools(n) }); } p.draw(); }
 }

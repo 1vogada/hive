@@ -25,6 +25,7 @@ import { pluginsView } from "../plugins/rpc.js";
 import { issueHead } from "../features/issues.js";
 import { boardHold, issueBoardOn, renderIssueBoard } from "../features/issue-board.js";
 import { splitDirty, splitHead } from "../features/split.js";
+import { topBarDraw } from "../ui/top-bar.js";
 
 export function renderHead() {
   const s = cur();
@@ -33,12 +34,6 @@ export function renderHead() {
   $("chanIcon").replaceChildren(c ? chanIconEl(s, c) : icon("hash"));
   $("chanTopic").textContent = c && c.topic ? c.topic : "";
   $("chanTopic").title = c && c.topic ? c.topic : "";
-  $("searchBtn").hidden = !c;
-  $("pinsBtn").hidden = !c;
-  const pinCount = c ? boxFor(s, s.current).pins.size : 0;
-  $("pinsBtn").title = pinCount ? `${pinCount} pinned` : "Pinned messages";
-  $("invite").hidden = !s;
-  $("toggleMembers").hidden = !s;
   $("demo").hidden = !DEMO;
   $("plainBanner").hidden = !(c && c.plain);
   encBanner(s, c); // "Encrypt it" for those who may (encrypting an open channel)
@@ -52,8 +47,9 @@ export function renderHead() {
   renderHeadExtras(s, c);
   renderGovHead(s, c);
   homeHead(s, c); // Home: the friends page, a DM's name (friends and direct messages)
-  callHead(s, c); // the call panel, a DM's call buttons (calls)
+  callHead(s, c); // the call panel (calls)
   splitHead(); // (two chats side by side)
+  topBarDraw(); // the buttons beside the name
   updateTitle();
   pluginsView(); // (plugins)
 }

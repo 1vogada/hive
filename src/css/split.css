@@ -14,10 +14,3 @@
 .split-pane .composer { margin-top: 6px; }
 .split-pane .tray + .composer, .split-pane .compose-bar:not([hidden]) ~ .composer { margin-top: 0; }
 .split-same { margin: 6px 16px 16px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: var(--r-md); color: var(--muted); font-size: var(--fs-row); text-align: center; }
-#splitBtn.on { color: var(--accent); }
-@media (max-width: 680px) { #splitBtn { display: none; } }
-/* the main chat's header in half the width: as on a phone, without back / forward (the keys and mouse buttons still work) */
-@container (max-width: 480px) {
-  .app.split-open .chan-head .nav-btns, .app.split-open #invite, .app.split-open #onlineCount { display: none; } /* (inviting is in the server's menu too) */
-  .app.split-open .main > .chan-head .icon-btn { padding: 6px 4px; }
-}
