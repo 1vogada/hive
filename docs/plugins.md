@@ -10,7 +10,8 @@ Plugins add things to Hive without changing Hive itself: dice and games in the m
 | Turn one on or off, update it, remove it | **Settings → Plugins**: the switch beside it, and ⋯ for the rest |
 | Everything about one: where it shows up in Hive, what it may do, what it used lately | **Settings → Plugins** → click it, or the gear in the title bar of its window |
 | What all of them may do, in one list | **Settings → Plugins → Permissions** |
-| Open its window, or hide it on the chat | the puzzle button at the top of a channel (there once a plugin that has a window or draws on the chat is on) |
+| Open its window | **Open** under **Where to find it** on its page (and in Browse plugins), or the puzzle button at the top of a channel (there once a plugin that has a window or draws on the chat is on) |
+| Hide it on the chat | the same puzzle button, or **Show on the chat** on its page |
 | A server's plugins, for everyone in it | **Server settings → Plugins** (changing them needs **Manage plugins**) |
 | A server's plugins, for yourself | click the server's name → **Plugins in this server**, or **Settings → Plugins → From your servers** |
 | Your own AI key, for the plugins you let use it | **Settings → AI keys** ([AI helper](ai-helper.md)) |

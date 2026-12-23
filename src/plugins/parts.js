@@ -6,6 +6,7 @@ import { PL_PERM_UI, plDeclared, PLUGIN_PERMS } from "./plugins.js";
 import { plFp } from "./manifests.js";
 import { hasOwn } from "./source.js";
 import { plIconEl, plRegEntry } from "./pictures.js";
+import { plWinBtn } from "./surfaces.js";
 import { splDescOf } from "./server-plugins.js";
 
 // ---------- what every plugin page and window is made of ----------
@@ -69,10 +70,10 @@ const PL_WAYS = [
   [["voice:transcribe"], "mic", "On voice messages", "A Transcript button."],
   [["voice:attach"], "mic", "When you record a voice message", "It shows the text before you send."],
 ];
-function plWays(man, entry = null, has = null) {
+function plWays(man, entry = null, has = null, key = "") {
   const may = (p) => (has ? has.includes(p) : plDeclared(man).includes(p)), cmds = may("ui:command") && entry && Array.isArray(entry.commands) ? entry.commands : [];
   return [...cmds.map((c) => ({ icon: "keyboard", title: plWords("Type /" + c.name + (c.usage ? " " + c.usage : "")), text: c.description ? plWords(c.description) : "" })),
-    ...PL_WAYS.filter(([ps]) => ps.some(may)).map(([, icon, title, text]) => ({ icon, title, text }))];
+    ...PL_WAYS.filter(([ps]) => ps.some(may)).map(([ps, icon, title, text]) => ({ icon, title, text, ctl: !!key && ps.includes("ui:panel") && plWinBtn(key, man) }))];
 }
 export const plWaysList = (...a) => { const l = plWays(...a); return l.length ? fmPoints(l) : null; };
 

@@ -1,10 +1,12 @@
 import { LONG_MAX } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
+import { saveHolds } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmBtn } from "../kit/form.js";
 import { openChannel, openServer } from "../ui/navigation.js";
 import { openUserSettings } from "../settings/page.js";
 import { cbAnchor } from "../composer/drawer.js";
@@ -106,6 +108,25 @@ function plSurfaceGone(r, surface) {
   if (!x.win) x.wrap.remove();
   if (PL.pipOwner === r && surface === "pip") PL.pipOwner = null;
   plEmitSurface(r);
+}
+// "Open" where a plugin's page and Browse plugins say how to get to its window. What is open over the chat closes first,
+// unless something in it isn't saved. Hidden while the plugin doesn't run: one that is starting gets it a moment later.
+// key: "games", or "s:<server>:games"
+export function plWinBtn(key, man) {
+  const may = () => { const r = PL.run.get(key); return r && ["ui:pip", "ui:panel"].find((p) => plGranted(r, p)); };
+  const open = async () => {
+    const r = PL.run.get(key), how = may(), over = [...document.querySelectorAll("dialog[open]:not([data-m-ghost])")].reverse();
+    if (!how || over.some(saveHolds)) return;
+    for (const d of over) d.close();
+    if (how === "ui:pip") await plOpenPip(r); else plOpenPanel(r, "panel");
+    const at = r.pip || r.panel;
+    if (at && !at.win) at.wrap.focus(); // (the next Tab goes into it)
+  };
+  const b = fmBtn({ label: "Open", icon: "pip", small: true, aria: `Open the window of ${man.name}`, run: () => { open(); } });
+  let n = 0;
+  const see = () => { b.hidden = !may(); if (b.hidden && ++n < 25 && (n < 5 || b.isConnected)) setTimeout(see, 200); };
+  see();
+  return b;
 }
 function plEmitSurface(r) {
   const d = { pip: !!r.pip, panel: !!r.panel, pipMode: r.pip ? r.pip.mode : null };

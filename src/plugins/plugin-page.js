@@ -50,7 +50,7 @@ export function plPage(t, again, { leave = () => {} } = {}) {
   const forAll = () => { leave(); openServerSettings(t.s, "plugins", t.id); };
   const rec = plRecOf(t), man = t.man, b = PL.built.get(t.id), { mine, fixed, not } = plPermParts(t);
   const entry = plOutside(t) ? null : plRegEntry(t.id), has = [...mine, ...fixed].filter((x) => x.st !== "deny" && x.st !== "off").map((x) => x.p);
-  const ways = t.on && plWaysList(man, entry, has), sends = rec && mine.concat(fixed).some((x) => x.p === "messages:send" && x.st !== "deny" && x.st !== "off"), used = plUseLines(t.key);
+  const ways = t.on && plWaysList(man, entry, has, t.key), sends = rec && mine.concat(fixed).some((x) => x.p === "messages:send" && x.st !== "deny" && x.st !== "off"), used = plUseLines(t.key);
   return [
     ...plPageNotes(t, again, forAll),
     fmGroup({},

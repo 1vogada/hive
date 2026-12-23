@@ -175,7 +175,7 @@ function plgOpen(x, e, dir = 1) {
     st.se && may && fmSwitch({ icon: "users", title: `On for everyone in ${srv.name}`, desc: splMine(srv.id, e.id).off ? "Off for you." : null, on: srvOn, set: (v) => { plgDo(x, e, () => (v ? splTurnOnFlow(srv, e.id, x.w) : splTurnOffFlow(srv, e.id))); } }),
     srvOn && may && fmRow({ icon: "gear", title: "What it may do in the server", go: () => { close(); openServerSettings(srv, "plugins", e.id); } }),
     srvOn && !may && fmRow({ icon: "users", title: `On in ${srv.name}`, desc: splMine(srv.id, e.id).off ? "Turned on by its admins, off for you." : "Turned on by its admins.", go: () => { splDialog(srv, e.id); } })].filter(Boolean);
-  const ways = plWaysList(e, e);
+  const ways = plWaysList(e, e, null, rec && rec.on ? e.id : srvOn ? splKey(srv.id, e.id) : "");
   const main = [e.description && mkEl("p", { class: "pl-g-about", text: e.description }),
     st.forSrv && !st.forUser && !may && !srvOn && fmNote({ text: srv ? "It is for servers. Someone with Manage plugins can turn it on here." : "It is for servers: a server's admins turn it on (Server settings → Plugins)." }),
     on.length > 0 && fmGroup({}, on), shots,
