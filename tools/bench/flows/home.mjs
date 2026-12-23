@@ -279,4 +279,13 @@ export const cases = {
     const none = await seen(); t.ok("no arrow beside No server, one line in the rail", !none.arrow && none.lines === 1, none);
     await t.server({ people: [] }); const one = await seen(); t.ok("with a server both are there", one.arrow && one.lines === 2, one);
   },
+  "Ctrl+K: a new server, a poll, an event, a checklist and scheduled messages are found by their names": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), top = (q) => t.ev("alice", `return (quickResults(${JSON.stringify(q)})[0] || {}).name || ""`);
+    for (const [q, want] of [["new server", "Create a server"], ["add server", "Create a server"], ["poll", "New poll"], ["event", "Plan an event"], ["checklist", "New checklist"], ["scheduled", "Scheduled messages"]]) { const got = await top(q); t.ok(q, got === want, got); }
+    await p.keyboard.press("Control+k"); await t.wait(100); await p.keyboard.type("poll"); await t.wait(60); await p.keyboard.press("Enter"); await t.wait(200);
+    t.ok("Enter opens it", /^New poll/.test(await p.locator("dialog.dlg[open]").last().innerText()), await p.locator("dialog[open]").allInnerTexts());
+    await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); openHome()`); await t.wait(100);
+    const home = await t.ev("alice", `return ["poll", "scheduled"].map((q) => quickResults(q).some((x) => /^New poll|^Scheduled/.test(x.name)))`);
+    t.ok("on Home there is nowhere for them: they aren't offered", home.join() === "false,false", home);
+  },
 };

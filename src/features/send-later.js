@@ -395,7 +395,7 @@ function laterCustom(title, { at = 0, quote = null, ok = "Schedule" } = {}) {
     acts: [{ label: "Cancel", close: true }, { label: ok, primary: true, run: () => when.ok() && when.value }] }).done.then((v) => v || 0);
 }
 // my messages that wait: here (this channel with its threads, or this thread), or in every channel
-function laterList(k) {
+export function laterList(k) {
   const s = laterSrv(k);
   if (!s) return;
   const c = k === "thread" ? null : s.channels.get(s.current), t = k === "thread" ? curThread() : null, state = new Map(); // state: message → what is happening to it, or went wrong

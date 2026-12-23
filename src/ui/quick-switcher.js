@@ -24,6 +24,8 @@ import { mentionsOf } from "../settings/notify-levels.js";
 import { railOrder } from "./server-folders.js";
 import { openUserSettings, US_TABS, usTabOf } from "../settings/page.js";
 import { chFindEntries, setFind, srvFindEntries, usFinds } from "../settings/search.js";
+import { laterList } from "../features/send-later.js";
+import { boxShut } from "../chat/extras.js";
 import { openSearchPanel } from "../chat/search.js";
 import { peerOf } from "../dm/friends.js";
 import { groupCreateFlow } from "../dm/groups.js";
@@ -81,13 +83,16 @@ function menuActs(kind, c, group) {
 function quickActs() {
   const s = cur(), btn = (id, label, ico, words = "") => { const b = $(id); return b && !b.hidden && { label, icon: ico, words, go: () => b.click() }; };
   const own = [
-    { label: "Create a server", icon: "plus", words: "new make server", go: () => createFlow() },
+    { label: "Create a server", icon: "plus", also: ["new server", "add server"], words: "new make add server", go: () => createFlow() }, // (also: what else people call it)
     { label: "Join with an invite", icon: "link", words: "join server link", go: () => joinFlow() },
     { label: "Add a friend", icon: "user-plus", words: "friend request username", go: () => openFriends("add") },
     { label: "New group", icon: "users", words: "group dm conversation", go: () => groupCreateFlow() },
     { label: "Notes to self", icon: "file-text", words: "private notes", go: () => openNotes() },
     unreadAll() > 0 && { label: "Mark everything as read", icon: "checks", words: "mark all read unread servers", say: `${unreadAll()} new`, go: () => { for (const x of S.servers.values()) if (unreadOf(x)) { if (x.dm) dmMarkRead(x); else markRead(x); } } },
     btn("inboxBtn", "Inbox", "inbox", "mentions replies"), btn("savedBtn", "Saved messages", "bookmark", "bookmarks reminders"), btn("tasksBtn", "My tasks", "checklist", "to do"), btn("calBtn", "Calendar", "calendar", "events birthdays"),
+    s && s.current && { label: "Scheduled messages", icon: "alarm", words: "send later schedule", go: () => laterList("main") },
+    // (what the message box makes, where one can write)
+    ...(s && s.current && !boxShut($("text")) ? [btn("pollBtn", "New poll", "poll", "vote question"), btn("eventBtn", "Plan an event", "calendar", "new date meeting"), btn("checklistBtn", "New checklist", "checklist", "list task to do")] : []),
     btn("searchBtn", "Search messages", "search", "find"), btn("threadsBtn", "Threads in this channel", "thread"), btn("toggleMembers", "Show or hide the members", "users", "member list"),
   ].filter(Boolean).map((x) => ({ kind: "action", key: "a:" + x.label, name: x.label, group: "Hive", path: "", ...x }));
   const ch = s && s.g && !s.dm && s.current ? channelCtx(s, s.current) : null;
@@ -109,7 +114,7 @@ function quickSettings() {
 
 // ---- finding. Places by their letters (fuzzy), the best first; settings and actions only by whole beginnings of words
 const placeScore = (it, q) => { const sc = Math.max(fuzzy(q, it.name), fuzzy(q, it.name + " " + it.sub) - 200); return sc < 0 ? sc : Math.max(0, sc + (it.unread ? 5 : 0) - (it.far ? 20 : 0)); };
-const wordScore = (it, q) => { const t = it.name.toLowerCase(); return t.startsWith(q) ? 1200 - t.length : t.includes(q) ? 900 - t.length : 300; };
+const wordScore = (it, q) => Math.max(...[it.name, ...(it.also || [])].map((x) => { const t = x.toLowerCase(); return t.startsWith(q) ? 1200 - t.length : t.includes(q) ? 900 - t.length : 300; }));
 const MOST = 60;
 // → [{group, items}], the best group first. src: {places, acts(), settings()}; keep: only places like these (two chats side by side)
 function quickGroups(query, src, keep = null) {

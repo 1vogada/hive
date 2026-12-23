@@ -196,7 +196,7 @@ export const SRV_FIND = [
   ["overview", "Your safety number", "safety number identity compare verify"],
   ["overview", "New server like this one…", "copy layout template clone duplicate server", (s) => s.g.secured && !locked(s)],
   ["overview", "Leave or delete", "leave server delete server"],
-  ["roles", "", "role roles give take permissions rights may can rank order outrank colour color admin administrator moderator everyone duplicate"],
+  ["roles", "", "role roles new create give take permissions rights may can rank order outrank colour color admin administrator moderator everyone duplicate"],
   ["roles", "Roles people pick themselves", "role picker pick groups interests post self-assignable reaction roles", (s) => s.g.secured && s.g.roleOrder.length > 0 && (iCan(s, P.MANAGE_ROLES) || rpLive(s.g).length > 0)],
   ["members", "", "members people remove someone kick give role roles nickname timeout timed out warn warned joined newest"],
   ["invites", "Invites", "invite link qr code expire share one link for everyone"],
