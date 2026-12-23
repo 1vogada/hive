@@ -23,10 +23,11 @@ import { DM, peerOf } from "../dm/friends.js";
 import { dmChan, dmClose, dmOpenWith, dmServerOf } from "../dm/direct.js";
 import { dmkState } from "../dm/turns.js";
 import {
-  dmShown, dmTitle, groupAvatarEl, groupMembers, peerAvatarEl, peerName, peerStatus, serverWith, ST_LABEL,
+  dmShown, dmTitle, groupAvatarEl, groupMembers, groupSize, peerAvatarEl, peerName, peerStatus, serverWith, ST_LABEL,
 } from "../dm/names.js";
 import { groupAddFlow, groupCreateFlow, groupLeave, groupRemove, groupRename } from "../dm/groups.js";
-import { dmMarkRead, homeDraw, openHome } from "../dm/home.js";
+import { dmMarkRead, openHome } from "../dm/home.js";
+import { homeDraw } from "../dm/friends-page.js";
 import { CALL, callAllowed, callsUrl } from "../calls/core.js";
 import { canCall, joinCall } from "../calls/room.js";
 import { canJumpDate, jumpDateDialog } from "../chat/jump-date.js";
@@ -43,14 +44,15 @@ export function friendMenu(uid, at) {
 }
 const mayRun = ({ s, ch, one }) => !!ch && (one || iCan(s, P.MANAGE_CHANNELS, ch)); // (between two people either may, in a group its owner)
 const inCall = (s, ch) => !!CALL.me && CALL.me.s === s && CALL.me.ch === ch;
-const mayRing = (s, ch) => !!s && !!s.dm && !!ch && !!callsUrl() && canCall() && callAllowed(s, s.me, ch) && dmShown(s) && !inCall(s, ch);
+export const mayRing = (s, ch) => !!s && !!s.dm && !!ch && !!callsUrl() && canCall() && callAllowed(s, s.me, ch) && dmShown(s) && !inCall(s, ch);
 const open = async ({ s, ch }, run) => { if (cur() !== s || s.current !== ch) await openServer(s.id, ch); if (cur() === s) run(); };
 
 menuKind("dm", { at: 70, name: "Direct message", icon: "send", where: "Right-click a conversation, or its ⋯", quick: ["read", "call", "mute", "profile"], open: ["main"],
-  head: ({ s, one, uid }) => ({ title: dmTitle(s), sub: one ? ST_LABEL[peerStatus(uid)] : `${groupMembers(s).length} members`, pic: () => (one ? peerAvatarEl(uid, "avatar") : groupAvatarEl(s, "avatar")) }),
+  head: ({ s, one, uid }) => ({ title: dmTitle(s), sub: one ? ST_LABEL[peerStatus(uid)] : groupSize(s), pic: () => (one ? peerAvatarEl(uid, "avatar") : groupAvatarEl(s, "avatar")) }),
   owner: ({ s }) => document.querySelector(`#channelList [data-dm="${CSS.escape(s.id)}"]`) });
 menuKind("friend", { at: 80, name: "Friend", icon: "users", where: "Right-click someone in your friends list, or their ⋯", quick: ["message", "call", "profile"], open: ["main"],
-  head: ({ uid, shown }) => ({ title: shown, sub: [ST_LABEL[peerStatus(uid)], uidTag(uid)].join(" · "), pic: () => peerAvatarEl(uid, "avatar") }) });
+  head: ({ uid, shown }) => ({ title: shown, sub: [ST_LABEL[peerStatus(uid)], uidTag(uid)].join(" · "), pic: () => peerAvatarEl(uid, "avatar") }),
+  owner: ({ uid }) => document.querySelector(`#homePage .ls-row[data-id="${CSS.escape(uid)}"]`) });
 
 menuAdd("dm", "main", [
   { id: "profile", name: "View profile", short: "Profile", icon: "user", at: 10, make: ({ s, one, uid, shown }) => one && { run: () => openProfile(s, uid, shown) } },

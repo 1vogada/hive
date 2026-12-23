@@ -18,7 +18,7 @@ dialog input.ls-tick[type="checkbox"] { width: 17px; height: 17px; flex: none; a
 :is(dialog, .home-page, .mf-panel) .ls > button.ls-rest { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 42px; padding: 8px var(--sp-4); border: 0; border-top: 1px solid var(--line); border-radius: 0 0 11px 11px; background: none; color: var(--muted); font-size: var(--fs-help); font-weight: 600; }
 :is(dialog, .home-page, .mf-panel) .ls > button.ls-rest:hover { background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--text); } .ls > button.ls-rest:focus-visible { outline-offset: -2px; } :is(dialog, .home-page, .mf-panel) .ls.plain > button.ls-rest { border-top: 0; border-radius: var(--r-md); }
 .ls:has(> .ls-row > .ls-grip) > .ls-row:not(:has(> .ls-grip))::before { content: ""; flex: none; width: 24px; margin: 0 -4px 0 -8px; } /* (one that can't be moved lines up with the others) */
-.ls-gh { padding: 12px var(--sp-4) 6px; font-size: var(--fs-cap); font-weight: 650; color: var(--muted); } .ls-gh + .ls-row { border-top: 0; }
+.ls-gh { padding: 12px var(--sp-4) 6px; font-size: var(--fs-cap); font-weight: 650; color: var(--muted); } .ls-gh + .ls-row, .fm-card > .ls-end { border-top: 0; }
 
 /* nothing here yet; on its way */
 .ls-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 30px 20px; text-align: center; } .ls-empty-i { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 8px; border-radius: 16px; background: var(--row-on); color: var(--muted); font-size: 24px; }
@@ -42,6 +42,7 @@ dialog input.ls-tick[type="checkbox"] { width: 17px; height: 17px; flex: none; a
 .dlg-body > .ls-pick:last-child { margin-inline: -8px; } .dlg-body > .ls-pick:last-child > .ls-find { margin-inline: 8px; }
 .ls-og { padding: 10px 8px 4px; font-size: var(--fs-cap); font-weight: 650; color: var(--muted); } .ls-o { display: flex; align-items: center; gap: 11px; min-height: 42px; padding: 5px 10px 5px 8px; border-radius: var(--r-md); cursor: pointer; } .ls-o.at { background: var(--row-on); } .ls-o.on:not(.at) { background: color-mix(in srgb, var(--accent) 10%, transparent); } .ls-o.off { opacity: .5; cursor: not-allowed; }
 .ls-o .ls-pic, .ls-o .ls-pic > *, .ls-o .ls-pic .avatar { width: 30px; height: 30px; } .ls-o .ls-pic.sym { border-radius: 9px; font-size: 16px; } .ls-o .ls-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; } .ls-o .ls-s { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-cap); } .ls-o > .ui-ico { color: var(--link); }
+mark.ls-hit { padding: 0; background: none; color: var(--link); font-weight: 700; }
 .ls-box { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1.75px solid var(--ctl-line); border-radius: 5px; font-size: var(--fs-cap); } .ls-o.on > .ls-box { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 :is(dialog, .home-page, .mf-panel) .ls-more { margin: 6px 8px; font-size: var(--fs-cap); color: var(--muted); }
 /* short texts, a box each (lsLines) */
@@ -50,5 +51,5 @@ dialog input.ls-tick[type="checkbox"] { width: 17px; height: 17px; flex: none; a
 .ls-line-n { flex: none; min-width: 22px; display: grid; place-items: center; color: var(--muted); font-size: var(--fs-help); font-variant-numeric: tabular-nums; }
 .ls-line.lift { position: relative; z-index: 2; background: var(--panel); box-shadow: 0 6px 18px rgba(0,0,0,.28); }
 .ls-lines-b { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-@media (hover: none) { .ls-o { min-height: 50px; } :is(dialog, .home-page, .mf-panel) .ls-act { width: 42px; height: 42px; } .ls-grip { width: 36px; height: 44px; } .ls:has(> .ls-row > .ls-grip) > .ls-row:not(:has(> .ls-grip))::before { width: 36px; } :is(dialog, .home-page, .mf-panel) .ls-tab { min-height: 42px; } }
+@media (hover: none) { .ls-o { min-height: 50px; } :is(dialog, .home-page, .mf-panel) .ls-act { width: 42px; height: 42px; } .ls-grip { width: 36px; height: 44px; } .ls:has(> .ls-row > .ls-grip) > .ls-row:not(:has(> .ls-grip))::before { width: 36px; } :is(dialog, .home-page, .mf-panel) .ls-tab { min-height: 42px; } :is(dialog, .home-page, .mf-panel) .ls-tabs.seg > .ls-tab { min-height: 38px; } }
 @media (forced-colors: active) { .ls-o.at, .ls-row.on, .ls-tab.on { outline: 2px solid Highlight; outline-offset: -2px; } }

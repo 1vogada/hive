@@ -8,16 +8,31 @@ Accounts are optional; chatting needs no account. A Hive account keeps, for ever
 
 How to use it:
 
-- Settings ⚙ > "Sign in or create account". An account is a username and a password, no email.
-- When you create the account you get a recovery code (like `ABCD-EFGH-JKLM-NPQR`). It is the only way back in if you forget the password: "Forgot password? Use your recovery code" sets a new password and gives you a new code (the old one stops working). Nobody can reset it for you.
+- Settings → My Account → **Create an account** or **Sign in**. An account is a username and a password, no email. The same page says what an account does for you, and later whether your identity and servers sync on this device.
+- Both are one window with two tabs, **Sign in** and **Create an account**. The [first visit](#the-first-visit) offers it too, and so does the page you see while you have no server. What isn't right is said at the box it belongs to; the eye shows a password, and Hive says when Caps Lock is on.
+- A new account gets a recovery code (like `ABCD-EFGH-JKLM-NPQR`), shown once, on a page of its own: **Copy** it or **Save as a file**, tick **I saved my recovery code**, then **Done**. It is the only way back in if you forget the password. **Forgot the password?**, under the password box, takes the code and a new password, and gives you a new code (the old one stops working). Nobody can reset it for you.
 - 10 wrong passwords or codes in a row lock the account for 15 minutes.
-- Changing the password signs out your other devices. Signing out keeps this device's identity and servers, unless you tick "Remove everything from this device too" (for a computer other people use; signing in again brings them back).
-- A new password needs at least 10 characters and can't be a common one, only numbers, or your username (`pwWeak`, `src/account/server-list.js`). Older, shorter ones keep working; change yours if it's short. Check: `tools/bench/signout.mjs`.
+- Changing the password (Settings → My Account → Password → **Change…**) signs out your other devices. **Sign out of this device**, at the end of the same page, keeps this device's identity and servers, unless you tick "Remove everything from this device too" (for a computer other people use; signing in again brings them back).
+- A new password needs at least 10 characters and can't be a common one, only numbers, or your username (`pwWeak`, `src/account/server-list.js`). The bar under the box says how good it is while you type. Older, shorter ones keep working; change yours if it's short. Check: `tools/bench/signout.mjs`.
 - Signing in on a device that already had its own identity switches it to the account's identity (the page reloads). In each server where only the old identity was a member, the device posts a "rekey" signed by the old key and agreed to by the new one, and the roles move over. Where both identities are members already, the old one keeps its roles and the account's identity keeps its own (ask an admin to give them again if needed).
 - Signing in with **another** person's account on a device an account already used clears what the first person left there: friends, DMs and groups, drafts, settings, their AI key, installed plugins, name and profile. None of it goes into the new account; the first person's own account keeps its copy (drafts, plugins and the AI key live on the device only, so those are gone). Check: `tools/bench/takeover.mjs`.
 - Accounts made before `setup-accounts-v2.sql` move to the new sign-in the next time they sign in, and get a new recovery code then (shown once).
 
-Setup: run `setup-accounts.sql` and then `setup-accounts-v2.sql` in the SQL Editor (after `setup.sql`). They add tables plus functions the page calls with the anon key. The tables themselves can't be read or written with that key. Each account can store up to 20 keys of 256 KB each. Favorites use one key (`gif_favs`); when they would go over 256 KB the oldest are dropped.
+## The first visit
+
+A browser that has nothing of Hive yet starts with a few questions, one at a time (`setupWizard`, `src/account/setup.js`). **Skip setup** is on every one of them, and nothing is chosen for you:
+
+1. **How you want to use Hive**: with an account (create one, or sign in), on this device only, or as a guest. A guest lives in that tab and is gone when you close it; the bar on top moves it into an account before that. **Restore from a backup…** is here too ([encrypted backup](backup.md)).
+2. **What people call you**, with a message the way others will see it. A picture, pronouns and an about me come with your first server.
+3. **Your look**: themes that change Hive as you click them, and **Lighter effects** for a slower computer.
+4. **Notifications**: what one looks like. The browser only asks when you click **Turn on notifications**.
+5. **Your first server**: paste an invite, create one, or add a friend. Opened with an invite link, the setup says that it waits, and Hive asks about that server at the end.
+
+Settings → My Account → **Setup wizard** → **Start** runs it again.
+
+## Setting it up
+
+Run `setup-accounts.sql` and then `setup-accounts-v2.sql` in the SQL Editor (after `setup.sql`). They add tables plus functions the page calls with the anon key. The tables themselves can't be read or written with that key. Each account can store up to 20 keys of 256 KB each. Favorites use one key (`gif_favs`); when they would go over 256 KB the oldest are dropped.
 
 ## What the database (and whoever runs it) can see
 

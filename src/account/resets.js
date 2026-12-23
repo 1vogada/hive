@@ -1,15 +1,17 @@
 import { clean } from "../shared/basics.js";
-import { $, DEMO } from "../core/constants.js";
+import { DEMO } from "../core/constants.js";
 import { DEMO_USER, GUEST, store, userKey } from "../core/helpers.js";
 import { getSb } from "../core/transport.js";
 import { S } from "../core/state.js";
-import { mkEl } from "../kit/el.js";
+import { fmNote, fmPoints } from "../kit/form.js";
+import { dialogBox } from "../kit/dialog.js";
 import { account } from "./accounts.js";
+import { hiveMark } from "./server-list.js";
 import { sleep } from "../protected/keys.js";
 import { PROFILE_KEY } from "../people/profiles.js";
 import { applyTheme } from "../settings/sound-theme.js";
 import { prefs, PREFS_KEY } from "../settings/prefs.js";
-import { SETUP_DONE, SETUP_STEP } from "./setup.js";
+import { SETUP_DONE, SETUP_STEP, setupPage } from "./setup.js";
 import { wbWipe } from "../features/whiteboard.js";
 
 // ---------- Hive resets ----------
@@ -164,33 +166,19 @@ export async function resetBoot() {
   store.del(RESET_NOTICE);
   return then === "signup" ? "signup" : "device";
 }
-// the full-screen notice; resolves "signup" | "device"
-function resetNotice(n) {
-  return new Promise((done) => {
-    let dlg = $("dlgReset");
-    if (!dlg) { dlg = mkEl("dialog", { id: "dlgReset", class: "setup-dlg reset-dlg", "aria-labelledby": "resetTitle", "aria-describedby": "resetLead" }); document.body.append(dlg); }
-    const pick = (v) => { if (dlg.open) dlg.close(); done(v); };
-    dlg.oncancel = (e) => { e.preventDefault(); pick("device"); };
-    const d = n.at ? new Date(n.at) : null;
-    const when = d && !isNaN(d) ? d.toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" }) : "";
-    const user = clean(n.user, 40);
-    const go = mkEl("button", { type: "button", class: "primary", text: GUEST ? "Make an account" : user ? "Create a new account" : "Create an account", onclick: () => pick("signup") });
-    dlg.textContent = "";
-    dlg.append(mkEl("div", { class: "setup-card" },
-      mkEl("div", { class: "setup-body" },
-        mkEl("h2", { id: "resetTitle", text: "Hive was reset" }),
-        mkEl("p", { class: "reset-when", text: when ? `This Hive started over on ${when}.` : "This Hive started over." }),
-        n.note ? mkEl("blockquote", { class: "reset-note", text: clean(n.note, 500) }) : null,
-        mkEl("p", { id: "resetLead", class: "setup-lead", text: user
-          ? `Your account ${user} no longer exists, and your servers and messages were removed.`
-          : "Your servers and messages were removed." }),
-        user ? mkEl("p", { class: "setup-lead", text: "Make a new account to keep your servers and settings on all your devices. The same name is fine." }) : null,
-        mkEl("p", { class: "setup-note", text: "Your look and feel (theme, background, emoji and sounds) is kept." })),
-      mkEl("div", { class: "setup-foot" },
-        mkEl("button", { type: "button", class: "ghost", text: GUEST ? "Stay a guest" : "Continue without an account", onclick: () => pick("device") }), go)));
-    if (!dlg.open) dlg.showModal();
-    go.focus();
-  });
+// the notice, a full window like the setup that comes after it; resolves "signup" | "device" (Esc too)
+async function resetNotice(n) {
+  const d = n.at ? new Date(n.at) : null, when = d && !isNaN(d) ? d.toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" }) : "";
+  const user = clean(n.user, 40), note = clean(n.note, 500), many = Number(n.servers) || 0;
+  const page = setupPage({ id: "resetTitle", icon: "refresh", title: "Hive was reset", lead: when ? `This Hive started over on ${when}.` : "This Hive started over." },
+    note && fmNote({ icon: "quote", title: "From whoever runs this Hive", text: note }),
+    fmPoints([
+      user && { icon: "user-x", title: `Your account ${user} no longer exists`, text: "Make a new one to have your servers and settings on all your devices. The same name is fine." },
+      { icon: "trash", title: many > 1 ? `Your ${many} servers and their messages were removed` : "Your servers and messages were removed", text: "They are gone for everyone, not only for you." },
+      { icon: "palette", tone: "ok", title: "Your look and feel is kept", text: "Theme, background, emoji and sounds." }]));
+  const w = dialogBox({ id: "dlgReset", size: "full", cls: "setup-dlg", title: "Hive", pic: hiveMark(), body: page, focus: page.querySelector("h2"),
+    acts: [{ label: GUEST ? "Stay a guest" : "Continue without an account", cls: "ghost", value: "device" }, { label: GUEST ? "Make an account" : user ? "Create a new account" : "Create an account", primary: true, value: "signup" }] });
+  return (await w.done) || "device";
 }
 // a reset while this tab was open: stop everything, wipe (unless another tab did), tell, start again
 async function resetStop(info) {

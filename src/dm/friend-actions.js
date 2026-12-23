@@ -7,10 +7,11 @@ import { canon, ECDSA_SIG, ID, importPk } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmPoints } from "../kit/form.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { idVault } from "../account/vault.js";
 import { nameOf } from "../server/rekey.js";
-import { protAvailable, sleep } from "../protected/keys.js";
+import { PROT, protAvailable, sleep } from "../protected/keys.js";
 import { quietError } from "../server/role-picker.js";
 import { rosterOf } from "../people/profiles.js";
 import { confirmBox } from "../ui/dialogs.js";
@@ -57,7 +58,6 @@ export async function friendAccept(uid) {
   socialApply();
   return `You and ${peerName(uid)} are friends now`;
 }
-// decline an incoming request, cancel mine, or remove a friend (they hear about it, except a decline shows as nothing)
 // decline an incoming request, cancel mine, or remove a friend. They hear about it (fdrop), so their side
 // matches; a decline just makes my request disappear on their screen. Mine changes first: telling them is
 // best effort (a request I cancelled while offline is answered with another fdrop if they accept it).
@@ -71,18 +71,22 @@ export async function friendDrop(uid, why = "remove") {
     return why === "remove" ? `${peerName(uid)} is no longer your friend` : why === "cancel" ? "Request cancelled" : "Request ignored";
   };
   if (why !== "remove") return go();
-  await confirmBox({ title: `Remove ${peerName(uid)}?`, text: "You stop being friends. Your direct messages stay.", ok: "Remove friend", run: go, fb: { busy: "Removing…", done: "Removed", fail: "Not removed" } });
+  await confirmBox({ title: `Remove ${peerName(uid)}?`, text: "You stop being friends. Your direct messages stay.", ok: "Remove friend", icon: "user-minus", run: go, fb: { busy: "Removing…", done: "Removed", fail: "Not removed" } });
   return "";
 }
 // name: what they call themselves (kept with the block); shown: what I call them
 export async function friendBlock(uid, name, shown = "") {
   const r = peerOf(uid, true);
   if (!r || r.blk) return;
+  const locks = (await protAvailable()) || PROT.sql == null; // (no answer from the database: Block itself says so)
   await confirmBox({
     title: `Block ${shown || name || peerName(uid)}?`, ok: "Block", fb: { busy: "Blocking…", done: "Blocked", fail: "Not blocked" },
-    text: (await protAvailable())
-      ? "They're told, and stop being your friend. The database stops taking anything in your direct messages, from them and from you, until you unblock them. Their friend requests and messages in groups are hidden, on all your devices (with a Hive account)."
-      : "They're told, and stop being your friend. This Hive's database isn't set up for more (setup-servers.sql), so blocking only HIDES them: they could still add messages to your DM, you just never see them.",
+    extra: () => fmPoints([
+      { icon: "bell", text: "They're told, and stop being your friend." },
+      locks ? { icon: "lock", text: "The database stops taking anything in your direct messages, from them and from you, until you unblock them." }
+        : { icon: "warn", tone: "warn", text: "They're only hidden: this Hive's database isn't set up for more (setup-servers.sql), so they could still add messages to your conversation. You never see them." },
+      { icon: "eye-off", text: "Their friend requests and their messages in groups are hidden, on all your devices (with a Hive account)." },
+    ]),
     run: async () => {
       if (!r.n && name) r.n = clean(name, 30);
       const prev = { blk: r.blk, bat: r.bat, bt: r.bt };

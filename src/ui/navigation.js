@@ -89,6 +89,8 @@ export function markRead(s, chId) {
 // A reload stays where this tab was (navBootPlace), not where another tab last was (hive-last).
 const NAV = { ready: false, busy: false, idx: 0, max: 0 };
 const NAV_MAX_KEY = "hive-nav-max"; // sessionStorage: per tab, like the history itself
+const BEEN = []; // the places opened in this tab, the newest first (only here in memory)
+export const recentPlaces = () => BEEN; // the quick switcher's "Recent": [{srv, ch}]
 function navHere() {
   if (!S.current) return S.home ? { srv: "home", ch: null } : null;
   const s = cur();
@@ -98,6 +100,8 @@ export function navNote() {
   if (!NAV.ready) return;
   const here = navHere();
   if (!here) return;
+  const was = BEEN.findIndex((x) => x.srv === here.srv && x.ch === here.ch);
+  if (was) { if (was > 0) BEEN.splice(was, 1); BEEN.unshift(here); BEEN.length = Math.min(BEEN.length, 30); }
   const st = history.state && history.state.hiveNav;
   if (st && st.srv === here.srv && st.ch === here.ch) return;
   // first note on this entry, or a back/forward that landed somewhere else (the channel is gone):

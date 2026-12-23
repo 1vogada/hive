@@ -19,6 +19,8 @@ export const WINDOWS = {
   "encrypt a channel": "encryptChannelFlow(Object.assign(Object.create(s), { channels: new Map([[c, { ...chan, plain: true }]]), ks: { m: {}, o: null }, g: Object.assign(Object.create(s.g), { prot: {} }) }), c)", "files from before": "encFilesDialog(s, chan, [{ p: s.id.slice(0, 8) + '/aa11bb22.bin', name: 'plan.pdf' }])",
   "edit history": "(s.eh = true, s.ehLog = [{ id: 0, on: true }], ehOpen(s, { ...m, t0: 'Hello', t: 'Hello again', eds: [{ rid: 9e9, at: m.at, t: 'Hello again' }] }))", "show edit history": "ehConfirm(s)",
   "folder": "folderDialog({ id: 'x', name: 'Work', color: '', ids: [s.id] })", "what's new": "openNews()", "install": "installHelp()", "shortcuts": "shortcutSheet()",
+  "new category": "addCategoryFlow(s)", "channel topic": "setTopic(s, c)", "rename server": "renameServer(s)", "new folder": "folderDialog(null, [s.id])",
+  "block someone": "friendBlock('b0b'.padEnd(22, '0'), 'Bob')", "remove a friend": "(Object.assign(peerOf('b0b'.padEnd(22, '0'), true), { st: 'friend' }), friendDrop('b0b'.padEnd(22, '0')))",
   // the message box
   "poll": "openPollDialog('main')", "checklist": "openChecklistDialog('main')", "event": "openEventDialog('main')", "time": "timeDialog('main')", "table": "tableDialog('main')", "maths": "mathsDialog('main')",
   "send later": "laterCustom('Send later')", "scheduled messages": "laterList('main')", "check before sending": "sendCheckDialog(s, 'main', { chId: c, box: boxFor(s, c), payload: { k: 'msg', t: 'Hello everyone' } }, true)",
@@ -32,6 +34,7 @@ export const WINDOWS = {
   // the account
   "sign in": "accountDialog('signin')", "sign up": "accountDialog('signup')", "recovery code": "accountDialog('recover')", "change password": "accountDialog('change')", "setup": "setupWizard({ again: true })",
   "trust this device": "trustDialog()", "backup": "backupFlow()", "backup made": "exportedBox(12345, { chats: [{ m: [1, 2] }], bad: ['Home › #general'] })", "sign out": "usLogout()",
+  "Hive was reset": "resetNotice({ at: Date.now(), note: 'Moved to a new database.', scope: 'all', user: 'alice', servers: 3 })",
   // plugins
   "plugin gallery": "plGallery()", "plugin permissions": "plPermManager({})", "server plugins": "splDialog(s)",
 };

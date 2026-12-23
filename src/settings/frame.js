@@ -112,7 +112,7 @@ export function drawFrame(dlg, o) {
   // the page, or one inside it
   const inner = (o.sub && tab.sub && tab.sub(o.sub)) || null, show = { ...tab, tools: null, ...(inner || { tools: tab.tools }) }, at = tab.id + (inner ? "/" + o.sub : "");
   const old = f.body.querySelector(".us-scroll"), again = !!old && o.keepScroll && f.on === at && f.key === o.key;
-  const top = again ? old.scrollTop : 0, spot = again ? focusSpot(old.querySelector(".us-content")) : null;
+  const top = again ? old.scrollTop : 0, spot = again ? focusSpot(old) : null;
   const from = f.on;
   f.on = at; f.key = o.key;
   const back = mkEl("button", { type: "button", class: "icon-btn us-back" + (inner ? " on" : ""), title: "Back", "aria-label": inner ? "Back to " + tab.label : "Back to all settings", ico: "back", onclick: () => {
@@ -132,11 +132,11 @@ export function drawFrame(dlg, o) {
   if (o.emoji) emojify(content);
   f.body.replaceChildren(scroller);
   if (top) scroller.scrollTop = top; // (even writing 0 makes the browser lay the page out right here)
-  if (spot) focusBack(content, spot);
+  if (spot) focusBack(scroller, spot);
   // into a page inside the page or out of it: it comes from that side, and the focus goes along
   else if (!again && from && from !== at && from.split("/")[0] === tab.id) {
     motion.in(content, inner ? "from-right" : "from-left");
-    const b = inner ? back : content.querySelector(`[data-sub="${CSS.escape(from.slice(tab.id.length + 1))}"]`);
+    const b = inner ? back : content.querySelector(`[data-sub="${CSS.escape(from.slice(tab.id.length + 1))}"]`) || scroller.querySelector(".us-head-b button, .us-content button"); // (its row is gone: the first button there is)
     if (b) b.focus({ preventScroll: true });
   }
 }

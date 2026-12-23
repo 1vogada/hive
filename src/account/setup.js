@@ -1,21 +1,32 @@
 import { clean } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
 import { DEMO_USER, GUEST, GUEST_PRE, secretFrom, store, toast, userKey } from "../core/helpers.js";
+import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
+import { fmBtn, fmField, fmGroup, fmNote, fmPick, fmPoints, fmRow, fmSwitch } from "../kit/form.js";
+import { lsList, lsRow } from "../kit/list.js";
+import { dialogBox } from "../kit/dialog.js";
 import { account, accountRpc } from "./accounts.js";
 import { afterSignIn, idVault } from "./vault.js";
-import { accountDialog, serverSync } from "./server-list.js";
+import { accountDialog, hiveMark, serverSync } from "./server-list.js";
 import { gifFavs } from "../features/gifs.js";
 import { inviteFrom } from "../protected/invites.js";
-import { inviteAsk, inviteDrop, joinInvite } from "../protected/joins.js";
+import { inviteAsk, inviteDrop } from "../protected/joins.js";
+import { memberAvatar } from "../server/settings-dialog.js";
+import { createFlow, joinLink } from "../server/new-server.js";
+import { editProfileDialog } from "../people/edit-profile.js";
+import { askNotify } from "../chat/notifications.js";
 import { setTheme } from "../settings/sound-theme.js";
-import { openServer } from "../ui/navigation.js";
+import { fmtTime } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
-import { createFlow, joinSecret, setName } from "../chat/flows.js";
+import { setName } from "../chat/flows.js";
 import { prefs } from "../settings/prefs.js";
 import { settingsSync } from "../settings/sync.js";
 import { FX_LITE_DESC, usFxBadge, usPresetSwatch } from "../settings/tab-appearance.js";
+import { DM } from "../dm/friends.js";
+import { openHome } from "../dm/home.js";
+import { homeDraw } from "../dm/friends-page.js";
 import { backupPick } from "./backup.js";
 
 // ---------- guest mode and the setup wizard ----------
@@ -128,58 +139,56 @@ export function renderGuestBar() {
   bar.hidden = false;
 }
 
-// The setup wizard, for new people: how to use Hive (account, sign in, this device, guest), a name,
-// light or dark, then a first server. main() opens it on a true first visit BEFORE the identity
-// exists, and waits only for step 1 (setup.chosen): picking Guest reloads into a guest tab before
-// anything lands in localStorage. The rest of the boot runs under steps 2 to 4.
-// An invite link opened on a first visit becomes step 4's "Join this server" (main hands it over).
+// The setup window, for new people: how to use Hive (account, sign in, this device, guest), a name, a look, notifications,
+// then a first server. One question a step, nothing is chosen for anybody, and "Skip setup" is always there.
+// main() opens it on a true first visit BEFORE the identity exists, and waits only for step 1 (setup.chosen): picking
+// Guest reloads into a guest tab before anything lands in localStorage. The rest of the boot runs under the other steps.
+// An invite link opened on a first visit becomes the last step's "Join this server" (main hands it over).
 export const SETUP = { dlg: null, invite: "" };
 export function firstVisit() {
   return !GUEST && !store.get("hive-identity") && !store.json("hive-servers", []).length && !account.token && !store.get(SETUP_DONE);
 }
 export const setupOpen = () => !!(SETUP.dlg && SETUP.dlg.open);
 export function setupInvite(text) { SETUP.invite = text; if (setupOpen() && SETUP.redraw) SETUP.redraw(); }
-// again: from Settings (an existing person); step: "how" | "name" | "look" | "start"
+// one question of the full window: a sign (an icon in a cell of the honeycomb, or an element), the question, a line about it
+// and what is under it. The heading can get the cursor, for a step without a box to fill in (also: account/resets.js)
+export function setupPage({ id = "setupTitle", icon, mark, title, lead }, ...body) {
+  return mkEl("section", { class: "setup-step", "aria-labelledby": id }, mkEl("div", { class: "setup-top" }, mark || (icon && mkEl("span", { class: "setup-hex", "aria-hidden": "true", ico: icon })),
+    mkEl("h2", { id, tabindex: "-1", text: title }), lead && mkEl("p", { class: "setup-lead", text: lead })), body);
+}
+const SETUP_LOOKS = ["system", "light", "dark", "midnight", "forest", "blossom"]; // the first ones on show; the rest are a click away
+// again: from Settings (an existing person); step: "how" | "name" | "look" | "notify" | "start"
 // signin: open Sign in straight away (they left guest mode to sign in)
 // signup: open Create account straight away (the reset notice's "Create a new account")
 export function setupWizard({ again = false, step = "how", signin = false, signup = false } = {}) {
-  let chose = null;
+  let chose = null, over = false, focus = null, all = false; // over: this window has done its part; focus: what gets the cursor in this step; all: every look on show
   const chosen = new Promise((r) => { chose = r; });
-  let dlg = $("dlgSetup");
-  if (!dlg) { dlg = mkEl("dialog", { id: "dlgSetup", class: "setup-dlg", "aria-labelledby": "setupTitle" }); document.body.append(dlg); }
-  SETUP.dlg = dlg;
-  const STEPS = ["how", "name", "look", "start"];
+  const STEPS = ["how", "name", "look", "Notification" in window && Notification.permission === "default" && "notify", "start"].filter(Boolean);
   const first = !again && step === "how"; // nothing exists yet: boot is waiting on step 1
-  let at = STEPS.includes(step) ? step : "how";
+  let at = STEPS.includes(step) ? step : step === "notify" ? "start" : "how";
   if (at !== "how") chose("resume");
   const finish = async (then = null) => {
+    over = true;
     store.set(SETUP_DONE, "1");
     store.del(SETUP_STEP);
     chose("device");
     SETUP.redraw = null;
-    if (dlg.open) dlg.close();
+    w.close();
     const inv = SETUP.invite; SETUP.invite = "";
     if (!then) { if (inv) inviteDrop(inv); return; }
-    await booted; // step 4's actions need the saved servers loaded
+    await booted; // the last step's actions need the saved servers loaded
     if (then === "invite") return inviteAsk(inv); // the link that brought them here: "Join a server?" (inviteAsk)
-    if (then === "join") return joinFromText(inv); // a link they pasted in step 4: that was the answer
+    if (then === "join") return joinLink(inv); // a link they pasted in the last step: that was the answer
     if (then === "create") return createFlow();
-  };
-  const joinFromText = (t) => {
-    const inv = inviteFrom(t);
-    if (inv) return joinInvite(inv);
-    const sec = secretFrom(t);
-    if (!sec) return toast("That doesn't look like a full invite link");
-    const known = [...S.servers.values()].find((x) => x.secret === sec);
-    return known ? openServer(known.id) : joinSecret(sec);
+    if (then === "friend") { openHome(); DM.tab = "add"; homeDraw(); }
   };
   // Skip setup / Esc: done; an invite link that brought them here still asks
   const skip = () => finish(SETUP.invite ? "invite" : null);
-  dlg.oncancel = (e) => { e.preventDefault(); skip(); };
   // past step 1 the boot can go on; the step is kept so a reload (a new guest tab) picks it up again
   // the step is kept for a reload only on a first run: "Run setup again" doesn't come back on every start
-  const go = (s) => { at = s; if (s !== "how") chose("device"); if (!again) store.set(SETUP_STEP, s); draw(); };
-  const btn = (text, onclick, cls = "") => mkEl("button", { type: "button", class: cls, text, onclick });
+  const go = (s) => { const dir = STEPS.indexOf(s) - STEPS.indexOf(at); at = s; if (s !== "how") chose("device"); if (!again) store.set(SETUP_STEP, s); draw(dir); };
+  const next = () => { go(STEPS[STEPS.indexOf(at) + 1]); return false; };
+  const back = { label: "Back", left: true, cls: "ghost", run: () => { go(STEPS[STEPS.indexOf(at) - 1]); return false; } };
   // signed in: the account brings the rest (name, settings, servers), so setup ends here
   const signIn = async () => {
     if (!(await accountDialog("signin"))) return;
@@ -190,135 +199,114 @@ export function setupWizard({ again = false, step = "how", signin = false, signu
     if (GUEST) { if (await guestKeep()) { if (!store.frozen) go("name"); } return; }
     if (await accountDialog("signup")) go("name");
   };
-  const draw = () => {
-    const i = STEPS.indexOf(at);
-    dlg.textContent = "";
-    const head = mkEl("div", { class: "setup-top" },
-      mkEl("span", { class: "setup-count", text: `Step ${i + 1} of ${STEPS.length}` }),
-      mkEl("div", { class: "setup-dots", "aria-hidden": "true" }, STEPS.map((s, j) => mkEl("span", { class: j <= i ? "on" : "" }))),
-      btn("Skip setup", skip, "link-btn setup-skip"));
-    const body = mkEl("div", { class: "setup-body" });
-    const foot = mkEl("div", { class: "setup-foot" });
-    const back = i > 0 ? btn("Back", () => go(STEPS[i - 1]), "ghost") : null;
-    let focus = null;
-    if (at === "how") {
-      body.append(mkEl("h2", { id: "setupTitle", text: "Welcome to Hive" }),
-        mkEl("p", { class: "setup-lead", text: "Chat that's end-to-end encrypted in your browser. A server is just an invite link: whoever has the link can join." }));
-      const choice = (title, desc, run, tag = "") => mkEl("button", { type: "button", class: "setup-choice", onclick: run },
-        mkEl("span", { class: "setup-choice-title" }, title, tag && mkEl("span", { class: "us-pill ok", text: tag })), mkEl("span", { class: "setup-choice-desc", text: desc }));
-      const list = mkEl("div", { class: "setup-choices", role: "group", "aria-label": "How do you want to use Hive?" });
-      if (account.token) {
-        body.append(mkEl("p", { class: "setup-note", text: `You're signed in as ${account.user}${GUEST ? " in this guest tab" : ""}. Your identity, servers and settings sync with your account.` }));
-        const next = btn("Next", () => go("name"), "primary");
-        foot.append(mkEl("span"), next);
-        focus = next;
-      } else if (GUEST) {
-        list.append(choice("Keep it: make an account", "Your guest identity, servers and settings move into the account and sync across devices.", signUp, "Recommended"),
-          choice("Stay a guest", "Only this tab: it's all gone when you close it. Links opened in another tab don't share this guest.", () => go("name")));
-      } else {
-        list.append(choice("Create an account", "Your identity, servers and settings sync across your devices. Just a username and a password.", signUp, "Recommended"),
-          choice("Sign in", "You already have a Hive account.", signIn),
-          choice(first ? "Use on this device only" : "Keep using this device only", "No account. Everything stays in this browser, the way Hive always worked.", () => { chose("device"); go("name"); }),
-          choice("Restore from a backup", "A .hivebackup file you made in Hive before.", backupPick),
-          choice("Continue as guest", "Only this tab: it's all gone when you close it. Links opened in another tab start their own setup.", async () => {
-            // back on step 1 of a first visit: the boot already made an identity here. Nothing uses it
-            // yet, so it goes, and this browser stays a first visit (as if Guest was picked at once).
-            const unused = first && !account.token && !S.servers.size && !store.json("hive-servers", []).length;
-            if (!unused && !(await confirmBox({ title: "Switch this tab to a guest?", text: "This tab gets a new, empty guest identity. Your own Hive in this browser stays as it is: leave guest mode to get back to it.", ok: "Continue as guest" }))) return;
-            if (unused) { store.del("hive-identity"); store.del("hive-name"); store.del(SETUP_STEP); }
-            guestEnter();
-          }));
-      }
-      if (list.childElementCount) {
-        body.append(list);
-        // ↑ ↓ move between the choices
-        list.onkeydown = (e) => {
-          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-          const all = [...list.children], j = all.indexOf(document.activeElement);
-          if (j < 0) return;
-          e.preventDefault();
-          all[(j + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length].focus();
-        };
-        focus = list.firstChild;
-      }
-    } else if (at === "name") {
-      const input = mkEl("input", { id: "setupName", value: S.name, maxLength: 30, placeholder: "Your name", autocomplete: "nickname" });
-      const form = mkEl("form", { class: "setup-form", noValidate: true },
-        mkEl("h2", { id: "setupTitle", text: "What should people call you?" }),
-        mkEl("p", { class: "setup-lead", text: "Your name is encrypted too: only people in your servers see it. You can change it any time." }),
-        mkEl("label", { class: "acc-field", for: "setupName" }, mkEl("span", { text: "Display name" })), input,
-        // the profile editor needs a server to store a picture with, so the picture waits until then
-        mkEl("p", { class: "setup-note", text: "A profile picture, pronouns and an about me can wait: Settings → Profile, once you're in a server." }));
-      form.onsubmit = (e) => {
-        e.preventDefault();
-        const n = clean(input.value, 30);
-        if (n && n !== S.name) setName(n);
-        // a full or blocked storage keeps it for this page only: say so (setup goes on either way)
-        if (n && store.get("hive-name") !== n) toast("Not saved: this browser couldn't store your name, it's used until you reload");
-        go("look");
-      };
-      body.append(form);
-      foot.append(back, mkEl("button", { type: "button", class: "primary", text: "Next", onclick: () => form.requestSubmit() }));
-      focus = input;
-    } else if (at === "look") {
-      body.append(mkEl("h2", { id: "setupTitle", text: "Pick a look" }),
-        mkEl("p", { class: "setup-lead", text: "It changes right away. Your own themes and backgrounds are in Settings → Appearance." }));
-      // the presets as cards, like Settings → Appearance (a radio group: arrow keys move between them)
-      const fs = mkEl("fieldset", { class: "setup-theme us-radios", "aria-label": "Theme" });
-      const grid = mkEl("div", { class: "us-tgrid setup-tgrid" });
-      const curT = HiveTheme.known(S.theme, prefs.themes) ? S.theme : "system";
-      for (const k of HiveTheme.PRESET_ORDER) {
-        const r = mkEl("input", { type: "radio", name: "setupTheme", value: k, id: "setupTheme-" + k, class: "us-tcard-in" });
-        r.checked = k === curT;
-        r.onchange = () => { if (!r.checked) return; setTheme(k); for (const c of grid.querySelectorAll(".us-tcard")) c.classList.toggle("on", c.contains(r)); };
-        const sw = k === "system" ? mkEl("span", { class: "us-tsw-split" }, usPresetSwatch("light"), usPresetSwatch("dark"))
-          : usPresetSwatch(k);
-        const label = k === "system" ? "Same as my device" : HiveTheme.PRESETS[k].name;
-        grid.append(mkEl("div", { class: "us-tcard" + (k === curT ? " on" : "") }, r, mkEl("label", { for: "setupTheme-" + k, title: label }, sw, mkEl("span", { class: "us-tcard-name", text: label })), usFxBadge(k !== "system" && HiveTheme.presetFx(k))));
-      }
-      fs.append(grid);
-      // lighter effects: asked here, never decided for you (Settings → Accessibility has the same switch)
-      const lid = "setupFxLite", lite = mkEl("input", { type: "checkbox", id: lid, class: "us-switch", role: "switch" });
-      lite.checked = HiveTheme.fxLite();
-      lite.onchange = () => HiveTheme.setFxLite(lite.checked);
-      const liteRow = mkEl("div", { class: "setup-lite" }, lite,
-        mkEl("label", { for: lid }, mkEl("b", { text: "Lighter effects" }), mkEl("span", { class: "setup-lite-d", text: FX_LITE_DESC + " Change it any time in Settings → Accessibility." })));
-      body.append(fs, liteRow);
-      foot.append(back, btn("Next", () => go("start"), "primary"));
-      focus = fs.querySelector("input:checked") || fs.querySelector("input");
-    } else {
-      body.append(mkEl("h2", { id: "setupTitle", text: "Get started" }));
-      if (SETUP.invite) {
-        // the same "Join a server?" question as everywhere else comes after this (inviteAsk), not a join right here
-        body.append(mkEl("p", { class: "setup-lead", text: "You opened an invite link. When you finish, Hive asks whether you want to join that server." }));
-        const done = btn("Finish", () => finish("invite"), "primary");
-        foot.append(back, done);
-        focus = done;
-      } else {
-        body.append(mkEl("p", { class: "setup-lead", text: "Got an invite link from a friend? Paste it here. Or make a server of your own and invite people to it." }));
-        const link = mkEl("input", { id: "setupLink", placeholder: "https://…#…", maxLength: 500, autocomplete: "off", spellcheck: "false" });
-        const err = mkEl("p", { class: "acc-err", role: "alert", hidden: true });
-        const form = mkEl("form", { class: "setup-form", noValidate: true },
-          mkEl("label", { class: "acc-field", for: "setupLink" }, mkEl("span", { text: "Invite link" })),
-          mkEl("div", { class: "setup-join" }, link, mkEl("button", { type: "submit", class: "primary", text: "Join" })), err);
-        form.onsubmit = (e) => {
-          e.preventDefault();
-          const t = link.value.trim();
-          if (!inviteFrom(t) && !secretFrom(t)) { err.textContent = t ? "That doesn't look like a full invite link." : "Paste an invite link first."; err.hidden = false; link.focus(); return; }
-          SETUP.invite = t;
-          finish("join");
-        };
-        body.append(form, mkEl("div", { class: "setup-or", text: "or" }), btn("Create a server", () => finish("create")));
-        foot.append(back, btn("Skip for now", () => finish(null), "ghost"));
-        focus = link;
-      }
-    }
-    dlg.append(mkEl("div", { class: "setup-card" }, head, body, foot.childElementCount ? foot : null));
-    if (!dlg.open) dlg.showModal();
-    if (focus) focus.focus();
+  const beGuest = async () => {
+    // back on step 1 of a first visit: the boot already made an identity here. Nothing uses it
+    // yet, so it goes, and this browser stays a first visit (as if Guest was picked at once).
+    const unused = first && !account.token && !S.servers.size && !store.json("hive-servers", []).length;
+    if (!unused && !(await confirmBox({ title: "Switch this tab to a guest?", text: "This tab gets a new, empty guest identity. Your own Hive in this browser stays as it is: leave guest mode to get back to it.", ok: "Continue as guest", icon: "hourglass" }))) return;
+    if (unused) { store.del("hive-identity"); store.del("hive-name"); store.del(SETUP_STEP); }
+    guestEnter();
   };
-  SETUP.redraw = () => { if (at === "start") draw(); };
-  draw();
+
+  // ---- the steps: {icon | mark, title, lead, body: [...], acts, go: Enter on the question goes on}
+  const HOW = () => {
+    if (account.token) return { icon: "check", title: `You're signed in as ${account.user}`, lead: `Your identity, servers and settings sync with your account${GUEST ? ", in this guest tab" : ""}. The next steps are quick.`, go: true, acts: [{ label: "Next", primary: true, run: next }] };
+    const row = (icon, title, sub, run, tag) => lsRow({ icon, title, sub, run, go: true, badges: [tag] });
+    const signup = row("user-plus", GUEST ? "Keep it: make an account" : "Create an account", GUEST ? "Your guest identity, servers and settings move into it, for all your devices." : "Just a username and a password. The same Hive on all your devices.", signUp, { text: "Recommended", tone: "ok" });
+    if (GUEST) return { icon: "hourglass", title: "Keep what you do here?", lead: "You're a guest: everything lives in this tab only.", body: [lsList({ label: "How to go on", rows: [signup, row("hourglass", "Stay a guest", "It's all gone when you close this tab. Links opened in another tab don't share this guest.", () => go("name"))] })] };
+    return { mark: !again && hiveMark(), title: again ? "How do you want to use Hive?" : "Welcome to Hive", lead: again ? "What you write is end-to-end encrypted in your browser either way." : "Chat for you and your friends, end-to-end encrypted in your browser. How do you want to use it?", body: [
+      fmGroup({ title: "With an account", level: 3 }, signup, row("key", "Sign in", "You already have a Hive account.", signIn)),
+      fmGroup({ title: "Without one", level: 3 },
+        row("monitor", first ? "Use on this device only" : "Keep using this device only", "Everything stays in this browser. You can make an account later.", () => { chose("device"); go("name"); }),
+        row("hourglass", "Continue as guest", "Only this tab: it's all gone when you close it. Links opened in another tab start their own setup.", beGuest)),
+      fmBtn({ label: "Restore from a backup…", icon: "upload", ghost: true, small: true, cls: "setup-quiet", tip: "A .hivebackup file you made in Hive before", run: () => { backupPick(); } }),
+    ] };
+  };
+  const NAME = () => {
+    const says = mkEl("b", {}), hello = mkEl("p", {}), face = mkEl("span", { class: "setup-face" });
+    const show = (v) => { const n = clean(v, 30); says.textContent = n || "You"; hello.textContent = n ? `Hi, I'm ${n}` : "Hi everyone"; face.replaceChildren(memberAvatar(n || "You", ID.uid || "", "avatar")); };
+    const name = fmField({ id: "setupName", label: "Your name", value: S.name, max: 30, placeholder: "What people call you", autocomplete: "nickname", emoji: true, enter: "next", hint: "Encrypted too: only people in your servers see it. Change it any time.", input: show });
+    show(S.name);
+    focus = name.input;
+    return { icon: "user", title: "What should people call you?", lead: "This is how you look in a chat.", body: [
+      mkEl("div", { class: "setup-live", "aria-hidden": "true" }, face, mkEl("div", {}, mkEl("div", {}, says, mkEl("time", { text: fmtTime(new Date()) })), hello)), name,
+      // the profile editor needs a server to store a picture with, so on a first run the picture waits until then
+      again && S.order.length ? fmGroup({}, fmRow({ icon: "image", title: "Picture, pronouns and about me", desc: "Your profile", go: () => { editProfileDialog(); } })) : fmNote({ icon: "image", text: "A picture, pronouns and an about me come with your first server: Settings → Profile." }),
+    ], acts: [back, { label: "Next", primary: true, run: () => {
+      const n = clean(name.value, 30);
+      if (n && n !== S.name) setName(n);
+      // a full or blocked storage keeps it for this page only: say so (setup goes on either way)
+      if (n && store.get("hive-name") !== n) toast("Not saved: this browser couldn't store your name, it's used until you reload");
+      return next();
+    } }] };
+  };
+  const LOOK = () => {
+    const now = HiveTheme.known(S.theme, prefs.themes) ? S.theme : "system", rest = HiveTheme.PRESET_ORDER.filter((k) => !SETUP_LOOKS.includes(k));
+    if (rest.includes(now)) all = true;
+    const card = (k) => {
+      const p = HiveTheme.PRESETS[k];
+      return { value: k, label: k === "system" ? "Same as my device" : p.name, tip: k === "system" ? "Light or dark, whichever your device uses" : p.desc, cls: SETUP_LOOKS.includes(k) ? "" : "rest",
+        pic: k === "system" ? mkEl("span", { class: "us-tsw-split" }, usPresetSwatch("light"), usPresetSwatch("dark")) : usPresetSwatch(k), extra: usFxBadge(k !== "system" && HiveTheme.presetFx(k)) };
+    };
+    // one group of radio buttons, so the arrow keys go through all that are on show
+    const pick = fmPick({ label: "Theme", look: "cards", cls: "setup-looks" + (all ? "" : " few"), value: now, options: [...SETUP_LOOKS, ...rest].map(card), set: (k) => { setTheme(k); } });
+    const more = !all && fmBtn({ label: `Show ${rest.length} more`, icon: "palette", ghost: true, small: true, cls: "setup-quiet", run: () => { all = true; pick.classList.remove("few"); more.remove(); pick.querySelector(".rest input").focus(); } });
+    focus = pick.querySelector("input:checked") || pick.querySelector("input");
+    return { icon: "palette", title: "Pick a look", lead: "It changes right away. Your own themes and backgrounds are in Settings\u00a0→\u00a0Appearance.", body: [pick, more,
+      // lighter effects: asked here, never decided for you (Settings → Accessibility has the same switch)
+      fmGroup({}, fmSwitch({ id: "setupFxLite", title: "Lighter effects", desc: "For a slower computer: themes with glass and glow cost it less.", more: FX_LITE_DESC + " Change it any time in Settings → Accessibility.", on: HiveTheme.fxLite(), set: (on) => { HiveTheme.setFxLite(on); } })),
+    ], acts: [back, { label: "Next", primary: true, run: next }] };
+  };
+  const NOTIFY = () => {
+    const p = Notification.permission;
+    // what one looks like (chat/notifications.js notify)
+    const ping = mkEl("div", { class: "setup-ping", "aria-hidden": "true" }, hiveMark(), mkEl("div", {}, mkEl("b", { text: "Emma · #general (Friends)" }), mkEl("p", { text: "Movie night on Friday?" })), mkEl("time", { text: "now" }));
+    if (p === "granted") return { icon: "bell", go: true, title: "Notifications are on", lead: "You get one for new messages while Hive isn't in front of you.", body: [ping, fmPoints([{ icon: "bell-off", title: "Too many?", text: "Right-click a server or a channel to mute it, or turn on Do not disturb." }, { icon: "volume", title: "The sound", text: "Another one, or none: Settings → Notifications & Sounds." }])], acts: [back, { label: "Next", primary: true, run: next }] };
+    if (p === "denied") return { icon: "bell-off", go: true, title: "Notifications are blocked", lead: "Your browser doesn't let Hive show them. That's fine: unread messages still show in Hive and in the tab's title.", body: [fmNote({ icon: "info", text: "Changed your mind? Click the icon left of the address, allow notifications, and reload Hive." })], acts: [back, { label: "Next", primary: true, run: next }] };
+    return { icon: "bell", title: "Know when someone writes?", lead: "Hive can show a notification for new messages while it isn't in front of you.", body: [ping, fmPoints([
+      { icon: "bell", title: "Only if you want", text: "Your browser asks you once. You can turn it on later too: Settings → Notifications & Sounds." },
+      { icon: "bell-off", title: "As few as you like", text: "Mute a server or a channel, only hear @mentions, or set quiet hours." }])],
+    acts: [back, { label: "Not now", cls: "ghost", run: next }, { label: "Turn on notifications", primary: true, run: async () => { await askNotify(); if (at === "notify" && !over) draw(0); return false; }, fb: { busy: "Your browser asks…" } }] };
+  };
+  const START = () => {
+    // the same "Join a server?" question as everywhere else comes after this (inviteAsk), not a join right here
+    if (SETUP.invite) return { icon: "users", go: true, title: "Your invite is ready", lead: "You opened an invite link. Hive asks once more before you join that server.", acts: [back, { label: "Finish", primary: true, run: () => { finish("invite"); return false; } }] };
+    const good = (t) => !!(inviteFrom(t) || secretFrom(t));
+    let typed = false;
+    const end = () => [back, { label: typed ? "Join" : "Finish", primary: true, run: () => {
+      if (!typed) { finish(null); return false; }
+      if (!link.ok()) return false;
+      SETUP.invite = link.value.trim();
+      finish("join");
+      return false;
+    } }];
+    const link = fmField({ id: "setupLink", label: "An invite link from a friend", icon: "link", placeholder: "https://…#…", max: 500, spellcheck: false, enter: "go", check: (v) => (good(v.trim()) ? "" : "That doesn't look like a full invite link."), input: (v) => { if (!!v.trim() !== typed) { typed = !typed; w.set({ acts: end() }); } } });
+    focus = link.input;
+    return { icon: "users", title: S.order.length ? "A server to talk in" : "Your first server", lead: "A server is where you and your friends talk. People join it with an invite link.", body: [link,
+      lsList({ label: "Or", rows: [
+        lsRow({ icon: "plus", title: "Create a server", sub: "With its own channels and roles. Then invite people.", run: () => finish("create"), go: true }),
+        account.token && lsRow({ icon: "user-plus", title: "Add a friend", sub: "By their Hive username, to write or call.", run: () => finish("friend"), go: true }),
+      ] }),
+    ], acts: end() };
+  };
+  const look = () => {
+    focus = null;
+    const p = { how: HOW, name: NAME, look: LOOK, notify: NOTIFY, start: START }[at](), body = setupPage(p, ...(p.body || [])), h = body.querySelector("h2");
+    // ↑ ↓ move between the choices of a list, from the question too; Enter on a question without choices goes on
+    body.onkeydown = (e) => {
+      const rows = [...body.querySelectorAll(".ls-main")], a = document.activeElement, j = rows.indexOf(a), down = e.key === "ArrowDown";
+      if (e.key === "Enter" && a === h && p.go) { e.preventDefault(); w.el.querySelector("button[type=submit]").click(); return; }
+      if (!rows.length || (j < 0 && a !== h) || (!down && e.key !== "ArrowUp")) return;
+      e.preventDefault(); (j < 0 ? rows.at(down ? 0 : -1) : rows[(j + (down ? 1 : -1) + rows.length) % rows.length]).focus();
+    };
+    // the cursor: in the box to fill in, else on the question itself (a screen reader reads it, and no choice looks made)
+    focus ||= h;
+    return { step: [STEPS.indexOf(at) + 1, STEPS.length], body, acts: p.acts || [] };
+  };
+  const draw = (dir) => { w.set({ ...look(), dir }); focus.focus({ preventScroll: true }); };
+  const w = dialogBox({ id: "dlgSetup", size: "full", cls: "setup-dlg", title: "Set up Hive", pic: hiveMark(), tools: [fmBtn({ label: "Skip setup", ghost: true, small: true, run: () => { skip(); } })], focus: () => focus, onclose: () => { if (!over) skip(); }, ...look() });
+  SETUP.dlg = w.el;
+  SETUP.redraw = () => { if (at === "start") draw(0); };
   if (signin && at === "how" && !account.token && !GUEST) signIn();
   else if (signup && at === "how" && !account.token) signUp();
   return { chosen };

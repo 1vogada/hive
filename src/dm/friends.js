@@ -58,7 +58,7 @@ export const DM_FROM = { servers: "Friends and people in your servers", friends:
 export const FR_FROM = { everyone: "Everyone", fof: "Friends of friends", servers: "People in your servers", none: "Nobody" };
 export const DM = {
   social: null, byUid: new Map(), loading: new Map(), applyQ: Promise.resolve(), ready: false,
-  inbox: null, inboxQ: Promise.resolve(), inboxSeen: new Set(), tab: "online", addMsg: null, dirSql: null, timer: 0,
+  inbox: null, inboxQ: Promise.resolve(), inboxSeen: new Set(), tab: "online", dirSql: null, timer: 0,
   view: "friends", // Home with no DM open: "friends" (the friends page) | "notes" (Notes to self)
   blockSql: null, told: new Map(), // setup-block.sql there? (null: not known yet); whom I told I block them, when
 };

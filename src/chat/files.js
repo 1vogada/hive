@@ -22,7 +22,7 @@ import { motion } from "../ui/motion.js";
 // URLs on our own origin, so we never render or open anything that could run script.
 export const IMG_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp"]);
 export const isImage = (f) => IMG_TYPES.has(f.type);
-export const fmtSize = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(0) + " KB" : (n / 1048576).toFixed(1) + " MB";
+export const fmtSize = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(0) + " KB" : (n / 1048576).toFixed(1).replace(".0", "") + " MB";
 
 export function snippet(m, max) {
   let t = (m.t || "").replace(/\s+/g, " ").trim();

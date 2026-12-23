@@ -13,11 +13,13 @@ import { openInviteDialog } from "../protected/invite-dialog.js";
 import { needsWelcome, openWelcome } from "../server/welcome.js";
 import { openRolePicker, rpOffered } from "../server/role-picker.js";
 import { openServerSettings, rosterAll, SRV_TABS } from "../server/settings-dialog.js";
+import { addCategoryFlow } from "../channels/new-channel.js";
+import { createFlow, joinFlow } from "../server/new-server.js";
 import { editProfileDialog } from "../people/edit-profile.js";
 import { cur, serverPic, unreadOf } from "../render/render.js";
 import { markRead, openServer } from "../ui/navigation.js";
 import { newKinds } from "./channel.js";
-import { addCategoryFlow, createFlow, joinFlow, leaveFlow, renameServer } from "../chat/flows.js";
+import { leaveFlow, renameServer } from "../chat/flows.js";
 
 // ---------- a server's menu ----------
 // Right-click a server in the rail, or its name over the channel list. c: {s}. Other entries: settings/notify-levels.js,

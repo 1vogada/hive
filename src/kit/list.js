@@ -12,22 +12,23 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   lsRow(row)                                  one of them
 //   lsEmpty({icon, title, text, act})           nothing here yet: what belongs here, and how it gets here
 //   lsFind({label, value, input(q)})            a search box      lsBar(...)  a line of them and buttons above a list
-//   lsTabs({tabs: [{id, label, icon, n}], on, set(id), look})   "line" (default) or "seg"
+//   lsTabs({tabs: [{id, label, icon, n, hot}], on, set(id), look})   "line" (default) or "seg". hot: the number waits for them
 //   lsLong({items, row(item), empty, group})    rows made while scrolling, for hundreds of them (members, a log)
 //   lsStats([{value, label, icon, tone, run}])  a few numbers as tiles
 //   lsWait(n)                                   rows on their way
 //   lsPick({items, pick, ...})                  a list to pick from: a search box, arrow keys, one or several
 //   lsSort(box, {done(ids)})                    rows that can be dragged into another order (a row with id and grip: true)
 //   lsLines({label, values, min, max, ...})     a list of short texts someone types: poll answers, things to tick off
+//   fuzzy(q, text), nameOrder(a, b)             how well a text fits what was typed; names in order, with their numbers
 // A row: {title (words, or an element with them), pic | icon, sub, badges, value, when, run, acts, menu, on, tone, off, id, grip}
 //   run    a click on it (all of it)          acts  [{icon, label, run, danger, off}] small buttons at its right end (one that is
 //                                                   on or off: on: true | false, and name: what stays the same about it)
 //   menu   () => items: a ⋯ button and a right-click with those (kit/menu-rows.js)
 //   menuAt (at, row) => ...: the same, for a menu of its own kind that it opens itself (a person's: kit/menu-parts.js openKind)
 //   on     it is the chosen one              tick  true | false: a tick box in front, set(on) when it changes
-const clsOf = (...a) => a.filter(Boolean).join(" ");
+export const clsOf = (...a) => a.filter(Boolean).join(" ");
 const some = (...x) => x.flat(3).filter((n) => n != null && n !== false && n !== "");
-function lsRow(o) {
+export function lsRow(o) {
   const name = typeof o.title === "string" ? o.title : (o.title && o.title.textContent) || "";
   const acts = some(o.acts || []).map((a) => (a.nodeType ? a : a.words ? fmBtn({ small: true, ...a }) : mkEl("button", { type: "button", class: clsOf("icon-btn ls-act", a.danger && "danger"), ico: a.icon, title: (typeof a.off === "string" && a.off) || a.label, "aria-label": `${a.name || a.label}${name && ": " + name}`, "aria-pressed": a.on === undefined ? null : String(!!a.on), disabled: !!a.off, onclick: (e) => { e.stopPropagation(); a.run(e); } })));
   const row = mkEl("div", { class: clsOf("ls-row", o.run && "can", o.on && "on", o.tone, o.off && "off", o.cls), "data-id": o.id, title: typeof o.off === "string" ? o.off : o.tip });
@@ -97,12 +98,20 @@ export function lsLong({ items = [], row, step = 60, empty, label, group, cls, s
   if (see) see.observe(end);
   return el;
 }
-const lsBar = (...x) => mkEl("div", { class: "ls-bar" }, some(x));
+// ↑ ↓ from one row to the next in a list whose rows open something
+document.addEventListener("keydown", (e) => {
+  const d = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0, row = d && !e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey && e.target.closest && e.target.matches(".ls-main, .ls-acts button") && e.target.closest(".ls-row");
+  if (!row) return;
+  let to = row, b = null;
+  do { to = d > 0 ? to.nextElementSibling : to.previousElementSibling; b = to && to.querySelector(".ls-main:not(:disabled)"); } while (to && !b);
+  if (b) { e.preventDefault(); b.focus({ preventScroll: true }); to.scrollIntoView({ block: "nearest" }); }
+});
+export const lsBar = (...x) => mkEl("div", { class: "ls-bar" }, some(x));
 export function lsTabs({ tabs, on, set, look = "line", label = "Show", cls }) {
   const el = mkEl("div", { class: clsOf("ls-tabs", look, cls), role: "tablist", "aria-label": label });
   const sight = (b) => { if (el.scrollWidth > el.clientWidth) el.scrollLeft += b.getBoundingClientRect().left - el.getBoundingClientRect().left - (el.clientWidth - b.offsetWidth) / 2; }; // (more tabs than fit: the open one is in sight)
   const paint = (id) => { for (const b of el.children) { const yes = b.dataset.id === id; b.classList.toggle("on", yes); b.setAttribute("aria-selected", String(yes)); b.tabIndex = yes ? 0 : -1; if (yes) requestAnimationFrame(() => sight(b)); } };
-  for (const t of tabs) el.append(mkEl("button", { type: "button", role: "tab", class: "ls-tab", "data-id": t.id, onclick: () => { paint(t.id); set(t.id); } }, t.icon && icon(t.icon), mkEl("span", {}, t.label), t.n > 0 && mkEl("span", { class: "ls-n", text: t.n > 99 ? "99+" : String(t.n) })));
+  for (const t of tabs) el.append(mkEl("button", { type: "button", role: "tab", class: "ls-tab", "data-id": t.id, onclick: () => { paint(t.id); set(t.id); } }, t.icon && icon(t.icon), mkEl("span", {}, t.label), t.n > 0 && mkEl("span", { class: clsOf("ls-n", t.hot && "hot"), text: t.n > 99 ? "99+" : String(t.n) })));
   el.onkeydown = (e) => {
     const all = [...el.children], i = all.indexOf(document.activeElement), d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (!d || i < 0) return;
@@ -119,7 +128,7 @@ export const lsWait = (n = 3) => mkEl("div", { class: "ls-wait", role: "status",
 
 // how well text matches what was typed (q in lower case): higher is better, -1 not at all. A piece of it first (at the
 // start of a word best), else its letters in order
-function fuzzy(q, text) {
+export function fuzzy(q, text) {
   const t = text.toLowerCase();
   const i = t.indexOf(q);
   if (i >= 0) return 1000 - i * 5 - (t.length - q.length) + (i === 0 || /[\s\-_.]/.test(t[i - 1]) ? 300 : 0);
@@ -133,13 +142,31 @@ function fuzzy(q, text) {
   }
   return score - t.length * 0.5;
 }
+// names in the order people expect: "Room 2" before "Room 10"
+export const nameOrder = new Intl.Collator(undefined, { numeric: true }).compare;
+// text with what was typed (q in lower case) marked in it: a piece of it, else (whole: not) its letters in order, the way
+// fuzzy finds it
+function hitText(text, q, whole = false) {
+  const t = text.toLowerCase(), i = t.length === text.length ? t.indexOf(q) : -1, m = (x) => mkEl("mark", { class: "ls-hit", text: x });
+  if (i >= 0) return [text.slice(0, i), m(text.slice(i, i + q.length)), text.slice(i + q.length)].filter((x) => x !== "");
+  if (whole || t.length !== text.length || fuzzy(q, text) < 0) return [text];
+  const out = [];
+  let from = 0;
+  for (const ch of q) { const j = t.indexOf(ch, from); if (j > from) out.push(text.slice(from, j)); out.push(m(text.slice(j, j + ch.length))); from = j + ch.length; }
+  if (from < text.length) out.push(text.slice(from));
+  return out;
+}
 // ---- a list to pick from. The search box keeps the focus; ↑ ↓ move, Enter picks. Without a box, letters go to what starts
 // with them, as in any drop-down
-//   items    [{value, label, sub, words, pic: () => element | color | icon, group, note, badge, off}] or (q) => those
+//   items    [{value, label, sub, words, pic: () => element | color | icon, group, note, badge, off}] or (q) => those (whole: true:
+//            this one wasn't found by single letters, so none are marked in it)
 //   pick(item, e)   one was picked         on: a Set of values: several can be ticked (pick again takes it back)
 //   search   the box's words (false: no box)   empty: lsEmpty's words when nothing matches   max  rows drawn at once
+//   grouped  the groups' names stay while something is typed (items is a function that gives a group's together)
+//   word(q)  what of the typed text is looked for, and marked in the rows (a sign in front of it taken off)
+//   tab      Tab and Shift+Tab move too (a window that is nothing but this list)
 //   on the element: .input, .draw() after items changed, .focus()
-export function lsPick({ items, pick, on = null, search = "Search", empty = null, max = 150, label = "Pick one", cls, rank = null }) {
+export function lsPick({ items, pick, on = null, search = "Search", empty = null, max = 150, label = "Pick one", cls, rank = null, grouped = false, word = null, tab = false }) {
   const lid = kitId(), list = mkEl("div", { class: "ls-opts", id: lid, role: "listbox", "aria-label": label, "aria-multiselectable": on ? "true" : null, tabindex: search === false ? "0" : null });
   let shown = [], at = -1, q = "";
   const mark = (i, scroll = true) => {
@@ -155,7 +182,7 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
   const choose = (it, e) => { if (!it || it.off) return; pick(it, e); if (on) draw(true); };
   const keys = (e) => {
     const n = shown.length;
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (n) mark((at + (e.key === "ArrowDown" ? 1 : -1) + n) % n); }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp" || (tab && n && e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey)) { e.preventDefault(); if (n) mark((at + (e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey) ? 1 : -1) + n) % n); }
     else if (e.key === "PageDown" || e.key === "PageUp") { e.preventDefault(); if (n) mark(Math.max(0, Math.min(n - 1, at + (e.key === "PageDown" ? 8 : -8)))); }
     else if ((e.key === "Enter" || (!find && e.key === " " && Date.now() - typedAt > 800)) && !e.ctrlKey && !e.metaKey && !e.isComposing) { e.preventDefault(); choose(shown[at], e); }
     else if (!find && (e.key === "Home" || e.key === "End")) { e.preventDefault(); if (n) mark(e.key === "Home" ? 0 : n - 1); }
@@ -171,7 +198,7 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
   if (find) for (const [k, v] of [["role", "combobox"], ["aria-expanded", "true"], ["aria-controls", lid], ["aria-autocomplete", "list"]]) find.input.setAttribute(k, v);
   else list.onkeydown = keys;
   function draw(stay = false) {
-    const was = stay ? at : -1, top = list.scrollTop, w = q.trim().toLowerCase();
+    const was = stay ? at : -1, top = list.scrollTop, w = q.trim().toLowerCase(), hit = word ? word(q).trim().toLowerCase() : w;
     let all = (typeof items === "function" ? items(q) : items).filter(Boolean);
     if (w && typeof items !== "function") all = all.map((it) => [it, Math.max(fuzzy(w, it.label), it.words ? fuzzy(w, it.words) - 200 : -1, it.sub && typeof it.sub === "string" ? fuzzy(w, it.sub) - 400 : -1)]).filter((x) => x[1] >= 0).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
     else if (rank && !w) all = rank(all);
@@ -179,11 +206,11 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
     const out = [];
     let grp = null;
     shown.forEach((it, i) => {
-      if (!w && it.group && it.group !== grp) { grp = it.group; out.push(mkEl("div", { class: "ls-og", role: "presentation", text: grp })); }
+      if ((!w || grouped) && it.group && it.group !== grp) { grp = it.group; out.push(mkEl("div", { class: "ls-og", role: "presentation", text: grp })); }
       const yes = on ? on.has(it.value) : it.on;
       out.push(mkEl("div", { class: clsOf("ls-o", yes && "on", it.off && "off"), id: `${lid}-${i}`, role: "option", "aria-selected": String(!!yes), "aria-disabled": it.off ? "true" : null, title: typeof it.off === "string" ? it.off : null, onclick: (e) => choose(it, e), onpointermove: (e) => { if ((e.movementX || e.movementY) && at !== i) mark(i, false); } },
         on && mkEl("span", { class: "ls-box" }, yes && icon("check")), it.pic ? mkEl("span", { class: "ls-pic" }, it.pic()) : it.color ? mkEl("span", { class: "ls-pic" }, mkEl("i", { class: "fm-ch-dot", style: `background:${it.color}` })) : it.icon && mkEl("span", { class: "ls-pic sym" }, icon(it.icon)),
-        mkEl("span", { class: "ls-text" }, mkEl("span", { class: "ls-t" }, it.label), it.sub && mkEl("span", { class: "ls-s" }, it.sub)), it.note && mkEl("span", { class: "ls-v" }, it.note), it.badge > 0 && mkEl("span", { class: "ls-n hot", text: it.badge > 99 ? "99+" : String(it.badge) }), !on && yes && icon("check")));
+        mkEl("span", { class: "ls-text" }, mkEl("span", { class: "ls-t" }, hit && typeof it.label === "string" ? hitText(it.label, hit, it.whole) : it.label), it.sub && mkEl("span", { class: "ls-s" }, hit && typeof it.sub === "string" && fuzzy(hit, typeof it.label === "string" ? it.label : "") < 0 ? hitText(it.sub, hit, true) : it.sub)), it.note && mkEl("span", { class: "ls-v" }, it.note), it.badge > 0 && mkEl("span", { class: "ls-n hot", text: it.badge > 99 ? "99+" : String(it.badge) }), !on && yes && icon("check")));
     });
     if (all.length > max) out.push(mkEl("p", { class: "ls-more", text: `${all.length - max} more. Type to find them.` }));
     list.replaceChildren(...(out.length ? out : [lsEmpty({ small: true, ...(w || !empty ? { icon: "search", title: "Nothing found", text: "Try another word." } : empty) })]));

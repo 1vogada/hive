@@ -44,15 +44,6 @@ button.pv-discard { color: var(--bad); }
 .msg.blocked-msg .linkish { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
 .msg.blocked-msg .linkish:hover { text-decoration: underline; }
 
-/* setup wizard: the theme cards (from Settings → Appearance) in a smaller grid */
-.setup-theme.us-radios { display: block; }
-.setup-tgrid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; max-height: 46vh; overflow-y: auto; padding: 2px; }
-/* first-time setup: the "Lighter effects" switch under the themes */
-.setup-lite { display: flex; align-items: flex-start; gap: 10px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); }
-.setup-lite .us-switch { flex: none; margin-top: 2px; }
-.setup-lite label { display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
-.setup-lite-d { font-size: var(--fs-cap); color: var(--muted); }
-
 /* a toast with a button (reminders: Jump) takes clicks */
 .toast.act.show { pointer-events: auto; }
 .toast-act { margin-left: 8px; background: none; border: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; padding: 0; }

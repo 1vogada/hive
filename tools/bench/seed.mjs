@@ -155,7 +155,7 @@ if (process.env.ACCOUNT) {
   await A.evaluate(() => sessionStorage.setItem("hive-then-as-alice", "signin"));
   await A.reload();
   await A.waitForSelector("#dlgAccount[open]", { timeout: 60000 });
-  await A.click("#dlgAccount .link-btn:has-text('Create an account')");
+  await A.click("#dlgAccount .ls-tab:has-text('Create an account')");
   const f = A.locator("#dlgAccount input");
   await f.nth(0).fill("alicebench"); await f.nth(1).fill("bench-password-1"); await f.nth(2).fill("bench-password-1");
   await A.click("#dlgAccount button[type=submit]");
