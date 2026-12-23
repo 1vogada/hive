@@ -147,6 +147,10 @@ const REFUSALS = {
   "can't grant nickname scopes they don't have": "you can't let a role change same-role or higher members' nicknames unless one of your own roles can",
   "no self-assignable roles here": "this server has no roles to pick",
   "the server already has an owner": "the server already has an owner",
+  // a channel's settings: a role that was picked, and deleted before it was saved
+  "bad target": "that role was deleted",
+  "bad minimum role": "the role you picked as the lowest was deleted",
+  "bad exempt roles": "a role you picked was deleted",
 };
 export function refusalText(why) {
   why = String(why || "not allowed");
