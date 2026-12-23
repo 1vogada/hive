@@ -202,8 +202,14 @@ export function joinWhy(s, r) {
   if (g.moved.has(r.uid)) return "an old key of someone";
   return null;
 }
-// join requests nobody has answered yet
-export function openJoins(s) { return [...s.joinReqs.values()].filter((r) => !s.g.reqDone.has(r.req) && !(inRoster(s, r.uid) && (s.g.access.get(r.uid) ?? -1) >= s.g.epoch)); }
+// join requests nobody has answered yet. An answer counts for what the same person asked before it (they may have opened two
+// links), and so does being in. Whoever is in and has asked since lost the server, by leaving it without internet, say
+export function openJoins(s) {
+  const g = s.g, all = [...s.joinReqs.values()], done = new Map();
+  for (const r of all) if (g.reqDone.has(r.req)) done.set(r.uid, Math.max(done.get(r.uid) || 0, Number(r.req)));
+  const inSince = (uid) => (inRoster(s, uid) && (g.access.get(uid) ?? -1) >= g.epoch ? Number(g.roster.get(uid).joinedId) || 0 : 0);
+  return all.filter((r) => Number(r.req) > Math.max(done.get(r.uid) || 0, inSince(r.uid)));
+}
 // let a newcomer in: version e for them in the settings log, the secret for them in the lobby
 export async function grantJoin(s, r) {
   if (s.granting.has(r.req)) return;

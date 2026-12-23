@@ -20,6 +20,8 @@ const away = (t, who) => ({ off: (on) => t.ev(who, on ? 'store.set("hive-offline
 // asking to join a protected server of Alice's: a link, somebody who opens it, how many requests wait, who is in, and her page Invites
 const joins = (t) => ({ link: () => t.ev("alice", "return createInvite(s, 3600, 5)"), ask: (who, l) => t.ev(who, `for (const d of document.querySelectorAll("dialog[open]")) d.close(); joinInvite(inviteFrom(${JSON.stringify(l)})).catch(console.error)`),
   waiting: (n) => t.until("alice", `return openJoins(s).length === ${n}`, 6000), isIn: (who) => t.ev(who, `return S.servers.has(${JSON.stringify(t.srv)})`), invites: () => t.ev("alice", 'openServerSettings(s, "invites")') });
+// in with the server's current key and in the member list; out of it
+const inAndOut = (t, who, id = JSON.stringify(t.srv)) => ({ in: () => t.until(who, `const v = S.servers.get(${id}); return !!v && !!v.g && !locked(v) && inRoster(v)`), out: () => t.until(who, `return !S.servers.has(${id})`) });
 
 export const cases = {
   "Clear all on a private channel's Everyone": async (t) => {
@@ -486,6 +488,23 @@ export const cases = {
     t.ok("it lets nobody in any more", !(await isIn("dave")));
     await ask("dave", await link());
     t.ok("a new one does, by itself", (await t.until("dave", `return S.servers.has(${JSON.stringify(t.srv)})`)) === true && (await t.ev("dave", "return pendingJoins().length")) === 0);
+  },
+  // a link's lobby still has the answer from the first time: that opened the server without its new key, and nobody was asked
+  "the same invite link again after a kick": async (t) => {
+    await t.server({ protect: true, people: ["bob"] });
+    const { link, ask } = joins(t), { in: isIn, out } = inAndOut(t, "bob"), l = await link();
+    await t.ev("bob", "await sendLeave(s); leaveServer(s)"); await out(); await ask("bob", l);
+    t.ok("in with a link", await isIn());
+    await t.ev("alice", 'await sendGov(s, { k: "kick", uid: uid("Bob") }); await rotateKey(s)'); await out(); await ask("bob", l);
+    t.ok("kicked, and the same link again: he is in, with the new key", await isIn(), await t.text("bob", "#legacyBar, #toast"));
+  },
+  // the others still have him in their list, with the key: they didn't answer
+  "an invite link after leaving without internet": async (t) => {
+    await t.server({ protect: true, people: ["bob"] });
+    const { link, ask } = joins(t), { in: isIn, out } = inAndOut(t, "bob");
+    await t.ev("bob", 'store.set("hive-offline-demo", "1"); leaveFlow(s); return 0'); await t.click("bob", "#dlgConfirmOk"); await out(); await t.ev("bob", 'store.del("hive-offline-demo")');
+    await ask("bob", await link());
+    t.ok("he is let in again", await isIn(), await t.text("bob", "#dlgJoinWait")); meant(t, /Couldn't reach the server/);
   },
   "someone asks with a second link before the first was answered": async (t) => {
     await t.server({ protect: true, people: ["carol"] });

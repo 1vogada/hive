@@ -10,11 +10,11 @@ import { fmNote, fmPoints, fmProgress } from "../kit/form.js";
 import { whenText } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { locked, serverRpc } from "./keys.js";
-import { unwrapFrom } from "./wraps.js";
+import { inRoster, unwrapFrom } from "./wraps.js";
 import { inviteFrom, inviteKeys, lobbyKeys } from "./invites.js";
 import { renderRail, serverPic } from "../render/render.js";
 import { openServer } from "../ui/navigation.js";
-import { ensureName, joinSecret } from "../chat/flows.js";
+import { ensureName, joinNow, joinSecret } from "../chat/flows.js";
 import { MSG_HASH } from "../chat/message-links.js";
 
 // --- the newcomer's side: pending joins ("hive-joins": [{pid, g, inv, n, at}]) and their lobbies
@@ -62,7 +62,7 @@ async function joinSend(st) {
     const body = await signEvent({ id: j.pid, lme: null }, lob.room, { k: "join", inv: j.inv, ek: ID.ek, name: S.name });
     const { iv, ct } = await seal(lob.key, lob.room, body);
     await serverRpc("hive_post", { p_server: j.pid, p_room: lob.room, p_iv: iv, p_ct: ct, p_token: lob.token });
-    lob.sent = true; st.why = "";
+    lob.sent = lob.asked = true; st.why = "";
   } catch (e) { console.error(e); st.why = e.message || "Something went wrong."; if (!open()) toast("Couldn't ask to join: " + st.why); }
   if (open() && !st.done) joinDialog(st.j);
 }
@@ -99,21 +99,30 @@ async function joinRow(st, row) {
     const x = await unwrapFrom(st.j.pid, p.epk, w);
     const secret = x && typeof x.s === "string" ? secretFrom(x.s) : null;
     if (!secret || (await deriveServer(secret)).pid !== st.j.pid) continue; // only the real server's secret
-    return finishJoin(st, secret);
+    return finishJoin(st, secret, lob);
   }
 }
-async function finishJoin(st, secret) {
+const hasSecret = (secret) => [...S.servers.values()].find((x) => x.secret === secret);
+// An answer from before I asked now: I was in once, with the same link. It opens the server as long as I still have its key; after
+// a kick, or a key change while I was away, it doesn't, and I ask again like everybody else (the server closes again: joinNow)
+async function stillOpens(secret) {
+  const had = hasSecret(secret);
+  if (had) return !locked(had) || inRoster(had);
+  try { await joinNow(secret); } catch (e) { return !e.old; }
+  return true;
+}
+async function finishJoin(st, secret, lob) {
   if (st.done) return;
   st.done = true;
+  if (!lob.asked && !(await stillOpens(secret))) { st.done = JOINS.get(st.j.pid) !== st; lob.sent = false; return; } // (cancelled meanwhile: that was it)
   stopJoin(st.j.pid);
   const dlg = $("dlgJoinWait");
   if (dlg && dlg.open) dlg.close();
   await joinSecret(secret, true);
+  const sv = hasSecret(secret);
+  if (!sv) return; // (banned, say: it said so)
   let where = "";
-  if (st.j.ch) { // a channel invite: opens that channel, and says which
-    const sv = [...S.servers.values()].find((x) => x.secret === secret);
-    if (sv && sv.channels.has(st.j.ch)) { openServer(sv.id, st.j.ch); where = ", in #" + sv.channels.get(st.j.ch).name; }
-  }
+  if (sv.channels.has(st.j.ch)) { openServer(sv.id, st.j.ch); where = ", in #" + sv.channels.get(st.j.ch).name; } // a channel invite: opens that channel, and says which
   toast(`You're in ${st.j.n}${where}`);
 }
 function stopJoin(pid) {
