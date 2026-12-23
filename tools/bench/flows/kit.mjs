@@ -162,6 +162,22 @@ export const cases = {
       t.ok(`"${words}" is found, and the focus is on it`, !!r.hit && on.test(r.on) && !/fm-q|fm-undo/.test(r.on), r);
     }
   },
+  "a list on a settings page with nothing in it yet": async (t) => {
+    // the page gives its button once: it stands in the empty list, and beside the title as soon as there is something in it
+    await t.ev("alice", `window.__n = 0; const d = settingsDialog("dlgTry", "Try"), draw = () => drawFrame(d, { key: "x", title: "Try", label: "Try", on: "a", inSection: true, keepScroll: true, search: { q: "", entries: () => [], onQuery: () => {}, label: "Search" }, go: () => {}, back: () => {}, close: () => d.close(),
+      tabs: [{ id: "a", label: "Things", icon: "tag", tools: () => [fmBtn({ label: "New thing", icon: "plus", primary: true, run: () => { __n++; draw(); } })] }],
+      render: (el) => { el.append(lsList({ label: "Things", rows: Array.from({ length: __n }, (_, i) => ({ title: "Thing " + i })), empty: { icon: "tag", title: "No things yet", tools: true } })); } }); draw(); d.showModal()`);
+    const where = () => t.ev("alice", `return [...document.querySelectorAll("#dlgTry .us-body button")].filter((b) => /New thing/.test(b.textContent)).map((b) => (b.closest(".ls-empty") ? "in the list" : b.closest(".us-head") ? "beside the title" : "elsewhere"))`);
+    let at = await where(); t.ok("empty: one button, in the list", at.join() === "in the list", at);
+    await t.click("alice", "#dlgTry .ls-empty button", "New thing"); await t.wait(80);
+    at = await where(); t.ok("then: one button, beside the title", at.join() === "beside the title", at);
+    t.ok("the focus went along", /New thing/.test(await focus(t)), await focus(t));
+  },
+  "buttons that say the same in one window": async (t) => {
+    await t.ev("alice", `window.__w = dialogBox({ title: "Several", size: "md", body: [fmField({ label: "Old password", type: "password" }), fmField({ label: "New password", type: "password" }), fmCopy({ label: "Link", value: "a" }), fmRow({ title: "Number", ctl: fmCopy({ value: "b" }) }), lsLines({ label: "Answer", values: ["Red", "Green", "Blue"] })] })`);
+    const names = await t.ev("alice", `return [...document.querySelectorAll("dialog[open] .dlg-body button")].map((b) => b.getAttribute("aria-label") || b.textContent.trim())`);
+    t.ok("each says whose it is", new Set(names).size === names.length, names);
+  },
   "the small Hive on top of a settings page (phone)": async (t) => {
     const p = await t.page("alice"); await p.setViewportSize({ width: 360, height: 640 });
     // what is under the preview's lower edge can be seen (12 px of it are a fade)

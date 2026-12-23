@@ -12,7 +12,9 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   lsList({label, rows, empty, plain, sort, few})   rows in a card (plain: without one). empty: lsEmpty's words for no rows
 //                                               few: 6: only the first six, and a button for the rest (rows as objects: made then)
 //   lsRow(row)                                  one of them
-//   lsEmpty({icon, title, text, act})           nothing here yet: what belongs here, and how it gets here
+//   lsEmpty({icon, title, text, act, tools})    nothing here yet: what belongs here in one line, and how it gets here. act: the
+//                                               button that makes the first one (primary). tools: true on a settings page: the
+//                                               page's own buttons (settings/frame.js) stand here, and not beside its title
 //   lsFind({label, value, input(q)})            a search box      lsBar(...)  a line of them and buttons above a list
 //   lsTabs({tabs: [{id, label, icon, n, hot}], on, set(id), look})   "line" (default) or "seg". hot: the number waits for them
 //   lsLong({items, row(item), empty, group})    rows made while scrolling, for hundreds of them (members, a log)
@@ -75,7 +77,7 @@ export function lsList(o) {
 }
 export function lsEmpty(o) {
   const acts = some(o.act || []).map((a) => (a.nodeType ? a : fmBtn(a)));
-  return mkEl("div", { class: clsOf("ls-empty", o.small && "small", o.cls) }, o.icon && mkEl("span", { class: "ls-empty-i" }, icon(o.icon)), o.title && mkEl("b", {}, o.title), o.text && mkEl("p", {}, o.text), acts.length > 0 && mkEl("div", { class: "fm-btns" }, acts));
+  return mkEl("div", { class: clsOf("ls-empty", o.small && "small", o.cls), "data-tools": o.tools ? "" : null }, o.icon && mkEl("span", { class: "ls-empty-i" }, icon(o.icon)), o.title && mkEl("b", {}, o.title), o.text && mkEl("p", {}, o.text), acts.length > 0 && mkEl("div", { class: "fm-btns" }, acts));
 }
 export function lsFind({ label = "Search", value = "", input, cls, id, keys }) {
   const i = mkEl("input", { type: "search", id: id || kitId(), class: "fm-in", placeholder: label, "aria-label": label, autocomplete: "off", spellcheck: "false", enterkeyhint: "search" });
@@ -363,7 +365,7 @@ export function lsLines({ label, values = [], min = 1, max = 20, letters = 100, 
   const changed = () => { say(""); if (input) input(el.values()); };
   const tidy = () => {
     const all = rows();
-    all.forEach((r, i) => { inOf(r).setAttribute("aria-label", `${label} ${i + 1}`); r.querySelector(".ls-grip").setAttribute("aria-label", `Move ${label} ${i + 1}`); r.querySelector(".ls-line-x").disabled = all.length <= min; if (each) r.querySelector(".ls-line-n").replaceChildren(each(i)); });
+    all.forEach((r, i) => { inOf(r).setAttribute("aria-label", `${label} ${i + 1}`); r.querySelector(".ls-grip").setAttribute("aria-label", `Move ${label} ${i + 1}`); const x = r.querySelector(".ls-line-x"); x.disabled = all.length <= min; x.setAttribute("aria-label", `Take out ${label} ${i + 1}`); if (each) r.querySelector(".ls-line-n").replaceChildren(each(i)); });
     plus.hidden = all.length >= max;
     changed();
   };
@@ -372,7 +374,7 @@ export function lsLines({ label, values = [], min = 1, max = 20, letters = 100, 
     const i = mkEl("input", { type: "text", class: "fm-in", maxlength: String(letters), placeholder, autocomplete: "off", enterkeyhint: "next" });
     i.value = v;
     const r = mkEl("div", { class: "ls-line" }, each && mkEl("span", { class: "ls-line-n" }), mkEl("div", { class: "fm-box" }, i,
-      mkEl("button", { type: "button", class: "icon-btn fm-in-b ls-line-x", ico: "x", tabindex: "-1", title: "Take it out", "aria-label": "Take it out", onclick: () => drop(r) })),
+      mkEl("button", { type: "button", class: "icon-btn fm-in-b ls-line-x", ico: "x", tabindex: "-1", title: "Take it out", onclick: () => drop(r) })),
       mkEl("button", { type: "button", class: "icon-btn ls-grip", ico: "grip", title: "Drag to move (or focus it and use ↑ ↓)", "aria-label": "Move it" }));
     i.oninput = changed;
     i.onkeydown = (e) => {

@@ -266,15 +266,15 @@ export function fmField(o) {
   if (o.readonly) i.readOnly = true;
   i.value = o.value === undefined || o.value === null ? "" : String(o.value);
   const hint = mkEl("span", { class: "fm-hint", id: hid }, o.hint || ""), count = mkEl("span", { class: "fm-count", "aria-hidden": "true" });
-  const under = mkEl("div", { class: "fm-under" }, hint, count), tail = [];
-  const eye = pw && mkEl("button", { type: "button", class: "icon-btn fm-in-b", ico: "eye", title: "Show", "aria-label": "Show what is typed", "aria-pressed": "false" });
+  const under = mkEl("div", { class: "fm-under" }, hint, count), tail = [], whose = wordsOf(o.label) || o.aria || "", about = (words) => (whose ? `${words}: ${whose}` : words); // (several boxes in one window: whose button is it)
+  const eye = pw && mkEl("button", { type: "button", class: "icon-btn fm-in-b", ico: "eye", title: "Show", "aria-label": about("Show what is typed"), "aria-pressed": "false" });
   if (eye) { eye.onclick = () => { const on = i.type === "password"; i.type = on ? "text" : "password"; eye.replaceChildren(icon(on ? "eye-off" : "eye")); eye.title = on ? "Hide" : "Show"; eye.setAttribute("aria-pressed", String(on)); i.focus(); }; tail.push(eye); }
   if (num && !o.plain) {
     const step = (d) => { const s = +(o.step || 1); i.value = String(Math.max(o.min === undefined ? -Infinity : +o.min, Math.min(o.max === undefined ? Infinity : +o.max, (+i.value || 0) + d * s))); i.dispatchEvent(new Event("input", { bubbles: true })); i.dispatchEvent(new Event("change", { bubbles: true })); };
     tail.push(mkEl("button", { type: "button", class: "icon-btn fm-in-b", tabindex: "-1", ico: "minus", "aria-label": "Less", disabled: !!o.off, onclick: () => step(-1) }), mkEl("button", { type: "button", class: "icon-btn fm-in-b", tabindex: "-1", ico: "plus", "aria-label": "More", disabled: !!o.off, onclick: () => step(1) }));
   }
   if (o.emoji) {
-    const b = mkEl("button", { type: "button", class: "icon-btn fm-in-b", ico: "smile", title: "Emoji", "aria-label": "Add an emoji", "aria-haspopup": "dialog", disabled: !!o.off });
+    const b = mkEl("button", { type: "button", class: "icon-btn fm-in-b", ico: "smile", title: "Emoji", "aria-label": about("Add an emoji"), "aria-haspopup": "dialog", disabled: !!o.off });
     b.onclick = () => openEmojiPicker(b, { more: true, ta: i, pick: (e) => { const a = i.selectionStart === null ? i.value.length : i.selectionStart, z = i.selectionEnd === null ? a : i.selectionEnd; if (limit && !o.over && i.value.length - (z - a) + e.length > limit) return; i.setRangeText(e, a, z, "end"); i.dispatchEvent(new Event("input", { bubbles: true })); } }); // (one that would be too long stays out, like letters do)
     tail.push(b);
   }
@@ -441,22 +441,23 @@ export function fmBtn(o) {
   return b;
 }
 export const fmBtns = (...b) => mkEl("div", { class: "fm-btns" }, nodes(b));
-// copies value; the button says so. say: a toast as well ("Invite link copied")
-export function fmCopyBtn({ value, label = "Copy", say, small, primary, icon: ic = "copy" }) {
+// copies value; the button says so. say: a toast as well ("Invite link copied"); about: what it copies, for a screen reader
+export function fmCopyBtn({ value, label = "Copy", say, small, primary, icon: ic = "copy", about = "" }) {
   let t = 0;
   const b = mkEl("button", { type: "button", class: named("fm-btn", small && "small-btn", primary && "primary") });
-  const paint = (done) => b.replaceChildren(icon(done ? "check" : ic), ...(label ? [" " + (done ? "Copied" : label)] : []));
-  if (!label) b.setAttribute("aria-label", "Copy");
+  const paint = (done) => { const w = done ? "Copied" : label || "Copy"; b.replaceChildren(icon(done ? "check" : ic), ...(label ? [" " + w] : [])); if (!label || about) b.setAttribute("aria-label", about ? `${w}: ${about}` : w); };
   b.onclick = async () => { if (!(await copy(typeof value === "function" ? value() : value, say || "Copied"))) return; paint(true); clearTimeout(t); t = setTimeout(() => paint(false), 1600); };
+  b.named = (words) => { if (!about) { about = words; paint(false); } }; // (its row says what it copies)
   paint(false);
   return b;
 }
 export function fmCopy(o) {
   const code = mkEl("code", { class: named("fm-code", o.cls), tabindex: "0", text: o.value || "…" });
-  const line = mkEl("div", { class: "fm-copy" }, code, fmCopyBtn({ value: o.value, say: o.say, label: o.btn === undefined ? "Copy" : o.btn }));
+  const b = fmCopyBtn({ value: o.value, say: o.say, label: o.btn === undefined ? "Copy" : o.btn, about: wordsOf(o.label) }), line = mkEl("div", { class: "fm-copy" }, code, b);
+  line.named = b.named;
   return o.label ? mkEl("div", { class: "fm-field" }, mkEl("span", { class: "fm-lab" }, o.label), line, o.hint && mkEl("div", { class: "fm-under" }, mkEl("span", { class: "fm-hint" }, o.hint))) : line;
 }
-export const fmFacts = (list) => mkEl("dl", { class: "fm-facts" }, list.filter(Boolean).map((f) => mkEl("div", {}, mkEl("dt", {}, f.icon && icon(f.icon), f.label), mkEl("dd", { class: f.mono ? "mono" : "" }, f.value, f.copy && fmCopyBtn({ value: f.copy === true ? f.value : f.copy, label: "", small: true })))));
+export const fmFacts = (list) => mkEl("dl", { class: "fm-facts" }, list.filter(Boolean).map((f) => mkEl("div", {}, mkEl("dt", {}, f.icon && icon(f.icon), f.label), mkEl("dd", { class: f.mono ? "mono" : "" }, f.value, f.copy && fmCopyBtn({ value: f.copy === true ? f.value : f.copy, label: "", small: true, about: wordsOf(f.label) })))));
 // a sample of what a setting does, in a frame of its own
 export const fmPreview = (...kids) => { const p = mkEl("div", { class: "fm-preview", inert: true }, nodes(kids)); emojify(p); return p; };
 

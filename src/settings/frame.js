@@ -4,7 +4,7 @@ import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { menuEl } from "../kit/menu.js";
-import { focusBack, focusSpot } from "../kit/form.js";
+import { fmBtns, focusBack, focusSpot } from "../kit/form.js";
 import { phoneLayout } from "../render/panes.js";
 import { setSearchBox } from "./search.js";
 import { motion } from "../ui/motion.js";
@@ -21,7 +21,8 @@ import { motion } from "../ui/motion.js";
 //   title:    the nav's title; label: what the nav is called for a screen reader
 //   card:     {key, pic: () => element, title, sub, run, tip}: who or what they are about, on top (key: drawn again when it changes)
 //   tabs:     [{id, label, icon, grp, lead, badge, tools, sub}] in order; a new grp starts a group; badge: a count next to
-//             the label; lead: the line under the page's title; tools: () => buttons beside it (kit/form.js fmBtn)
+//             the label; lead: the line under the page's title; tools: () => buttons beside it (kit/form.js fmBtn). While the
+//             page's list is empty they stand in the middle of it, if its words say tools: true (kit/list.js lsEmpty)
 //             sub(id) → {label, lead, icon, pic, tools, wide} for a page inside the page (one menu, one role...): it gets a way
 //             back, to where you were (the focus goes to the element with data-sub="id"). pic: () => an element in place of the
 //             icon (a person, a role's colour); wide: it may use more of a big screen (an editor with its preview beside it)
@@ -126,10 +127,12 @@ export function drawFrame(dlg, o) {
   } });
   const content = mkEl("div", { class: "us-content" + (o.cls ? " " + o.cls : "") });
   o.render(content);
-  const tools = show.tools ? show.tools() : null;
+  // the page's buttons: beside its title, or in the middle of its list while that is empty (kit/list.js lsEmpty)
+  const none = show.tools && content.querySelector(".ls-empty[data-tools]"), tools = show.tools ? [show.tools()].flat(3).filter(Boolean) : [];
+  if (none && tools.length) none.append(fmBtns(...tools));
   const scroller = mkEl("div", { class: "us-scroll" },
     mkEl("div", { class: "us-col" + (show.wide ? " wide" : "") }, mkEl("header", { class: "us-head" }, back, face && mkEl("span", { class: show.pic ? "us-head-i us-head-p" : "dlg-ico us-head-i" }, face),
-      mkEl("div", { class: "us-head-t" }, mkEl("h2", { id: dlg.id + "Title", tabindex: "-1", text: show.label }), show.lead && mkEl("p", { class: "us-lead", text: show.lead })), tools && mkEl("div", { class: "us-head-b" }, tools)),
+      mkEl("div", { class: "us-head-t" }, mkEl("h2", { id: dlg.id + "Title", tabindex: "-1", text: show.label }), show.lead && mkEl("p", { class: "us-lead", text: show.lead })), !none && tools.length > 0 && mkEl("div", { class: "us-head-b" }, tools)),
       show.lead && mkEl("p", { class: "us-lead us-lead-in", text: show.lead }), content), // (a phone's bar has room for the name alone: the line comes under it, in the page)
     mkEl("div", { class: "us-tools" }, frameClose(() => { if (!saveHolds(dlg)) o.close(); })));
   if (o.emoji) emojify(content);
