@@ -71,5 +71,5 @@ function installHelp() {
       !INSTALL_HOW[here].apple && { icon: "database", title: "Your servers and chats stay", text: "Hive keeps its data per site in this browser profile, not per app. Install it from the browser and profile you use Hive in now." },
       { icon: "refresh", title: "An old Hive shortcut stopped opening?", text: "Uninstall the app or delete its icon, leave “also clear data” unticked, and install it again." }]),
     fmMore({ label: "Another browser or device", icon: "monitor" }, mkEl("div", { class: "in-other" }, fmPick({ label: "Browser or device", look: "chips", value: others[0], options: others.map((k) => ({ value: k, label: INSTALL_HOW[k].name })), set: (k) => { show(k); } }), more)),
-  ], acts: [{ label: "Done", primary: true }], focus: "ok" });
+  ] });
 }

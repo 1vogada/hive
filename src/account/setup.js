@@ -24,9 +24,7 @@ import { setName } from "../chat/flows.js";
 import { prefs } from "../settings/prefs.js";
 import { settingsSync } from "../settings/sync.js";
 import { FX_LITE_DESC, usFxBadge, usPresetSwatch } from "../settings/tab-appearance.js";
-import { DM } from "../dm/friends.js";
-import { openHome } from "../dm/home.js";
-import { homeDraw } from "../dm/friends-page.js";
+import { openFriends } from "../dm/home.js";
 import { backupPick } from "./backup.js";
 
 // ---------- guest mode and the setup wizard ----------
@@ -176,7 +174,7 @@ export function setupWizard({ again = false, step = "how", signin = false, signu
     if (then === "invite") return inviteAsk(inv); // the link that brought them here: "Join a server?" (inviteAsk)
     if (then === "join") return joinLink(inv); // a link they pasted in the last step: that was the answer
     if (then === "create") return createFlow();
-    if (then === "friend") { openHome(); DM.tab = "add"; homeDraw(); }
+    if (then === "friend") openFriends("add");
   };
   // Skip setup / Esc: done; an invite link that brought them here still asks
   const skip = () => finish(SETUP.invite ? "invite" : null);
@@ -262,7 +260,8 @@ export function setupWizard({ again = false, step = "how", signin = false, signu
     return { icon: "bell", title: "Know when someone writes?", lead: "Hive can show a notification for new messages while it isn't in front of you.", body: [ping, fmPoints([
       { icon: "bell", title: "Only if you want", text: "Your browser asks you once. You can turn it on later too: Settings → Notifications & Sounds." },
       { icon: "bell-off", title: "As few as you like", text: "Mute a server or a channel, only hear @mentions, or set quiet hours." }])],
-    acts: [back, { label: "Not now", cls: "ghost", run: next }, { label: "Turn on notifications", primary: true, run: async () => { await askNotify(); if (at === "notify" && !over) draw(0); return false; }, fb: { busy: "Your browser asks…" } }] };
+    // (keep: the browser's question may stay unanswered for good, "Not now" and "Back" go on working meanwhile)
+    acts: [back, { label: "Not now", cls: "ghost", run: next }, { label: "Turn on notifications", primary: true, keep: true, run: async () => { await askNotify(); if (at === "notify" && !over) draw(0); return false; }, fb: { busy: "Your browser asks…" } }] };
   };
   const START = () => {
     // the same "Join a server?" question as everywhere else comes after this (inviteAsk), not a join right here

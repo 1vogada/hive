@@ -27,7 +27,7 @@ import { usLocalKeys } from "../settings/tab-data.js";
 import { DM } from "../dm/friends.js";
 import { dmkSync } from "../dm/turns.js";
 import { dmTitle } from "../dm/names.js";
-import { noteList, notesLoad, notesOk } from "../notes/notes.js";
+import { noteList, notesLoad, notesOk, NV } from "../notes/notes.js";
 import { SETUP_DONE } from "./setup.js";
 import { clearedId } from "../channels/clear.js";
 import { askStrip } from "./strip.js";
@@ -122,18 +122,20 @@ function bkKeys() {
 }
 // the window: what goes in it and what that means, a password for the file, the work, and what is out there now
 export function backupFlow() {
-  let live = true, chats = true;
+  let live = true, chats = true, stage = ""; // stage: "work" while it is being made, "told" once the account may know of it
   const pw = fmField({ id: "bkPw", label: "Password for this file", type: "password", max: 200, autocomplete: "new-password", hint: "Nobody can open the file without it, you included. A few random words work well.", check: (v) => pwWeak(account.user, v) });
   const pw2 = fmField({ id: "bkPw2", label: "The same password again", type: "password", max: 200, autocomplete: "new-password", check: (v) => (v === pw.value ? "" : "The two passwords don't match.") });
   const bar = fmProgress({ label: "Making your backup" }), cancel = { label: "Cancel", close: true };
-  const what = fmPick({ title: "What goes in it", more: "Never in it: pictures and other files (their names are), view-once and disappearing messages, hidden notes, your account's sign-in, AI keys and plugins.", value: "all",
-    options: [["all", "Keys and chats", "Also the text of all your chats, to read from the file itself.", "chat"], ["keys", "Only the keys", "They open your chats again, as long as this Hive exists.", "key"]], set: (v) => { chats = v === "all"; } });
+  const what = fmPick({ title: "What goes in it", more: "Never in it: pictures and other files (their names are), view-once and disappearing messages, " + (NV.hk ? "hidden notes, " : "") + "your account's sign-in, AI keys and plugins.", value: "all", // (hidden notes are only named while they are open)
+    options: [["all", "Keys and chats", "Also the text of all your chats, to read from the file itself.", "chat"], ["keys", "Only the keys", `They open your chats again, as long as this Hive exists. ${notesOk() ? "Your Notes to self and unsent drafts" : "Your unsent drafts"} are in it too.`, "key"]], set: (v) => { chats = v === "all"; } });
   const first = (dir = 0) => ({ title: "Back up your keys and chats", sub: "One file with your whole Hive, locked with a password.", icon: "archive", tone: "danger", step: [1, 3], back: null, dir,
     body: [fmNote({ tone: "bad", icon: "warn", title: "This takes your whole Hive out of Hive", text: "Whoever has the file and its password can read everything in it and write as you, and that can't be taken back." + (account.token ? " All your devices will show that you exported it." : "") }), what],
     acts: [cancel, { label: "Next", primary: true, danger: false, keep: true, run: () => { w.set(second(1)); } }] });
   const second = (dir) => ({ title: "Pick a password for the file", sub: "Not your Hive password: one of its own.", icon: "key", tone: "", step: [2, 3], back: () => w.set(first(-1)), dir, body: [pw, pw2],
-    acts: [cancel, { label: "Make the backup", primary: true, danger: true, keep: true, run: () => (pw.ok() && pw2.ok() ? make() : false) }] });
+    acts: [cancel, { label: "Make the backup", primary: true, danger: true, keep: true, run: () => (pw.ok() && pw2.ok() ? make().then(() => false) : false) }] });
+  // (the window says itself what became of it: the button's own "Done" isn't true for one that was stopped or failed)
   const make = async () => {
+    stage = "work";
     w.set({ title: "Making your backup", sub: "Leave this window open until it's done.", icon: "archive", tone: "", step: [3, 3], back: null, dir: 1, body: bar, acts: [{ label: "Stop", close: true }] });
     bar.set(null, "Getting ready");
     let file = null, res = { chats: [], bad: [] }, notes = [];
@@ -142,27 +144,33 @@ export function backupFlow() {
       if (DM.ready) await dmkSync(); // the newest DM keys first
       if (chats) res = await bkChats((t, part) => bar.set(part * 0.9, t), go);
       if (!live) return;
-      if (notesOk()) { bar.set(0.92, "Reading your notes"); await notesLoad(); notes = noteList(false).map((r) => ({ at: r.at, t: r.t })); }
+      if (notesOk()) { bar.set(0.92, "Reading your notes"); await notesLoad(); notes = noteList(false).map((r) => ({ at: r.at, t: r.t })); if (NV.st === "error") res.bad.push("Notes to self"); }
       bar.set(0.95, "Locking the file");
       const at = Date.now();
       file = await bkSeal({ v: 1, at, name: S.name, uid: ID.uid, acct: account.user, keys: bkKeys(), chats: res.chats, notes }, pw.value);
       if (!live) return;
-      await exportNoted(at); // first the note, then the file
+      // first the note, then the file. Too late to stop it now: every device may already say that there is one
+      stage = "told";
+      if (account.token) bar.set(0.98, "Telling your devices");
+      w.set({ acts: [{ label: "Stop", close: true, off: "Too late to stop it" }] });
+      await exportNoted(at);
     } catch (e) {
       console.error(e);
-      if (live) { w.set(second(-1)); w.say(fbText(e, "Not made")); }
+      if (live) { w.set(second(-1)); w.say(fbText(e, "Not made")); } else if (stage === "told") toast(fbText(e, "No backup was made"));
+      stage = "";
       return;
     }
-    if (!live) return;
+    stage = "";
     const a = mkEl("a", { href: URL.createObjectURL(file), download: `hive-${new Date().toISOString().slice(0, 10)}.hivebackup` });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 120000);
     exportBar();
+    if (!live) { exportedBox(file.size, res); return; }
     w.el.classList.add("dlg-loud");
     w.set({ ...exportedLook(file.size, res), step: null, dir: 1 });
     const ok = $("dlgBackupOk"); if (ok) ok.focus();
   };
-  const w = dialogBox({ id: "dlgBackup", size: "md", guard: true, ...first(), onclose: () => { live = false; usRefresh(); } });
+  const w = dialogBox({ id: "dlgBackup", size: "md", guard: true, ...first(), onclose: () => { live = false; if (stage === "work") toast("Stopped. No backup was made"); usRefresh(); } });
 }
 // right after: what's out there now
 function exportedLook(size, res) {
@@ -257,8 +265,7 @@ function backupInside(o) {
     fmFacts([o.acct && { icon: "user", label: "Account", value: "@" + clean(o.acct, 24) }, { icon: "home", label: "Servers", value: String(Array.isArray(servers) ? servers.length : 0) },
       { icon: "chat", label: "Messages", value: n ? `${n.toLocaleString()} in ${chats.length} chat${chats.length === 1 ? "" : "s"}` : "None" }, notes > 0 && { icon: "edit", label: "Notes to self", value: notes.toLocaleString() }]),
     fmGroup({ foot: "Restoring doesn't bring back a deleted account, or messages that are gone from the database. Those you can read here." }, fmRow({ title: "Read the chats", icon: "chat", desc: "From the file: nothing goes online.", off: !n && !notes ? "Only the keys are in this one." : "", go: () => backupRead(o) }),
-      fmRow({ title: "Restore on this device…", icon: "upload", desc: "Puts its identity, servers and settings in place of the ones in this browser.", go: () => { backupRestore(o); } }))],
-    acts: [{ label: "Close", close: true }] });
+      fmRow({ title: "Restore on this device…", icon: "upload", desc: "Puts its identity, servers and settings in place of the ones in this browser.", go: () => { backupRestore(o); } }))] });
 }
 async function backupRestore(o) {
   const has = !!store.get("hive-identity") && (S.servers.size > 0 || !!account.token);

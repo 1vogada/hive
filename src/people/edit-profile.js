@@ -26,6 +26,7 @@ import { setName } from "../chat/flows.js";
 import { prefs } from "../settings/prefs.js";
 import { myStatus } from "../settings/status.js";
 import { railOrder } from "../ui/server-folders.js";
+import { dmTitle, groupAvatarEl, peerAvatarEl } from "../dm/names.js";
 
 // ---------- Edit profile ----------
 // One form in two places: the window (editProfileDialog) and Settings → Profile (settings/tab-account.js). In cards what can
@@ -41,11 +42,15 @@ export function editProfileDialog(here = null) { // here: a server, to open at t
     acts: [{ label: "Cancel", close: true }, { label: "Save", primary: true, fb: ed.fb, run: () => (ed.ok() ? ed.save().then(() => true) : false) }] });
   if (here && here.g) ed.toServer();
 }
+// where I can have a name and a picture of its own: a server, or the group or direct messages that are open
+const pfPlace = (s) => (s.dm && s.dm.kind === "dm" ? { name: dmTitle(s), at: "with " + dmTitle(s), kind: "conversation", pic: () => peerAvatarEl(s.dm.uid) }
+  : { name: s.name, at: "in " + s.name, kind: s.dm ? "group" : "server", pic: () => (s.dm ? groupAvatarEl(s) : serverPic(s, "avatar sm")) });
 // srv: the server whose part is open to begin with (else the open one). changed(): after every change
 // → {el, name: the first field, ok(): can it be saved (it says why not), save(), dirty(), toServer(), fb: withFeedback's words}
 export function profileEditor({ srv = null, changed = null } = {}) {
-  const servers = railOrder().map((id) => S.servers.get(id)).filter((s) => s && s.g && !s.dm);
-  let one = srv && servers.includes(srv) ? srv : servers.includes(cur()) ? cur() : servers[0] || null, view = srv ? "one" : "all";
+  const servers = railOrder().map((id) => S.servers.get(id)).filter((s) => s && s.g && !s.dm), here = srv || cur();
+  if (here && here.dm && here.g) servers.unshift(here); // (groups and direct messages aren't among the servers: the open one is)
+  let one = servers.includes(here) ? here : servers[0] || null, view = srv ? "one" : "all";
   // start from what the server shows (another device of mine may have changed it), else this device's copy
   // ...which is the same by now: this device's copy follows the newest that any server says (rosterLearn in server/rekey.js)
   const any = cur() || [...S.servers.values()][0] || null, p = profileLocal();
@@ -56,7 +61,7 @@ export function profileEditor({ srv = null, changed = null } = {}) {
   const dirty = () => state() !== base || [...per.values()].some((x) => sig(x) !== x.was);
 
   // the card, for everyone or in that one server: it follows what is being changed
-  const form = mkEl("div", { class: "pf-form" }), memo = mkEl("input", { type: "hidden" }), card = mkEl("div", { class: "pf-card", inert: true }), live = mkEl("div", { class: "pf-live", role: "group", "aria-label": "How people see you" });
+  const form = mkEl("div", { class: "pf-form" }), memo = mkEl("input", { type: "hidden" }), card = mkEl("div", { class: "pf-card", inert: true }), live = mkEl("div", { class: "pf-live", role: "group", "aria-label": "How people see you" }, card);
   const draw = () => {
     const x = view === "one" && one ? mine(one) : null, sv = x ? x.srv : any;
     card.replaceChildren(profileCardEl(sv, { uid: sv ? sv.me : ID.uid, name: shown(), nick: x && x.nick && x.nick !== d.name ? x.nick : "", pr: d.pr, about: d.about, tz: d.tz, bd: d.bd, ns: d.ns,
@@ -65,7 +70,13 @@ export function profileEditor({ srv = null, changed = null } = {}) {
     memo.value = dirty() ? "changed" : "";
     if (changed) changed();
   };
-  const see = (v) => { view = v; live.replaceChildren(...[one && lsTabs({ look: "seg", label: "How people see you", on: v, set: (id) => see(id), tabs: [{ id: "all", label: "Everywhere" }, { id: "one", label: one.name }] }), card].filter(Boolean)); draw(); };
+  let tabs = null, tabsOf = null; // (they stay what they are while the view changes: one of them has the focus then)
+  const see = (v) => {
+    view = v;
+    if (one !== tabsOf) { tabsOf = one; tabs = lsTabs({ look: "seg", label: "How people see you", on: v, set: (id) => see(id), tabs: [{ id: "all", label: "Everywhere" }, { id: "one", label: pfPlace(one).name }] }); live.replaceChildren(tabs, card); }
+    else if (tabs) tabs.pick(v);
+    draw();
+  };
 
   const noPic = !any && "Join or create a server first: pictures are stored with your servers.", shown = () => d.name || "you";
   const picture = (x, key, o) => fmLive((again) => (faces[key] = again, fmPicture({ ...o, on: !!x[key], off: noPic, make: () => { const el = o.empty(); paintImg(el, any, x[key]); return el; },
@@ -78,18 +89,19 @@ export function profileEditor({ srv = null, changed = null } = {}) {
   const name = fmField({ label: "Display name", value: d.name, max: 30, input: (v) => { d.name = clean(v, 30); styled.named(); draw(); }, set: () => redrawFaces(), check: (v) => (clean(v, 30) ? "" : "Your name can't be empty.") });
   const pr = fmField({ label: "Pronouns", optional: true, value: d.pr, max: PRONOUNS_MAX, placeholder: "they/them", input: (v) => { d.pr = clean(v, PRONOUNS_MAX); draw(); } });
   const about = fmField({ label: "About me", rows: 4, value: d.about, max: ABOUT_MAX, count: true, placeholder: "A little about you", input: (v) => { d.about = normAbout(v); draw(); } });
-  const bnCol = fmLive((again) => fmColor({ title: "Banner colour", desc: d.bn ? "Your picture covers it." : "For a banner without a picture.", palette: PF_COLORS, def: "Your own colour", value: d.ac, live: (c) => { d.ac = c; draw(); }, set: () => again() }));
+  const bnCol = fmLive((again) => fmColor({ title: "Banner colour", desc: d.bn ? "Your picture covers it." : "For a banner without a picture.", palette: PF_COLORS, def: "The colour Hive gave you", value: d.ac, live: (c) => { d.ac = c; draw(); }, set: () => again() }));
   const banner = picture(d, "bn", { label: "Banner", hint: "The wide picture on top of your card.", shape: "wide", crop: { w: 600, h: 240, title: "Your banner" }, empty: () => mkEl("div", { class: "pf-banner" }) });
-  const list = servers.map((s) => ({ value: s.id, label: s.name, pic: () => serverPic(s, "avatar sm"), sub: nickOf(s, s.me) ? `You are ${nickOf(s, s.me)} here` : store.get("hive-sav-" + s.id) ? "A picture of its own" : "" }));
+  const list = servers.map((s) => ({ value: s.id, label: pfPlace(s).name, pic: pfPlace(s).pic, sub: nickOf(s, s.me) ? `You are ${nickOf(s, s.me)} here` : store.get("hive-sav-" + s.id) ? "A picture of its own" : "" }));
   let nick = null;
   const onePart = one && fmLive((again) => {
     const x = mine(one), nw = nickWhyMe(one, one.me); // Change nickname off for my roles: the field stays, greyed, with the reason
     const why = nw && refusalText(nw).replace(/^./, (c) => c.toUpperCase()) + ".";
     nick = fmField({ label: "Nickname", optional: true, value: x.nick, max: NICK_MAX, placeholder: d.name || "nickname", off: why || "", hint: why || "", input: (v) => { x.nick = clean(v, NICK_MAX); draw(); } });
     if (why) nick.querySelector(".fm-hint").dataset.nickWhy = "";
-    return fmGroup({ title: servers.length > 1 ? "Only in one server" : "Only in " + one.name, desc: "Shown there instead of your name and picture.", cls: "pf-one" },
-      servers.length > 1 && fmLabel({ label: "Server" }, fmChoose({ label: "Server", items: list, value: one.id, set: (id) => { one = S.servers.get(id) || one; again(); see("one"); } })),
-      nick, picture(x, "sav", { label: "Picture", hint: "For this server only.", crop: { w: 256, h: 256, round: true, title: "Your picture in " + one.name }, empty: () => { const el = face(); paintImg(el, any, d.av); return el; } }));
+    const many = servers.length > 1, which = servers[0].dm ? "Where" : "Server"; // (a conversation stands on top, if there is one)
+    return fmGroup({ title: !many ? "Only " + pfPlace(one).at : servers[0].dm ? "Only in one place" : "Only in one server", desc: "Shown there instead of your name and picture.", cls: "pf-one" },
+      many && fmLabel({ label: which }, fmChoose({ label: which, items: list, value: one.id, set: (id) => { one = S.servers.get(id) || one; again(); see("one"); } })),
+      nick, picture(x, "sav", { label: "Picture", hint: `For this ${pfPlace(one).kind} only.`, crop: { w: 256, h: 256, round: true, title: "Your picture, only " + pfPlace(one).at }, empty: () => { const el = face(); paintImg(el, any, d.av); return el; } }));
   });
   form.append(
     fmGroup({ title: "Name" }, name, pr, styled),

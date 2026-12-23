@@ -5,13 +5,12 @@ import { fmGroup, fmLabel, fmPick, fmRow, fmSwitch } from "../kit/form.js";
 import { fmChoose } from "../kit/choose.js";
 import { prefs, savePrefs } from "../settings/prefs.js";
 import { closeUserSettings, openUserSettings } from "../settings/page.js";
-import { DM, friendsList, peerOf } from "./friends.js";
+import { friendsList, peerOf } from "./friends.js";
 import { dmOpenWith } from "./direct.js";
 import { peerAvatarEl, peerName, peerStatus } from "./names.js";
 import { socialNotify } from "./inbox.js";
 import { friendSt } from "./friend-actions.js";
-import { openHome } from "./home.js";
-import { homeDraw } from "./friends-page.js";
+import { openFriends } from "./home.js";
 
 // ---------- a ping when a friend comes online ----------
 // prefs.fon {on, all, f: [uid]}: off by default; for every friend, or the ones picked here or in a friend's menu. It
@@ -61,5 +60,5 @@ export function friendOnlinePart(again) {
       sub: f.on && [
         fmRow({ title: "Which friends", ctl: fmPick({ look: "seg", label: "Which friends", value: f.all ? "all" : "pick", options: [["all", "All of them"], ["pick", "Only some"]], set: (v) => { f.all = v === "all"; save(); } }) }),
         !f.all && (list.length ? fmLabel({ label: "Only these", hint: "Also in the menu of each friend." }, fmChoose({ many: true, items: list, value: f.f.filter((u) => known.has(u)), add: "Add a friend", set: (l) => { f.f = [...l, ...others]; savePrefs(); } }))
-          : fmRow({ title: "No friends yet", desc: "Add someone on the Friends page first.", go: () => { closeUserSettings(); openHome(); DM.tab = "add"; homeDraw(); } }))] }));
+          : fmRow({ title: "No friends yet", desc: "Add someone on the Friends page first.", go: () => { closeUserSettings(); openFriends("add"); } }))] }));
 }

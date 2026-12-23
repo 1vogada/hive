@@ -1,6 +1,6 @@
 # Changing the shortcuts
 
-Settings → Keybinds lists every shortcut that can be changed: the quick switcher, moving between channels, unread channels and servers, the channel list, User settings, the list of shortcuts, and the flashlight in hidden notes.
+Settings → Keybinds lists every shortcut that can be changed: the quick switcher, moving between channels, unread channels and servers, the channel list, User settings, the list of shortcuts, and (only while your hidden notes are open) their flashlight.
 
 - Click the keys of a shortcut and press the new ones. Esc keeps the old ones, Backspace turns the shortcut off. The small buttons beside the keys (point at the row, on a phone they always show) turn it off (✕) or bring back Hive's own keys (↺). **Reset all** beside the page's title does that for all of them.
 - The search box finds a shortcut by its name or by its keys: "channel", "ctrl k".

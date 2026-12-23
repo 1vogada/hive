@@ -16,12 +16,13 @@ import { toggleSide, updateSideBtn } from "../render/panes.js";
 import { renderLog } from "../render/log.js";
 import { markRead, openChannel, openServer } from "../ui/navigation.js";
 import { confirmBox } from "../ui/dialogs.js";
-import { KEY_ACTS, keyCombo, keyParts, keyRefused, normKeys } from "./keys.js";
+import { KEY_ACTS, KEY_HIDDEN, keyCombo, keyParts, keyRefused, normKeys } from "./keys.js";
 import { prefs, savePrefs } from "./prefs.js";
 import { railOrder } from "../ui/server-folders.js";
 import { quickSwitcher } from "../ui/quick-switcher.js";
 import { closeUserSettings, openUserSettings, usGo, usRenderSection } from "./page.js";
 import { sgOpen } from "../composer/suggest.js";
+import { NV } from "../notes/notes.js";
 
 // ---------- keyboard shortcuts ----------
 function stepChannel(dir) {
@@ -66,7 +67,8 @@ function escMarkRead(e) {
 // ---- which keys do what: the defaults and what may be one are in settings/keys.js, my changes in prefs.keys
 const KEY_MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
 export const MOD_KEY = KEY_MAC ? "⌘" : "Ctrl"; // as it is called on this device
-const keyOf = (id) => prefs.keys[id] ?? KEY_ACTS.find((a) => a[0] === id)[1];
+const keyAct = (id) => (id === KEY_HIDDEN[0] ? KEY_HIDDEN : KEY_ACTS.find((a) => a[0] === id)), keyOf = (id) => prefs.keys[id] ?? keyAct(id)[1];
+const keyActs = () => (NV.hk ? [...KEY_ACTS, KEY_HIDDEN] : KEY_ACTS); // those to show right now
 // is this key press the shortcut for id?
 export function keyHit(e, id) { const k = keyOf(id); return !!k && keyCombo(e) === k; }
 // " (Ctrl+K)" for a menu or a tooltip, "" when it's off
@@ -75,7 +77,7 @@ export function keyHint(id) { const k = keyText(id); return k ? " (" + k + ")" :
 export function keyText(id) { const k = keyOf(id); return k ? keyParts(k, KEY_MAC).join("+") : ""; }
 // its key caps ["Ctrl", "K"], [] when it's off
 export const keyCaps = (id) => keyParts(keyOf(id), KEY_MAC);
-const keyTitle = (id) => KEY_ACTS.find((a) => a[0] === id)[2].split(": ")[0];
+const keyTitle = (id) => keyAct(id)[2].split(": ")[0];
 // the page and the sheet show them in the same groups
 const KEY_GROUPS = [["Moving around", ["quick", "chUp", "chDown", "unUp", "unDown", "srvUp", "srvDown"]], ["Windows and lists", ["side", "settings", "list", "flash"]]];
 // what is always the same: [group, [[keys, what, when]]]. What Enter does is a setting (Chat box)
@@ -116,7 +118,7 @@ export function usKeybinds(el) {
   let q = "";
   const box = mkEl("div", { class: "kb-list" });
   const draw = (id) => {
-    box.replaceChildren(...KEY_GROUPS.map(([title, ids]) => [title, KEY_ACTS.filter((a) => ids.includes(a[0]) && keyFits(q, keyCaps(a[0]), a[2]))]).filter((g) => g[1].length).map(([title, acts]) => fmGroup({ title }, acts.map((a) => keyRow(a, draw)))),
+    box.replaceChildren(...KEY_GROUPS.map(([title, ids]) => [title, keyActs().filter((a) => ids.includes(a[0]) && keyFits(q, keyCaps(a[0]), a[2]))]).filter((g) => g[1].length).map(([title, acts]) => fmGroup({ title }, acts.map((a) => keyRow(a, draw)))),
       ...keysFixed().map(([title, rows]) => [title, rows.filter(([k, what, when]) => keyFits(q, k, what, when || ""))]).filter((g) => g[1].length).map(([title, rows]) => fmGroup({ title, badge: "Can't be changed" }, rows.map(([k, what, when]) => fmRow({ title: what, desc: when, ctl: fmKeys(k) })))));
     if (!box.children.length) box.append(keyNone());
     if (keysReset) keysReset.disabled = !Object.keys(prefs.keys).length;
@@ -135,7 +137,7 @@ function keyRow([id, d, what], done) {
   const waiting = () => btn.classList.contains("on"), tell = (text) => { say.hidden = !text; say.textContent = text; };
   const show = () => { offer = null; btn.classList.remove("on"); btn.replaceChildren(caps.length ? fmKeys(caps) : "Off"); btn.setAttribute("aria-label", `${name}: ${caps.length ? caps.join(" + ") : "off"}. Press to change it`); tell(""); };
   const wait = (text = hint) => { btn.classList.add("on"); btn.replaceChildren("Press the keys…"); btn.setAttribute("aria-label", `${name}: press the new keys`); tell(text); };
-  const taken = (k) => { const other = KEY_ACTS.find((a) => a[0] !== id && k && keyOf(a[0]) === k); offer = other ? [k, other[0]] : null; return other ? `${keyParts(k, KEY_MAC).join(" + ")} is used for “${keyTitle(other[0])}”. Press Enter to use it here instead, or press other keys.` : ""; };
+  const taken = (k) => { const other = keyActs().find((a) => a[0] !== id && k && keyOf(a[0]) === k); offer = other ? [k, other[0]] : null; return other ? `${keyParts(k, KEY_MAC).join(" + ")} is used for “${keyTitle(other[0])}”. Press Enter to use it here instead, or press other keys.` : ""; };
   show();
   btn.onclick = () => { if (!waiting()) wait(); };
   btn.onblur = () => { if (waiting()) show(); };
@@ -164,7 +166,7 @@ export function shortcutSheet() {
   closeMenu();
   const box = mkEl("div", { class: "kb-sheet" });
   const draw = (q) => {
-    const groups = [...KEY_GROUPS.map(([title, ids]) => [title, ids.map((id) => [keyCaps(id), keyTitle(id), (KEY_ACTS.find((a) => a[0] === id)[2].split(": ")[1])]).filter((x) => x[0].length)]), ...keysFixed()]
+    const groups = [...KEY_GROUPS.map(([title, ids]) => [title, keyActs().filter((a) => ids.includes(a[0])).map(([id, , what]) => [keyCaps(id), ...what.split(": ")]).filter((x) => x[0].length)]), ...keysFixed()]
       .map(([title, rows]) => [title, rows.filter(([k, what, when]) => keyFits(q, k, what, when || ""))]).filter((g) => g[1].length);
     box.replaceChildren(...(groups.length ? groups.map(([title, rows]) => fmGroup({ title }, rows.map(([k, what, when]) => fmRow({ title: what, desc: when && when[0].toUpperCase() + when.slice(1), ctl: fmKeys(k) })))) : [keyNone()]));
   };
