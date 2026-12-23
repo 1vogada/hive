@@ -11,7 +11,8 @@ import { motion } from "../ui/motion.js";
 
 // ---------- side panels ----------
 // A list over the top right of the chat, which stays in view: pinned and saved messages, the inbox, search, tasks, the
-// calendar, channel info... One at a time. Its button closes it again, and so do ✕ and Esc. On a phone it covers the chat.
+// calendar, channel info... One at a time. Its button closes it again, and so do ✕ and Esc. On a phone it covers the chat, so
+// it goes when a message in it is opened (chat/message-links.js).
 // It is the same on Home, in Notes to self and without any server. Opened with a key, the focus goes to its first item.
 //   sidePanel(kind, o)   opens it and gives it back; null when it was open: then it is closed now
 //     title, sub, icon, btn (the button it belongs to: that says it is open), tools: [{icon, label, run, id}] beside ✕

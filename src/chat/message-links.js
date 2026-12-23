@@ -4,11 +4,12 @@ import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { closePanel } from "../kit/panel.js";
 import { canSee } from "../channels/private.js";
 import { boxFor, loadChannel, loadOlder } from "./incoming.js";
 import { jumpState } from "./read-markers.js";
 import { cur } from "../render/render.js";
-import { phoneLayout } from "../render/panes.js";
+import { phoneLayout, shutDrawers } from "../render/panes.js";
 import { pinDrop } from "../render/message.js";
 import { openChannel, openServer } from "../ui/navigation.js";
 import { curThread, initThreads, loadOlderThread } from "../threads/rules.js";
@@ -64,6 +65,8 @@ export function msgChip(href) {
   return a;
 }
 // Opens the channel (or thread), loads older history until the message is there, then flashes it.
+// (on a phone the panel it was tapped in and the list of channels cover the chat: they go once the message is found)
+const inSight = () => { if (phoneLayout()) { closePanel(); shutDrawers(); } };
 export async function jumpToMessage(svId, ch, id, th) {
   const s = S.servers.get(svId) || serverByPrefix(svId);
   if (!s) return toast("You're not in that server");
@@ -85,7 +88,7 @@ export async function jumpToMessage(svId, ch, id, th) {
     const m = t.box.byId.get(id);
     if (!m) return toast("Couldn't find that message");
     if (m.deleted) return toast("That message was deleted");
-    setTimeout(() => flashTo(id, $("threadLog")), 60);
+    inSight(); setTimeout(() => flashTo(id, $("threadLog")), 60);
     return;
   }
   for (let i = 0; i < 25 && !box.byId.has(id) && box.more && box.firstId != null && Number(id) < box.firstId; i++) {
@@ -96,6 +99,7 @@ export async function jumpToMessage(svId, ch, id, th) {
   if (!m) return toast("Couldn't find that message");
   if (m.deleted) return toast("That message was deleted");
   if (phoneLayout() && curThread()) closeThread();
+  inSight();
   if (issueBoardOn(s, ch) && boardJumpTo(s, ch, id)) return; // its card on the board, else back to the List (issue board)
   setTimeout(() => flashTo(id, $("log")), 60);
 }

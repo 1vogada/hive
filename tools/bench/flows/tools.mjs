@@ -324,4 +324,14 @@ export const cases = {
     await page.keyboard.type("for later"); await page.keyboard.press("Enter");
     t.ok("what is sent next waits", await t.until("alice", `return laterMine(s, "main").some((m) => m.t === "for later")`));
   },
+  "a message tapped in a panel is in sight, not under the panel (phone)": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    await t.ev("alice", `await sendEvent(s, s.current, { k: "msg", t: "Bring the blue tent" }); for (let i = 0; i < 30; i++) await sendEvent(s, s.current, { k: "msg", t: "word " + i })`);
+    await t.until("alice", `return boxFor(s, s.current).rows.length > 30`); await t.ev("alice", `await toggleSaved(s, boxFor(s, s.current).rows.find((m) => /tent/.test(m.t)))`);
+    for (const [what, open] of [["found", `openSearchPanel("tent")`], ["saved", `openSaved()`], ["from the list of channels", `toggleSide(); openSearchPanel("tent")`]]) {
+      await t.ev("alice", `$("log").scrollTop = 1e6; ${open}`); await t.wait(300); await p.locator("#mfPanel .pn-item").filter({ hasText: "tent" }).first().tap(); await t.wait(450);
+      const got = await t.ev("alice", `const m = [...document.querySelectorAll("#log .msg")].find((x) => /tent/.test(x.innerText)), r = m && m.getBoundingClientRect(), on = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return on ? m.contains(on) || on.id || on.className : "not there"`);
+      t.ok(what, got === true, got);
+    }
+  },
 };
