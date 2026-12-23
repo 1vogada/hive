@@ -5,6 +5,7 @@ import { S } from "../core/state.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { accountDialog, serverSync } from "../account/server-list.js";
 import { gifsStarred } from "./gif-picker.js";
+import { mergeEntries, sameSettings } from "../settings/merge.js";
 
 // ---------- GIFs (KLIPY / Giphy) ----------
 // What a search asks for, my favourites, and the GIFs in messages; the picker is gif-picker.js.
@@ -67,6 +68,7 @@ const gifProviderOf = (url) => { const m = /(klipy|giphy|tenor)\.com\//i.exec(ur
 const GIF_FAVS_KEY = "gif_favs", GIF_FAVS_BYTES = 250000;
 export const gifFavs = {
   items: [], loaded: false, failed: false, dirty: false, gen: 0, timer: 0, loading: null, saving: Promise.resolve(),
+  base: [], // the list as the account had it when this one was last loaded or saved
   clean(l) {
     if (!Array.isArray(l)) return [];
     const seen = new Set();
@@ -78,7 +80,7 @@ export const gifFavs = {
   changed() { gifsStarred(); },
   reset() {
     clearTimeout(this.timer); this.timer = 0;
-    this.items = []; this.loaded = false; this.failed = false; this.dirty = false; this.loading = null; this.gen++;
+    this.items = []; this.base = []; this.loaded = false; this.failed = false; this.dirty = false; this.loading = null; this.gen++;
     this.changed();
   },
   load() {
@@ -91,7 +93,7 @@ export const gifFavs = {
         await this.saving;
         const v = await accountRpc("hive_get", { p_token: token, p_key: GIF_FAVS_KEY });
         if (g !== this.gen || this.dirty) return;
-        this.items = this.clean(v); this.loaded = true; this.failed = false;
+        this.items = this.clean(v); this.base = this.items.slice(); this.loaded = true; this.failed = false;
         this.changed();
       } catch (e) {
         console.error(e);
@@ -118,16 +120,21 @@ export const gifFavs = {
     clearTimeout(this.timer); this.timer = 0;
     if (!this.dirty || !account.token) return this.saving;
     this.dirty = false;
-    const g = this.gen, token = account.token;
-    // newest first; drop the oldest until it fits
-    const l = this.items.slice().sort((a, c) => (c.at || 0) - (a.at || 0));
-    while (l.length && enc.encode(JSON.stringify(l)).length > GIF_FAVS_BYTES) l.pop();
-    if (l.length < this.items.length) {
-      this.items = this.items.filter((f) => l.includes(f));
-      toast("Your GIF favourites were full, so the oldest ones were removed");
-    }
+    const g = this.gen, token = account.token, mine = this.items.slice(), base = this.base;
     this.saving = this.saving.then(async () => {
-      try { await accountRpc("hive_set", { p_token: token, p_key: GIF_FAVS_KEY, p_value: l }); }
+      try {
+        // what was starred or taken out here goes into the list as it is now: another device may have changed it since this one loaded it
+        const theirs = this.clean(await accountRpc("hive_get", { p_token: token, p_key: GIF_FAVS_KEY }));
+        // newest first; drop the oldest until it fits
+        const l = mergeEntries(base, mine, theirs, (f) => f.url).sort((a, c) => (c.at || 0) - (a.at || 0)), n = l.length;
+        while (l.length && enc.encode(JSON.stringify(l)).length > GIF_FAVS_BYTES) l.pop();
+        if (l.length < n) toast("Your GIF favourites were full, so the oldest ones were removed");
+        if (!sameSettings(l, theirs)) await accountRpc("hive_set", { p_token: token, p_key: GIF_FAVS_KEY, p_value: l });
+        if (g !== this.gen) return;
+        const now = mergeEntries(mine, this.items, l, (f) => f.url);
+        this.base = l;
+        if (!sameSettings(now, this.items)) { this.items = now; this.changed(); }
+      }
       catch (e) {
         console.error(e);
         if (g !== this.gen || !account.token) return;

@@ -29,6 +29,7 @@ import { nameFromAccount } from "../chat/flows.js";
 import { settingsSync } from "../settings/sync.js";
 import { openUserSettings } from "../settings/page.js";
 import { usLogout } from "../settings/tab-account.js";
+import { savedMsgs } from "../chat/saved.js";
 import { socialSync } from "../dm/friends.js";
 import { dmkFlush, dmkSync } from "../dm/turns.js";
 import { guestKeep, guestLeave } from "./setup.js";
@@ -139,7 +140,7 @@ export async function accountAfterServers() {
 async function accountSave() {
   const last = async (x) => (await x.flush()) === true || x.sync(); // (one that failed, or that never ran since Hive started: once more)
   const all = [["friends", last(socialSync)], ["servers", last(serverSync)], ["settings", settingsSync.flush().then(() => !settingsSync.dirty())], ["direct messages", last({ flush: dmkFlush, sync: dmkSync })],
-    ["private nicknames", last(myNickSync)], ["notes about people", last(pnoteSync)], ["GIF favourites", gifFavs.flush().then(() => !gifFavs.dirty)], ["", readSync.flush()]]; // (what I've read is no loss)
+    ["private nicknames", last(myNickSync)], ["notes about people", last(pnoteSync)], ["GIF favourites", gifFavs.flush().then(() => !gifFavs.dirty)], ["", readSync.flush()], ["", savedMsgs.flush()]]; // (what I've read is no loss; saved messages that don't get there stay here, and say so)
   const ok = await Promise.all(all.map(([, job]) => Promise.race([job, sleep(6000).then(() => false)])));
   return all.map(([what], i) => (ok[i] ? "" : what)).filter(Boolean);
 }

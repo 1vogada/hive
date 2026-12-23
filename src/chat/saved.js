@@ -18,6 +18,7 @@ import { dispName } from "../people/profiles.js";
 import { snippet } from "./files.js";
 import { ding } from "../settings/sound-theme.js";
 import { fmtTime, fmtWhen } from "../render/message.js";
+import { mergeEntries, sameSettings } from "../settings/merge.js";
 import { expTrack, savedExpire } from "../features/disappearing.js";
 import { ID_RE, jumpToMessage, msgGone, whereOf } from "./message-links.js";
 import { dmTitle } from "../dm/names.js";
@@ -27,8 +28,10 @@ import { dmTitle } from "../dm/names.js";
 // the secret), and who/what/where sealed with that server's key, so the account database never sees
 // the text. Signing in moves the browser's list into the account.
 const SAVED_KEY = "saved", SAVED_LOCAL = "hive-saved", SAVED_MAX = 300;
+const savedCopy = (l) => JSON.parse(JSON.stringify(l));
 export const savedMsgs = {
   items: [], src: "", gen: 0, edits: 0, timer: 0, saving: null, loading: null,
+  base: [], // a copy of the list as it was when it was last loaded or saved
   clean(l) {
     if (!Array.isArray(l)) return [];
     const seen = new Set();
@@ -45,31 +48,43 @@ export const savedMsgs = {
         while (this.timer || this.saving) await this.flush(); // (what was changed here a moment ago first: the answer would not have it)
         if (g !== this.gen) return;
         const local = this.clean(store.json(SAVED_LOCAL, [])), n = this.edits;
-        if (!account.token) { this.items = local; this.src = "local"; return; }
+        const here = () => { this.items = local; this.base = savedCopy(local); this.src = "local"; };
+        if (!account.token) return here();
         try {
           const v = await accountRpc("hive_get", { p_token: account.token, p_key: SAVED_KEY });
           if (g !== this.gen) return;
           if (n !== this.edits) continue; // (changed here while it was on its way)
           const remote = this.clean(v);
           this.items = this.clean([...local, ...remote].sort((a, b) => b.ts - a.ts));
-          this.src = "account";
+          this.src = "account"; this.base = savedCopy(remote);
           if (local.length) { store.del(SAVED_LOCAL); this.save(); }
-        } catch (e) { console.error(e); if (g === this.gen && !this.src) { this.items = local; this.src = "local"; } } // (what is on the screen stays there)
+        } catch (e) { console.error(e); if (g === this.gen && !this.src) here(); } // (what is on the screen stays there)
         return;
       }
     })().finally(() => { if (this.loading === p) this.loading = null; savedExpire([]); savedChanged(); remSoon(); }); // (one may have come due while Hive was closed)
     return p;
   },
-  reload() { clearTimeout(this.timer); this.timer = 0; this.loading = null; this.items = []; this.src = ""; this.load(); },
+  reload() { clearTimeout(this.timer); this.timer = 0; this.loading = null; this.items = []; this.base = []; this.src = ""; this.load(); },
   save() { this.edits++; clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 300); }, // (a moment later, for several changes in a row)
   // what still waits goes out now; done when it is kept
   flush() {
     clearTimeout(this.timer);
     if (!this.timer) return this.saving;
     this.timer = 0;
-    const l = this.items.slice(0, SAVED_MAX), token = account.token;
-    if (this.src !== "account" || !token) { store.set(SAVED_LOCAL, JSON.stringify(l)); return this.saving; }
-    const p = this.saving = Promise.resolve(this.saving).then(() => accountRpc("hive_set", { p_token: token, p_key: SAVED_KEY, p_value: l })).catch((e) => {
+    const l = savedCopy(this.items.slice(0, SAVED_MAX)), base = this.base, token = account.token;
+    // what was changed here goes into the list as it is kept now: another device (or tab) may have saved something since this one loaded it
+    const into = (...a) => this.clean(mergeEntries(...a, (x) => x.sv + x.id).sort((a, b) => b.ts - a.ts));
+    const kept = (next) => {
+      const now = into(l, this.items, next);
+      this.base = savedCopy(next);
+      if (!sameSettings(now, this.items)) { this.items = now; savedExpire([]); savedChanged(); remSoon(); }
+    };
+    if (this.src !== "account" || !token) { const next = into(base, l, this.clean(store.json(SAVED_LOCAL, []))); store.set(SAVED_LOCAL, JSON.stringify(next)); kept(next); return this.saving; }
+    const p = this.saving = Promise.resolve(this.saving).then(async () => {
+      const theirs = this.clean(await accountRpc("hive_get", { p_token: token, p_key: SAVED_KEY })), next = into(base, l, theirs);
+      if (!sameSettings(next, theirs)) await accountRpc("hive_set", { p_token: token, p_key: SAVED_KEY, p_value: next });
+      if (token === account.token && this.src === "account") kept(next);
+    }).catch((e) => {
       console.error(e);
       toast("Couldn't save to your account, kept in this browser: " + e.message);
       store.set(SAVED_LOCAL, JSON.stringify(l));

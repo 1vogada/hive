@@ -158,6 +158,36 @@ export const cases = {
     const now = await two(`return [S.theme, channelOverride("a"), store.get("hive-settings-wait")];`);
     t.ok("and both show the same", same(now, ["forest", "mentions", null]), now);
   },
+  "saved messages, reminders and favourite GIFs: two devices that are both open": async (t) => {
+    await t.server({ people: ["bob"] }); await kim(t);
+    for (const who of ["alice", "bob"]) await t.ev(who, `await savedMsgs.load(); await gifFavs.load();`);
+    for (const x of ["one", "two", "three"]) await t.ev("alice", `await sendEvent(s, s.current, { k: "msg", t: "${x}" })`);
+    await t.until("bob", `return boxFor(s, s.current).rows.some((m) => m.t === "three")`);
+    const turn = (who, x, rem) => t.ev(who, `const m = boxFor(s, s.current).rows.find((r) => r.t === "${x}"); ${rem ? `await remindAt(s, m, Date.now() + 36e5, false)` : "await toggleSaved(s, m, false)"}; await savedMsgs.flush();`);
+    const words = `.map((x) => boxFor(s, s.current).byId.get(x.id).t + (x.rem ? " (reminder)" : "")).sort().join(", ")`;
+    const list = () => t.ev("alice", `return (await accountRpc("hive_get", { p_token: account.token, p_key: "saved" }))${words}`);
+    await turn("alice", "one", true); await turn("bob", "two");
+    t.ok("what one saves doesn't take away what the other saved", (await list()) === "one (reminder), two", await list());
+    t.ok("and the other one has both now", (await t.ev("bob", `return savedMsgs.items${words}`)) === "one (reminder), two", await t.ev("bob", `return savedMsgs.items${words}`));
+    await turn("bob", "one"); await turn("alice", "three");
+    t.ok("what was taken out stays out", (await list()) === "three, two", await list());
+    const star = (who, x) => t.ev(who, `gifFavs.toggle({ url: "https://media.giphy.com/media/${x}/giphy.gif" }); await gifFavs.flush();`);
+    const gifs = () => t.ev("alice", `return (await accountRpc("hive_get", { p_token: account.token, p_key: "gif_favs" })).map((f) => f.url.split("/")[4]).sort().join()`);
+    await star("alice", "aa"); await star("bob", "bb"); await star("alice", "cc");
+    t.ok("the same for GIFs", (await gifs()) === "aa,bb,cc", await gifs());
+    await star("alice", "aa"); await star("bob", "dd");
+    t.ok("and one that was taken out stays out", (await gifs()) === "bb,cc,dd", await gifs());
+  },
+  "saved messages in two tabs, without an account": async (t) => {
+    await t.server({ people: [] });
+    for (const x of ["one", "two"]) await t.ev("alice", `await sendEvent(s, s.current, { k: "msg", t: "${x}" })`);
+    const p = await tab(t, "alice"), two = (code) => p.evaluate((c) => __e(`(async () => { ${c} })()`), code), save = (x) => `await toggleSaved(s, boxFor(s, s.current).rows.find((r) => r.t === "${x}"), false); await savedMsgs.flush();`;
+    for (let i = 0; i < 40 && !(await two(`const s = cur(); return !!s && !!s.current && boxFor(s, s.current).rows.some((r) => r.t === "two")`)); i++) await t.wait(100);
+    await t.ev("alice", `await savedMsgs.load();`); await two(`await savedMsgs.load();`);
+    await t.ev("alice", save("one")); await two(`const s = cur(); ${save("two")}`);
+    const n = await t.ev("alice", `return store.json("hive-saved", []).length`);
+    t.ok("both are kept", n === 2, n);
+  },
   "settings: another change while one is being saved": async (t) => {
     await kim(t, ["alice"]);
     await t.ev("alice", `setTheme("forest"); const p = settingsSync.flush(); await new Promise((r) => setTimeout(r, 180)); setKeywords(["pizza"]); prefs.dmFrom = "none"; savePrefs(); await p; await settingsSync.flush();`);

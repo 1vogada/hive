@@ -1,6 +1,6 @@
 // Settings on several devices (src/settings/merge.js): what was changed here counts, for that one thing, and everything
 // else is as the account has it. node tools/settings-merge.test.mjs
-import { editList, mergeSettings, sameSettings } from "../src/settings/merge.js";
+import { editList, mergeEntries, mergeSettings, sameSettings } from "../src/settings/merge.js";
 
 let bad = 0, n = 0;
 const is = (what, got, want) => { n++; const ok = sameSettings(got, want); if (!ok) bad++; console.log(ok ? "  ok  " : "  FAIL", what, ok ? "" : JSON.stringify(got) + " instead of " + JSON.stringify(want)); };
@@ -33,6 +33,12 @@ is("muted for good here, for a while there: for good", notif(muted(null), muted(
 is("a mute in one channel, a level in another", notif(muted(5000), (v) => { v.prefs.notif.c.b = "all"; v.prefs.notif.s.z = "mentions"; }), like((v) => { muted(5000)(v); v.prefs.notif.c.b = "all"; v.prefs.notif.s.z = "mentions"; }).prefs.notif);
 
 is("a list changed on a page that shows an older one: only that change is made", [editList(["a"], ["a", "b"], ["a", "c"]), editList(["a", "b"], ["b"], ["a", "b", "c"]), editList(["a"], ["a", "b"], ["b"]), editList(["a"], [], ["a"])], [["a", "c", "b"], ["b", "c"], ["b"], []]);
+
+const entries = (base, mine, theirs) => mergeEntries(base, mine, theirs, (x) => x.id).sort((a, b) => a.id - b.id), one = { id: 1 }, two = { id: 2 }, rung = { id: 1, rem: 5 };
+is("a list that every device saves whole: added here and there", entries([], [one], [two]), [one, two]);
+is("... taken out here, added there; taken out there, untouched here", [entries([one], [], [one, two]), entries([one, two], [one, two], [two])], [[two], [two]]);
+is("... changed here, untouched there; the other way round", [entries([one], [rung], [one, two]), entries([one], [one], [rung])], [[rung, two], [rung]]);
+is("... nothing known from before: all of both, as here", entries([], [rung], [one, two]), [rung, two]);
 
 is("what only a newer Hive knows stays", merge((v) => { v.theme = "paper"; v.prefs.chat.md = false; }, (v) => { v.extra = { a: 1 }; v.prefs.newer = [1]; v.prefs.chat.newer = "x"; v.prefs.chat.typing = false; }),
   like((v) => { v.theme = "paper"; v.extra = { a: 1 }; v.prefs.newer = [1]; v.prefs.chat = { ...v.prefs.chat, md: false, typing: false, newer: "x" }; }));

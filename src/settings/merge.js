@@ -39,3 +39,10 @@ function mutesWhole(out, base, mine) {
 // a list that was changed on a page: what was added to it or taken out there, done to the list as it is now (another device
 // may have changed it since the page showed it)
 export const editList = (shown, next, now) => [...now.filter((x) => next.includes(x) || !shown.includes(x)), ...next.filter((x) => !shown.includes(x) && !now.includes(x))];
+// a list that every device saves whole (saved messages, favourite GIFs): what was added, changed or taken out here since base,
+// done to the list as the account has it now. of(x): what makes an entry the same one; an entry is one thing. The order is up
+// to whoever asks
+export function mergeEntries(base, mine, theirs, of) {
+  const was = new Map(base.map((x) => [of(x), x])), now = new Map(mine.map((x) => [of(x), x])), changed = (x) => !sameSettings(was.get(of(x)), now.get(of(x)));
+  return [...mine.filter(changed), ...theirs.filter((x) => !changed(x))];
+}
