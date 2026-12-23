@@ -144,7 +144,7 @@ export async function main() {
   $("gifBtn").onclick = () => { S.gifThread = false; openGifs(); };
   // clicks outside close the GIF panel, but not clicks in a dialog it opened (sign in)
   document.addEventListener("pointerdown", (e) => { const p = $("gifPanel"); if (p && !p.contains(e.target) && e.target !== $("gifBtn") && e.target !== $("tGifBtn") && !(e.target.closest && e.target.closest("dialog"))) closeGifs(); }, true);
-  $("emojiBtn").onclick = () => openEmojiPicker(cbAnchor($("emojiBtn")), { title: "Emoji", keep: true, side: "top", pick: (e) => insertAtCaret(e) }); // (cbAnchor: composer drawer)
+  $("emojiBtn").onclick = () => openEmojiPicker(cbAnchor($("emojiBtn")), { keep: true, ta: $("text"), side: "top", align: "end", pick: (e) => insertAtCaret(e) }); // (cbAnchor: composer drawer)
   applyTheme();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
   document.addEventListener("pointerdown", unlockAudio, { once: true, capture: true });

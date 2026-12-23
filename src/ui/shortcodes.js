@@ -1,9 +1,9 @@
-import { store } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojiGlyph } from "./emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { hitText } from "../kit/list.js";
-import { loadEmojiData, quickRow, recentEmoji } from "./emoji-picker.js";
+import { loadEmojiData, recentEmoji, withTone } from "./emoji-data.js";
+import { quickRow } from "./quick-reactions.js";
 import { prefs } from "../settings/prefs.js";
 import { putText } from "../composer/suggest.js";
 import { cemoImg, cemoSug, cemoTyped } from "../server/emoji.js";
@@ -42,8 +42,6 @@ export function loadShortcodes() {
   return shortcodeLoading;
 }
 export const shortcodesWanted = () => !shortcodes && !shortcodeLoading && Date.now() - shortcodeFailedAt > 30000;
-const skinTone = () => Math.min(5, Math.max(0, parseInt(store.get("hive-skin"), 10) || 0));
-const withTone = (it) => { const t = skinTone(); return (t && it.skins && it.skins[t]) || it.u; };
 function codeEmoji(name) { const it = shortcodes && shortcodes.get(name.toLowerCase()); return it ? withTone(it) : null; }
 // is position pos of text inside `inline code` or a ``` block (an unclosed one counts too: it's still being typed)
 export function inCode(text, pos) {

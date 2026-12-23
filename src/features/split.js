@@ -357,7 +357,7 @@ export function wireSplit() {
   $("splitBarCancel").onclick = () => { cancelSplitCompose(); ta.focus(); };
   $("splitAttach").onclick = () => $("splitFile").click();
   $("splitFile").onchange = () => { addFiles([...$("splitFile").files], "split"); $("splitFile").value = ""; };
-  $("splitEmoji").onclick = () => openEmojiPicker($("splitEmoji"), { title: "Emoji", keep: true, side: "top", pick: (e) => insertAtCaret(e, ta) });
+  $("splitEmoji").onclick = () => openEmojiPicker($("splitEmoji"), { keep: true, ta, s: splitS(), side: "top", align: "end", pick: (e) => insertAtCaret(e, ta) });
   sgWire("split", { ta, form, edit: () => !!SP.compose && SP.compose.mode === "edit", at: () => { const s = splitS(); return { s, chId: SP.chId, rows: s && SP.chId ? boxFor(s, SP.chId).rows : [] }; } });
   ta.addEventListener("input", () => {
     growTa(ta);

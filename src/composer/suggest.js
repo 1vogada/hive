@@ -40,7 +40,7 @@ export function sgWire(k, o) {
   const b = { k, id: "sg-" + k, ...o, el: null, view: null, sel: -1, no: [], pics: new Map(), took: false, told: "", tellT: 0 };
   SG_BOX.set(k, b);
   const { ta, form } = b;
-  b.live = mkEl("span", { class: "sg-live", role: "status" });
+  b.live = mkEl("span", { class: "fm-heard", role: "status" });
   form.prepend(b.live);
   ta.addEventListener("input", (e) => { shortcodeTyped(b, e); sgLook(b, e.isTrusted); });
   ta.addEventListener("compositionend", () => sgLook(b, true));

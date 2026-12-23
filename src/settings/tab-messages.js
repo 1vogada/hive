@@ -7,7 +7,9 @@ import { fmBtn, fmGroup, fmLive, fmPick, fmRow, fmSelect, fmSlider, fmSwitch } f
 import { lsSlots } from "../kit/list.js";
 import { account } from "../account/accounts.js";
 import { fillText } from "../render/highlight.js";
-import { emojiNames, openEmojiPicker, qrForget, quickRow, setQr } from "../ui/emoji-picker.js";
+import { emojiNames } from "../ui/emoji-data.js";
+import { qrForget, quickRow, setQr } from "../ui/quick-reactions.js";
+import { openEmojiPicker } from "../ui/emoji-picker.js";
 import { prefs } from "./prefs.js";
 import { resetLook, setLook } from "./appearance.js";
 import { usRenderSection } from "./page.js";

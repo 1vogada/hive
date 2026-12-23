@@ -109,6 +109,8 @@ import "./render/message.js";
 import "./render/members.js";
 import "./ui/navigation.js";
 import "./ui/dialogs.js";
+import "./ui/emoji-data.js";
+import "./ui/quick-reactions.js";
 import "./ui/emoji-picker.js";
 import "./ui/shortcodes.js";
 import "./ui/emoji-hover.js";

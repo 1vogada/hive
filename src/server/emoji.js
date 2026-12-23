@@ -109,15 +109,15 @@ export function cemoImg(s, em, title = true) {
   if (!ready) imgUrl(s, em.img).then((u) => { img.src = u; }).catch(() => { if (img.isConnected) img.replaceWith(document.createTextNode(n)); });
   return img;
 }
-// the picker's glyph for a token (picture, or :name: when it isn't one of the open server's); null: not a token
-export function cemoGlyph(u) {
+// a token as the picker shows it (its picture, or :name: when it isn't one of s's); null: not a token
+export function cemoGlyph(u, s = cur()) {
   const t = cemoTok(u);
   if (!t) return null;
-  const [, name, id] = CEMO_ONE.exec(t), f = cemoFind(cur(), id);
+  const [, name, id] = CEMO_ONE.exec(t), f = cemoFind(s, id);
   return f ? cemoImg(f.s, f.em, false) : document.createTextNode(":" + name + ":");
 }
 // replaces the tokens in root's text (not in code, not in the name line) with pictures / ":name:"; counts them
-function cemoFill(s, root) {
+export function cemoFill(s, root) {
   const out = { n: 0, ok: 0 };
   if (!root || !root.textContent.includes("<:")) return out; // no token anywhere in it: no walk (most messages)
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
@@ -162,13 +162,9 @@ export function cemoMsg(s, body, m) {
     b.title = b.dataset.who;
   }
 }
-// --- the picker: the open server's emoji as a section of their own, and in search results
+// --- the picker: a server's emoji, for a part of their own and for what a search finds (ui/emoji-picker.js)
 export function cemoPickItems(s) {
   return cemoList(s).map((em) => ({ u: cemoToken(em), name: em.name, codes: [em.name], find: em.name + " " + em.name.replace(/_/g, " "), order: -1 }));
-}
-export function cemoPickSec(addSection) {
-  const s = cur(), items = cemoPickItems(s);
-  if (items.length) addSection("server", s.name || "This server", items[0].u, items);
 }
 // --- the message box: ":na" suggestions ({name, it: {u: token}, c: emoji, cs: server}, see emojiView), and ":name:". s: the
 // server that box writes to
