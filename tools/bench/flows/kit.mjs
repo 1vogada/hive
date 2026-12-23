@@ -58,6 +58,17 @@ export const cases = {
     await p.keyboard.press("ArrowDown"); await p.keyboard.press("Enter"); await t.wait(150);
     t.ok("the list that is open now was used", (await t.ev("alice", "return window.__got")) === "ATwo", await t.ev("alice", "return window.__got || null"));
   },
+  "a list to choose from opens with the arrow keys, like a drop-down": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `window.__w = dialogBox({ title: "Give it", size: "md", body: [fmLabel({ label: "Who" }, fmChoose({ items: ["Ann", "Ben", "Cid"].map((x) => ({ value: x, label: x })), none: "Nobody" }))] })`);
+    const { alice } = t.p, said = () => t.ev("alice", `return document.querySelector("dialog[open] .fm-choose").innerText`);
+    await alice.locator("dialog[open] .fm-choose").focus();
+    await alice.keyboard.press("ArrowDown");
+    t.ok("arrow down opens it", await t.until("alice", `return !!document.querySelector(".mn-pick .ls-pick")`, 1500) === true);
+    await alice.keyboard.press("ArrowDown"); await alice.keyboard.press("Enter"); await t.wait(250);
+    t.ok("arrow down and Enter take the next one", await said() === "Ann", await said());
+    t.ok("and the focus is on the drop-down again", await t.ev("alice", `return document.activeElement.matches(".fm-choose")`));
+  },
   "adding several people keeps the keyboard's place": async (t) => {
     const p = await t.page("alice");
     await t.ev("alice", `window.__w = dialogBox({ title: "People", size: "md", body: [fmLabel({ label: "Who" }, fmChoose({ many: true, items: ["Ann", "Ben", "Cid"].map((x) => ({ value: x, label: x })), value: ["Ann", "Ben"], add: "Add someone" }))] })`);

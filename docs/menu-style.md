@@ -112,7 +112,7 @@ const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", 
 - A colour: `fmColor`, with a few to click (`palette`), its `#code` (`hex`), or one that follows another until someone picks
   their own (`auto: "Same as the accent"`). Keys to press: `fmKeys(["Ctrl", "K"])`.
 - One of more than six, or of things that come and go (people, roles, channels, places): `fmChoose`. It looks like a
-  drop-down and opens a list with pictures and a search box. Never a plain `<select>` of names.
+  drop-down and opens a list with pictures and a search box (a click, Enter, ↑ or ↓). Never a plain `<select>` of names.
 - For how long, until when: `fmWhen` (a moment: "1 hour", "Tomorrow morning", a day and a time of your own) or `fmAmount`
   (a length or a number). A moment is written with `whenText(ms)` and a day with `dayText("2026-12-24")`, everywhere.
 - What only matters while a switch is on is its `sub`, one step in, and only there while it is on.
