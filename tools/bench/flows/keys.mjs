@@ -1,0 +1,170 @@
+// the app without a mouse: a chat is one stop for the Tab key and ↑ ↓ go through its messages, what is typed with nothing selected goes
+// into the message box, F6 goes round the window, a screen reader says what comes in
+
+const run = async (t, who, code) => { const v = await t.ev(who, code); if (typeof v === "string" && v.startsWith("ERR")) throw new Error(v); return v; };
+const says = async (t, who, text, more = "") => { await run(t, who, `await sendEvent(s, s.current, { k: "msg", t: ${JSON.stringify(text)}${more} }); return 0`); return t.until("alice", `const m = boxFor(s, s.current).rows.at(-1); return m && !m.local && m.t === ${JSON.stringify(text)} && m.id`); };
+// where the keys are: the words of the message (row), or of what has the focus in it (in), or of anything else (at)
+const HERE = `const a = document.activeElement, r = a.closest(".msg, .sys-line, .intro"), log = a.closest(".log"), w = (x) => (x.getAttribute("aria-label") || x.innerText || x.placeholder || x.id || x.tagName).trim().replace(/\\s+/g, " ").slice(0, 80);
+  return a === document.body ? { at: "nothing" } : !r ? { at: a.id || w(a) } : { log: log.id || "notes", row: (r.querySelector(":scope > .body .text") || r).innerText.trim().replace(/\\s+/g, " ").slice(0, 60), id: r.dataset.id || "", in: a === r ? "" : w(a), bar: !!r.querySelector(".actions, .note-acts")?.getClientRects().length, ring: getComputedStyle(a).outlineStyle }`;
+const here = (t, who = "alice") => run(t, who, HERE);
+const press = async (t, who, ...keys) => { for (const k of keys) { await t.p[who].keyboard.press(k); await t.wait(40); } return here(t, who); };
+const boxOf = (t, who, id = "text") => t.p[who].evaluate((q) => { const x = document.getElementById(q); return x.value; }, id);
+const block = async (t, name) => { await run(t, "alice", `friendBlock(uid("${name}"), "${name}").catch(console.error); return 0`); await t.click("alice", "dialog[open] button", "Block"); await t.until("alice", `return isBlocked(uid("${name}")) && !document.querySelector("dialog[open]")`); };
+const clear = (t, who, id = "text") => t.p[who].evaluate((q) => { const x = document.getElementById(q); x.value = ""; x.dispatchEvent(new Event("input")); document.activeElement.blur(); }, id);
+
+export const cases = {
+  "a chat is one stop for the Tab key": async (t) => {
+    await t.server({ people: ["bob"] });
+    const ids = []; for (const [who, x] of [["bob", "see https://example.com and https://example.org"], ["alice", "one"], ["bob", "two https://example.net"], ["bob", "three"]]) ids.push(await says(t, who, x));
+    await t.click("alice", "#text");
+    let h = await press(t, "alice", "Shift+F6");
+    t.ok("from the box: the newest message, with a ring around it and its buttons", h.row === "three" && h.in === "" && h.bar && h.ring === "solid", h);
+    h = await press(t, "alice", "ArrowUp"); t.ok("↑: the one before", h.id === ids[2] && !h.in, h);
+    h = await press(t, "alice", "Tab"); t.ok("Tab: what is in it, its link first", h.id === ids[2] && h.in === "https://example.net", h);
+    h = await press(t, "alice", "Tab"); t.ok("then its buttons", h.id === ids[2] && h.in === "React", h);
+    h = await press(t, "alice", "Shift+Tab", "Shift+Tab"); t.ok("Shift+Tab: back to the message itself", h.id === ids[2] && h.in === "", h);
+    h = await press(t, "alice", "ArrowDown"); t.ok("↓: the next one", h.id === ids[3], h);
+    h = await press(t, "alice", "ArrowDown"); t.ok("↓ on the newest: the message box", h.at === "text", h);
+    h = await press(t, "alice", "Shift+F6", "Home"); t.ok("Home: the start of the chat", /^Welcome to #general/.test(h.row), h);
+    h = await press(t, "alice", "ArrowDown"); t.ok("and ↓ from there: the first message", h.id === ids[0], h);
+    h = await press(t, "alice", "End"); t.ok("End: the newest", h.id === ids[3], h);
+    h = await press(t, "alice", "Escape"); t.ok("Esc: the message box", h.at === "text", h);
+    await press(t, "alice", "Shift+F6", "ArrowUp"); await run(t, "alice", `document.querySelector("#topBtns button:not([hidden])").focus(); return 0`);
+    let k = 0; do { h = await press(t, "alice", "Tab"); k++; } while (!h.log && k < 25);
+    t.ok("Tab from the buttons on top: the chat, at the message where the keys were last", h.id === ids[2] && !h.in, h);
+    h = await press(t, "alice", "ArrowDown"); k = 0; do { h = await press(t, "alice", "Tab"); k++; } while (h.id === ids[3] && k < 12);
+    t.ok("and Tab goes on to the message box, past every other message", !h.log && k <= 7, [k, h]);
+  },
+  "Enter on a message is its menu, and the keys come back to it": async (t) => {
+    await t.server({ people: ["bob"] });
+    const ids = []; for (const x of ["one", "two", "three", "four"]) ids.push(await says(t, "alice", x));
+    await t.click("alice", "#text"); await press(t, "alice", "Shift+F6", "ArrowUp");
+    await press(t, "alice", "Enter"); await t.wait(150);
+    t.ok("its menu is open", (await t.text("alice", ".mn .mn-i .mn-t")).includes("Pin message"), await t.text("alice", ".mn .mn-i .mn-t"));
+    let h = await press(t, "alice", "Escape"); await t.wait(250); h = await here(t);
+    t.ok("Esc closes it: on the same message", h.id === ids[2] && !h.in, h);
+    await run(t, "bob", `await react(s, boxFor(s, s.current).byId.get(${JSON.stringify(ids[2])}), "👍"); return 0`);
+    await t.until("alice", `return !!document.querySelector('#log .msg[data-id="${ids[2]}"] .react')`); h = await here(t);
+    t.ok("someone reacts, the message is drawn again: still on it", h.id === ids[2] && !h.in && h.ring === "solid", h);
+    await run(t, "alice", `scheduleRender(); return 0`); await t.wait(120); h = await here(t);
+    t.ok("the whole chat is drawn again: still on it", h.id === ids[2] && !h.in, h);
+    h = await press(t, "alice", "Tab"); t.ok("Tab: the reaction under it", /👍/.test(h.in), h);
+    await press(t, "alice", "Enter"); await t.until("alice", `return !!document.querySelector('#log .msg[data-id="${ids[2]}"] .react.on')`); h = await here(t);
+    t.ok("pressed: on the reaction still, which is mine now too", h.id === ids[2] && /👍/.test(h.in), h);
+    await press(t, "alice", "Escape", "Enter"); await t.wait(150);
+    await press(t, "alice", "d"); await press(t, "alice", "Enter"); await t.p.alice.waitForSelector("dialog.dlg[open]"); await t.wait(80);
+    await t.p.alice.keyboard.press("Enter"); await t.until("alice", `return !document.querySelector('#log .msg[data-id="${ids[2]}"]') && !document.querySelector("dialog[open]")`); await t.wait(200); h = await here(t);
+    t.ok("deleted: on the one after it", h.id === ids[3] && !h.in, h);
+    await run(t, "alice", `await sendEvent(s, s.current, { k: "del", ref: ${JSON.stringify(ids[3])} }); return 0`); await t.until("alice", `return !document.querySelector('#log .msg[data-id="${ids[3]}"]')`); await t.wait(100); h = await here(t);
+    t.ok("that one goes too, it was the last: on the one before", h.id === ids[1], h);
+  },
+  "what only the mouse could reach in a message": async (t) => {
+    await t.server({ people: ["bob"] });
+    const first = await says(t, "bob", "where are we going?"); for (let i = 0; i < 25; i++) await run(t, "bob", `await sendEvent(s, s.current, { k: "msg", t: "line ${i}" }); return 0`);
+    await t.until("alice", `return boxFor(s, s.current).rows.at(-1).t === "line 24"`);
+    const id = await says(t, "bob", "ask @Alice, it is ||a secret||", `, re: ${JSON.stringify(first)}`);
+    await t.click("alice", "#text"); let h = await press(t, "alice", "Shift+F6");
+    const label = await run(t, "alice", `return document.activeElement.getAttribute("aria-label")`);
+    t.ok("a screen reader says who, when, what it answers, and not the secret", /^(Today\. )?Bob, .+: in reply to Bob: where are we going\? ask @Alice, it is \(spoiler\)/.test(label) && !/a secret/.test(label), label);
+    h = await press(t, "alice", "Tab"); t.ok("the quote on top of it", /where are we going/.test(h.in), h);
+    h = await press(t, "alice", "Tab"); t.ok("the mention", h.in === "@Alice,", h);
+    h = await press(t, "alice", "Tab"); t.ok("the spoiler, by that name", h.in === "Spoiler", h);
+    h = await press(t, "alice", "Enter"); t.ok("Enter shows it", h.in === "a secret" && await run(t, "alice", `return document.activeElement.matches(".spoiler.shown")`), h);
+    h = await press(t, "alice", " "); t.ok("Space hides it again, and the chat didn't scroll away", h.in === "Spoiler" && h.id === id, h);
+    await press(t, "alice", "Shift+Tab", "Enter"); await t.p.alice.waitForSelector("#dlgProfile[open]"); await t.wait(100);
+    t.ok("Enter on the mention: who it is", /Alice/.test((await t.text("alice", "#dlgProfile")).join()));
+    await t.p.alice.keyboard.press("Escape"); await t.wait(300); h = await here(t); t.ok("closed: on the mention again", h.id === id && h.in === "@Alice,", h);
+    await press(t, "alice", "Shift+Tab", "Enter"); await t.wait(700); h = await here(t);
+    t.ok("Enter on the quote: the keys are on the message it answers", h.id === first && !h.in && h.ring === "solid", h);
+    t.ok("which is on the screen", await run(t, "alice", `const a = document.activeElement.getBoundingClientRect(), l = $("log").getBoundingClientRect(); return a.top >= l.top && a.bottom <= l.bottom`));
+  },
+  "the folded messages of someone who is blocked": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    const a = await says(t, "carol", "hi"), b = await says(t, "bob", "spam one"); await says(t, "bob", "spam two"); await says(t, "carol", "bye");
+    await block(t, "Bob"); await t.until("alice", `return !!document.querySelector("#log .blocked-msg")`);
+    await t.click("alice", "#text"); let h = await press(t, "alice", "Shift+F6", "ArrowUp"); t.ok("↑ stops at the folded ones", /2 blocked messages/.test(h.row) && !h.in, h);
+    await run(t, "alice", `scheduleRender(); return 0`); await t.wait(120); h = await here(t); t.ok("drawn again: still there", /2 blocked messages/.test(h.row), h);
+    await press(t, "alice", "Enter"); await t.wait(200); h = await here(t); t.ok("Enter shows them: on the first of them", h.id === b, h);
+    h = await press(t, "alice", "ArrowDown"); t.ok("↓ the second", h.row === "spam two", h);
+    h = await press(t, "alice", "ArrowUp", "ArrowUp"); t.ok("↑ ↑ the one before both", h.id === a, h);
+  },
+  "older messages with ↑": async (t) => {
+    await t.server({ people: [] });
+    await run(t, "alice", `for (let i = 0; i < 260; i++) await sendEvent(s, s.current, { k: "msg", t: "n " + i }); return 0`, 60000);
+    await run(t, "alice", `const c = s.current; s.msgs.delete(c); await openChannel(s, chan("design").id); await openChannel(s, c); return 0`); await t.until("alice", `return !!document.querySelector("#log .older")`);
+    await t.click("alice", "#text"); let h = await press(t, "alice", "Shift+F6", "Home"); const top = h.row, had = await run(t, "alice", `return document.querySelectorAll("#log .msg").length`);
+    await press(t, "alice", "ArrowUp"); await t.until("alice", `return document.querySelectorAll("#log .msg").length > ${had}`); await t.wait(100); h = await here(t);
+    t.ok("they are loaded, the keys stay on the same message", h.row === top, [top, h]);
+    h = await press(t, "alice", "ArrowUp"); t.ok("↑ again: the one before it", h.row === "n " + (Number(top.slice(2)) - 1), h);
+    h = await press(t, "alice", "PageDown"); const n1 = Number(h.row.slice(2)); t.ok("Page down: a screen further", n1 > Number(top.slice(2)) + 3, h);
+    h = await press(t, "alice", "PageUp"); t.ok("Page up: back up", Number(h.row.slice(2)) < n1 - 3, h);
+  },
+  "the same keys in a thread, in the chat beside and in my notes": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice");
+    await p.setViewportSize({ width: 1500, height: 800 });
+    const ref = await says(t, "alice", "about the trip"); await run(t, "alice", `await sendEvent(s, s.current, { k: "thread", id: "thr111111111", ref: ${JSON.stringify(ref)}, name: "The trip" }); return 0`); await t.until("alice", `return !!(s.thr && s.thr.byId.get("thr111111111"))`);
+    await run(t, "alice", `await openThread(s, "thr111111111"); for (const x of ["in here", "and here"]) await submitThread(x); return 0`); await t.until("alice", `return document.querySelectorAll("#threadLog > .msg").length === 2`);
+    await t.click("alice", "#tText"); let h = await press(t, "alice", "Shift+F6"); t.ok("a thread: Shift+F6 from its box", h.log === "threadLog" && h.row === "and here", h);
+    h = await press(t, "alice", "ArrowUp", "ArrowUp"); t.ok("↑ up to what it is about", h.log === "threadLog" && /The trip/.test(h.row), h);
+    h = await press(t, "alice", "Tab"); t.ok("Tab: the message it started from", /about the trip/.test(h.in), h);
+    await press(t, "alice", "Enter"); await t.wait(700); h = await here(t); t.ok("Enter: on that one, in the channel", h.log === "log" && h.id === ref, h);
+    await t.click("alice", "#tText"); h = await press(t, "alice", "Shift+F6", "Escape"); t.ok("Esc in a thread: its own box", h.at === "tText", h);
+    await run(t, "alice", `closeThread(); await sendEvent(s, chan("design").id, { k: "msg", t: "drawn" }); openSplit(s, chan("design").id); return 0`); await t.until("alice", `return document.querySelectorAll("#splitLog > .msg").length === 1`);
+    await t.click("alice", "#splitText"); h = await press(t, "alice", "Shift+F6"); t.ok("the chat beside", h.log === "splitLog" && h.row === "drawn", h);
+    await run(t, "bob", `const d = chan("design").id; await openChannel(s, d); await react(s, boxFor(s, d).rows.at(-1), "👍"); return 0`); await t.until("alice", `return !!document.querySelector("#splitLog .react")`); h = await here(t); t.ok("drawn again: still on it", h.log === "splitLog" && h.row === "drawn", h);
+    h = await press(t, "alice", "ArrowDown"); t.ok("↓: its own box", h.at === "splitText", h);
+  },
+  "typed with nothing selected": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"); await p.setViewportSize({ width: 1500, height: 800 });
+    await says(t, "alice", "one"); await says(t, "bob", "two https://example.com");
+    await clear(t, "alice"); await p.keyboard.type("hey you"); t.ok("into the message box, from the first letter on", (await boxOf(t, "alice")) === "hey you", await boxOf(t, "alice"));
+    await clear(t, "alice"); await press(t, "alice", "Space", "Enter", "Tab"); t.ok("Space, Enter and Tab aren't typing", (await boxOf(t, "alice")) === "", await boxOf(t, "alice"));
+    await clear(t, "alice"); await t.click("alice", "#text"); await press(t, "alice", "Shift+F6"); await p.keyboard.type("ok"); t.ok("on a message too", (await boxOf(t, "alice")) === "ok", await boxOf(t, "alice"));
+    await clear(t, "alice"); await t.click("alice", "#channelList li:has-text('design')"); await t.wait(200); await p.keyboard.type("hi design"); t.ok("a channel was clicked, then typed: into its box", (await boxOf(t, "alice")) === "hi design" && (await run(t, "alice", `return s.channels.get(s.current).name`)) === "design", await boxOf(t, "alice"));
+    await clear(t, "alice"); await run(t, "alice", `window.__w = dialogBox({ title: "Look", body: [mkEl("p", { text: "Nothing to write here" })] }); return 0`); await t.wait(150); await p.keyboard.type("abc"); t.ok("not behind a window", (await boxOf(t, "alice")) === "", await boxOf(t, "alice"));
+    await p.keyboard.press("Escape"); await t.wait(200); await clear(t, "alice"); await run(t, "alice", `openMenu(document.querySelector("#topBtns button"), [{ label: "Apple", run() {} }, { label: "Banana", run() {} }]); return 0`); await t.wait(150); await p.keyboard.type("b"); t.ok("not while a menu is open", (await boxOf(t, "alice")) === "");
+    await p.keyboard.press("Escape"); await t.wait(200); await clear(t, "alice"); await p.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Dead", code: "Quote", bubbles: true }))); t.ok("a key that waits for the letter it goes on (´ and then e)", (await here(t)).at === "text", await here(t));
+    await clear(t, "alice"); await p.evaluate(() => { const e = new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true }); document.dispatchEvent(e); }); t.ok("Ctrl and a letter is no letter", (await here(t)).at === "nothing", await here(t));
+    await p.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "v", ctrlKey: true, bubbles: true }))); t.ok("but Ctrl+V is", (await here(t)).at === "text", await here(t));
+    // the chat that was used last
+    await run(t, "alice", `await openChannel(s, chan("general").id); openSplit(s, chan("design").id); return 0`); await t.wait(400); await clear(t, "alice"); await clear(t, "alice", "splitText");
+    await p.locator("#splitLog").click({ position: { x: 20, y: 60 } }); await run(t, "alice", `document.activeElement.blur(); return 0`); await p.keyboard.type("beside"); t.ok("the chat beside was clicked: its box", (await boxOf(t, "alice", "splitText")) === "beside" && (await boxOf(t, "alice")) === "", [await boxOf(t, "alice", "splitText"), await boxOf(t, "alice")]);
+    await clear(t, "alice", "splitText"); await run(t, "alice", `document.querySelector("#splitX").click(); return 0`); await t.wait(150); await run(t, "alice", `document.activeElement.blur(); return 0`); await p.keyboard.type("main"); t.ok("that one is closed: the main box", (await boxOf(t, "alice")) === "main", await boxOf(t, "alice"));
+  },
+  "nothing is typed into a chat that was not meant": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("bob"); await p.setViewportSize({ width: 1500, height: 800 });
+    await run(t, "alice", `await sendGov(s, { k: "channel-perms", id: chan("general").id, t: "r", tid: "everyone", a: 0, d: P.SEND }); return 0`);
+    await t.until("bob", `return !!composerBlock(s, chan("general").id)`);
+    await run(t, "bob", `openSplit(s, chan("design").id); return 0`); await t.wait(400); await run(t, "bob", `$("splitText").value = ""; return 0`);
+    await p.locator("#log").click({ position: { x: 200, y: 40 } }); await run(t, "bob", `document.activeElement.blur(); return 0`); await p.keyboard.type("secret");
+    t.ok("the main chat can't be written in: not into the one beside it", (await boxOf(t, "bob", "splitText")) === "" && (await boxOf(t, "bob")) === "", [await boxOf(t, "bob"), await boxOf(t, "bob", "splitText")]);
+  },
+  "F6 goes round the window": async (t) => {
+    await t.server({ people: ["bob"] }); await says(t, "bob", "hello"); await clear(t, "alice");
+    const at = async () => run(t, "alice", `const a = document.activeElement; return ["rail", "side", "topBar", "log", "composer", "members"].find((id) => $(id).contains(a)) || a.id || a.tagName`), seen = [];
+    for (let i = 0; i < 6; i++) { await press(t, "alice", "F6"); seen.push(await at()); }
+    t.ok("message box, members, servers, channels, top, messages", seen.join() === "composer,members,rail,side,topBar,log", seen);
+    const back = []; for (let i = 0; i < 6; i++) { await press(t, "alice", "Shift+F6"); back.push(await at()); }
+    t.ok("and Shift+F6 the other way", back.join() === "topBar,side,rail,members,composer,log", back);
+    await run(t, "alice", `openHome(); return 0`); await t.wait(300); const home = []; for (let i = 0; i < 4; i++) { await press(t, "alice", "F6"); home.push(await run(t, "alice", `const a = document.activeElement; return ["rail", "side", "topBar", "homePage", "members"].find((id) => $(id).contains(a)) || a.tagName`)); }
+    t.ok("at Home too", home.includes("homePage") && home.includes("rail") && home.includes("side"), home);
+  },
+  "a screen reader says what comes in": async (t) => {
+    await t.server({ people: ["bob", "carol"] }); await run(t, "alice", `document.hasFocus = () => true; return 0`);
+    const said = () => t.p.alice.evaluate(() => [...document.querySelectorAll('.fm-heard[role="log"] p')].map((p) => p.textContent));
+    await says(t, "bob", "hello there"); t.ok("a message in the open channel", (await said()).join() === "Bob: hello there", await said());
+    await run(t, "alice", `await sendEvent(s, s.current, { k: "msg", t: "mine" }); return 0`); await t.wait(150); t.ok("not my own", !(await said()).join().includes("mine"), await said());
+    await run(t, "bob", `await sendEvent(s, chan("design").id, { k: "msg", t: "elsewhere" }); return 0`); await t.wait(250); t.ok("nor one in another channel", !(await said()).join().includes("elsewhere"), await said());
+    await block(t, "Carol"); await run(t, "carol", `await sendEvent(s, s.current, { k: "msg", t: "from carol" }); return 0`); await t.wait(250); t.ok("nor someone I blocked", !(await said()).join().includes("from carol"), await said());
+  },
+  "a chat without messages, posts, an age gate": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    const tab = async (n) => { const out = []; for (let i = 0; i < n; i++) { const h = await press(t, "alice", "Tab"); out.push(h.at || h.row.slice(0, 20) + "|" + h.in); } return out; };
+    const stop = () => p.evaluate(() => [...document.querySelectorAll("#log ~ .log-stop, #main .log-stop")].map((x) => x.tabIndex).join());
+    t.ok("empty: Tab doesn't stop there", /^-1/.test(await stop()), await stop());
+    await run(t, "alice", `await sendGov(s, { k: "channel", id: rand(12), name: "ideas", type: "forum" }); return 0`); await t.until("alice", `return !!chan("ideas")`);
+    await run(t, "alice", `await openChannel(s, chan("ideas").id); return 0`); await t.wait(300);
+    t.ok("posts: Tab finds what is there by itself", /^-1/.test(await stop()) && await run(t, "alice", `return !!document.querySelector("#log .post-intro button, #log button")`), await stop());
+    await run(t, "alice", `document.querySelector("#log button").focus(); return 0`); const l = await tab(3); t.ok("and goes on from one to the next", new Set(l).size === 3, l);
+  },
+};

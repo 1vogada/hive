@@ -16,6 +16,7 @@ import { closeThread, openThread } from "../threads/panel.js";
 import { goneSet, nowSrv, replyGone } from "../features/disappearing.js";
 import { clearedId } from "../channels/clear.js";
 import { boardJumpTo, issueBoardOn } from "../features/issue-board.js";
+import { rowLand } from "./row-keys.js";
 
 // ---- 3. message links: <page>#msg=<first 16 hex of the server id>.<channel id>.<message id>[.<thread id>]
 // The server id is the public hash the database already sees; never the secret, so a link only works
@@ -108,6 +109,7 @@ export function flashTo(id, log, block = "center") {
   el.scrollIntoView({ block });
   if (block === "start") log.scrollTop -= 60; // (jump to a date) its day line and a bit of what came before
   el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+  rowLand(log, el);
   jumpState();
 }
 // the message that m answers: in the same log, or loaded first when it is further back. (Beside the chat only what is there: a

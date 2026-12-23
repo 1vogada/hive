@@ -1,3 +1,4 @@
+import { actsAs } from "../kit/el.js";
 import { inviteCard } from "../server/settings-dialog.js";
 import { atShown } from "../people/nicknames.js";
 import { texInline } from "./tex.js";
@@ -19,9 +20,9 @@ export function fillInline(el, text) {
     else if (m[2]) { node = document.createElement("b"); node.textContent = tok.slice(2, -2); }
     else if (m[3]) { node = document.createElement("s"); node.textContent = tok.slice(2, -2); }
     else if (m[4]) {
-      node = document.createElement("span"); node.className = "spoiler"; node.textContent = tok.slice(2, -2);
-      node.title = "Spoiler, click to show";
-      node.onclick = (e) => { e.stopPropagation(); node.classList.toggle("shown"); };
+      node = actsAs("button", document.createElement("span")); node.className = "spoiler"; node.textContent = tok.slice(2, -2);
+      node.title = "Spoiler, click to show"; node.setAttribute("aria-label", "Spoiler"); // (a screen reader doesn't give it away either)
+      node.onclick = (e) => { e.stopPropagation(); if (node.classList.toggle("shown")) node.removeAttribute("aria-label"); else node.setAttribute("aria-label", "Spoiler"); };
     }
     else if (m[5]) { node = document.createElement("i"); node.textContent = tok.slice(1, -1); }
     else if (m[6]) {

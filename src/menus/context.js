@@ -2,7 +2,7 @@ import { UID_RE } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
 import { S } from "../core/state.js";
 import { menuJustOpened, openMenu } from "../kit/menu.js";
-import { memberByName } from "../people/profiles.js";
+import { atWho } from "../people/profiles.js";
 import { cur } from "../render/render.js";
 import { messageMenu } from "./message.js";
 import { memberMenu } from "./member.js";
@@ -48,12 +48,7 @@ function personAt(target, msgEl) {
   const { s: sv, m } = rowMsg(msgEl);
   if (!sv) return null;
   const at = target.closest(".text .at");
-  if (at) {
-    // "@Carol," — the mention token can carry the punctuation after the name
-    const raw = at.textContent.slice(1), bare = raw.replace(/[.,!?;:)\]}'"]+$/, "");
-    const uid = memberByName(sv, raw) || memberByName(sv, bare);
-    return uid ? { s: uid, n: memberByName(sv, raw) ? raw : bare } : null;
-  }
+  if (at) return atWho(sv, at);
   if (!target.closest(".meta .who, .gutter .avatar")) return null;
   return m && m.v && UID_RE.test(m.s || "") ? { s: m.s, n: m.n } : null;
 }

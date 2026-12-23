@@ -143,7 +143,7 @@ export function botFold(s, m, log) {
   const line = (n) => `${n} message${n === 1 ? "" : "s"} from ${who} hidden`;
   if (k && k.uid === m.s && log.lastElementChild === k.el) { k.list.push(m); k.txt.textContent = line(k.list.length); return true; }
   const list = [m], txt = mkEl("span", { text: line(1) });
-  const el = mkEl("div", { class: "msg blocked-msg bot-fold", title: botOffText(m.botOff) }, mkEl("span", { class: "blk-ico", ico: "bot" }), txt,
+  const el = mkEl("div", { class: "msg blocked-msg bot-fold", "data-fold": m.id, title: botOffText(m.botOff) }, mkEl("span", { class: "blk-ico", ico: "bot" }), txt,
     mkEl("span", { class: "bot-fold-why", text: "· " + (m.botOff === "paused" ? "paused by the server's bot settings" : "not allowed by the server's bot settings") }),
     mkEl("button", { type: "button", class: "linkish", text: "Show", onclick: () => { for (const x of list) x.botShow = true; if (m.th) scheduleThreadRender(); else scheduleRender(); } }));
   log.append(el);

@@ -23,6 +23,7 @@ import { quickSwitcher } from "../ui/quick-switcher.js";
 import { closeUserSettings, openUserSettings, usGo, usRenderSection } from "./page.js";
 import { sgOpen } from "../composer/suggest.js";
 import { NV } from "../notes/notes.js";
+import { areaStep } from "../chat/row-keys.js";
 
 // ---------- keyboard shortcuts ----------
 function stepChannel(dir) {
@@ -80,7 +81,9 @@ export function keyText(id) { const k = keyOf(id); return k ? keyParts(k, KEY_MA
 export const keyCaps = (id) => keyParts(keyOf(id), KEY_MAC);
 const keyTitle = (id) => keyAct(id)[2].split(": ")[0];
 // the page and the sheet show them in the same groups
-const KEY_GROUPS = [["Moving around", ["quick", "chUp", "chDown", "unUp", "unDown", "srvUp", "srvDown"]], ["Windows and lists", ["side", "settings", "list", "flash"]]];
+const KEY_GROUPS = [["Moving around", ["quick", "chUp", "chDown", "unUp", "unDown", "srvUp", "srvDown", "areaNext", "areaPrev"]], ["Windows and lists", ["side", "settings", "list", "flash"]]];
+// the way into the messages, in words: "Shift + F6 or Tab" (from the message box)
+const areaKeys = () => { const k = keyText("areaPrev"); return k ? `Shift + Tab or ${k.replace(/\+/g, " + ")}` : "Shift + Tab"; };
 // what is always the same: [group, [[keys, what, when]]]. What Enter does is a setting (Chat box)
 export function keysFixed() {
   const mod = MOD_KEY, ctrl = prefs.chat.enter === "ctrl";
@@ -90,6 +93,11 @@ export function keysFixed() {
     [["↑"], "Edit your last message", "While the box is empty"],
     [["Tab"], "Take the marked command, name or emoji from the list", "Enter does it too, except for what follows a command: there it sends"],
     [["Esc"], "Cancel a reply, an edit or a popup", "Nothing to cancel: it marks the channel as read"],
+  ]], ["In the messages", [
+    [["↑", "↓"], "Go from message to message", `${areaKeys()} takes you there. ↑ on the first one loads older ones`],
+    [["Tab"], "Go to the links and buttons in a message"],
+    [["Enter"], "Open the message's menu"],
+    [["Esc"], "Back to the message box", "So does any letter you type"],
   ]], ["Everywhere", [
     [["Esc"], "Close what is on top", "A menu, a window, a picture"],
     [[mod, "Enter"], "Press a window's main button", "Also from a box with several lines"],
@@ -224,6 +232,7 @@ export function wireShortcuts() {
       chUp: () => !open && (() => stepChannel(-1)), chDown: () => !open && (() => stepChannel(1)),
       unUp: () => !open && (() => stepUnread(-1)), unDown: () => !open && (() => stepUnread(1)),
       srvUp: () => !open && (() => stepServer(-1)), srvDown: () => !open && (() => stepServer(1)),
+      areaNext: () => !open && (() => areaStep(1)), areaPrev: () => !open && (() => areaStep(-1)),
     }[act[0]]; // ("flash" is notes/hidden.js's)
     const go = run && run();
     if (!go) return;

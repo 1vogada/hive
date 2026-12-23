@@ -10,7 +10,7 @@ import { dbRpc } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { iconGlyph, setIcon } from "../ui/icons.js";
-import { mkEl } from "../kit/el.js";
+import { actsAs, mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmtIn } from "../kit/when.js";
@@ -320,9 +320,8 @@ export function appendTtlNote(s, log, n) {
 export function renderTtlHead(s, c) {
   let el = $("chanTtl");
   if (!el) {
-    el = mkEl("span", { id: "chanTtl", class: "chan-mode chan-ttl", hidden: true, role: "button", tabindex: "0" });
+    el = actsAs("button", mkEl("span", { id: "chanTtl", class: "chan-mode chan-ttl", hidden: true }));
     el.onclick = () => { const sv = cur(), ch = curChannel(); if (sv && ch) openChannelSettings(sv, ch.id, "options"); }; // (a chat without that page: its first one)
-    el.onkeydown = (e) => { if (e.key === "Enter") el.onclick(); };
     $("chanMode").after(el);
   }
   const ttl = s && c ? chanTtl(s, c.id) : 0;
@@ -332,9 +331,8 @@ export function renderTtlHead(s, c) {
   // view-once mode: 👁 next to it (opens the setting)
   let ve = $("chanVo");
   if (!ve) {
-    ve = mkEl("span", { id: "chanVo", class: "chan-mode chan-ttl chan-vo", hidden: true, role: "button", tabindex: "0", ico: "eye" });
+    ve = actsAs("button", mkEl("span", { id: "chanVo", class: "chan-mode chan-ttl chan-vo", hidden: true, ico: "eye" }));
     ve.onclick = () => { const sv = cur(); if (sv) openServerSettings(sv, "viewonce"); };
-    ve.onkeydown = (e) => { if (e.key === "Enter") ve.onclick(); };
     el.after(ve);
   }
   const vo = s && c ? s.vo : null;

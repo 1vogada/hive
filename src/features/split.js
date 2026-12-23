@@ -7,6 +7,7 @@ import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { msgSpot } from "../kit/form.js";
 import { myMaxLen, tooLongText } from "../server/row-gate.js";
 import { composerBlock, lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
@@ -205,7 +206,7 @@ function renderSplit(keep = false) {
   if (!v) return;
   const { s, chId, box, log } = v, c = s.channels.get(chId), rows = box.rows;
   SP.full = false;
-  const atBottom = !keep || log.scrollHeight - log.scrollTop - log.clientHeight < 150, top = log.scrollTop;
+  const atBottom = !keep || log.scrollHeight - log.scrollTop - log.clientHeight < 150, top = log.scrollTop, back = msgSpot(log); // (as renderLog)
   log.textContent = "";
   log._last = null; log._markerDone = true;
   SP.n = rows.length;
@@ -234,6 +235,7 @@ function renderSplit(keep = false) {
   while (ni < notes.length) appendTtlNote(s, log, notes[ni++]);
   seenDraw(s, box, log, false);
   readSoon();
+  back();
   log.scrollTop = atBottom ? log.scrollHeight : top;
 }
 // draws what changed on the next frame: only the new last message when that is all, else the log

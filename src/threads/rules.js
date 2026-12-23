@@ -38,11 +38,13 @@ import { vofMsg } from "../features/view-once-files.js";
 import { onVote } from "../features/polls.js";
 import { onCheck } from "../features/checklists.js";
 import { msgExtras } from "../chat/extras-wiring.js";
+import { blockedMsg } from "../dm/friends.js";
 import { clearedId, threadCleared } from "../channels/clear.js";
 import { encHold } from "../channels/encrypt.js";
 import { cemoTok } from "../server/emoji.js";
 import { onGame } from "../plugins/games.js";
 import { taskRow } from "../features/tasks.js";
+import { heardMsg } from "../chat/row-keys.js";
 
 // ---------- threads ----------
 // A thread hangs off one message. Its lifecycle events go in the parent channel's room:
@@ -210,7 +212,7 @@ async function handleThreadRow(s, t, row, live) {
       t.unread++; // on the thread bar; the channel's own badge doesn't count it (only a dot in the sidebar)
       if (shouldNotify(s, t.chId, msg, { participant: t.mine || mentionsMe(msg.t, msg.ev, s) })) alertFor(s, t.chId, msg, t);
       if (S.current === s.id) { renderSide(); renderThreadsBtn(s); }
-    }
+    } else if (live && !mine && draw && !msg.botOff && !blockedMsg(s, msg)) heardMsg(s, msg);
     if (!box.batch) refreshThreadBar(s, t);
     return;
   }

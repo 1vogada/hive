@@ -52,6 +52,7 @@ import { pluginMsgLive } from "../plugins/rpc.js";
 import { onGame } from "../plugins/games.js";
 import { issueChanged, issueModeAt, issueRow } from "../features/issues.js";
 import { taskRow } from "../features/tasks.js";
+import { heardMsg } from "./row-keys.js";
 import { splitSees } from "../features/split.js";
 
 // ---------- incoming rows ----------
@@ -244,7 +245,7 @@ export async function handleRowInner(s, row, live) {
         if (!blockedMsg(s, msg) && (mentionsMe(msg.t, msg.ev, s) || keywordHit(msg.t))) countMention(s, chId); // for the quick switcher's @ marker
         // /silent or a silent channel: never; /important or an important channel: always; else unless muted
         if (shouldNotify(s, chId, msg)) alertFor(s, chId, msg);
-      } else markSeen(s, chId);
+      } else { markSeen(s, chId); if (!box.batch && !blockedMsg(s, msg)) heardMsg(s, msg); }
       if (viewing && !box.batch) bumpJump();
     }
     return;

@@ -4,7 +4,7 @@ import { emojify } from "../ui/emoji-packs.js";
 import { icon, setIcon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { menuShift, openMenu } from "../kit/menu.js";
-import { fmBtn, focusBack, focusSpot } from "../kit/form.js";
+import { fmBtn, focusBack, focusSpot, msgSpot } from "../kit/form.js";
 import { lsEmpty, lsTabs, lsWait } from "../kit/list.js";
 import { account } from "../account/accounts.js";
 import { maxFile } from "../account/trusted.js";
@@ -25,6 +25,7 @@ import {
   hidReset, hidShow, hidUnlock,
 } from "./hidden.js";
 import { openHome } from "../dm/home.js";
+import { wireChat } from "../chat/row-keys.js";
 
 // ---- the view (in #homePage while Notes to self is open)
 function notesHead() {
@@ -34,7 +35,7 @@ function notesHead() {
   $("chanTopic").title = "";
 }
 function notesBuild() {
-  const log = mkEl("div", { class: "log notes-log", role: "log", "aria-label": "Your notes" });
+  const log = mkEl("div", { class: "log notes-log" });
   const ta = mkEl("textarea", { rows: 1, maxlength: NOTE_MAX, placeholder: "Note to self", "aria-label": "Note to self" });
   const bar = mkEl("div", { class: "compose-bar notes-edit-bar", hidden: true });
   const pick = mkEl("input", { type: "file", multiple: true, hidden: true });
@@ -60,6 +61,8 @@ function notesBuild() {
     mkEl("button", { class: "primary send", type: "submit", "aria-label": "Send" }, mkEl("span", { class: "send-txt", text: "Send" }), mkEl("span", { class: "send-ico" }, icon("send"))));
   const tabs = mkEl("div", { class: "home-top notes-top", hidden: true }); // (the hidden notes are open: notesTop)
   const el = mkEl("div", { class: "notes-view" }, tabs, log, bar, tray, form);
+  el._parts = [tabs, log, bar, tray, form];
+  wireChat(log, ta, "Your notes");
   el.addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files") && !form.hidden) e.preventDefault(); });
   el.addEventListener("drop", (e) => { if (e.dataTransfer && e.dataTransfer.files.length && !form.hidden) { e.preventDefault(); e.stopPropagation(); add(e.dataTransfer.files); } });
   const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight + 2, 180) + "px"; };
@@ -147,6 +150,7 @@ function notesRow(r, prev) {
     mkEl("div", { class: "note-acts" },
       act("edit", "Edit", () => noteStartEdit(r.id)),
       act("more", "More", (e) => noteMenu(r.id, e.currentTarget))));
+  const more = row.querySelector(".note-acts").lastElementChild; more._at = () => (more.getClientRects().length ? null : row); // (with the flashlight on they don't show)
   return row;
 }
 // the bar on top while the hidden notes are open: both lists, the flashlight, and locking them again
@@ -179,9 +183,9 @@ export function notesDraw(toBottom = false) {
   if (!NV.el) NV.el = notesBuild();
   if (NV.el.parentNode !== page) { page.textContent = ""; page.append(NV.el); toBottom = true; }
   page.classList.add("notes");
-  const [tabs, log, bar, tray, form] = NV.el.children, ta = form.querySelector("textarea");
+  const [tabs, log, bar, tray, form] = NV.el._parts, ta = form.querySelector("textarea");
   notesTop(tabs);
-  const stick = toBottom || log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  const stick = toBottom || log.scrollHeight - log.scrollTop - log.clientHeight < 40, back = msgSpot(log);
   log.textContent = "";
   form.hidden = true;
   const msg = (o) => log.append(lsEmpty({ icon: "file-text", title: "Notes to self", ...o }));
@@ -217,6 +221,7 @@ export function notesDraw(toBottom = false) {
   if (e) bar.append(mkEl("span", { text: "Editing a note · Enter saves (empty deletes) · Esc cancels" }),
     mkEl("button", { type: "button", class: "icon-btn", ico: "x", title: "Cancel (Esc)", "aria-label": "Cancel", onclick: () => { NV.edit = null; ta.value = ""; ta.dispatchEvent(new Event("input")); notesDraw(); } }));
   emojify(log);
+  back();
   if (stick) log.scrollTop = log.scrollHeight;
   flashPaint();
 }

@@ -465,7 +465,7 @@ export const fmPreview = (...kids) => { const p = mkEl("div", { class: "fm-previ
 // ---- drawn again: the control that has the focus in what is about to be replaced, and the same one afterwards (the nth of
 // its kind, if it still says the same: ids are new on every draw). What the settings search just pointed at (.set-flash)
 // stays marked too
-const CTL_SEL = "button, input, select, textarea, summary, a[href]";
+const CTL_SEL = "button, input, select, textarea, summary, a[href], [role=button], [role=link]";
 // a button that takes something away, closes or saves: the focus never lands on one by itself, Enter may still be held
 const takesAway = (b) => b.matches(".danger, .us-danger, .danger-fill, .fm-chip-x, .us-close, .dlg-x, .save-bar *") || /^(delete|remove|clear|take|leave|revoke|reset|block|ban|kick|unpin|discard|empty|log out|sign out|turn (off|down)|close|transfer|back to)\b/i.test((b.getAttribute("aria-label") || b.textContent).trim());
 const ctlSays = (el) => { // (its name alone: what stands under it may say "on" now)
@@ -490,13 +490,19 @@ export function focusBack(content, spot) {
   const to = el && !el.disabled ? el : content.querySelector("h2[tabindex]") || content.closest("[tabindex='-1']");
   if (to) to.focus({ preventScroll: true });
 }
-// the same in the chat: who ticks a box or votes with the keys goes on from there when that message is drawn again.
-// const back = msgSpot(log); … drawn again …; back(). Not after a click: a space typed next would press it once more
+// the same in the chat: who ticks a box or votes with the keys, or stands on a message, goes on from there when it is drawn
+// again, and from the one after it when it is gone. const back = msgSpot(log); … drawn again …; back(). Not after a click: a
+// space typed next would press it once more. (log._keys: what a chat with the keyboard is made of, chat/row-keys.js wireChat)
 export function msgSpot(log) {
-  const a = document.activeElement, row = a && a.matches(":focus-visible") && log.contains(a) && a.closest(".msg[data-id]"), spot = row && focusSpot(row);
-  if (!spot) return () => {};
-  const id = row.dataset.id;
-  return () => { const now = !a.isConnected && log.querySelector(`.msg[data-id="${CSS.escape(id)}"]`); if (now) focusBack(now, spot); };
+  const a = document.activeElement, k = log._keys, row = k && a && log.contains(a) && a.matches(":focus-visible") ? k.rowOf(a) : null, spot = row && row !== a && focusSpot(row);
+  if (!row) return () => {};
+  const all = k.rows(), i = all.indexOf(row), near = [...all.slice(i, i + 5), ...all.slice(Math.max(0, i - 4), i).reverse()].map(k.id);
+  return () => {
+    if (a.isConnected) return;
+    const l = k.rows(), now = near.reduce((had, id) => had || l.find((x) => k.id(x) === id), null);
+    if (now && spot && k.id(now) === near[0]) focusBack(now, spot);
+    if (now && !now.contains(document.activeElement)) k.go(now);
+  };
 }
 // a part of a page that draws itself again after a change: fmLive((again) => element). The focus stays where it was
 export function fmLive(make) {

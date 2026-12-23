@@ -4,7 +4,7 @@ import { clNowText } from "../shared/messages.js";
 import { channelSlug, isTouch, rand, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
-import { apart, mkEl } from "../kit/el.js";
+import { actsAs, apart, mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmField, fmNote, fmProgress } from "../kit/form.js";
 import { lsPick } from "../kit/list.js";
@@ -53,7 +53,7 @@ export function renderFwHead(s, m, body, text) {
   const f = m.fw;
   const head = mkEl("div", { class: "fwd-head" }, mkEl("span", { class: "fwd-ico", text: "↪" }), "Forwarded from ",
     mkEl("b", { text: f.dm ? "a direct message" : "#" + f.ch + (f.tn ? " › " + f.tn : "") }), apart(" · " + f.n + (f.at && !isNaN(new Date(f.at)) ? " · " + new Date(f.at).toLocaleDateString() : "")));
-  if (f.cid && f.id) { head.classList.add("link"); head.title = "Jump to the original"; head.onclick = (e) => { e.stopPropagation(); jumpToMessage(s.id, f.cid, f.id, f.tid); }; }
+  if (f.cid && f.id) { actsAs("link", head).classList.add("link"); head.title = "Jump to the original"; head.onclick = (e) => { e.stopPropagation(); jumpToMessage(s.id, f.cid, f.id, f.tid); }; }
   if (f.lost) head.append(mkEl("span", { class: "fwd-lost", text: ` · ${f.lost} attachment${f.lost > 1 ? "s" : ""} couldn't be forwarded` }));
   const meta = body.querySelector(":scope > .meta");
   body.insertBefore(head, meta ? meta.nextSibling : body.firstChild);

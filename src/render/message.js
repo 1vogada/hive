@@ -5,7 +5,7 @@ import { colorFor, initials, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { EMOJI_TEST, emojify, msgPack, ONLY_EMOJI } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
-import { mkEl } from "../kit/el.js";
+import { actsAs, mkEl } from "../kit/el.js";
 import { menuOwner } from "../kit/menu.js";
 import { msgSpot } from "../kit/form.js";
 import { renderGifs } from "../features/gifs.js";
@@ -56,6 +56,7 @@ import {
 import { boardHold, issueBoardOn } from "../features/issue-board.js";
 import { taskChip, taskDialog } from "../features/tasks.js";
 import { diceCard, diceOf } from "../features/dice.js";
+import { rowLand } from "../chat/row-keys.js";
 import { inSplit } from "../features/split.js";
 
 // prefs.clock: "auto" (the browser's own format), "24" or "12". The same as d.toLocaleTimeString([], options), but
@@ -114,7 +115,7 @@ export function appendMessage(s, box, m, logEl) {
     const k = log._blk;
     if (k && k.uid === m.s && log.lastElementChild === k.el) { k.list.push(m); k.txt.textContent = `${k.list.length} blocked messages`; return; }
     const txt = mkEl("span", { text: "1 blocked message" });
-    const el = mkEl("div", { class: "msg blocked-msg" }, mkEl("span", { class: "blk-ico", ico: "block" }), txt,
+    const el = mkEl("div", { class: "msg blocked-msg", "data-fold": m.id }, mkEl("span", { class: "blk-ico", ico: "block" }), txt,
       mkEl("button", { type: "button", class: "linkish", text: "Show", onclick: () => { for (const x of log._blkRuns.get(el) || []) x.blkShow = true; scheduleRender(); } }));
     log.append(el);
     log._blk = { uid: m.s, el, txt, list: [m] };
@@ -160,7 +161,7 @@ export function appendMessage(s, box, m, logEl) {
   }
   if (m.re) {
     const orig = box.byId.get(m.re);
-    const rl = document.createElement("div"); rl.className = "reply-line";
+    const rl = actsAs("link", document.createElement("div")); rl.className = "reply-line";
     const b = document.createElement("b"); b.textContent = orig && !orig.deleted ? orig.n : "";
     const sp = document.createElement("span");
     sp.textContent = !orig ? (replyGone(s, { id: m.re, x: m.rex }) ? "⏱ message disappeared" : clearedId(s, m.vch, m.re) ? "cleared message" : "an older message") : orig.deleted ? "deleted message" : snippet(orig, 120);
@@ -455,4 +456,5 @@ export function jumpTo(id, log = $("log")) {
   pinDrop(log); // (a pin would end the smooth scroll before it starts)
   el.scrollIntoView({ block: "center", behavior: "smooth" });
   el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+  rowLand(log, el);
 }

@@ -3,6 +3,7 @@ import { clearHash, GUEST, store, toast } from "./core/helpers.js";
 import { loadIdentity } from "./core/identity.js";
 import { S } from "./core/state.js";
 import { iconsRefresh } from "./ui/icons.js";
+import { actsAs } from "./kit/el.js";
 import { wireMenuEngine } from "./kit/menu.js";
 import { account } from "./account/accounts.js";
 import { accountAfterServers, accountBoot, accountDialog } from "./account/server-list.js";
@@ -70,6 +71,7 @@ import { pluginsInit } from "./plugins/gallery.js";
 import { resetBoot, resetRecheck } from "./account/resets.js";
 import { devicesStart } from "./account/devices.js";
 import { exportsStart } from "./account/backup.js";
+import { wireRowKeys } from "./chat/row-keys.js";
 import { splitBoot, splitSeen, wireSplit } from "./features/split.js";
 import { topBarDraw, wireTopBar } from "./ui/top-bar.js";
 import { wireInstall } from "./ui/install-app.js";
@@ -129,10 +131,7 @@ export async function main() {
   // ⚙ and your name open Settings; your picture opens your menu, and so does a right-click anywhere there (menus/me.js)
   $("editMe").onclick = () => openUserSettings();
   $("meText").onclick = () => openUserSettings();
-  $("meText").tabIndex = 0;
-  $("meText").setAttribute("role", "button");
-  $("meText").setAttribute("aria-label", "User settings");
-  $("meText").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openUserSettings(); } };
+  actsAs("button", $("meText")).setAttribute("aria-label", "User settings");
   $("composeBarCancel").onclick = () => { cancelCompose(); $("text").focus(); };
   $("claimBtn").onclick = () => { const s = cur(); if (s) claimFlow(s); };
   $("claimLater").onclick = () => { const s = cur(); if (s) { store.set("hive-claim-later-" + s.id, "1"); renderHead(); toast("You can still claim it in Server settings"); } };
@@ -226,6 +225,7 @@ export async function main() {
     catch (err) { if (err.keep) return; plActErr(); /* (plugins) */ if (!err.quiet) console.error(err); toast(err.quiet || /upload|set up|too many messages|slowmode|permission|disappear|too long|send later/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); ta.focus(); }
   };
+  wireRowKeys(); // the messages with the keyboard, F6, typing with nothing focused
   wireMsgExtras(); // after both composers: slash commands, preview, drafts, saved, inbox, message links
   wireChatbox(); // the "Preview on" chips, the chat box settings applied (chat box settings)
   pluginsInit(); // built-in and installed plugins, in their sandboxes (plugins)

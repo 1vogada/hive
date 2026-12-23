@@ -68,6 +68,11 @@
 }
 .msg:hover .actions, .msg.menu-open .actions { display: flex; }
 .msg:hover .actions:empty, .msg.menu-open .actions:empty { display: none; } /* not made yet (actsFill in app.js): nothing to show */
+/* the keys are on this message, or on something in it (chat/row-keys.js) */
+.log :is(.msg, .sys-line, .intro):focus { outline: none; }
+.log .by-keys:focus { outline: 2px solid var(--link); outline-offset: -2px; border-radius: var(--r-md); background: var(--hover); }
+.msg.by-keys .actions { display: flex; }
+.log-stop { position: absolute; width: 0; height: 0; outline: none; }
 .actions button { border: 0; background: transparent; padding: 3px 7px; border-radius: 6px; font-size: 14px; }
 .actions button:hover { background: var(--hover); }
 @media (hover: none) { .msg:hover .actions { display: none; } .msg:hover { background: none; } }

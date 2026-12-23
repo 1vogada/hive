@@ -132,3 +132,10 @@ export function memberByName(s, name) {
   const p = s.members.find((m) => UID_RE.test(m.s) && is(m.s, m.n));
   return p ? p.s : null;
 }
+// who an @mention in a message is, {s: uid, n} (its words as they were sent stand in its title when it shows my nickname for them).
+// "@Carol," can have the punctuation after the name with it
+export function atWho(s, el) {
+  const raw = (el.title || el.textContent).slice(1);
+  for (const n of [raw, raw.replace(/[.,!?;:)\]}'"]+$/, "")]) { const uid = memberByName(s, n); if (uid) return { s: uid, n }; }
+  return null;
+}

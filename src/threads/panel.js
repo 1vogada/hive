@@ -4,7 +4,7 @@ import { isTouch, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojify, msgPack } from "../ui/emoji-packs.js";
 import { icon, iconGlyph } from "../ui/icons.js";
-import { mkEl } from "../kit/el.js";
+import { actsAs, mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { msgSpot } from "../kit/form.js";
 import { closeGifs } from "../features/gif-picker.js";
@@ -178,7 +178,7 @@ function threadIntro(s, t, c) {
     for (const x of op.querySelectorAll(".thread-bar, .day")) x.remove();
     intro.append(postTagChips(s, t), op);
   } else if (parent && !parent.deleted) {
-    const rl = document.createElement("div"); rl.className = "reply-line thread-parent";
+    const rl = actsAs("link", document.createElement("div")); rl.className = "reply-line thread-parent";
     const b = document.createElement("b"); b.textContent = parent.n;
     const sp = document.createElement("span"); sp.textContent = snippet(parent, 200);
     sp.dataset.es = msgPack(parent); emojify(sp, sp.dataset.es);

@@ -267,6 +267,7 @@ import "./features/table-maths.js";
 import "./features/times.js";
 import "./chat/jump-date.js";
 import "./chat/swipe-reply.js";
+import "./chat/row-keys.js";
 import "./features/split.js";
 import "./features/whiteboard.js";
 import "./ui/top-bar.js";

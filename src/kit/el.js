@@ -29,6 +29,17 @@ export function mkEl(tag, props = {}, ...kids) {
   if (props.ico) n.prepend(icon(props.ico), ...(n.textContent ? [" "] : []));
   return n;
 }
+// something that isn't a button but works like one (a spoiler in the middle of a line, the quote above a reply): the keys can go to
+// it, and Enter is a click on it. role "button": Space too; "link": it leads somewhere
+export function actsAs(role, el) {
+  el.setAttribute("role", role); el.tabIndex = 0;
+  el.onkeydown = (e) => {
+    if (e.target !== el || !(e.key === "Enter" || (e.key === " " && role === "button")) || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!e.repeat) el.click();
+  };
+  return el;
+}
 // a line of pieces ("role · #tag"), as kids for mkEl. One in Arabic or Hebrew would turn the number after it round ("3# · role"
 // and the rest of the tag somewhere else), so there each piece is set apart
 const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/;
