@@ -48,7 +48,7 @@ export function mayMod(s, uid, perm) {
   return !!g && g.secured && uid !== s.me && uid !== g.owner && iCan(s, perm) && (isOwner(s) || topPos(g, uid) < topPos(g, s.me));
 }
 menuAdd("member", "mod", [
-  { id: "timeout", name: "Timeout", icon: "timer", at: 50, make: ({ s, uid, shown, signed }) => {
+  { id: "timeout", name: "Time out", icon: "timer", at: 50, make: ({ s, uid, shown, signed }) => {
     if (!signed || !mayMod(s, uid, P.TIMEOUT)) return null;
     const to = s.g.timeouts.get(uid);
     return to && to.until > Date.now() ? { label: "Remove timeout", run: () => modFlow(s, uid, shown, "untimeout") } : { danger: true, run: () => modFlow(s, uid, shown, "timeout") };
