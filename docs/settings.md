@@ -24,8 +24,8 @@ Channel settings (right-click a channel or press the gear beside its name → **
 - **Channel:** Overview (name, icon, topic, description, guidelines, category, make a copy, export, clear, delete),
   Type & options (the type, a forum's tags and order, who writes, slowmode, disappearing messages, notifications, when
   quiet threads close, issue mode, age-restricted).
-- **Who can see and post:** Access (private or not and [who can open it](servers-and-channels.md#who-can-open-a-channel), the
-  lowest role, who is kept out, its own key), Permissions (read only, and what everyone, a role or one person may do here).
+- **Who can see and post:** Access (private or not and who can open it, the lowest role, its own key), Permissions
+  (read only, and what one role or person may do here).
 - **AI:** who can read the channel, the AI helper, who is an AI member.
 
 A group has the pages that make sense there as **Chat settings** in its ⋯ menu.
