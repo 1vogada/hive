@@ -34,8 +34,9 @@ export const account = {
     settingsSync.reset(); settingsSync.load();
   },
   clear() {
+    const kept = store.get("hive-session"), newer = !!kept && kept !== this.token; // another tab of this browser has signed in again since: that sign-in stays
     this.token = ""; this.user = "";
-    store.del("hive-session"); store.del("hive-session-user");
+    if (!newer) { store.del("hive-session"); store.del("hive-session-user"); }
     ACCF.manager = ACCF.trusted = false; ACCF.tok = "";
     gifFavs.reset();
     settingsSync.reset();
@@ -43,7 +44,7 @@ export const account = {
     readSync.reset();
     myNickSync.reset();
     pnoteSync.reset();
-    idVault.close();
+    idVault.close(newer);
     notesReset(); // (forgets the notes and locks the hidden ones)
   },
 };

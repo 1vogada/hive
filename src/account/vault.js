@@ -81,7 +81,7 @@ export const idVault = {
     if (!r || !account.token) return this.close();
     try { await this.open(unb64u(r)); } catch (e) { console.error(e); this.close(); }
   },
-  close() { this.raw = this.key = null; this.id = ""; store.del("hive-vault-key"); },
+  close(keep = false) { this.raw = this.key = null; this.id = ""; if (!keep) store.del("hive-vault-key"); }, // keep: the one in this browser is a newer sign-in's (account.clear)
   async seal(name, obj) { return { v: 1, vid: this.id, ...(await seal(this.key, "hive/" + name + "/v1", obj)) }; },
   // undefined: nothing there (or sealed under an older vault key); throws when it doesn't open
   async unseal(name, blob) {

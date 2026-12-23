@@ -536,6 +536,12 @@ export const cases = {
     const there = await other(p2); await p2.close(); await anew(t, "bob"); const names = await t.ev("bob", `return [...S.servers.values()].map((v) => v.name)`); calm(t, /You are signed out/); // (what the other tab was still asking for)
     t.ok("the other tab is the new person's", /^kim\|/.test(there) && !there.includes("Lee's own"), there); t.ok("who gets nothing of the first one's", names.length === 1 && !names.includes("Lee's own"), names);
   },
+  "signing in: again, with Hive open in another tab": async (t) => {
+    await t.server({ people: ["bob"] }); await first(t, "bob"); const p = await t.page("bob"), p2 = await tab(t, "bob"); await p2.evaluate((c) => __e(`(async () => { ${c} })()`), SETTLED);
+    await t.ev("bob", `await signOutRun(() => false)(); ${QUICK} accountDialog("signin");`); await p.fill("#dlgAccount input[name=username]", "kim"); await p.fill("#dlgAccount input[name=password]", PW); await p.click("#dlgAccountOk"); await t.until("bob", `return !!account.token && !!idVault.key`);
+    await p2.evaluate(() => __e(`accountRpc("hive_get", { p_token: account.token, p_key: "settings" }).catch(() => 0)`)); await t.wait(150); await p2.close(); await anew(t, "bob"); calm(t, /You are signed out/); // (the other tab hears that its own sign-in has ended)
+    const now = await t.ev("bob", `return [account.user, !!idVault.key]`); t.ok("this browser stays signed in", same(now, ["kim", true]), now);
+  },
   "a backup restored, with Hive open in another tab": async (t) => {
     await t.server({ people: ["bob"] }); const keys = await t.ev("bob", `return Object.fromEntries(usLocalKeys().filter((k) => !BK_SKIP.test(k)).map((k) => [k, store.get(k)]));`);
     await t.ev("bob", `await hiveGov.createServer("Made later");`); const p = await t.page("bob"), p2 = await tab(t, "bob");
