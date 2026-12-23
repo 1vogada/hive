@@ -27,7 +27,9 @@
 .pn-pic.sym > * { width: auto; height: auto; }
 .pn-main { flex: 1; min-width: 0; }
 .pn-line { display: flex; align-items: baseline; gap: 7px; min-width: 0; font-size: var(--fs-cap); color: var(--muted); }
-.pn-line b { flex: 0 1 auto; min-width: 0; font-size: var(--fs-row); font-weight: 650; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (who wrote it keeps its room; where it is gives way) */
+.pn-line b { flex: none; max-width: 60%; font-size: var(--fs-row); font-weight: 650; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pn-line b:has(+ .pn-where) { max-width: 45%; }
 .pn-where { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pn-when { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; } .pn-when.late { color: var(--bad); font-weight: 600; }
 .pn-sub { font-size: var(--fs-cap); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -43,6 +45,7 @@
 .mf-panel .pn-act { width: 28px; height: 28px; min-height: 0; padding: 0; display: grid; place-items: center; font-size: 15.5px; } .pn-act.danger:hover { color: var(--bad); }
 @media (hover: none) {
   .pn-item { padding-block: 11px; } .pn-item:has(> .pn-acts) .pn-line { padding-right: 46px; }
+  .pn-item:has(> .pn-acts > .pn-act + .pn-act) .pn-line { padding-right: 90px; } .pn-item:has(> .pn-acts > .pn-act + .pn-act) .pn-hm { display: none; } /* (.pn-hm: the time of day behind a date) */
   .pn-acts { opacity: 1; background: none; box-shadow: none; top: 3px; } .mf-panel :is(.pn-act, .pn-tool) { width: 42px; height: 42px; }
 }
 @media (max-width: 680px) { .mf-panel { inset: 0; width: 100%; max-height: none; border: 0; border-radius: 0; box-shadow: none; } }

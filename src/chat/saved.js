@@ -17,7 +17,7 @@ import { memberAvatar } from "../server/settings-dialog.js";
 import { dispName } from "../people/profiles.js";
 import { snippet } from "./files.js";
 import { ding } from "../settings/sound-theme.js";
-import { fmtWhen } from "../render/message.js";
+import { fmtTime, fmtWhen } from "../render/message.js";
 import { expTrack, savedExpire } from "../features/disappearing.js";
 import { ID_RE, jumpToMessage, msgGone, whereOf } from "./message-links.js";
 import { dmTitle } from "../dm/names.js";
@@ -101,6 +101,8 @@ export function openSaved() {
   drawSaved(p);
   savedMsgs.load();
 }
+// when it was written; on a phone the two buttons of a row leave room for the day alone
+const savedWhen = (at) => { const d = new Date(at), today = d.toDateString() === new Date().toDateString(); return today || isNaN(d) ? fmtWhen(at) : [d.toLocaleDateString(), mkEl("span", { class: "pn-hm" }, " " + fmtTime(d))]; };
 async function drawSaved(p) {
   const gen = (p._gen = (p._gen || 0) + 1);
   // reminders still to come first (soonest on top), then the rest as saved
@@ -111,9 +113,9 @@ async function drawSaved(p) {
     let d = null;
     if (s) { try { d = await unseal(s.key, "hive/saved/" + x.sv, x.iv, x.ct); } catch {} }
     const remove = { icon: "x", label: "Take it out of saved", run: () => { const i = savedMsgs.at(x); if (i >= 0) savedMsgs.items.splice(i, 1); savedMsgs.save(); savedChanged(); } };
-    if (!s || !d) { out.push(pnItem({ icon: "bookmark", text: s ? "It can't be opened" : "From a server you're not in (any more)", where: s ? s.name : "", when: fmtWhen(x.at), off: true, acts: [remove] })); continue; }
+    if (!s || !d) { out.push(pnItem({ icon: "bookmark", text: s ? "It can't be opened" : "From a server you're not in (any more)", where: s ? s.name : "", when: savedWhen(x.at), off: true, acts: [remove] })); continue; }
     const c = s.channels.get(x.ch), who = clean(d.n, 30), m = s.msgs.has(x.ch) && s.msgs.get(x.ch).byId.get(x.id); // (their picture only while the message itself is here)
-    out.push(pnItem({ pic: memberAvatar(who, m ? m.s : "", "avatar", s), who, where: `${s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : clean(d.cn, 40) || "?"}`}${d.tn ? " › " + clean(d.tn, 100) : ""}`, text: clean(d.t, 200), when: fmtWhen(x.at),
+    out.push(pnItem({ pic: memberAvatar(who, m ? m.s : "", "avatar", s), who, where: `${s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : clean(d.cn, 40) || "?"}`}${d.tn ? " › " + clean(d.tn, 100) : ""}`, text: clean(d.t, 200), when: savedWhen(x.at),
       badges: remOk(x.rem) ? [mkEl("span", { class: "fm-pill" + (x.remFired ? "" : " accent") }, icon("alarm"), x.remFired ? " Reminded" : " " + whenText(x.rem))] : [],
       run: () => jumpToMessage(x.sv, x.ch, x.id, x.th), acts: [{ icon: "alarm", label: remOn(x) ? "Change the reminder" : "Remind me", run: () => remindDialog(s, m && !m.deleted ? m : { id: x.id, n: who, t: clean(d.t, 200), at: x.at, vch: x.ch, th: x.th }) }, remove] }));
   }
