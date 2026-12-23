@@ -9,11 +9,14 @@ import { customText, mePic } from "../menus/me.js";
 import { usKeybinds } from "./shortcuts.js";
 import { drawFrame, frameFocus, frameNews, frameSection, settingsDialog } from "./frame.js";
 import { setFlash, usFindEntries } from "./search.js";
-import { usAccount, usData, usLogout, usPrivacy, usProfile } from "./tab-account.js";
+import { usAccount, usLogout, usProfile } from "./tab-account.js";
+import { usPrivacy } from "./tab-privacy.js";
+import { usData } from "./tab-data.js";
 import { usAccessibility, usAppearance } from "./tab-appearance.js";
 import { usMenus, usMenusSub } from "./tab-menus.js";
 import { usMessages } from "./tab-messages.js";
-import { usLanguage, usNotifications, usStatus, usVersion } from "./tab-more.js";
+import { usNotifications } from "./tab-notifications.js";
+import { usLanguage, usStatus, usVersion } from "./tab-more.js";
 import { usChatbox } from "./chatbox-layout.js";
 import { usCalls } from "../calls/settings.js";
 import { usPlugins } from "../plugins/settings.js";
@@ -166,7 +169,7 @@ export function usSelect(id, opts, value, onchange) {
   return s;
 }
 export const usBtn = (text, onclick, cls = "") => mkEl("button", { type: "button", class: cls, text, onclick });
-export function usCopyVal(value, msg, cls = "") {
+function usCopyVal(value, msg, cls = "") {
   return mkEl("div", { class: "us-copy" }, mkEl("code", { class: cls, text: value || "…" }), usBtn("Copy", () => copy(value, msg)));
 }
 export function usPill(text, kind = "") { return mkEl("span", { class: "us-pill" + (kind ? " " + kind : ""), text }); }

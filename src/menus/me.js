@@ -46,7 +46,7 @@ menuAdd("me", "notify", [
     return { value: p === "granted" ? "On" : p === "denied" ? "Blocked" : p === "none" ? "Not possible here" : "Off", icon: p === "granted" ? "bell" : "bell-off", sub: () => [
       p !== "granted" && p !== "none" && { label: "Turn on notifications", icon: "bell", hint: p === "denied" ? "The browser blocks them for now" : "The browser asks you once", run: () => askNotify() },
       { label: "Notification settings", icon: "gear", hint: "Per server, quiet hours, Do not disturb", run: () => openUserSettings("notifications") },
-      { label: "Words that notify you", icon: "at", value: prefs.keywords.length ? String(prefs.keywords.length) : "", run: () => openUserSettings("notifications", "Keyword alerts") }] };
+      { label: "Words that alert you", icon: "at", value: prefs.keywords.length ? String(prefs.keywords.length) : "", run: () => openUserSettings("notifications", "Words that alert you") }] };
   } },
   { id: "sound", name: "Sounds", icon: "volume", at: 20, make: () => ({ icon: S.sound ? "volume" : "volume-off", value: S.sound ? soundName(soundPref.name) : "Off", sub: soundList }) },
 ]);

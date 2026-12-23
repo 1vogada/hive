@@ -184,8 +184,6 @@ button.task-chip:hover { color: var(--text); border-color: var(--muted); }
 @keyframes ns-shimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }
 @media (prefers-reduced-motion: reduce) { .ns-shimmer { animation: none; } }
 @media (forced-colors: active) { .ns-grad { background: none; -webkit-text-fill-color: currentColor; } }
-.ns-more { flex-wrap: wrap; align-items: center; }
-.ns-more[hidden] { display: none; }
 .bdg-marks { display: inline-flex; gap: 2px; flex: none; font-size: .85em; line-height: 1; align-items: center; }
 .pc-badges { margin-top: 8px; }
 .bdg-new { align-items: center; }

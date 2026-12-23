@@ -74,7 +74,6 @@ dialog .us-desc { color: var(--muted); font-size: var(--fs-help); line-height: 1
 .us-row-title { display: block; font-weight: 500; font-size: var(--fs-body); line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
 label.us-row-title { cursor: pointer; }
 .us-row-ctl { flex: 0 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
-.us-value { font-weight: 600; overflow-wrap: anywhere; }
 .us-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
 .us-hc { margin: 0; }
 .us-dlg button.us-danger { color: var(--bad); border-color: var(--bad); background: transparent; }
@@ -95,12 +94,8 @@ label.us-row-title { cursor: pointer; }
 .us-pill.bad { background: rgba(209,75,75,.12); background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
 .us-pill.warn { background: var(--accent-soft); color: var(--warn); }
 .us-card { display: flex; align-items: center; gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--sp-4); margin: 0 0 var(--sp-5); flex-wrap: wrap; }
-.us-me-text { flex: 1 1 160px; min-width: 0; }
-.us-me-name { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
-.us-me-text .us-desc { margin: 2px 0 0; }
 .us-copy { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .us-copy code { font: 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; background: var(--code); padding: 6px 8px; border-radius: var(--r-sm); user-select: all; overflow-wrap: anywhere; min-width: 0; }
-.us-copy code.us-safety { font-size: var(--fs-help); letter-spacing: .04em; }
 .us-copy button { flex: none; }
 .us-list { margin: 0 0 12px; padding-left: 20px; font-size: var(--fs-row); }
 .us-list li { margin: 4px 0; overflow-wrap: anywhere; }
@@ -140,12 +135,6 @@ dialog input.us-switch:disabled { opacity: .45; cursor: not-allowed; }
 .us-radio label { flex: 1; min-width: 0; display: flex; flex-direction: column; cursor: pointer; }
 .us-radio-label { font-weight: 500; }
 .us-radio .us-desc { margin: 1px 0 0; }
-.us-st { width: 14px; height: 14px; border-radius: 50%; flex: none; }
-.us-st-online { background: var(--ok); }
-.us-st-idle { background: var(--warn); }
-.us-st-dnd { background: var(--bad); }
-.us-st-invisible { border: 3px solid var(--muted); }
-.us-play { flex: none; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; color: var(--text); }
 .us-range-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; width: var(--ctl-w); max-width: 100%; }
 .us-dlg input.us-range { flex: 1; width: 0; min-width: 0; height: var(--ctl-h); margin: 0; padding: 0; border: 0; background: none; }
 .us-dlg input.us-range:disabled { cursor: not-allowed; opacity: .45; }
@@ -156,18 +145,11 @@ dialog input.us-switch:disabled { opacity: .45; cursor: not-allowed; }
 .us-select:hover:not(:disabled) { border-color: var(--text); }
 .us-select:disabled { opacity: .45; cursor: not-allowed; }
 .us-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.us-text { width: 100%; border: 1px solid var(--ctl-line); border-radius: var(--r-md); padding: 8px 10px; background: var(--field); color: var(--text); font: inherit; font-size: var(--fs-row); resize: vertical; margin: 0 0 4px; }
 /* tick boxes in settings: the accent, a little bigger than the browser's */
 .us-dlg input[type="checkbox"]:not(.us-switch):disabled { cursor: not-allowed; }
 .us-dlg .check:has(input:disabled) { color: var(--muted); cursor: not-allowed; }
 .us-form { display: flex; flex-direction: column; }
 .us-form > .us-row-title { margin: 0 0 4px; }
-.us-cs-row { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
-.us-dlg .us-cs-row input { margin: 0; background: var(--field); }
-.us-dlg input.us-cs-emoji { width: 56px; flex: none; text-align: center; font-size: 18px; padding: 6px; }
-.us-cs-after .us-row-title { font-size: var(--fs-row); }
-.us-cs-now { padding: 10px 14px; gap: 6px; margin: 0 0 12px; font-size: var(--fs-row); }
-.us-cs-now .us-desc { margin: 0; }
 .us-dlg .acc-err { margin: 0 0 8px !important; }
 
 /* appearance preview: real message markup, so it follows compact / font size / spacing / emoji */
@@ -311,11 +293,6 @@ button.us-tnew:hover { color: var(--text); }
   .us-seg label { padding: 6px 10px; }
 }
 
-.us-profile .pe-form .srv-field > span { font-size: var(--fs-cap); }
-@media (max-width: 1100px) {
-  .us-profile .pe-grid { grid-template-columns: 1fr; }
-  .us-profile .pe-preview { position: static; order: -1; max-width: 340px; }
-}
 @media (max-width: 860px) {
   .us-wrap { grid-template-columns: 236px minmax(0, 1fr); } .us-nav-in { width: 236px; padding-left: 12px; }
   .us-col { padding: 40px 24px 60px; } .us-tools { width: 56px; }
@@ -371,8 +348,6 @@ button.us-tnew:hover { color: var(--text); }
 /* Windows high contrast drops box shadows: the open settings page keeps a visible mark */
 @media (forced-colors: active) { .us-tab.on { outline: 2px solid Highlight; outline-offset: -2px; } }
 /* a time field in a row; rows that wait for the switch above them */
-dialog input.us-time { width: auto; min-width: 110px; margin: 0; }
-.us-row.us-off { opacity: .6; }
 .us-ver .us-news { align-self: flex-start; padding: 0; font-size: var(--fs-cap); }
 
 /* Keybinds: a shortcut is a button that waits for the new keys (settings/shortcuts.js) */

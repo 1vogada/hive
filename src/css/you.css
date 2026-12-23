@@ -1,0 +1,70 @@
+/* ===== the settings about you: my card, a strip that asks something, the space Hive uses, a backup being read ===== */
+
+/* me as others see me (settings/tab-account.js) */
+.me-card { margin-bottom: 32px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--card, var(--panel)); }
+.me-card-b { height: 84px; background-size: cover; background-position: center; } .me-card-b > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.me-card-in { display: flex; align-items: flex-end; gap: 14px; padding: 0 var(--sp-4) var(--sp-4); margin-top: -28px; }
+.me-card .av-wrap { flex: none; } .me-card .avatar { width: 76px; height: 76px; font-size: 26px; box-shadow: 0 0 0 5px var(--card, var(--panel)); } .me-card .st-dot { width: 20px; height: 20px; right: 0; bottom: 0; border-width: 4px; border-color: var(--card, var(--panel)); }
+.me-card-t { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; padding-top: 36px; } .me-card-n { font-size: var(--fs-sec); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; } .me-card-s { font-size: var(--fs-help); color: var(--muted); }
+@media (max-width: 480px) { .me-card-in { flex-wrap: wrap; } .me-card-t { flex-basis: calc(100% - 90px); } .us-content .me-card-in > button { flex: 1 1 100%; } } /* (the button on a line of its own: the name needs the width) */
+
+/* Edit profile (people/edit-profile.js): what can be changed, and beside it the card as people will see it */
+.pf-page, .pf-box .dlg-body { container-type: inline-size; } .pf { display: grid; grid-template-columns: minmax(0, 1fr) 272px; gap: 24px; align-items: start; }
+.pf-live { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; } .pf-live > .ls-tabs { align-self: stretch; } .pf-live .ls-tab { flex: 1 1 0; justify-content: center; min-width: 0; } .pf-live .ls-tab > span { overflow: hidden; text-overflow: ellipsis; }
+.pf-box .pf { grid-template-columns: minmax(0, 1fr) 256px; } .pf-box .pf-live { top: 0; } .pf-form > .fm-group:last-of-type { margin-bottom: 0; } .pf-form .fm-box.tall textarea.fm-in.fm-in { min-height: 84px; }
+.pf-form .fm-picture.wide { flex-direction: row; align-items: center; gap: 16px; } .pf-form .fm-pic.wide { flex: none; width: 128px; height: 52px; aspect-ratio: auto; } .pf-banner { width: 100%; height: 100%; background: var(--pf-bn); } .pf-banner > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pf-bd { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 8px; } .pf-bd > select.fm-select { min-height: 38px; } .pf-bd > select:only-child { grid-column: 1 / -1; }
+.ns-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: var(--fs-row); } .ns-line > b { font-size: var(--fs-body); }
+@container (max-width: 560px) { .pf, .pf-box .pf { grid-template-columns: minmax(0, 1fr); } .pf-live { position: static; order: -1; width: 100%; max-width: 340px; margin: 0 auto 8px; } } @container (max-width: 400px) { .pf-live { max-width: none; } }
+
+/* cutting a picture to size (people/crop.js) */
+.crop-stage { position: relative; height: min(330px, 44dvh); border-radius: var(--r-lg); overflow: hidden; background: var(--bg); } .crop-cv { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; } .crop-stage.held .crop-cv { cursor: grabbing; } .crop-cv:focus-visible { outline: none; } .crop-stage:has(.crop-cv:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.crop-frame { position: absolute; left: 50%; top: 50%; translate: -50% -50%; border-radius: var(--r-md); outline: 2px solid var(--accent); box-shadow: 0 0 0 999px color-mix(in srgb, var(--bg) 70%, transparent); pointer-events: none; } .crop-frame.round { border-radius: 50%; }
+.crop-bar { display: flex; align-items: center; gap: 6px; } dialog .crop-bar > input[type="range"] { flex: 1 1 0; min-width: 0; margin: 0; padding: 0; border: 0; background: none; } .crop-bar > .icon-btn { width: 36px; height: 36px; display: grid; place-items: center; padding: 0; font-size: var(--fs-sec); }
+.crop-smalls { display: flex; align-items: center; gap: 8px; margin-left: 8px; padding-left: 14px; border-left: 1px solid var(--line); } .crop-small { border-radius: 50%; background: var(--tile); }
+
+/* a strip under the header that waits for an answer (account/strip.js) */
+.banner.asks { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; color: var(--text); background: var(--accent-soft); } .banner.asks > .ui-ico { font-size: 18px; color: var(--link); }
+.banner.asks > p { flex: 1 1 240px; min-width: 0; margin: 0; } .asks-b { display: flex; flex-wrap: wrap; gap: 8px; }
+.banner.asks button { min-height: 30px; padding: 4px 12px; font-size: var(--fs-help); }
+.banner.asks.bad { background: var(--bad); color: var(--on-bad); } .banner.asks.bad > .ui-ico { color: inherit; } .banner.asks.bad button { background: transparent; color: inherit; border-color: currentColor; }
+
+/* what takes the space in this browser (settings/tab-data.js): one colour, from strong to faint */
+.data-use { padding: 14px var(--sp-4); } .data-use-h { display: flex; justify-content: space-between; gap: 12px; font-size: var(--fs-row); } .data-use-h > span { color: var(--muted); font-size: var(--fs-help); }
+.data-bar { display: flex; gap: 2px; height: 10px; margin: 10px 0 12px; border-radius: 999px; overflow: hidden; } .data-bar > i { flex: 0 1 0; min-width: 4px; }
+:is(.data-bar, .data-key) i.u0 { background: var(--accent); } :is(.data-bar, .data-key) i.u1 { background: color-mix(in srgb, var(--accent) 72%, var(--panel)); } :is(.data-bar, .data-key) i.u2 { background: color-mix(in srgb, var(--accent) 48%, var(--panel)); } :is(.data-bar, .data-key) i.u3 { background: color-mix(in srgb, var(--text) 55%, var(--panel)); } :is(.data-bar, .data-key) i.u4 { background: color-mix(in srgb, var(--text) 28%, var(--panel)); }
+ul.data-key { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 4px 24px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-help); } .data-key > li { display: flex; align-items: center; gap: 8px; min-width: 0; } .data-key i { flex: none; width: 10px; height: 10px; border-radius: 3px; } .data-key span { flex: 1; min-width: 0; color: var(--muted); } .data-key b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.data-use > .fm-note { margin-top: 12px; }
+
+/* a backup that was just made: as loud as Hive gets */
+dialog.dlg-loud .dlg-head { padding-bottom: 16px; margin-bottom: 16px; background: var(--bad); color: var(--on-bad); } dialog.dlg-loud .dlg-head :is(h3, .dlg-sub, .dlg-tool) { color: inherit; } dialog.dlg-loud .dlg-ico { background: color-mix(in srgb, var(--on-bad) 18%, transparent); color: inherit; }
+@media (max-width: 680px) { dialog.dlg-loud > .mn-grab { position: absolute; inset: 0 0 auto; z-index: 1; background: color-mix(in srgb, var(--on-bad) 45%, transparent); } dialog.dlg-loud .dlg-head { padding-top: 24px; } }
+
+/* the chats in a backup (account/backup.js) */
+.bk-read .dlg-head { padding-bottom: 14px; } .bk-read.dlg .dlg-body.dlg-body { padding: 0; overflow: hidden; } .bk-cols { flex: 1; display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--line); }
+.bk-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 12px 8px; border-right: 1px solid var(--line); } .bk-side > .ls-find { flex: none; } .bk-chats { flex: 1; min-height: 0; overflow-y: auto; } .bk-chats > .ls-row { min-height: 42px; padding: 4px 10px; border-radius: var(--r-md); } .bk-chats .ls-pic { width: 24px; height: 24px; background: none; font-size: 16px; }
+.bk-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; } .bk-head { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 16px; border-bottom: 1px solid var(--line); } .bk-head > span { color: var(--muted); font-size: var(--fs-help); }
+.bk-log { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 16px 16px; } .bk-msg { padding: 5px 0; } .bk-msg-h { display: flex; align-items: baseline; gap: 8px; } .bk-msg-h > b { font-size: var(--fs-row); } .bk-msg-h > time { color: var(--muted); font-size: var(--fs-cap); }
+dialog .bk-msg p { margin: 1px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-row); line-height: 1.45; } dialog .bk-msg p.bk-file { color: var(--muted); font-size: var(--fs-help); } .bk-msg mark { border-radius: 3px; background: color-mix(in srgb, var(--accent) 40%, transparent); color: inherit; }
+.bk-day { display: flex; align-items: center; gap: 12px; margin: 14px 0 6px; color: var(--muted); font-size: var(--fs-cap); font-weight: 600; } .bk-day::before, .bk-day::after { content: ""; flex: 1; height: 1px; background: var(--line); } .bk-more { display: block; margin: 4px auto 8px; }
+@media (max-width: 680px) { .bk-cols { grid-template-columns: minmax(0, 1fr); } .bk-side { border-right: 0; } .bk-read:not(.bk-open) .bk-main, .bk-read.bk-open .bk-side, .bk-head { display: none; } .bk-chats > .ls-row.on { background: none; } }
+@media (hover: none) { .banner.asks button { min-height: 38px; } .crop-bar > .icon-btn { width: 44px; height: 44px; } }
+@media (max-width: 480px) { .crop-smalls { display: none; } }
+
+/* a custom status (settings/status.js): how it looks in the member list, the line itself, ready-made ones, until when */
+.cs-form { display: flex; flex-direction: column; gap: 14px; min-width: 0; } .fm-card > .cs-form { padding: var(--sp-4); }
+.cs-see { display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 8px 14px; border-radius: var(--r-md); background: var(--side); } .cs-see .av-wrap { flex: none; } .cs-see .avatar { width: 34px; height: 34px; } .cs-see .st-dot { right: 0; bottom: 0; }
+.cs-see > .mtext { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; } .cs-see-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-row); font-weight: 600; } .cs-see-l:empty { display: none; }
+.cs-form > .fm-when > .fm-pick > legend.fm-h { margin-bottom: 6px; font-size: var(--fs-help); font-weight: 600; } .st-pick .fm-ico { width: 26px; margin: -2px 0 -4px -6px; font-size: 26px; }
+.cs-line { display: flex; align-items: flex-start; gap: 8px; } .cs-line > .fm-field { flex: 1 1 0; } dialog .cs-line .fm-box .fm-in.fm-in { min-height: 40px; } /* (as high as the emoji beside it) */
+
+/* Notifications & Sounds (settings/tab-notifications.js): the day as a line with the quiet hours on it; what a place does */
+.qh-day { position: relative; height: 10px; border-radius: 999px; background: color-mix(in srgb, var(--text) 10%, transparent); } .qh-day > i { position: absolute; inset-block: 0; border-radius: 999px; background: var(--accent); } .qh-day > b { position: absolute; top: -4px; width: 2px; height: 18px; margin-left: -1px; border-radius: 2px; background: var(--text); }
+.qh-h { display: flex; justify-content: space-between; margin: 5px 0 8px; font-size: var(--fs-cap); color: var(--muted); font-variant-numeric: tabular-nums; } .qh > .fm-say { margin: 0; }
+.ls-row.lv-in { padding-left: 34px; } :is(dialog, .home-page) button.lv-b { display: flex; align-items: center; gap: 7px; min-width: 166px; } .lv-b > span:not(.ui-ico) { flex: 1 1 0; text-align: left; white-space: nowrap; } .lv-b > .ui-ico:last-child { color: var(--muted); } .lv-b.quiet { color: var(--muted); }
+@container (max-width: 460px) { :is(dialog, .home-page) button.lv-b { min-width: 0; padding-inline: 10px 8px; } .ls-row:has(.lv-b) .ls-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } } /* (a very long name: three lines of it beside the button) */
+
+/* the clock's three styles, each as it writes 14:05 (settings/tab-more.js); lines under each other where three don't fit in a row */
+.clk-c > .clk { order: -1; font-size: 26px; font-weight: 700; letter-spacing: -.5px; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.fm-pick:has(> .fm-opts > .clk-c) { container-type: inline-size; }
+@container (max-width: 469px) { .cards > .fm-opts:has(> .clk-c) { grid-template-columns: minmax(0, 1fr); } .cards > .fm-opts > .fm-opt.clk-c { flex-direction: row; align-items: center; gap: 16px; } .cards > .fm-opts > .fm-opt.clk-c > .fm-text { flex: 1 1 0; } .clk-c > .clk { min-width: 120px; } }

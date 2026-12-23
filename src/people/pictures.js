@@ -1,5 +1,5 @@
 import { enc } from "../shared/basics.js";
-import { b64u, colorFor, hex, initials, rand, rangeFill, toast, unb64u } from "../core/helpers.js";
+import { b64u, colorFor, hex, initials, rand, unb64u } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
@@ -9,7 +9,6 @@ import { badgeChip } from "../server/badges.js";
 import { bdText, tzText } from "./local-time.js";
 import { paintNs } from "./name-style.js";
 import { decryptFile, encryptFile } from "../chat/files.js";
-import { cfDialog } from "../settings/prefs.js";
 import { customLine } from "../settings/status.js";
 
 // --- encrypted pictures
@@ -71,67 +70,6 @@ export async function uploadImage(s, bytes, own) {
   const url = URL.createObjectURL(new Blob([bytes], { type: sniffType(bytes) })); // shows right away, no download
   imgReady.set(imgKey(s, ref), url); imgJobs.set(imgKey(s, ref), Promise.resolve(url));
   return ref;
-}
-
-// --- cropping: pan (drag, arrow keys) and zoom (wheel, slider, +/-) inside a w:h frame, then w×h webp
-export function cropImage(file, { w, h, round = false, title = "Crop the picture" }) {
-  return new Promise((resolve) => {
-    createImageBitmap(file).then((bmp) => {
-      const dlg = cfDialog("dlgCrop");
-      dlg.classList.add("crop-dlg");
-      const VW = Math.max(200, Math.min(360, innerWidth - 72)), VH = Math.round(VW * h / w), dpr = Math.min(2, devicePixelRatio || 1);
-      const cv = mkEl("canvas", { class: "crop-cv", width: Math.round(VW * dpr), height: Math.round(VH * dpr), tabindex: 0, "aria-label": "Picture: drag or use the arrow keys to move it, + and - to zoom" });
-      cv.style.width = VW + "px"; cv.style.height = VH + "px";
-      const base = Math.max(VW / bmp.width, VH / bmp.height);
-      let zoom = 1, ox = (VW - bmp.width * base) / 2, oy = (VH - bmp.height * base) / 2;
-      const sc = () => base * zoom;
-      const draw = () => {
-        ox = Math.min(0, Math.max(VW - bmp.width * sc(), ox)); oy = Math.min(0, Math.max(VH - bmp.height * sc(), oy));
-        const c = cv.getContext("2d");
-        c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, VW, VH);
-        c.drawImage(bmp, ox, oy, bmp.width * sc(), bmp.height * sc());
-      };
-      const slider = mkEl("input", { type: "range", min: "1", max: "5", step: "0.01", value: "1", "aria-label": "Zoom" });
-      const zoomTo = (z, cx = VW / 2, cy = VH / 2) => { z = Math.min(5, Math.max(1, z)); const k = z / zoom; ox = cx - (cx - ox) * k; oy = cy - (cy - oy) * k; zoom = z; slider.value = String(z); rangeFill(slider); draw(); };
-      slider.oninput = () => zoomTo(Number(slider.value));
-      let drag = null;
-      cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, ox, oy }; };
-      cv.onpointermove = (e) => { if (!drag) return; ox = drag.ox + e.clientX - drag.x; oy = drag.oy + e.clientY - drag.y; draw(); };
-      cv.onpointerup = cv.onpointercancel = () => { drag = null; };
-      cv.onwheel = (e) => { e.preventDefault(); zoomTo(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.offsetX, e.offsetY); };
-      cv.onkeydown = (e) => {
-        const step = e.shiftKey ? 40 : 10, mv = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
-        if (mv) { e.preventDefault(); ox += mv[0]; oy += mv[1]; draw(); }
-        else if (e.key === "+" || e.key === "=") { e.preventDefault(); zoomTo(zoom * 1.1); }
-        else if (e.key === "-") { e.preventDefault(); zoomTo(zoom / 1.1); }
-      };
-      let done = false;
-      const finish = (v) => { if (done) return; done = true; bmp.close(); if (dlg.open) dlg.close(); resolve(v); };
-      const ok = mkEl("button", { type: "button", class: "primary", text: "Apply", onclick: () => {
-        const out = mkEl("canvas", { width: w, height: h }), f = w / VW;
-        const c = out.getContext("2d");
-        c.imageSmoothingQuality = "high";
-        c.drawImage(bmp, ox * f, oy * f, bmp.width * sc() * f, bmp.height * sc() * f);
-        out.toBlob((b) => finish(b), "image/webp", 0.86);
-      } });
-      dlg.oncancel = (e) => { e.preventDefault(); finish(null); };
-      dlg.append(mkEl("h3", { text: title }),
-        mkEl("div", { class: "crop-frame" + (round ? " round" : "") }, cv),
-        mkEl("label", { class: "crop-zoom" }, mkEl("span", { text: "Zoom" }), slider),
-        mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => finish(null) }), ok));
-      dlg.showModal();
-      rangeFill(slider);
-      draw();
-      cv.focus();
-    }).catch(() => { toast("That picture can't be read"); resolve(null); });
-  });
-}
-export function pickImage() {
-  return new Promise((resolve) => {
-    const inp = mkEl("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp" });
-    inp.onchange = () => resolve(inp.files[0] || null);
-    inp.click();
-  });
 }
 
 // --- the profile card (the popup, and the live preview in Edit profile)

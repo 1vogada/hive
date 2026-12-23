@@ -402,7 +402,7 @@ export function fmNote(o) {
   return mkEl("div", { class: named("fm-note", o.tone, o.cls), role: o.tone === "bad" ? "alert" : "note", id: o.id }, icon(o.icon || NOTE_ICON[o.tone || ""]), mkEl("div", { class: "fm-text" }, o.title && mkEl("b", {}, o.title), o.text && mkEl("span", {}, o.text), nodes(o.body)), o.act && (o.act.nodeType ? o.act : fmBtn({ small: true, ...o.act })));
 }
 export function fmBtn(o) {
-  const b = mkEl("button", { type: "button", id: o.id, class: named(o.primary && "primary", o.danger && (o.primary ? "danger-fill" : "us-danger"), o.ghost && "ghost", o.small && "small-btn", "fm-btn", o.cls), title: (typeof o.off === "string" && o.off) || o.tip, disabled: !!o.off, "aria-label": o.aria, "data-fb": o.fbKey });
+  const b = mkEl("button", { type: "button", id: o.id, class: named(o.primary && "primary", o.danger && (o.primary ? "danger-fill" : "us-danger"), o.ghost && "ghost", o.small && "small-btn", !o.label && "ico-only", "fm-btn", o.cls), title: (typeof o.off === "string" && o.off) || o.tip, disabled: !!o.off, "aria-label": o.aria, "data-fb": o.fbKey });
   if (o.icon) b.append(icon(o.icon), o.label ? " " : "");
   if (o.label) b.append(o.label);
   b.onclick = (e) => {

@@ -5,6 +5,7 @@ import { ckCur } from "../shared/keys.js";
 import { $, DEMO } from "../core/constants.js";
 import { colorFor, initials, store, toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
+import { ID } from "../core/identity.js";
 import { netBraked, netBrakeText } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
@@ -210,7 +211,7 @@ export function renderStatus() {
 // my picture as this server knows it, in el: the bar at the bottom left, menus and settings
 export function paintMe(el) {
   el.textContent = initials(S.name || "?");
-  el.style.background = colorFor(S.name || "?");
+  el.style.background = colorFor(ID.uid || S.name || "?"); // (the colour everyone sees)
   el.classList.remove("has-img");
   const s = cur();
   paintImg(el, s || [...S.servers.values()][0] || null, (s && avatarRef(s, s.me)) || profileLocal().av);

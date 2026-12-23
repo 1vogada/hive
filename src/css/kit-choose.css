@@ -1,7 +1,7 @@
 /* ===== choosing (kit/choose.js) and days and times (kit/when.js): the list behind a drop-down of people, chips, one emoji, allow or deny, a month ===== */
 :is(dialog, .home-page, .mf-panel) button.fm-choose { display: flex; align-items: center; gap: 9px; width: var(--ctl-w); max-width: 100%; min-width: 0; min-height: 34px; padding: 4px 30px 4px 11px; position: relative; border: 1px solid var(--ctl-line); border-radius: 9px; background: var(--field); color: var(--text); font-size: var(--fs-row); font-weight: 400; text-align: left; }
 .fm-field > button.fm-choose.fm-choose, .fm-card.bare > button.fm-choose { width: 100%; min-height: 38px; }
-button.fm-choose::after { content: ""; position: absolute; right: 13px; top: 50%; width: 7px; height: 7px; margin-top: -6px; border: solid var(--muted); border-width: 0 1.75px 1.75px 0; transform: rotate(45deg); }
+button.fm-choose::after { content: ""; position: absolute; right: 13px; top: 50%; width: 7px; height: 7px; margin-top: -6px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 :is(dialog, .home-page, .mf-panel) button.fm-choose:is(:hover, [aria-expanded="true"]):not(:disabled) { border-color: var(--text); background: var(--field); } .fm-choose:disabled { opacity: .55; } .fm-choose.busy, .fm-tri.busy, .fm-words.busy { opacity: .6; pointer-events: none; }
 .fm-ch-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fm-ch-t.none { color: var(--muted); }
 .fm-choose > .ui-ico, .fm-chip > .ui-ico { flex: none; color: var(--muted); font-size: 16px; } .fm-ch-pic { flex: none; display: grid; } .fm-ch-pic > *, .fm-ch-pic .avatar { width: 22px; height: 22px; font-size: 10px; }

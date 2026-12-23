@@ -145,7 +145,7 @@ export function fmTri(o) {
 
 // ---- short words, each as a chip: typed and Enter (or a comma, or several lines pasted); ⌫ in the empty box takes the
 // last one out. fix(word) → the word as it is kept, "" when it can't be one
-function fmWords({ label, hint, values = [], max = 50, letters = 60, hold = "Type a word", set, fix = (w) => w.trim(), off }) {
+export function fmWords({ label, hint, values = [], max = 50, letters = 60, hold = "Type a word", set, fix = (w) => w.trim(), off }) {
   const id = kitId(), hid = kitId(), m = memo(""), i = mkEl("input", { type: "text", id, class: "fm-in", maxLength: letters, placeholder: hold, autocomplete: "off", autocapitalize: "none", spellcheck: "false", enterkeyhint: "enter", disabled: !!off, "aria-describedby": hid });
   const box = mkEl("div", { class: "fm-box fm-words" }), note = mkEl("span", { class: "fm-hint", id: hid });
   let v = [...values];

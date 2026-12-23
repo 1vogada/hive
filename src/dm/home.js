@@ -294,7 +294,7 @@ export function dmQuickItems() {
 }
 
 // --- User settings → Privacy & Safety: who can message me, who can add me
-export function usSocialPrivacy(el) {
+function usSocialPrivacy(el) {
   const blocked = DM.social ? Object.values(DM.social.p).filter((r) => r.blk).length : 0;
   el.append(usH("Direct messages and friends"),
     usRadios("Who can send you direct messages", [
