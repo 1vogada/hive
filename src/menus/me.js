@@ -1,5 +1,5 @@
 import { $ } from "../core/constants.js";
-import { store } from "../core/helpers.js";
+import { isTouch, store } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { EMOJI_PACKS } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
@@ -29,7 +29,7 @@ const meMenu = (at) => openKind("me", at, {}, { side: "top" });
 export const mePic = (cls = "avatar") => paintMe(mkEl("span", { class: cls }));
 export const customText = () => (prefs.custom ? [prefs.custom.e, prefs.custom.t].filter(Boolean).join(" ") : "");
 menuKind("me", {
-  at: 90, name: "You", title: "Your own menu", titles: { danger: "Account" }, icon: "smile", where: "Click your picture at the bottom left", quick: ["settings", "find", "keys", "news"], open: ["main", "edit"],
+  at: 90, name: "You", title: "Your own menu", titles: { danger: "Account" }, icon: "smile", where: `${isTouch ? "Tap" : "Click"} your picture at the bottom left`, quick: ["settings", "find", "keys", "news"], open: ["main", "edit"],
   head: () => ({ title: S.name || "You", sub: customText() || (account.token ? "@" + account.user : "Not signed in"), pic: () => mePic(), tip: "Edit profile", run: () => editProfileDialog(),
     side: [{ label: "Edit profile", icon: "edit", run: () => editProfileDialog() }] }),
 });

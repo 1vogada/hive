@@ -1,6 +1,6 @@
 import { UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { copy, toast } from "../core/helpers.js";
+import { copy, isTouch, toast } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
 import { menuAsSheet, menuEl, menuShift } from "../kit/menu.js";
 import { menuAdd, menuFor, menuKind, openKind } from "../kit/menu-parts.js";
@@ -55,7 +55,7 @@ export function messageMenu(s, m, at, target = null) {
 }
 export function emojiMenu(s, m, at) { openEmojiPicker(at, { title: "React", s, more: true, pick: (e) => react(s, m, e) }); }
 menuKind("message", {
-  at: 10, name: "Message", icon: "chat", where: "Right-click a message, or its ⋯", wide: false,
+  at: 10, name: "Message", icon: "chat", where: isTouch ? "Hold a message" : "Right-click a message, or its ⋯", wide: false,
   quick: ["reply", "edit", "thread", "forward", "copy"], open: ["main", "edit", "share"],
   owner: (c) => c.row,
   // on a phone the sheet covers the message: say which one it is

@@ -1,6 +1,6 @@
 import { P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
-import { copy, toast } from "../core/helpers.js";
+import { copy, isTouch, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { ID } from "../core/identity.js";
@@ -46,10 +46,10 @@ const inCall = (s, ch) => !!CALL.me && CALL.me.s === s && CALL.me.ch === ch;
 export const mayRing = (s, ch) => !!s && !!s.dm && !!ch && !!callsUrl() && canCall() && callAllowed(s, s.me, ch) && dmShown(s) && !inCall(s, ch);
 const inThatChat = async ({ s, ch }, run) => { if (cur() !== s || s.current !== ch) await openServer(s.id, ch); if (cur() === s) run(); };
 
-menuKind("dm", { at: 70, name: "Direct message", icon: "send", where: "Right-click a conversation, or its ⋯", quick: ["read", "call", "mute", "profile"], open: ["main"],
+menuKind("dm", { at: 70, name: "Direct message", icon: "send", where: `${isTouch ? "Hold" : "Right-click"} a conversation, or its ⋯`, quick: ["read", "call", "mute", "profile"], open: ["main"],
   head: ({ s, one, uid }) => ({ title: dmTitle(s), sub: one ? ST_LABEL[peerStatus(uid)] : groupSize(s), pic: () => (one ? peerAvatarEl(uid, "avatar") : groupAvatarEl(s, "avatar")) }),
   owner: ({ s }) => document.querySelector(`#channelList [data-dm="${CSS.escape(s.id)}"]`) });
-menuKind("friend", { at: 80, name: "Friend", icon: "users", where: "Right-click someone in your friends list, or their ⋯", quick: ["message", "call", "profile"], open: ["main"],
+menuKind("friend", { at: 80, name: "Friend", icon: "users", where: `${isTouch ? "Hold" : "Right-click"} someone in your friends list, or their ⋯`, quick: ["message", "call", "profile"], open: ["main"],
   head: ({ uid, shown }) => ({ title: shown, sub: [ST_LABEL[peerStatus(uid)], uidTag(uid)].join(" · "), pic: () => peerAvatarEl(uid, "avatar") }),
   owner: ({ uid }) => document.querySelector(`#homePage .ls-row[data-id="${CSS.escape(uid)}"]`) });
 

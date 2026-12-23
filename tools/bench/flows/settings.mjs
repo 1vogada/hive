@@ -164,4 +164,12 @@ export const cases = {
     const add = p.locator(dlg).getByRole("button", { name: "Add", exact: true });
     t.ok("a menu without quick buttons: in the list", (await add.count()) === 1 && (await p.locator(`${dlg} .ls-empty`).getByRole("button", { name: "Add" }).count()) === 1, await add.count());
   },
+  "menus: a phone is told to hold and tap (phone)": async (t) => {
+    await t.page("alice"); await t.ev("alice", `openUserSettings("menus")`);
+    const says = await t.ev("alice", `return [...document.querySelectorAll("#dlgUser .us-content [data-sub]")].map((r) => r.innerText.replace(/\\s*\\n\\s*/g, ": "))`);
+    t.ok("the list of menus", says.length > 8 && !says.some((x) => /click/i.test(x)) && says.some((x) => /^Message: Hold a message$/.test(x)), says); // (there is no ⋯ on a message without a mouse)
+    await t.ev("alice", `usGo("menus", "", "server")`);
+    const lead = await t.ev("alice", `return document.querySelector("#dlgUser .us-lead-in").innerText`);
+    t.ok("and the page of one", /Hold a server, or tap its name/.test(lead), lead);
+  },
 };

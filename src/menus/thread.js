@@ -1,4 +1,4 @@
-import { copy } from "../core/helpers.js";
+import { copy, isTouch } from "../core/helpers.js";
 import { menuAdd, menuKind, openKind } from "../kit/menu-parts.js";
 import { postTagsList, taggable } from "../channels/forums.js";
 import { threadArchived } from "../channels/options.js";
@@ -16,7 +16,7 @@ export const threadSub = (s, t) => {
 };
 export const threadIcon = (s, t) => (t.closed ? "lock" : threadArchived(s, t) ? "archive" : "thread");
 export const threadMenu = (s, t, at, o) => (t && !t.stub && !t.lost && !t.gone ? openKind("thread", at, { s, t }, o) : null);
-menuKind("thread", { at: 50, name: "Thread", icon: "thread", where: "Right-click a thread or a post, or ⋯ on top of an open one", quick: [], open: ["main", "edit"], head: ({ s, t }) => ({ title: t.name, sub: threadSub(s, t), icon: threadIcon(s, t) }) });
+menuKind("thread", { at: 50, name: "Thread", icon: "thread", where: `${isTouch ? "Hold" : "Right-click"} a thread or a post, or ⋯ on top of an open one`, quick: [], open: ["main", "edit"], head: ({ s, t }) => ({ title: t.name, sub: threadSub(s, t), icon: threadIcon(s, t) }) });
 menuAdd("thread", "main", { id: "open", name: "Open thread", short: "Open", icon: "thread", at: 10, make: ({ s, t }) => (curThread() === t ? { label: "Close the panel", icon: "x", run: () => closeThread() } : { run: () => openThread(s, t.id) }) });
 menuAdd("thread", "edit", [
   { id: "rename", name: "Rename", icon: "edit", at: 10, make: ({ s, t }) => mayEditThread(s, t) && { run: () => renameThreadFlow(s, t) } },

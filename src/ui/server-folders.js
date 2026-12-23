@@ -1,6 +1,6 @@
 import { clean } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
-import { initials, rand, toast } from "../core/helpers.js";
+import { initials, isTouch, rand, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { icon } from "./icons.js";
 import { mkEl } from "../kit/el.js";
@@ -87,7 +87,7 @@ export function dropServer(id, tg) {
     else model.splice(i + (tg.zone === "after" ? 1 : 0), 0, { id });
   }
   commitLayout(model);
-  if (made) toast("Folder made. Right-click it to give it a name and a colour");
+  if (made) toast(`Folder made. ${isTouch ? "Hold" : "Right-click"} it to give it a name and a colour`);
 }
 export function folderEl(f, ids, button) {
   const servers = ids.map((id) => S.servers.get(id)), unread = servers.reduce((n, s) => n + unreadOf(s), 0);

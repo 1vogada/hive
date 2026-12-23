@@ -1,6 +1,6 @@
 import { P } from "../shared/governance.js";
 import { BOT_ABL, BOT_RATE, BOT_RATE_MAX, BOT_WORD_RE, botCfgWhy, botWordOf } from "../shared/bots.js";
-import { toast } from "../core/helpers.js";
+import { isTouch, toast } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
 import { refusalText, saveBar, sendGov } from "../ui/save-bar.js";
 import { mkEl } from "../kit/el.js";
@@ -90,7 +90,7 @@ export function srvBots(s, el, sub) {
         empty: { icon: "bot", title: "No bots here yet", text: "A bot is a member that is a program, like Claude. It shows up here once it joins.", act: inv } })),
     fmMore({ label: "How a bot gets here", icon: "user-plus" }, fmPoints([
       { icon: "link", title: "It joins like anyone else", text: "With an invite. Claude comes in through Hive's MCP server, which runs on someone's computer." },
-      { icon: "bot", title: "It says that it is a bot", text: "Claude does. One that doesn't can be marked: right-click the member → Mark as bot." },
+      { icon: "bot", title: "It says that it is a bot", text: `Claude does. One that doesn't can be marked: ${isTouch ? "hold" : "right-click"} the member → Mark as bot.` },
       { icon: "shield", title: "It never reads a user-only channel", text: "Nobody's Hive gives a bot the key of one. Channel settings → AI says which channels a bot can read." }]),
     bots.length > 0 && inv && fmRow({ icon: "link", title: "Go to Invites", desc: "Make a link for one to join with.", go: inv.run })));
 }
