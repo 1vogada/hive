@@ -83,6 +83,19 @@ export const cases = {
     const i = await t.ev("alice", `const b = boxFor(s, s.current); return issueOf(s, b, b.byId.get("${a}"))`);
     t.ok("both", i && i.st === "done" && i.arch, i);
   },
+  "a checklist goes on after someone has ticked three thousand times": async (t) => {
+    await t.server({ people: ["bob"] });
+    await run(t, "alice", `await sendEvent(s, s.current, { k: "msg", t: "the trip", es: "native", cl: { t: "Trip", i: ["tent", "stove", "map"], open: false } })`); await t.until("alice", `return !!document.querySelector("#log .cl-item")`);
+    const a = Number(await t.ev("alice", `return boxFor(s, s.current).rows.at(-1).id`)), alice = await t.page("alice"), on = (x) => alice.locator("#log .cl-item", { hasText: x });
+    const list = () => t.ev("alice", `const b = boxFor(s, s.current); return clItemsOf(s, b.byId.get("${a}")).map((x) => x.t + (x.done ? "+" : "")).join()`);
+    const flood = await run(t, "bob", `const c = chan("general"), out = []; for (let i = 0; i < 3100; i++) out.push({ id: ${a + 1} + i, room: c.room, ...await rowFor(s, c.room, await signEvent(s, c.room, { es: "native", n: S.name, s: s.me, k: "check", ref: "${a}", i: "0", on: i % 2 === 0 }), { c: c.id }), created_at: new Date().toISOString() }); return out`, 40000);
+    await alice.evaluate((l) => { window.flood = l; }, flood); // (more rows than the demo's database keeps: they come to her app as the server would send them)
+    await run(t, "alice", `store.set("hive-demo-seq-all", "${a + 3100}"); store.set("hive-demo-seq-" + s.id, "${a + 3100}"); for (const r of window.flood) await handleRow(s, r, true)`, 40000);
+    await on("stove").locator(".cl-check").click(); await on("map").locator("[aria-label^='Remove']").click(); await t.until("alice", `return document.querySelectorAll("#log .cl-item").length === 2`, 2000);
+    t.ok("for Alice, who was there", (await list()) === "tent,stove+", await list());
+    await run(t, "alice", `const c = chan("general"), all = [...demoRows(s.id).filter((r) => r.room === c.room), ...window.flood].sort((x, y) => x.id - y.id); s.msgs.delete(c.id); boxFor(s, c.id).loaded = true; while (all.length) for (const r of all.splice(-200)) await handleRow(s, r, false)`, 40000);
+    t.ok("and for who comes later and reads the newest page first", (await list()) === "tent,stove+", await list());
+  },
   "a ban or a deleted channel from someone with an odd name: in the audit log, and what it says stays so": async (t) => {
     await t.server({ people: ["bob", "carol"] });
     const role = (c) => run(t, "alice", `await sendGov(s, { k: "role", rid: rid("Moderator"), name: "Moderator", color: "${c}", perms: P.BAN | P.MANAGE_CHANNELS, pv: 1, pn: 1, hoist: true, mentionable: true })`);

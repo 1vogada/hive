@@ -114,6 +114,25 @@ export function clEvent(p, rid, at, f) {
   }
   return null;
 }
+// e (a clEvent) joins l, the events kept of its list: false when it changes nothing. They are judged later (clState), so
+// nobody's may push out somebody else's: of each person's, only the newest tick and the newest task of an item stay, and
+// the newest CL_EVS of ticks, of tasks and of the rest. The same rows leave the same events, whatever order they come in
+export const CL_EVS = 3000;
+export function clKeep(l, e) {
+  let n = 0, same = null, first = null;
+  for (const x of l) {
+    if (x.v !== e.v || (x.v && x.s !== e.s) || (e.key ? x.op !== e.op : x.key)) continue; // (unsigned ones may be anybody's: all of them together)
+    if (x.rid === e.rid) return false;
+    n++;
+    if (e.key && x.key === e.key) same = x;
+    if (!first || x.rid < first.rid) first = x;
+  }
+  const old = same || (n < CL_EVS ? null : first);
+  if (old && old.rid > e.rid) return false;
+  if (old) l.splice(l.indexOf(old), 1);
+  l.push(e);
+  return true;
+}
 // msg: the checklist's message (govMsg's v, s, ls), cl: its cleanChecklist, evs: its clEvents in any order ->
 // [{key, t, done, by: {s, n, at} (who ticked it) | null, add: {s, n, at} (who added it later) | null,
 //   task: {u, d, s, n, at, rid} (who it is for, its day, and who said so) | null}]
@@ -124,10 +143,10 @@ export function clState(msg, cl, evs) {
   for (const e of [...evs].sort((a, b) => a.rid - b.rid)) {
     if (e.op === "tick") {
       const x = byKey.get(e.key);
-      if (x && !gone.has(x.key)) { x.done = e.on; x.by = e.on ? { s: e.s, n: e.n, at: e.at } : null; }
+      if (x) { x.done = e.on; x.by = e.on ? { s: e.s, n: e.n, at: e.at } : null; } // (also of an item that is gone: it may come back)
     } else if (e.op === "task") {
       const x = byKey.get(e.key);
-      if (x && !gone.has(x.key)) x.task = e.as.u || e.as.d ? { ...e.as, s: e.s, n: e.n, at: e.at, rid: e.rid } : null;
+      if (x) x.task = e.as.u || e.as.d ? { ...e.as, s: e.s, n: e.n, at: e.at, rid: e.rid } : null;
     } else if (e.op === "add") {
       if (!cl.open && !mayDelete(msg, e)) continue; // mayDelete: the author (mayEdit), or Manage messages
       e.add.forEach((t, j) => {

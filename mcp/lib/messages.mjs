@@ -3,8 +3,8 @@ import { botWhy } from "../../src/shared/bots.js";
 import { chanOf, cleanRp } from "../../src/shared/gov-rules.js";
 import { isBotIn, P, permsIn } from "../../src/shared/governance.js";
 import {
-  anyFiles, cleanChecklist, cleanEvent, cleanGame, cleanPoll, clEvent, clNowText, clState, expField, govFx, mayDelete,
-  mayEdit, rowPlain, textLimit,
+  anyFiles, cleanChecklist, cleanEvent, cleanGame, cleanPoll, clEvent, clKeep, clNowText, clState, expField, govFx,
+  mayDelete, mayEdit, rowPlain, textLimit,
 } from "../../src/shared/messages.js";
 import { fail, log, oneEmoji } from "./core.mjs";
 import { plainUnzip } from "./crypto.mjs";
@@ -212,7 +212,7 @@ export function buildChannel(srv, ch, events) {
       const f = {};
       govFx(f, ev.gate || LEGACY_GATE, p);
       const e = clEvent(p, ev.id, ev.at, f);
-      if (e) { const l = checks.get(e.ref) || []; if (l.length < 3000) l.push(e); checks.set(e.ref, l); }
+      if (e) { const l = checks.get(e.ref) || []; clKeep(l, e); checks.set(e.ref, l); }
     } else if (ev.kind === "pin") {
       const ref = String(p.ref || "");
       if (!ref) return;

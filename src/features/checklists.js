@@ -1,6 +1,8 @@
 import { clean } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { CL_ADD, CL_ITEM, CL_MAX, CL_TITLE, clEvent, clState, clText, govFx, mayDelete } from "../shared/messages.js";
+import {
+  CL_ADD, CL_ITEM, CL_MAX, CL_TITLE, clEvent, clKeep, clState, clText, govFx, mayDelete,
+} from "../shared/messages.js";
 import { isTouch, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { icon } from "../ui/icons.js";
@@ -46,11 +48,9 @@ export function onCheck(box, row, p, gate) {
   govFx(f, gate, p);
   const e = clEvent(p, row.id, row.created_at, f);
   if (!e) return false;
-  if (!box.checks) box.checks = new Map();
-  let l = box.checks.get(e.ref);
-  if (!l) { if (box.checks.size > 5000) return false; l = []; box.checks.set(e.ref, l); }
-  if (l.length >= 3000 || l.some((x) => x.rid === e.rid)) return false;
-  l.push(e);
+  const l = (box.checks ||= new Map()).get(e.ref) || [];
+  if (!clKeep(l, e)) return false;
+  box.checks.set(e.ref, l);
   return true;
 }
 // where message m lives: its thread (or null) and channel

@@ -728,6 +728,28 @@ const appCl = SHARED; // cleanChecklist, clText, clNowText, clEvent, clState, CL
         && say(closed, back(11, AU), rm) === "a,c" && say(closed, rm, back(13, AU), e(14, AU, { rm: ["1"] })) === "a,c"
         && say({ ...big, i: Array.from({ length: 30 }, (_, i) => "i" + i) }, rm, e(13, B, { add: ["new"] }), back(14, AU)).split(",").length === 30);
   }
+  { // which events count when there are very many
+    let x = 7;
+    const rnd = (n) => (x = (x * 48271) % 2147483647) % n, mix = (l) => l.map((e) => [rnd(1e9), e]).sort((a, b) => a[0] - b[0]).map((y) => y[1]);
+    const kept = (l) => { const out = []; for (const e of l) appCl.clKeep(out, e); return out; }, ids = (l) => l.map((e) => e.rid).sort((a, b) => a - b).join();
+    const say = (l) => JSON.stringify(appCl.clState(msg, appCl.cleanChecklist(open), l)), ev = (rid, s, p) => appCl.clEvent({ ref: "10", s, n: s.slice(0, 3), ...p }, rid, "", signed(s, s === MOD));
+    const flood = (p) => Array.from({ length: 3100 }, (_, i) => ev(11 + i, B, p(i))), after = [ev(4000, C, { i: "1", on: true }), ev(4001, AU, { rm: ["2"] })];
+    check("checklists (app.js rules): someone's thousands of ticks, items and removals never keep out what the others do, in whatever order they come in",
+      [(i) => ({ i: "0", on: i % 2 === 0 }), (i) => ({ i: "0", as: { u: B, d: null } }), (i) => ({ i: `${i + 1}.0`, on: true }), (i) => ({ rm: [`${i + 1}.0`] }), (i) => (i % 2 ? { rm: ["0"] } : { add: ["x"] })].every((p) => {
+        const l = [...flood(p), ...after], got = [kept(l), kept([...l].reverse()), kept(mix(l))], st = JSON.parse(say(got[0]));
+        return new Set(got.map(ids)).size === 1 && got[0].length <= 3002 && st[1].done && st[1].by.s === C && !st.some((y) => y.key === "2") && got.every((k) => say(k) === JSON.stringify(st));
+      }));
+    const some = () => Array.from({ length: 60 }, (_, i) => {
+      const key = [String(rnd(3)), `${11 + rnd(40)}.${rnd(2)}`][rnd(2)], as = { u: [AU, null][rnd(2)], d: null };
+      return ev(11 + i, [AU, B, C, MOD][rnd(4)], [{ i: key, on: rnd(2) > 0 }, { i: key, as }, { add: ["x" + i, "y"] }, { rm: [key] }, { rm: [key], un: true }][rnd(5)]);
+    });
+    const off = Array.from({ length: 300 }, some).filter((l) => say(kept(mix(l))) !== say(l) || ids(kept(mix(l))) !== ids(kept(l)));
+    check("checklists (app.js rules): what doesn't count any more never made a difference (300 lists of 60 changes)", !off.length, off.length);
+    const row = (e, i) => ({ id: String(i ? e.rid : 10), kind: i ? "check" : "msg", at: new Date(1764547200000 + i).toISOString(), p: i ? { s: e.s, n: "x", ref: "10", ...(e.key ? { i: e.key, on: e.on } : { rm: e.rm }) } : { s: AU, n: "Au", t: "Trip", cl: closed }, gate: { ok: true, sec: true, mm: false } });
+    const g = { secured: true, owner: AU, roster: new Map(), channels: new Map(), roles: new Map(), members: new Map(), bans: new Map(), moved: new Map(), timeouts: new Map(), bots: new Map() };
+    const built = mine.buildChannel({ id: "x", me: AU, authHist: [], g }, { id: "c", name: "c" }, [{ s: AU }, ...flood((i) => ({ i: "0", on: i % 2 === 0 })), ...after].map(row));
+    check("checklists: and the module reads such a list the same way", built.msgs[0].clItems.map((y) => y.t + (y.done ? "+" : "")).join() === "a,b+", built.msgs[0].clItems);
+  }
   { // tasks: an item given to someone, with a day
     const U = "u".repeat(22), as = (x, rid, f = signed(B)) => appCl.clEvent({ ref: "10", s: B, n: "Bob", i: "1", as: x }, rid, "", f);
     const task = (...e) => { const x = appCl.clState(msg, appCl.cleanChecklist(closed), e.filter(Boolean).reverse())[1].task; return x && [x.u, x.d, x.rid].join(); };
