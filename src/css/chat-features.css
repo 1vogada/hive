@@ -73,7 +73,6 @@ img.emoji { width: 1.375em; height: 1.375em; vertical-align: -0.3em; object-fit:
 .thread-pane .compose-bar + .tray, .thread-pane .compose-bar + .tray + .composer, .thread-pane .tray + .composer, .thread-pane .compose-bar:not([hidden]) ~ .composer { margin-top: 0; }
 .thread-pane .input-box.silent::after { content: "🔕"; }
 .thread-pane .input-box.important::after { content: "❗"; }
-.thread-pane .gif-panel { right: 0; }
 .thread-closed {
   display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; min-width: 0;
   margin: 6px 16px calc(14px + env(safe-area-inset-bottom)); padding: 10px 12px;
