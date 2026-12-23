@@ -93,9 +93,14 @@ function keysFixed() {
     ...(KEY_MAC ? [] : [[["Shift", "F10"], "Open the menu of what has the focus", "The same as a right-click"]]),
   ]]];
 }
-// does this shortcut match what was typed in the search box: its words, or its keys ("ctrl k", "ctrl+k")
-const keyFits = (q, keys, ...words) => { const w = q.trim().toLowerCase(), k = keys.join(" ").toLowerCase(); return !w || words.join(" ").toLowerCase().includes(w) || (k + " " + k.replace(/ /g, "+")).includes(w.replace(/\s*\+\s*/g, "+")); };
-const keyNone = () => lsEmpty({ small: true, icon: "search", title: "Nothing found", text: "Try another word, or the keys: “ctrl k”." });
+// does this shortcut match what was typed in the search box: its words, or its keys ("ctrl k", "ctrl+k"; on a Mac also "⌘K"
+// and what people call that one: "cmd k", "command k")
+const KEY_SAID = KEY_MAC ? [[/\b(ctrl|control|cmd|command)\b/g, "⌘"], [/\b(alt|option)\b/g, "⌥"]] : [[/\bcontrol\b/g, "ctrl"]];
+const keyFits = (q, keys, ...words) => {
+  const w = q.trim().toLowerCase(), k = keys.join(" ").toLowerCase(), said = KEY_SAID.reduce((t, [re, is]) => t.replace(re, is), w).replace(/\s*\+\s*/g, "+");
+  return !w || words.join(" ").toLowerCase().includes(w) || [k, k.replace(/ /g, "+"), k.replace(/ /g, "")].some((x) => x.includes(said));
+};
+const keyNone = () => { const k = keyCaps("quick"); return lsEmpty({ small: true, icon: "search", title: "Nothing found", text: `Try another word, or the keys: “${(k.length ? k : [MOD_KEY, "K"]).join(" ").toLowerCase()}”.` }); };
 function setKey(id, k) {
   const keys = { ...prefs.keys };
   if (k === null) delete keys[id]; else keys[id] = k;
@@ -107,16 +112,19 @@ function setKey(id, k) {
 let keysReset = null; // "Reset all" beside the page's title
 export function usKeybindsTools() {
   keysReset = fmBtn({ label: "Reset all", icon: "undo", off: !Object.keys(prefs.keys).length, tip: "Every shortcut back to how it was", run: async () => {
-    if (!(await confirmBox({ title: "Put every shortcut back?", text: "The ones you changed or turned off are as they were at first again.", ok: "Reset all", icon: "undo" }))) return;
-    prefs.keys = {}; savePrefs(); updateSideBtn(); usRenderSection({ keepScroll: true }); toast("Shortcuts are back to how they were");
+    if (!(await confirmBox({ title: "Put every shortcut back?", text: "The ones you changed or turned off are as they were at first again.", ok: "Reset all", icon: "undo" }))) return false;
+    prefs.keys = {}; savePrefs(); updateSideBtn(); usRenderSection({ keepScroll: true });
+    const b = document.querySelector("#dlgUser .kb-key"); if (b) b.focus({ preventScroll: true }); // (there is nothing to reset now, so this button can't keep the focus)
+    return "Shortcuts are back to how they were";
   } });
   return [keysReset];
 }
 export function usKeybinds(el) {
-  let q = "";
+  let q = "", found = null; // found: what matched when something was typed last. One that has other keys since stays where it is
   const box = mkEl("div", { class: "kb-list" });
   const draw = (id) => {
-    box.replaceChildren(...KEY_GROUPS.map(([title, ids]) => [title, KEY_ACTS.filter((a) => ids.includes(a[0]) && keyFits(q, keyCaps(a[0]), a[2]))]).filter((g) => g[1].length).map(([title, acts]) => fmGroup({ title }, acts.map((a) => keyRow(a, draw)))),
+    if (!id) found = KEY_ACTS.filter((a) => keyFits(q, keyCaps(a[0]), a[2]));
+    box.replaceChildren(...KEY_GROUPS.map(([title, ids]) => [title, found.filter((a) => ids.includes(a[0]))]).filter((g) => g[1].length).map(([title, acts]) => fmGroup({ title }, acts.map((a) => keyRow(a, draw)))),
       ...keysFixed().map(([title, rows]) => [title, rows.filter(([k, what, when]) => keyFits(q, k, what, when || ""))]).filter((g) => g[1].length).map(([title, rows]) => fmGroup({ title, badge: "Can't be changed" }, rows.map(([k, what, when]) => fmRow({ title: what, desc: when, ctl: fmKeys(k) })))));
     if (!box.children.length) box.append(keyNone());
     if (keysReset) keysReset.disabled = !Object.keys(prefs.keys).length;

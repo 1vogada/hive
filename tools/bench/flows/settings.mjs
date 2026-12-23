@@ -88,6 +88,41 @@ export const cases = {
     await card("bell").getByRole("button").click();
     t.ok("its play button only plays it", same(await state(), [["chime", "pop", "bell"], "pop"]), await state());
   },
+  "keybinds: a change to what was searched for": async (t) => {
+    const p = await t.page("alice"), find = p.locator(`${dlg} .us-content .ls-find input`), key = p.locator("#us-key-quick"), on = () => t.ev("alice", `return document.activeElement.id`);
+    await t.ev("alice", `openUserSettings("keybinds")`);
+    await find.fill("ctrl k"); await key.click(); await p.keyboard.press("Control+j"); await t.wait(80);
+    t.ok("its row stays, with the focus", (await key.count()) === 1 && /J/.test(await key.innerText()) && (await on()) === "us-key-quick", [await key.count(), await on()]);
+    await find.fill("ctrl j"); await t.wait(50);
+    t.ok("typing again looks for it with its new keys", (await key.count()) === 1);
+    await find.fill("zzz");
+    t.ok("nothing found: the words name keys that are there", /ctrl j/.test(await p.locator(`${dlg} .kb-list .ls-empty`).innerText()), await p.locator(`${dlg} .kb-list .ls-empty`).innerText());
+  },
+  "keybinds: Reset all": async (t) => {
+    const p = await t.page("alice"), all = p.locator(`${dlg} .us-head`).getByRole("button", { name: "Reset all" }), ask = p.locator("dialog[open]").last();
+    await t.ev("alice", `setKey("quick", "Mod+J"); openUserSettings("keybinds")`);
+    const says = t.ev("alice", `const seen = new Set(), t0 = Date.now(); while (Date.now() - t0 < 1200) { for (const b of document.querySelectorAll("#dlgUser .us-head button")) seen.add(b.textContent.trim()); await new Promise((r) => setTimeout(r, 30)); } return [...seen].join("|")`);
+    await all.click(); await ask.getByRole("button", { name: "Cancel" }).click();
+    t.ok("Cancel says nothing of Saved", !/Saved|✓/.test(await says), await says);
+    await all.click(); await ask.getByRole("button", { name: "Reset all" }).click(); await t.wait(400);
+    t.ok("afterwards the focus is on the first shortcut", (await t.ev("alice", `return [document.activeElement.className, Object.keys(prefs.keys).length]`)).join() === "kb-key,0", await t.ev("alice", `return [document.activeElement.tagName, document.activeElement.className]`));
+  },
+  "keybinds: the names of a Mac's keys": async (t) => {
+    const p = await t.page("alice"), find = p.locator(`${dlg} .us-content .ls-find input`), key = p.locator("#us-key-quick");
+    await p.addInitScript(() => Object.defineProperty(navigator, "platform", { get: () => "MacIntel" })); await p.reload(); await t.until("alice", `return !!(window.hiveChan && cur())`);
+    await t.ev("alice", `openUserSettings("keybinds")`);
+    const got = [];
+    for (const q of ["ctrl k", "cmd k", "Command K", "⌘ k", "⌘k", "cmd+k"]) { await find.fill(q); if (!(await key.count())) got.push(q); }
+    t.ok("each of them finds ⌘ K", !got.length, got);
+    await find.fill("zzz"); t.ok("nothing found: the words name keys that are there", /⌘ k/.test(await p.locator(`${dlg} .kb-list .ls-empty`).innerText()));
+  },
+  "chat box: Reset of the buttons": async (t) => {
+    const p = await t.page("alice"), tile = p.locator(`${dlg} .cb-tile`).first(), at = () => t.ev("alice", `return document.activeElement.className`);
+    await t.ev("alice", `openUserSettings("chatbox")`);
+    await tile.focus(); await p.keyboard.press("Control+Shift+ArrowRight"); await t.wait(50);
+    await p.locator(`${dlg} .fm-group`).filter({ hasText: "Message box buttons" }).getByRole("button", { name: "Reset" }).click(); await t.wait(100);
+    t.ok("the focus goes to the first button", (await t.ev("alice", "return prefs.chat.cbLay")) === "" && /cb-tile/.test(await at()), await at());
+  },
   "buttons that did nothing don't say Saved": async (t) => {
     const p = await t.page("alice"), says = (b) => b.evaluate(async (x) => { const seen = new Set(), t0 = Date.now(); x.click(); while (Date.now() - t0 < 500) { seen.add(x.textContent.trim()); await new Promise((r) => setTimeout(r, 20)); } return [...seen].join("|"); });
     await p.evaluate(() => { navigator.clipboard.read = async () => []; class N { static permission = "granted"; } window.Notification = N; });
