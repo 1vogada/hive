@@ -3,7 +3,7 @@
 Accounts are optional; chatting needs no account. A Hive account keeps, for every device you sign in on:
 
 - **your identity**: the signing key your roles and ownership are tied to, so you are the same person (same roles, same servers you own) everywhere,
-- **your server list**: signing in on a new device joins all your servers; joining or leaving a server anywhere updates the list,
+- **your server list**: signing in on a new device joins all your servers; what you join or leave on one device, the others join or leave too,
 - GIF favorites (star a GIF [in the picker](emoji-and-gifs.md#gifs), or right-click one in the chat) and your settings.
 
 How to use it:
@@ -28,6 +28,21 @@ What you change is on your account a moment later. Your other devices take it ov
 - A mute or a custom status that runs out ends once the device has the account's newest settings.
 
 Code: `settingsSync` in `src/settings/sync.js` and the rules in `src/settings/merge.js` (`node tools/settings-merge.test.mjs`).
+
+## Your name and profile on several devices
+
+What people see of you is in your servers, in events that only you can sign; the account doesn't keep it. Each of your devices
+has a copy of your name, your profile and the picture you use in one server only.
+
+- A new device takes them over from your servers. Until it has read the first one it shows your username, and it posts nothing.
+  With a new account the username is your name until you type another one.
+- What you change on a device goes to every server, and your other devices read it there. The newest change counts, by the order
+  in which the database got them, so a wrong clock doesn't matter. Your name and the rest of the profile count separately.
+- A device only posts what was changed on it. A tab that stayed open for days or a laptop that was offline doesn't bring an old
+  name or picture back, and a profile you clear stays cleared.
+- What you change without a connection is posted once there is one again, also after a restart.
+
+Code: `rosterSync` and the rules above it in `src/server/rekey.js`, `myCopy` in `src/people/profiles.js`.
 
 ## The first visit
 

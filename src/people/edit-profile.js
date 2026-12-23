@@ -139,6 +139,7 @@ export async function saveProfile(d) {
   if (prof) profileKeep(next);
   per.forEach((x, i) => { if (own[i]) store.set("hive-sav-" + x.srv.id, JSON.stringify(own[i])); else store.del("hive-sav-" + x.srv.id); });
   mySaid(prof ? ["p"] : [], pics);
+  if (d.was) for (const k of ["name", ...PROF_KEYS]) d.was[k] = d[k]; // (the form may stay open: from here on it began with this)
   if (name && next.name) setName(next.name); else rosterToAll();
   renderMe();
   for (const { srv, nick } of per) if ((nick || "") !== nickOf(srv, srv.me) && mayNick(srv, srv.me)) await sendGov(srv, { k: "nick", uid: srv.me, nick: nick || "" });
