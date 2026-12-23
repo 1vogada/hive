@@ -273,4 +273,9 @@ export const cases = {
     const [x, y] = await mid(p.locator(".mf-panel .pn-act").first()); await p.mouse.dblclick(x, y); await t.wait(100);
     t.ok("a double click takes one away, not two", (await t.ev("alice", "return __n.length")) === 59, await t.ev("alice", "return __n.length"));
   },
+  "less motion: what is measured right after a change": async (t) => {
+    const r = await t.ev("alice", `const root = document.documentElement, d = document.createElement("div"); root.classList.add("reduce-motion"); d.style.cssText = "position:fixed;left:0;top:0;width:10px;height:10px"; document.body.append(d);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); d.style.width = "200px"; const w = d.offsetWidth; d.remove(); root.classList.remove("reduce-motion"); return w`);
+    t.ok("is the new size (menus and the top bar are placed by that)", r === 200, r);
+  },
 };
