@@ -184,6 +184,22 @@ export const cases = {
       t.ok(`${w} wide`, dr.length > 9 && us.length > 9 && [...dr, ...us].every((x) => x[1]), { drawer: dr.filter((x) => !x[1]).map((x) => x[0]), settings: us.filter((x) => !x[1]).map((x) => x[0]) });
     }
   },
+  // (Android's back closes the window on top by a request of the browser's own; Escape is one too when Hive doesn't take the key first)
+  "a phone's back goes from a page to the list of pages, then out (phone)": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    await p.evaluate(() => addEventListener("keydown", (e) => { if (e.key === "Escape") e.stopImmediatePropagation(); }, true));
+    const at = () => t.ev("alice", `const d = document.querySelector("dialog.us-dlg[open]"); return !d ? "out" : d.querySelector(".us-wrap.in-section") ? d.querySelector(".us-head h2").textContent : "the list"`);
+    const back = async () => { await p.keyboard.press("Escape"); await t.wait(200); return at(); };
+    for (const [what, open, name] of [["my settings", `openUserSettings()`, "Appearance"], ["the server's", `openServerSettings(s)`, "Roles"], ["a channel's", `openChannelSettings(s, s.current)`, "Permissions"]]) {
+      await t.ev("alice", open); await t.wait(100); await p.locator("dialog.us-dlg[open] .us-tab").filter({ hasText: name }).first().click(); await t.wait(100);
+      const steps = [await at(), await back(), await back()];
+      t.ok(what, steps.join() === `${name},the list,out`, steps);
+    }
+    // what isn't saved holds it back, as it does the page's own way back
+    await t.ev("alice", `openServerSettings(s, "overview")`); await t.wait(100);
+    await p.locator("#dlgServer .us-content input[type=text]").first().fill("Another name"); await t.wait(100);
+    const held = await back(); t.ok("with something that isn't saved it stays", held === "Overview" && (await p.locator("#dlgServer .us-content input[type=text]").first().inputValue()) === "Another name", held);
+  },
   "the search box over the list of pages shows its words, in a narrow window too": async (t) => {
     await t.server({ people: [] }); const p = await t.page("alice");
     for (const w of [1024, 820]) {

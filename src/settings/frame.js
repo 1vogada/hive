@@ -1,4 +1,5 @@
 import { $ } from "../core/constants.js";
+import { isTouch } from "../core/helpers.js";
 import { saveHolds, unsaved } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
@@ -12,7 +13,7 @@ import { motion } from "../ui/motion.js";
 // ---------- the settings frame ----------
 // The one full-screen frame of User, Server and Channel settings: a nav with a search box and grouped pages on the left,
 // the open page on the right, Esc or ✕ closes. On a phone (≤ 680 px) the nav is the first screen and a page opens over
-// it with a back button.
+// it with a back button; the phone's own back does the same.
 //
 // drawFrame(dlg, o) draws both. The nav is only built again when what it shows changed (its tabs, badges, title), so a
 // redraw of the page keeps the nav's scroll place, the search text and the keyboard focus. The page is always drawn new;
@@ -42,7 +43,10 @@ export function settingsDialog(id, label, onNew) {
   if (!dlg) {
     dlg = mkEl("dialog", { id, class: "srv-dlg us-dlg", "aria-label": label });
     if (onNew) onNew(dlg);
-    dlg.addEventListener("cancel", (e) => { if (e.target === dlg && saveHolds(dlg)) e.preventDefault(); }); // (Esc)
+    dlg.addEventListener("cancel", (e) => { // Esc, and a phone's back button or gesture: that goes a page back, as the ← on the page does
+      const page = e.target === dlg && isTouch && phoneLayout() && dlg.querySelector(".us-wrap.in-section .us-back");
+      if (page && e.cancelable) { e.preventDefault(); page.click(); } else if (e.target === dlg && saveHolds(dlg)) e.preventDefault();
+    });
     const late = () => setTimeout(() => { if (dlg._news) frameNews(dlg, dlg._news, true); }, 0);
     dlg.addEventListener("focusout", late); dlg.addEventListener("saveclean", late);
     dlg.addEventListener("close", () => { if (dlg._spot && !dlg.open && document.activeElement === document.body) focusBack(document.body, dlg._spot); });

@@ -1,9 +1,9 @@
 # Where settings are
 
 Every settings window works the same way: a list of pages on the left with a search box on top, the page beside it. On a
-phone the list comes first and ← leads back to it. Most switches and choices count at once. What you type, and who may do
-what, waits for **Save**: a bar at the bottom says so, and leaving the page asks once more. The **?** beside a name tells the
-longer story.
+phone the list comes first and ← leads back to it, as an Android phone's own back does. Most switches and choices count at
+once. What you type, and who may do what, waits for **Save**: a bar at the bottom says so, and leaving the page asks once
+more. The **?** beside a name tells the longer story.
 
 The search box finds a setting by its name or by words like "dark mode", "mute" or "font size", also in a sentence ("turn off
 notifications"), opens its page and marks it.
