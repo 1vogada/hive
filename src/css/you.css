@@ -15,7 +15,7 @@
 .pf-form .fm-picture.wide { flex-direction: row; align-items: center; gap: 16px; } .pf-form .fm-pic.wide { flex: none; width: 128px; height: 52px; aspect-ratio: auto; } .pf-banner { width: 100%; height: 100%; background: var(--pf-bn); } .pf-banner > img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pf-bd { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 8px; } .pf-bd > select.fm-select { min-height: 38px; } .pf-bd > select:only-child { grid-column: 1 / -1; }
 .ns-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: var(--fs-row); } .ns-line > b { font-size: var(--fs-body); }
-@container (max-width: 560px) { .pf, .pf-box .pf { grid-template-columns: minmax(0, 1fr); } .pf-live { position: static; order: -1; width: 100%; max-width: 340px; margin: 0 auto 8px; } }
+@container (max-width: 560px) { .pf, .pf-box .pf { grid-template-columns: minmax(0, 1fr); } .pf-live { position: static; order: -1; width: 100%; max-width: 340px; margin: 0 auto 8px; } } @container (max-width: 400px) { .pf-live { max-width: none; } }
 
 /* cutting a picture to size (people/crop.js) */
 .crop-stage { position: relative; height: min(330px, 44dvh); border-radius: var(--r-lg); overflow: hidden; background: var(--bg); } .crop-cv { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; } .crop-stage.held .crop-cv { cursor: grabbing; } .crop-cv:focus-visible { outline: none; } .crop-stage:has(.crop-cv:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -47,7 +47,7 @@ dialog.dlg-loud .dlg-head { padding-bottom: 16px; margin-bottom: 16px; backgroun
 .bk-log { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 16px 16px; } .bk-msg { padding: 5px 0; } .bk-msg-h { display: flex; align-items: baseline; gap: 8px; } .bk-msg-h > b { font-size: var(--fs-row); } .bk-msg-h > time { color: var(--muted); font-size: var(--fs-cap); }
 dialog .bk-msg p { margin: 1px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-row); line-height: 1.45; } dialog .bk-msg p.bk-file { color: var(--muted); font-size: var(--fs-help); } .bk-msg mark { border-radius: 3px; background: color-mix(in srgb, var(--accent) 40%, transparent); color: inherit; }
 .bk-day { display: flex; align-items: center; gap: 12px; margin: 14px 0 6px; color: var(--muted); font-size: var(--fs-cap); font-weight: 600; } .bk-day::before, .bk-day::after { content: ""; flex: 1; height: 1px; background: var(--line); } .bk-more { display: block; margin: 4px auto 8px; }
-@media (max-width: 680px) { .bk-cols { grid-template-columns: minmax(0, 1fr); } .bk-side { border-right: 0; } .bk-read:not(.bk-open) .bk-main, .bk-read.bk-open .bk-side, .bk-head { display: none; } }
+@media (max-width: 680px) { .bk-cols { grid-template-columns: minmax(0, 1fr); } .bk-side { border-right: 0; } .bk-read:not(.bk-open) .bk-main, .bk-read.bk-open .bk-side, .bk-head { display: none; } .bk-chats > .ls-row.on { background: none; } }
 @media (hover: none) { .banner.asks button { min-height: 38px; } .crop-bar > .icon-btn { width: 44px; height: 44px; } }
 @media (max-width: 480px) { .crop-smalls { display: none; } }
 
