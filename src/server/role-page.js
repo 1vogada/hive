@@ -1,6 +1,7 @@
 import { clean } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
 import { nickScope } from "../shared/gov-rules.js";
+import { toast } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
@@ -13,7 +14,7 @@ import { lsBar, lsEmpty, lsFind, lsLong, lsRow, lsTabs } from "../kit/list.js";
 import { whenText } from "../kit/when.js";
 import { isOwner, PERM_INFO } from "./governance.js";
 import { rpDraft, rpEditSave, rpRolePart } from "./role-picker.js";
-import { memberAvatar, renderServerSettings, SD, uidTag } from "./settings-dialog.js";
+import { memberAvatar, renderServerSettings, SD, srvGo, uidTag } from "./settings-dialog.js";
 import {
   canEditRole, deleteRoleFlow, giveRole, peopleN, ROLE_COLORS, roleGiveWhy, roleHolders, roleLockWhy, roleMenu, rolePic,
   setMemberRole,
@@ -49,8 +50,10 @@ const roleEdited = (d) => d.perms !== d.was.perms || ROLE_KEYS.some((k) => !alik
 // "✓ Saved" only once the replay accepted it; refused (hierarchy, a permission I don't have): the reason next to the
 // button, and the draft stays
 async function saveRole(s, btn) {
-  const d = SD.draft;
-  if (!d) return;
+  const rid = SD.draft && SD.draft.id;
+  if (!rid) return;
+  if (!s.g.roles.has(rid)) { srvGo("roles"); toast("The role was deleted meanwhile"); return; } // (saving would make it again)
+  const d = roleDraft(s, rid); // (the page isn't drawn again while something in it isn't saved: what someone else changed comes in here)
   const nk = { pn: 1, nickSame: !!d.nickSame, nickHigher: !!d.nickHigher }; // pn: 1 = this app knows Change nickname and the nickname scopes (normRole)
   const ev = d.id === "everyone" ? { k: "role", rid: "everyone", perms: d.perms, pv: 1, ...nk }
     : { k: "role", rid: d.id, name: clean(d.name, 40) || d.was.name, color: d.color || null, perms: d.perms, pv: 1, ...nk, hoist: !!d.hoist, mentionable: !!d.mentionable };
