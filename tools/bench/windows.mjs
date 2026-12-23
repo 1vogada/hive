@@ -9,6 +9,7 @@ export const SETUP = `(async () => {
   await sendGov(s, { k: "role-pick", groups: [{ id: rand(9), name: "Interests", max: 0, roles: rids.slice(1) }] });
   await sendGov(s, { k: "server-setting", key: "badge", value: { id: rand(6), e: "\u{1F3C6}", n: "Champion" } });
 })()`;
+const PLUG = `{ key: "counter", sid: null, rec: { src: "url" }, man: { id: "counter", name: "Word counter", reasons: {} }, frames: new Set() }`; // (as much of a running plugin as Hive's questions need)
 export const WINDOWS = {
   // chat
   "new channel": "addChannelFlow(s)", "rename channel": "renameChannel(s, c)", "delete channel": "deleteChannel(s, c)", "clear channel": "clearChannelFlow(s, c)",
@@ -29,5 +30,9 @@ export const WINDOWS = {
   "sign in": "accountDialog('signin')", "sign up": "accountDialog('signup')", "recovery code": "accountDialog('recover')", "change password": "accountDialog('change')", "setup": "setupWizard({ again: true })",
   "trust this device": "trustDialog()", "backup": "backupFlow()", "backup made": "exportedBox(12345, { chats: [{ m: [1, 2] }], bad: ['Home › #general'] })", "sign out": "usLogout()",
   // plugins
-  "plugin gallery": "plGallery()", "plugin permissions": "plPermManager({})", "server plugins": "splDialog(s)",
+  "plugin gallery": "plGallery()", "plugin in the gallery": "plGallery({ s, id: 'dice' })", "plugin permissions": "plPermManager({})", "server plugins": "splDialog(s)",
+  "add a plugin": "plSetOn('ai-helper', true)", "add a plugin to a server": "splTurnOnFlow(s, 'dice')", "plugins from outside": "plDevFlow(true)", "plugin from a link": "plUrlFlow()",
+  "a plugin asks": `plAskPerm(${PLUG}, { surface: "background" }, "messages:read:current", "To count them", 1)`, "a plugin sends": `plAskSend(${PLUG}, { surface: "background" }, s, chan, "Hello everyone", null)`,
+  // bots
+  "bot without approval": "(() => { const p = botDirect(botDefaults(), 'Claude', () => {}); document.body.append(p); [...p.querySelectorAll('input')].pop().click(); p.remove(); })()",
 };

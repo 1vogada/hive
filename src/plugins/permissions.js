@@ -308,7 +308,7 @@ export const plUseList = (key) => mkEl("ul", { class: "plm-log" }, plUseLines(ke
   mkEl("span", { class: "fm-text" }, mkEl("span", {}, hasOwn(PLUGIN_PERMS, e.p) ? PLUGIN_PERMS[e.p].label : e.p, e.n > 1 && ` (${e.n} times)`), e.ch && mkEl("span", { class: "fm-d", text: e.ch })), mkEl("span", { class: "fm-v", text: fmtAgo(e.at) }))));
 
 // ---- the permission manager: "Permissions" in Settings → Plugins, the privacy light's menu
-// By plugin, By permission ("Read the channel you have open": who has it), Recent use, and what no plugin can ever get.
+// Its tabs: Plugins, Permissions ("Read the channel you have open": who has it), Recent use, and Never: what no plugin can ever get.
 const PLM = { tab: "plugin", open: new Set(), q: "", used: false };
 function plmRedraw() { const d = document.querySelector("dialog.plm-dlg"); if (d && d.redraw) d.redraw(); }
 export function plPermManager({ key = "", tab = "" } = {}) {
@@ -322,7 +322,7 @@ export function plPermManager({ key = "", tab = "" } = {}) {
     emojify(body);
     if (spot) focusBack(body, spot);
   };
-  const tabs = lsTabs({ label: "Show permissions", on: PLM.tab, set: (id) => { PLM.tab = id; draw(); }, tabs: [{ id: "plugin", label: "By plugin" }, { id: "perm", label: "By permission" }, { id: "use", label: "Recent use" }, { id: "never", label: "Never available" }] });
+  const tabs = lsTabs({ label: "Show permissions", on: PLM.tab, set: (id) => { PLM.tab = id; draw(); }, tabs: [{ id: "plugin", label: "Plugins" }, { id: "perm", label: "Permissions" }, { id: "use", label: "Recent use" }, { id: "never", label: "Never" }] });
   for (const b of tabs.children) b.dataset.plmTab = b.dataset.id;
   const w = dialogBox({ id: "dlgPlPerms", cls: "plm-dlg", title: "Plugin permissions", sub: "What each plugin may do, and what it used lately.", icon: "shield", size: "lg", focus: "none", body: [tabs, body] });
   w.el.redraw = draw;

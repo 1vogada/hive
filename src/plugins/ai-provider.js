@@ -289,7 +289,7 @@ export function usAi(el) {
   const users = plTargets().filter((t) => !t.sid && plDeclared(t.man).includes("ai:generate"));
   const tryIt = fmBtn({ label: "Try it", icon: "play", small: true, tip: "Asks it to say hello", off: !P.fake && !c.model && "Fill in a model first", fbKey: "ai-try", fb: { busy: "Asking…", done: P.fake ? "It answers (nothing was sent)" : "It works", fail: "" }, run: aiTry });
   const takeOut = async () => {
-    if (!(await confirmBox({ title: `Take out your ${P.name} key?`, ok: "Remove key", icon: "key", text: "It is deleted from this device, and plugins can't use the AI any more until you put one in. At the provider the key still works: delete it there too if someone else may have seen it." }))) return;
+    if (!(await confirmBox({ title: `Remove your ${P.name} key?`, ok: "Remove key", icon: "key", text: "It is deleted from this device, and plugins can't use the AI any more until you put one in. At the provider the key still works: delete it there too if someone else may have seen it." }))) return;
     delete c.keys[c.p]; aiSave(c); redraw(); toast("Key removed from this device");
   };
   // putting one in

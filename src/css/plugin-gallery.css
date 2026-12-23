@@ -33,7 +33,8 @@
 .pl-g-card:hover { border-color: var(--btn-line); background: color-mix(in srgb, var(--text) 8%, transparent); } .pl-g-card:has(> .pl-g-top .pl-g-open:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pl-g-top { display: flex; align-items: center; gap: 12px; min-width: 0; } .pl-g-title { display: flex; flex-direction: column; min-width: 0; }
 .pl-g-by { font-size: var(--fs-cap); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dlg button.pl-g-open, .dlg button.pl-g-open:hover { min-height: 0; padding: 0; border: 0; background: none; color: var(--text); font-size: var(--fs-body); font-weight: 650; line-height: 1.3; text-align: left; overflow-wrap: anywhere; outline: none; } .pl-g-open::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-lg); }
+.dlg button.pl-g-open, .dlg button.pl-g-open:hover { min-height: 0; padding: 0; border: 0; background: none; color: var(--text); font-size: var(--fs-body); font-weight: 650; line-height: 1.3; text-align: left; overflow-wrap: anywhere; outline: none; } .pl-g-open::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-lg); } /* (all of the card is this button) */
+@media (hover: none) { .dlg button.pl-g-open, .dlg button.pl-g-open:hover { margin-block: -7px; padding-block: 7px; } }
 .dlg .pl-g-desc { display: -webkit-box; margin: 0; overflow: hidden; font-size: var(--fs-row); line-height: 1.45; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .pl-g-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; margin-top: auto; } .pl-g-foot > button { position: relative; z-index: 1; margin-left: auto; } .pl-g-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .pl-g-done { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-help); color: var(--ok); }

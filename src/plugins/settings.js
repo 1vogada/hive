@@ -24,7 +24,7 @@ import { plGallery } from "./gallery.js";
 // the ones my servers have on, updates, and developer mode. New ones are found in Browse plugins (gallery.js).
 const USP = { dev: false }; // (is the developer mode part unfolded?)
 const uspAgain = () => usRenderSection({ keepScroll: true });
-export function usPluginsTools() { return [fmBtn({ label: "Permissions", icon: "shield", run: () => { plPermManager(); } }), fmBtn({ label: "Browse plugins", icon: "search", primary: true, run: () => { plGallery(); } })]; }
+export function usPluginsTools() { return [fmBtn({ label: "Browse plugins", icon: "search", primary: true, run: () => { plGallery(); } })]; }
 export function usPluginsSub(key) {
   const t = plTargetBy(key);
   return t && { label: t.name, lead: `${t.sid ? `On in ${t.s.name}. ` : ""}${t.man.description || ""}`, pic: t.face };
@@ -44,6 +44,7 @@ export function usPlugins(el, key) {
         empty: { icon: "puzzle", title: "No plugins yet", text: "A game, a translator, a small companion on the chat: pick one and it is on in a moment.", act: { label: "Browse plugins", icon: "search", primary: true, run: () => { plGallery(); } } } })),
     srv.length > 0 && fmGroup({ title: "From your servers", bare: true, foot: "A server's admins turned these on for everyone there. They run only while you have that server open, and only see that server." },
       lsList({ label: "Plugins from your servers", cls: "pl-rows", rows: srv.map(({ s, e }) => splMineRow(s, e, uspAgain, (k) => usGo("plugins", "", k), true)) })),
+    fmGroup({}, fmRow({ icon: "shield", title: "Permissions", desc: "What each plugin may do and what it used lately, all in one list.", go: () => { plPermManager(); } })),
     recs.some((r) => r.src === "builtin") && plUpdatesPart("user"),
     fmMore({ label: "Developer mode", desc: "Plugins from a link or a file, and your own.", icon: "terminal", badge: reg.dev && fmPill("On", "warn"), open: USP.dev, toggle: (on) => { USP.dev = on; } },
       fmSwitch({ title: "Allow plugins from outside Hive", id: "plDev", desc: "Off by default: nobody checks their code.", more: "Hive still keeps them in the sandbox and asks you what each may do. But one that you let read your messages could try to pass them on.", on: reg.dev, set: (on) => plDevFlow(on) }),
