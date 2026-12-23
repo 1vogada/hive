@@ -20,6 +20,18 @@ const away = (t, who) => ({ off: (on) => t.ev(who, on ? 'store.set("hive-offline
 // asking to join a protected server of Alice's: a link, somebody who opens it, how many requests wait, who is in, and her page Invites
 const joins = (t) => ({ link: () => t.ev("alice", "return createInvite(s, 3600, 5)"), ask: (who, l) => t.ev(who, `for (const d of document.querySelectorAll("dialog[open]")) d.close(); joinInvite(inviteFrom(${JSON.stringify(l)})).catch(console.error)`),
   waiting: (n) => t.until("alice", `return openJoins(s).length === ${n}`, 6000), isIn: (who) => t.ev(who, `return S.servers.has(${JSON.stringify(t.srv)})`), invites: () => t.ev("alice", 'openServerSettings(s, "invites")') });
+const GEN = 'chan("general").id';
+// Bob, new in a protected server of Alice's: her Hive lets people in, and hands no channel key over until key()
+const newcomer = async (t) => {
+  await t.server({ protect: true, people: [] });
+  const link = await t.ev("alice", "s.ckBusy = true; return createInvite(s, 3600, 5)");
+  await t.ev("alice", `sendOptimistic(s, { chId: ${GEN} }, { k: "msg", t: "written before" }); return 0`);
+  await t.ev("bob", `joinInvite(inviteFrom(${JSON.stringify(link)})).catch(console.error); return 0`);
+  await t.until("bob", `const v = S.servers.get(${JSON.stringify(t.srv)}); return !!(v && v.g && v.current && hasKey(v, v.g.epoch))`, 20000);
+  await t.ev("bob", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); if (S.current !== s.id) await openServer(s.id); return 0`);
+  return { log: async (who) => (await t.text(who, "#log")).join(" "), write: async (words) => { await t.p.bob.locator("#text").fill(words); await t.p.bob.keyboard.press("Enter"); },
+    key: () => t.ev("alice", "s.ckBusy = false; s.ckTry = new Map(); await ckTick(s); return 0") };
+};
 // in with the server's current key and in the member list; out of it
 const inAndOut = (t, who, id = JSON.stringify(t.srv)) => ({ in: () => t.until(who, `const v = S.servers.get(${id}); return !!v && !!v.g && !locked(v) && inRoster(v)`), out: () => t.until(who, `return !S.servers.has(${id})`) });
 
@@ -526,20 +538,27 @@ export const cases = {
     t.ok("let in, he doesn't stand there any more", (await t.until("alice", 'return !/Bob/.test(document.querySelector("#dlgServer .us-content").innerText)', 3000)) === true, await rows("Bob"));
   },
   "someone new writes before the channel's key is theirs": async (t) => {
-    await t.server({ protect: true, people: [] });
-    const G = 'chan("general").id', link = await t.ev("alice", "s.ckBusy = true; return createInvite(s, 3600, 5)"); // (ckBusy: her Hive lets people in, and hands no channel key over)
-    await t.ev("alice", `sendOptimistic(s, { chId: ${G} }, { k: "msg", t: "written before" }); return 0`);
-    await t.ev("bob", `joinInvite(inviteFrom(${JSON.stringify(link)})).catch(console.error); return 0`);
-    await t.until("bob", `const v = S.servers.get(${JSON.stringify(t.srv)}); return !!(v && v.g && v.current && hasKey(v, v.g.epoch))`, 20000);
-    await t.ev("bob", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); if (S.current !== s.id) await openServer(s.id); return 0`);
-    const log = async (who) => (await t.text(who, "#log")).join(" "), write = async (words) => { await t.p.bob.locator("#text").fill(words); await t.p.bob.keyboard.press("Enter"); };
+    const { log, write, key } = await newcomer(t);
     t.ok("the channel says why it is empty", /shows once you have this channel's key/.test(await log("bob")), await log("bob"));
     await write("hello, I am new"); await write("and a second one");
     const wait = await t.until("bob", 'const l = [...document.querySelectorAll("#log .local-status")].map((e) => e.innerText); return l.length > 1 && l.join(" | ")') || "";
     t.ok("what I write waits, and says for what", (wait.match(/Waiting for this channel's key, then it sends itself/g) || []).length === 2, wait);
-    await t.ev("alice", "s.ckBusy = false; s.ckTry = new Map(); await ckTick(s); return 0");
-    t.ok("then it goes out by itself, in order", await t.until("alice", `const l = boxFor(s, ${G}).rows.filter((m) => m.v && !m.local && m.n === "Bob").map((m) => m.t).join(); return l === "hello, I am new,and a second one"`, 9000), await log("alice"));
+    await key();
+    t.ok("then it goes out by itself, in order", await t.until("alice", `const l = boxFor(s, ${GEN}).rows.filter((m) => m.v && !m.local && m.n === "Bob").map((m) => m.t).join(); return l === "hello, I am new,and a second one"`, 9000), await log("alice"));
     t.ok("and what was written before is there", await t.until("bob", 'const l = document.querySelector("#log"); return /written before/.test(l.innerText) && !l.querySelector(".local-status") && /This is the start of the channel/.test(l.innerText)'), await log("bob"));
+  },
+  "what waits for a channel's key, after a reload and in a second tab": async (t) => {
+    const { write, key } = await newcomer(t), up = async (who) => { await t.p[who].waitForFunction(() => !!(window.hiveGov && window.__e)); await t.until(who, `const v = S.servers.get(${JSON.stringify(t.srv)}); return !!v && v.ready`); await t.ev(who, `await openServer(s.id, ${GEN})`); };
+    const says = (who, n) => t.until(who, `const l = [...document.querySelectorAll("#log .local-status")].map((e) => e.innerText); return l.length === ${n} && l.every((x) => /this channel's key/.test(x))`, 4000), look = (who) => t.text(who, "#log .local-status");
+    await write("one"); await write("two"); await t.p.bob.reload(); await up("bob");
+    t.ok("after a reload both still wait, for the key", await says("bob", 2), await look("bob"));
+    const p = t.p.bob2 = await t.p.bob.context().newPage(); p.setDefaultTimeout(6000); await p.goto(t.p.bob.url()); await up("bob2");
+    t.ok("in a second tab too", await says("bob2", 2), await look("bob2"));
+    await key();
+    const got = (who) => t.ev(who, `return boxFor(s, ${GEN}).rows.filter((m) => m.n === "Bob").map((m) => m.t + (m.local ? " waits" : "")).join()`);
+    await t.until("alice", `return boxFor(s, ${GEN}).rows.filter((m) => m.n === "Bob").length > 1`); await t.wait(700);
+    const now = [await got("alice"), await got("bob"), await got("bob2")];
+    t.ok("then each went out once, in order", now.every((x) => x === "one,two"), now);
   },
   "someone added to a private channel from the list of members": async (t) => {
     await t.server({ people: ["bob", "carol"] });

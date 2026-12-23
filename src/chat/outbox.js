@@ -110,8 +110,8 @@ async function obRun(s, box) {
       if (S.servers.get(s.id) !== s || !s.ready) return;
       let wait = 0;
       await obLocked(m.cn, async () => {
-        if (s.channels.has(obChan(m))) await obSync(s, box, m);
-        if (!m.local || m.state !== "queued") return; // it was there already, or I deleted it
+        if (m.local && s.channels.has(obChan(m))) await obSync(s, box, m);
+        if (!m.local || m.state !== "queued") return; // it was there already (another tab sent it), or I deleted it
         if (m.obKept && !obList().some((e) => e.p.cn === m.cn)) return dropLocal(s, m); // deleted in another tab
         const { where, payload, attach } = m.send, no = sendNo(s, where, payload, attach); // (allowed when I wrote it, maybe not any more)
         if (no) return obLost(s, m, no);
@@ -122,7 +122,7 @@ async function obRun(s, box) {
         try { await deliverLocal(s, m); } finally { m.obGo = false; }
       });
       if (wait) { obSay(s, box, "slow"); return obRetry(s, box, Math.min(wait, 60000)); } // (looked at every minute: it may be lifted)
-      if (m.local && m.state === "queued") return; // still no connection (obPark set the next try)
+      if (m.local && m.state === "queued") return obSay(s, box, m.obFor); // still no connection, or no key (obPark set the next try)
       box.obTries = 0;
     }
   } catch (e) {
