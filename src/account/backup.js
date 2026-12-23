@@ -128,13 +128,13 @@ export function backupFlow() {
   const bar = fmProgress({ label: "Making your backup" }), cancel = { label: "Cancel", close: true };
   const what = fmPick({ title: "What goes in it", more: "Never in it: pictures and other files (their names are), view-once and disappearing messages, hidden notes, your account's sign-in, AI keys and plugins.", value: "all",
     options: [["all", "Keys and chats", "Also the text of all your chats, to read from the file itself.", "chat"], ["keys", "Only the keys", "They open your chats again, as long as this Hive exists.", "key"]], set: (v) => { chats = v === "all"; } });
-  const first = (dir = 0) => ({ title: "Back up your keys and chats", sub: "One file with your whole Hive, locked with a password.", icon: "download", tone: "danger", step: [1, 3], back: null, dir,
+  const first = (dir = 0) => ({ title: "Back up your keys and chats", sub: "One file with your whole Hive, locked with a password.", icon: "archive", tone: "danger", step: [1, 3], back: null, dir,
     body: [fmNote({ tone: "bad", icon: "warn", title: "This takes your whole Hive out of Hive", text: "Whoever has the file and its password can read everything in it and write as you, and that can't be taken back." + (account.token ? " All your devices will show that you exported it." : "") }), what],
     acts: [cancel, { label: "Next", primary: true, danger: false, keep: true, run: () => { w.set(second(1)); } }] });
   const second = (dir) => ({ title: "Pick a password for the file", sub: "Not your Hive password: one of its own.", icon: "key", tone: "", step: [2, 3], back: () => w.set(first(-1)), dir, body: [pw, pw2],
     acts: [cancel, { label: "Make the backup", primary: true, danger: true, keep: true, run: () => (pw.ok() && pw2.ok() ? make() : false) }] });
   const make = async () => {
-    w.set({ title: "Making your backup", sub: "Leave this window open until it's done.", icon: "download", tone: "", step: [3, 3], back: null, dir: 1, body: bar, acts: [{ label: "Stop", close: true }] });
+    w.set({ title: "Making your backup", sub: "Leave this window open until it's done.", icon: "archive", tone: "", step: [3, 3], back: null, dir: 1, body: bar, acts: [{ label: "Stop", close: true }] });
     bar.set(null, "Getting ready");
     let file = null, res = { chats: [], bad: [] }, notes = [];
     const go = () => live;
@@ -340,8 +340,8 @@ function backupRead(o) {
 export function backupPart() {
   const k = expLoad();
   return [fmGroup({ title: "Encrypted backup", desc: "Your whole Hive in one file, locked with a password.", more: "In it: your identity, servers and their keys, friends, private nicknames and notes, drafts, settings and, if you like, the text of every chat you can read. Not in it: pictures and other files, view-once and disappearing messages, your sign-in, AI keys and plugins." },
-    fmRow({ title: "Back up your keys and chats", icon: "download", desc: "Anyone with the file and its password can act as you.", ctl: fmBtn({ label: "Make a backup…", run: () => { backupFlow(); } }) }),
-    fmRow({ title: "Open a backup", icon: "upload", desc: "Restore it here, or only read its chats.", ctl: fmBtn({ label: "Choose a file…", aria: "Open a backup: choose a file", run: () => { backupPick(); } }) })),
+    fmRow({ title: "Back up your keys and chats", icon: "archive", desc: "Anyone with the file and its password can act as you.", ctl: fmBtn({ label: "Make a backup…", run: () => { backupFlow(); } }) }),
+    fmRow({ title: "Open a backup", icon: "unlock", desc: "Restore it here, or only read its chats.", ctl: fmBtn({ label: "Choose a file…", aria: "Open a backup: choose a file", run: () => { backupPick(); } }) })),
   k.list.length > 0 && fmGroup({ title: `Exported ${k.list.length === 1 ? "once" : k.list.length + " times"}`, bare: true, level: 3, desc: "Copies of your Hive may still exist. Delete the ones you don't need." },
     lsList({ label: "Backups that were made", few: 3, rows: [...k.list].reverse().map((x) => ({ icon: "warn", tone: "bad", title: x.dev || "A device without a name", sub: `Made ${whenText(x.at)}` })) }))].filter(Boolean);
 }
