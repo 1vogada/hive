@@ -38,6 +38,19 @@ export const cases = {
     await quiet.click(); await t.wait(100);
     t.ok("a second click means it", /^Notifications/.test(await title()), await title());
   },
+  "notifications: the account's settings come in while the page is open": async (t) => {
+    const p = await t.page("alice"), flip = async (title) => { const c = row(p, title).locator("input[role=switch]"); await c.click(); return c.isChecked(); };
+    await t.ev("alice", `openUserSettings("notifications"); applySynced(settingsSync.snapshot())`); // (what every start does)
+    t.ok("quiet hours: on is on", (await flip("Do not disturb every day")) && (await t.ev("alice", `return prefs.quiet.on`)));
+    t.ok("friends who come online: on is on", (await flip("Tell me when a friend comes online")) && (await t.ev("alice", `return prefs.fon.on`)));
+    const box = p.locator(dlg).getByLabel("Words that alert you"), words = `return prefs.keywords`;
+    await box.fill("bees"); await box.press("Enter");
+    await t.ev("alice", `const v = settingsSync.snapshot(); v.prefs.keywords.push("cake"); applySynced(v)`); // (another device)
+    await box.fill("honey"); await box.press("Enter");
+    t.ok("words: another device's stay with the one typed here", same(await t.ev("alice", words), ["bees", "cake", "honey"]) && (await p.locator(`${dlg} .fm-words .fm-chip`).count()) === 3, await t.ev("alice", words));
+    await p.locator(`${dlg} .fm-words`).getByLabel("Take out bees").click();
+    t.ok("and one taken out here goes", same(await t.ev("alice", words), ["cake", "honey"]), await t.ev("alice", words));
+  },
   "news that waits for a text box": async (t) => {
     const p = await t.page("alice"), pro = p.locator(dlg).getByLabel(/^Pronouns/), sw = () => row(p, "Name style").locator("input[role=switch]");
     await t.ev("alice", `openUserSettings("profile")`);

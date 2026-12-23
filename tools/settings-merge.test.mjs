@@ -1,6 +1,6 @@
 // Settings on several devices (src/settings/merge.js): what was changed here counts, for that one thing, and everything
 // else is as the account has it. node tools/settings-merge.test.mjs
-import { mergeSettings, sameSettings } from "../src/settings/merge.js";
+import { editList, mergeSettings, sameSettings } from "../src/settings/merge.js";
 
 let bad = 0, n = 0;
 const is = (what, got, want) => { n++; const ok = sameSettings(got, want); if (!ok) bad++; console.log(ok ? "  ok  " : "  FAIL", what, ok ? "" : JSON.stringify(got) + " instead of " + JSON.stringify(want)); };
@@ -31,6 +31,8 @@ is("muted for longer here, unmuted there: muted as here", notif(muted(9000), not
 is("unmuted here, muted for longer there: unmuted", notif(nothing, muted(9000), like(muted(5000))), start().prefs.notif);
 is("muted for good here, for a while there: for good", notif(muted(null), muted(5000)), like(muted(null)).prefs.notif);
 is("a mute in one channel, a level in another", notif(muted(5000), (v) => { v.prefs.notif.c.b = "all"; v.prefs.notif.s.z = "mentions"; }), like((v) => { muted(5000)(v); v.prefs.notif.c.b = "all"; v.prefs.notif.s.z = "mentions"; }).prefs.notif);
+
+is("a list changed on a page that shows an older one: only that change is made", [editList(["a"], ["a", "b"], ["a", "c"]), editList(["a", "b"], ["b"], ["a", "b", "c"]), editList(["a"], ["a", "b"], ["b"]), editList(["a"], [], ["a"])], [["a", "c", "b"], ["b", "c"], ["b"], []]);
 
 is("what only a newer Hive knows stays", merge((v) => { v.theme = "paper"; v.prefs.chat.md = false; }, (v) => { v.extra = { a: 1 }; v.prefs.newer = [1]; v.prefs.chat.newer = "x"; v.prefs.chat.typing = false; }),
   like((v) => { v.theme = "paper"; v.extra = { a: 1 }; v.prefs.newer = [1]; v.prefs.chat = { ...v.prefs.chat, md: false, typing: false, newer: "x" }; }));

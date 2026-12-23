@@ -36,3 +36,6 @@ function mutesWhole(out, base, mine) {
   }
   return out;
 }
+// a list that was changed on a page: what was added to it or taken out there, done to the list as it is now (another device
+// may have changed it since the page showed it)
+export const editList = (shown, next, now) => [...now.filter((x) => next.includes(x) || !shown.includes(x)), ...next.filter((x) => !shown.includes(x) && !now.includes(x))];
