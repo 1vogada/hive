@@ -46,7 +46,7 @@ html.cb-drag-on, html.cb-drag-on * { cursor: grabbing !important; }
 .cb-lay-list.dr.none { grid-template-columns: minmax(180px, 262px); align-items: center; }
 .cb-lay-list.bar { flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; min-height: 36px; min-width: 36px; }
 .cb-lay-box { grid-column: 1 / -1; display: flex; align-items: center; gap: 2px; padding: 5px 8px; border: 1px solid var(--box-focus, var(--accent)); border-radius: var(--r-lg); background: var(--box, var(--panel)); color: var(--box-muted, var(--muted)); }
-.cb-lay-ph { flex: 1 1 90px; min-width: 70px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-row); }
+.cb-lay-ph { flex: 1 1 0; min-width: 0; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-row); }
 .cb-lay-i { flex: none; display: grid; place-items: center; width: 34px; height: 36px; font-size: 18px; } .cb-lay-i.chev { width: 26px; border-radius: var(--r-md); background: var(--row-press); color: var(--text); } .cb-lay-i.go { color: var(--link); }
 .us-dlg button.cb-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: auto; min-width: 0; height: 62px; min-height: 0; padding: 8px 4px 6px; border: 1px solid transparent; border-radius: 10px;
   background: var(--tile); color: var(--text); font-size: 20px; user-select: none; -webkit-touch-callout: none; cursor: grab; touch-action: pan-y; } /* a swipe on a tile scrolls Settings; a 350 ms hold picks it up (cbDragWire) */
@@ -55,7 +55,7 @@ html.cb-drag-on, html.cb-drag-on * { cursor: grabbing !important; }
 .cb-tile-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 500; line-height: 1.2; color: var(--muted); }
 .us-dlg .bar > button.cb-tile { width: 36px; height: 36px; padding: 0; border-radius: var(--r-md); background: none; color: inherit; font-size: 18px; } .us-dlg .bar > button.cb-tile:hover { background: var(--row-press); color: var(--text); } .bar > .cb-tile > .cb-tile-name { display: none; }
 .cb-lay-empty { align-self: center; padding: 4px 8px; font-size: var(--fs-cap); color: var(--muted); }
-.cb-ghost.cb-tile { flex-direction: column; background: var(--panel); } .cb-ghost.cb-tile .cb-tile-gif { font-size: var(--fs-help); }
+.us-dlg button.cb-ghost.cb-tile { flex-direction: column; background: var(--panel); border-color: var(--accent); } .cb-ghost.cb-tile .cb-tile-gif { font-size: var(--fs-help); }
 @media (hover: none) { .us-dlg .bar > button.cb-tile { width: 40px; height: 44px; } }
 @media (max-width: 560px) { .cb-lay { grid-template-columns: minmax(0, 1fr); padding: var(--sp-3); } .cb-lay-chat { display: none; } .cb-lay-list.dr { justify-self: end; grid-template-columns: repeat(var(--cols, 4), minmax(0, 82px)); } }
 /* an empty box shows its placeholder on one line (cut with …) instead of wrapping it onto a second one */

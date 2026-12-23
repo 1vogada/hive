@@ -2,6 +2,7 @@
 
 /* the small Hive on top of Appearance, Accessibility and Messages stays in view while the page scrolls under it */
 .us-preview-wrap { position: sticky; top: 0; z-index: 3; margin: calc(-1 * var(--sp-3)) 0 var(--sp-4); padding: var(--sp-3) 0; background: linear-gradient(var(--bg) calc(100% - 12px), transparent); }
+.us-preview-wrap, .te-side { box-shadow: -5px 0 var(--bg), 5px 0 var(--bg); } /* (what is picked has an edge a little wider than the page) */
 .us-preview-wrap > .us-mini { height: 208px; } .us-preview-wrap .us-mini-head { padding-block: 5px; } .us-preview-wrap .us-mini-cmp { margin: 0 8px 8px; padding-block: 5px; }
 @media (max-width: 680px) { .us-preview-wrap { top: calc(57px + env(safe-area-inset-top)); margin: -14px 0 6px; padding: 12px 0; } .us-preview-wrap > .us-mini { height: 168px; } }
 @media (max-height: 560px) { .us-preview-wrap { position: static; } }

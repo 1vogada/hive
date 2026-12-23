@@ -126,7 +126,7 @@ export function usThemeEditor(el, id) {
   const pane = preview();
   const bar = isNew
     ? saveBar(fmBtn({ label: "Create and use", primary: true, fb: { busy: "Saving…" }, run: () => save(ed) }), { before: [fmBtn({ label: "Cancel", ghost: true, run: () => usGo("appearance") })], dirty: () => "Not saved yet", holds: ed.dirty })
-    : saveBar(fmBtn({ label: S.theme === "c:" + id ? "Save" : "Save and use", primary: true, fb: { busy: "Saving…", done: "Saved" }, run: () => save(ed) }), { dirty: ed.dirty, discard: () => ed.put(ed.kept) });
+    : saveBar(fmBtn({ label: S.theme === "c:" + id ? "Save" : "Save and use", primary: true, fb: { busy: "Saving…", done: "Saved" }, run: () => save(ed) }), { dirty: () => ed.dirty() && "Not saved yet", discard: () => ed.put(ed.kept) }); // (short: one line on a phone)
   ed.draw = () => {
     const t = HiveTheme.derive(st.c, null, st.scroll), fx = HiveTheme.normFx(st.fx);
     pane.show(usMini(t, null, fx, HiveTheme.normMs(st.ms)), HiveTheme.checks(t, fx, st.ms)); // (the theme's own look: no choice of mine over it)
