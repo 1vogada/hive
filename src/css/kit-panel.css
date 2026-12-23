@@ -49,6 +49,9 @@
   .pn-acts { opacity: 1; background: none; box-shadow: none; top: 3px; } .mf-panel :is(.pn-act, .pn-tool) { width: 42px; height: 42px; }
 }
 @media (max-width: 680px) { .mf-panel { inset: 0; width: 100%; max-height: none; border: 0; border-radius: 0; box-shadow: none; } }
+/* a low window (a phone on its side, a page at 200 %): all of the panel scrolls under its title, or nothing would be left of the list. The calendar's month needs that sooner */
+@media (max-height: 700px) { .mf-panel[data-kind="cal"] { overflow-y: auto; } [data-kind="cal"] > .pn-head { position: sticky; top: 0; z-index: 2; background: var(--panel); } [data-kind="cal"] > .pn-body { flex: none; overflow: visible; } }
+@media (max-height: 480px) { .mf-panel { overflow-y: auto; } .pn-head { position: sticky; top: 0; z-index: 2; background: var(--panel); } .pn-body { flex: none; overflow: visible; } }
 
 /* search (chat/search.js): what narrows it down */
 .srch-tips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 0 12px; } .srch-tips::-webkit-scrollbar { display: none; }
