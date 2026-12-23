@@ -373,6 +373,19 @@ export const cases = {
     await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); renameChannel(s, s.current); await new Promise((r) => setTimeout(r, 300))`); const r = await t.ev("alice", foot);
     t.ok("a small window has no line", !r.line && r.below <= 0, r);
   },
+  "a small low screen (a small phone on its side, a page at 200 %): nothing covers the pen sizes or is cut at the edge": async (t) => {
+    await t.server({ people: [] });
+    const { alice } = t.p, box = (q) => t.ev("alice", `const l = [...document.querySelectorAll("dialog[open] " + ${JSON.stringify(q)})].filter((e) => e.getClientRects().length).map((e) => e.getBoundingClientRect()); return l.length ? { l: Math.min(...l.map((r) => r.left)), r: Math.max(...l.map((r) => r.right)) } : null`);
+    await t.ev("alice", `const id = (n) => b64u(crypto.getRandomValues(new Uint8Array(n))); wbOpen(s, s.current, null, { id: id(12), k: id(32) })`);
+    for (const [w, h] of [[667, 375], [568, 320]]) {
+      await alice.setViewportSize({ width: w, height: h }); await t.wait(120);
+      const pens = await box(".dr-size"), post = await box(".dlg-foot button"), cols = await box(".dr-col");
+      t.ok(`the whiteboard at ${w} by ${h}`, pens && post && pens.r <= post.l + 1 && cols.l >= 0, [cols, pens, post]);
+    }
+    await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); quickSwitcher()`); await alice.setViewportSize({ width: 640, height: 400 }); await t.wait(120);
+    const foot = await t.text("alice", "dialog[open] .dlg-foot"), keys = await box(".qs-keys");
+    t.ok("the quick switcher says nothing about two chats side by side, which don't fit there", foot.length === 1 && !keys, [foot, keys]);
+  },
   "a tablet: a long menu is as high as it needs, where the screen has the room (phone)": async (t) => {
     await t.server({ people: [] }); const p = await t.page("alice"); await p.setViewportSize({ width: 820, height: 1180 });
     for (const [what, open] of [["a channel's", "channelMenu(s, s.current, { x: 160, y: 120 })"], ["the server's", "serverMenuAt(s, { x: 60, y: 90 })"]]) {

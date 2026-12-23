@@ -85,4 +85,8 @@ dialog .dr-stage .dr-text.dr-text::placeholder { color: inherit; opacity: .55; }
   .dlg .dr-b { min-width: 40px; height: 40px; } .dlg .dr-tools .dr-b { flex: 0 1 46px; min-width: 0; width: 52px; height: auto; gap: 2px; font-size: 16px; } .dlg .dr-pct { min-width: 0; padding: 0; }
   .dlg .dr-col { width: 28px; height: 40px; } .dlg .dr-size { min-width: 32px; }
 }
-@media (max-height: 480px) and (max-width: 760px) { .dr-dlg .dlg-t { display: none; } }
+/* (a small one: no title, the colours from edge to edge and closer together, so that the button beside them covers none) */
+@media (max-height: 480px) and (max-width: 760px) {
+  .dr-dlg .dlg-t { display: none; } .dr-dlg .dlg-form { grid-template-areas: "opts opts opts foot foot" "tools stage stage stage hist" "tools stage stage stage zoom"; } .dr-dlg .dlg-head { grid-area: opts; padding: 0; }
+  .dr-cols, .dr-sizes { gap: 0; } .dlg .dr-col { flex: 0 1 30px; min-width: 22px; } .dlg .dr-size { flex: 0 1 34px; min-width: 24px; }
+}
