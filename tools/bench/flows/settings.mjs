@@ -172,4 +172,16 @@ export const cases = {
     const lead = await t.ev("alice", `return document.querySelector("#dlgUser .us-lead-in").innerText`);
     t.ok("and the page of one", /Hold a server, or tap its name/.test(lead), lead);
   },
+  "chat box: the buttons in the drawer keep their whole names on a small phone (phone)": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), wide = `(text, like) => { const s = document.createElement("span"); s.textContent = text; s.style.cssText = "position:absolute;white-space:nowrap;font:" + like.font; document.body.append(s); const n = s.getBoundingClientRect().width; s.remove(); return n; }`;
+    for (const w of [320, 360, 375, 390]) {
+      await p.setViewportSize({ width: w, height: 700 });
+      await t.ev("alice", `cbDrawerShow("main", true)`); await t.wait(120);
+      const dr = await t.ev("alice", `const wide = ${wide}; return [...document.querySelectorAll(".cb-drawer .icon-btn")].filter((b) => b.getClientRects().length).map((b) => [b.dataset.short, wide(b.dataset.short, getComputedStyle(b, "::after")) <= b.clientWidth - 2 * parseFloat(getComputedStyle(b).paddingLeft)])`);
+      await t.ev("alice", `cbDrawerShow("main", false); openUserSettings("chatbox")`); await t.wait(120);
+      const us = await t.ev("alice", `const wide = ${wide}; return [...document.querySelectorAll("#dlgUser .cb-lay-list.dr .cb-tile-name")].map((n) => [n.textContent, wide(n.textContent, getComputedStyle(n)) <= n.parentNode.clientWidth - 2 * parseFloat(getComputedStyle(n.parentNode).paddingLeft)])`);
+      await t.ev("alice", `$("dlgUser").close()`);
+      t.ok(`${w} wide`, dr.length > 9 && us.length > 9 && [...dr, ...us].every((x) => x[1]), { drawer: dr.filter((x) => !x[1]).map((x) => x[0]), settings: us.filter((x) => !x[1]).map((x) => x[0]) });
+    }
+  },
 };

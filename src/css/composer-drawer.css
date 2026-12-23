@@ -58,5 +58,8 @@ html.cb-drag-on, html.cb-drag-on * { cursor: grabbing !important; }
 .us-dlg button.cb-ghost.cb-tile { flex-direction: column; background: var(--panel); border-color: var(--accent); } .cb-ghost.cb-tile .cb-tile-gif { font-size: var(--fs-help); }
 @media (hover: none) { .us-dlg .bar > button.cb-tile { width: 40px; height: 44px; } }
 @media (max-width: 560px) { .cb-lay { grid-template-columns: minmax(0, 1fr); padding: var(--sp-3); } .cb-lay-chat { display: none; } .cb-lay-list.dr { justify-self: end; grid-template-columns: repeat(var(--cols, 4), minmax(0, 82px)); } }
+/* small phones: the names of the tiles stay whole ("Disappearing", "Whiteboard") */
+@media (max-width: 400px) { .cb-drawer .icon-btn, .us-dlg .dr > button.cb-tile { padding-inline: 0; } .cb-drawer .icon-btn::after, .cb-tile-name { font-size: clamp(9.5px, 2.8vw, 11px); } }
+@media (max-width: 359px) { .cb-lay-list.dr:not(.none) { grid-template-columns: repeat(3, minmax(0, 82px)); } }
 /* an empty box shows its placeholder on one line (cut with …) instead of wrapping it onto a second one */
 .composer textarea:placeholder-shown { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
