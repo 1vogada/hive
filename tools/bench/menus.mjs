@@ -46,7 +46,7 @@ const menu = (p) => p.evaluate(() => {
 });
 
 // what was drawn by hand before there was src/kit/ (docs/menu-style.md): none of it should come back
-const OLD = ".us-row, .us-h, .us-desc:not(.us-lead), .us-hr, .us-radios, .us-range, .us-select, .us-copy, .srv-card, .srv-sec, .srv-row, .srv-note, .acc-field, .acc-err, .mf-row, .mf-dlg, .cf-dlg, p.muted, .save-bar.sticky";
+const OLD = ".us-row, .us-h, .us-desc:not(.us-lead), .us-hr, .us-radios, .us-range, .us-select, .us-copy, .srv-card, .srv-sec, .srv-row, .srv-note, .acc-field, .acc-err, .mf-row, .mf-dlg, .cf-dlg, p.muted, .save-bar.sticky:not(.us-content .save-bar)"; // (a settings page saves with the save bar, a window with its buttons)
 // what is wrong with the window on top: wider than its box, a control without a name; on a phone: too small for a finger
 const faults = (p, phone) => p.evaluate(async ([phone, OLD]) => {
   const d = [...document.querySelectorAll("dialog[open]")].pop(), out = [], seen = (x) => { const c = x.getBoundingClientRect(); return c.width > 0 && c.height > 0; }, name = (x) => `${x.tagName.toLowerCase()}.${String(x.className).split(" ").slice(0, 2).join(".")}`;
@@ -184,7 +184,7 @@ const parts = {
       check("closed while it works: who asked still hears that it worked", (await p.evaluate(() => window.__got)) === "x", await p.evaluate(() => window.__got));
       // what is typed on a settings page stays when others do something, and leaving asks first
       await e(`openChannelSettings(cur(), cur().current, "overview")`);
-      const d = p.locator("#dlgChannel[open]"), topic = d.locator("textarea, input").nth(1);
+      const d = p.locator("#dlgChannel[open]"), topic = d.getByLabel("Topic");
       await topic.fill("a new topic"); await d.locator(".us-head h2").click(); await p.evaluate(() => document.activeElement.blur());
       await e("refreshChannelSettings()");
       check("news from others doesn't take what I typed", (await topic.inputValue()) === "a new topic", await topic.inputValue());
@@ -314,10 +314,19 @@ const parts = {
         const gone = [];
         await e(`openUserSettings("account")`);
         for (const [i, x] of (await e(`usFindEntries().map((x) => [x.label, x.path])`)).entries()) {
+          if (/^(Server|Channel) settings/.test(x[1])) continue; // (they open in a window of their own)
           await e(`usFindEntries()[${i}].run()`); await p.waitForTimeout(25);
           if (x[1] && !/^(User settings|App settings|Plugins & AI)$/.test(x[1]) && !(await e(`!!document.querySelector("#dlgUser .set-flash")`))) gone.push(x.join(" @ "));
         }
         check("the settings search only promises what is there", gone.length === 0, gone);
+        // the channel's too, in its own settings (a server's may name what only some servers have: then the page just opens)
+        const lost = [], pages = await e(`CH_TABS.filter((t) => !t.show || t.show(cur())).length`);
+        for (const [i, label] of (await e(`chFindEntries(cur(), curChannel()).map((x) => x.label)`)).entries()) {
+          if (i < pages) continue;
+          await e(`(document.querySelectorAll(".set-flash").forEach((x) => x.classList.remove("set-flash")), chFindEntries(cur(), curChannel())[${i}].run())`); await p.waitForTimeout(25);
+          if (!(await e(`!!document.querySelector("#dlgChannel .set-flash")`))) lost.push(label);
+        }
+        check("... of the channel as well", lost.length === 0, lost);
       }
       await done();
     }));
