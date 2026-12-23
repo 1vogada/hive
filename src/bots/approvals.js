@@ -247,7 +247,7 @@ const baAgain = (s) => { if (SD.s === s && SD.tab === "approvals") renderServerS
 const baRows = (s, acts, now = false) => baSteps(s, acts).map((x, i, all) => { const is = now && baIsNow(s, acts[i]); return fmRow({ icon: BA_ICON[acts[i].k] || "edit", title: mkEl("span", { text: (all.length > 1 ? `${i + 1}. ` : "") + x.text }), badge: x.danger && plCareful(), desc: is && mkEl("span", { text: "Now: " + is }), cls: "ba-step" }); });
 async function baYes(s, p, btn) {
   if (Date.now() - BA.at < BA_WAIT) return;
-  if (baSteps(s, p.acts).some((x) => x.danger) && !(await confirmBox({ title: `Approve ${baName(s, p.by)}'s request?`, text: "This happens as you, with your permissions.", ok: "Approve", icon: "shield", size: "md", extra: () => mkEl("div", { class: "fm-card" }, baRows(s, p.acts)) }))) return;
+  if (baSteps(s, p.acts).some((x) => x.danger) && !(await confirmBox({ title: `Approve ${baName(s, p.by)}'s request?`, text: "This happens as you, with your permissions.", ok: "Approve", icon: "shield", danger: true, size: "md", extra: () => mkEl("div", { class: "fm-card" }, baRows(s, p.acts)) }))) return;
   let said = "";
   if (await withFeedback(btn, async () => { said = await baApprove(s, p); return "Approved"; }, { busy: "Applying…", fail: "Not approved" })) {
     if (said === BA_DONE) toast("Approved and applied"); else BA.said = { s, text: said };

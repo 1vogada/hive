@@ -281,7 +281,7 @@ const AI_MODEL_RE = /^[\w.:/@+-]{1,120}$/;
 async function aiTry() {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 30000);
   try { await aiGenerate(aiConf(), "", "Say hello in one word.", () => {}, ctl.signal, { maxTokens: 200 }); }
-  catch (e) { throw e && e.name === "AbortError" ? aiErr("No answer after 30 seconds. Try again.") : e; }
+  catch (e) { throw e && e.name === "AbortError" ? aiErr("No answer after 30 seconds. Try again.") : e && e.ai ? aiErr(e.message.replace(" in Settings → AI keys", "")) : e; } // (this is that page)
   finally { clearTimeout(t); }
 }
 export function usAi(el) {
@@ -304,7 +304,7 @@ export function usAi(el) {
     fmPick({ title: "Provider", look: "cards", value: c.p, options: Object.entries(AI_PROVIDERS).map(([id, p]) => ({ value: id, label: p.name, desc: p.about, icon: p.icon, badge: c.keys[id] ? { text: "Key saved", tone: "ok" } : null })), set: (v) => { c.p = v; aiSave(c); redraw(); } }),
     fmGroup({ title: "API key" },
       P.fake ? fmRow({ icon: "key", title: "Demo mode needs no key", desc: "Hive makes up an answer in this browser, and says that it is fake.", ctl: tryIt })
-        : key ? fmRow({ icon: "key", title: `${key.slice(0, Math.min(7, key.length - 4))}…${key.slice(-4)}`, desc: `Your ${P.name} key, saved on this device.`, cls: "ai-has", ctl: [tryIt, fmBtn({ label: "Remove…", small: true, danger: true, aria: `Remove your ${P.name} key`, run: () => { takeOut(); } })] })
+        : key ? fmRow({ icon: "key", title: `${key.slice(0, Math.min(7, key.length - 4))}…${key.slice(-4)}`, desc: `Your ${P.name} key, saved on this device.`, cls: "ai-has wide", ctl: [tryIt, fmBtn({ label: "Remove…", small: true, danger: true, aria: `Remove your ${P.name} key`, run: () => { takeOut(); } })] })
           : mkEl("div", { class: "ai-key" }, f, fmBtn({ label: "Save key", primary: true, run: add }))),
     P.fake ? null : P.models ? fmPick({ title: "Model", value: c.model, options: P.models, set: (v) => { c.models[c.p] = v; aiSave(c); } })
       : fmGroup({ title: "Model" }, fmField({ id: "aiModel", aria: `The ${P.name} model`, value: c.model, max: 120, spellcheck: false, mono: true, placeholder: "model id", hint: `Its exact id, as ${P.site} lists it. One that is fast and cheap is plenty for chat messages.`,
