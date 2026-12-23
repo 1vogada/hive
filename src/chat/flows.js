@@ -66,7 +66,7 @@ export async function joinNow(secret, granted = false) {
     if (!granted && !known.has(s.id) && locked(s) && !inRoster(s)) {
       clearHash();
       leaveServer(s);
-      throw Object.assign(quietError(`The old link of ${s.name} lets nobody new in: it is a protected server now. Ask someone in it for an invite.`), { old: true });
+      throw Object.assign(quietError(`This link is from before ${s.name} was protected, so it lets nobody new in. Ask someone in it for an invite.`), { old: true });
     }
     // a server new to me starts at my default level (Settings → Notifications)
     if (!known.has(s.id) && prefs.notif.d !== "all" && !prefs.notif.s[s.id]) setLevel("s", s.id, prefs.notif.d);
