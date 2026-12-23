@@ -101,6 +101,8 @@ export const cases = {
     await see("forwarding", "#dlgForward .ls-o");
     await run(t, "alice", `$("dlgForward").close(); groupCreateFlow()`); await see("a new group", "#dlgPickFriends .ls-o");
     await run(t, "alice", `$("dlgPickFriends").close(); openFriends("all")`); await t.wait(150); await see("the friends page", "#homePage .ls-row");
+    await run(t, "alice", `await groupCreate(["${id.bob}", "${id.carol}"], "Trio"); dmMenu([...S.servers.values()].find((x) => x.dm && x.dm.kind === "group"), { x: 300, y: 300 })`);
+    await t.click("alice", ".mn .mn-i", "Remove someone"); await t.wait(200); await see("taking someone out of a group", ".mn .mn-i");
   },
   "someone I blocked doesn't ring, count as a mention or come up in my inbox": async (t) => {
     await t.server({ people: ["bob", "carol"] });
