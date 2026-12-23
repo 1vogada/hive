@@ -50,6 +50,7 @@ Right-click a channel → **Settings** → **Access** (needs Manage channels; ev
 
 The page **Permissions** has the same right as "View channel", next to writing, reacting and the others: for everyone, a role or one person. What one role allows wins over what another role denies, so a role that is denied keeps nobody out whom another role lets in.
 
+- In a server where **View channels** is off for everyone and a role has it, that role opens a private channel too. It stands under the list ("Sees every channel, so this one too"), and there you can take it out. A new channel that isn't private is open to such roles only, and its window says so.
 - Who can open it only changes with **Save**. When people get in who couldn't open it before, Save asks first and names them: they can read back what was written before, and nobody can take that back.
 - Only what you changed is saved: whom another manager let in or took out meanwhile stays in or out.
 - Whoever changes it stays in: when you would lose the channel yourself, you are put on the list.

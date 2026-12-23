@@ -10,7 +10,7 @@ import { fmField, fmGroup, fmLabel, fmLive, fmMore, fmNote, fmPick, fmSelect, fm
 import { fmChoose } from "../kit/choose.js";
 import { dialogBox } from "../kit/dialog.js";
 import { isOwner } from "../server/governance.js";
-import { ACC_NAME, accSays } from "./access.js";
+import { ACC_NAME, accOpenSays, accSays } from "./access.js";
 import { CH_TYPES } from "./forums.js";
 import { aiPicker, isBotUid } from "../server/ai-modes.js";
 import { cur } from "../render/render.js";
@@ -66,7 +66,7 @@ export async function addChannelFlow(s = cur(), plain = false, cat = null, ann =
   const place = fmLive((redraw) => {
     again = redraw;
     const rows = [s.catOrder.length > 0 && fmSelect({ icon: "folder", title: "Category", value: st.cat, options: [["", "None"], ...s.catOrder.map((c) => [c, s.cats.get(c).name])], set: (v) => { st.cat = v; } }),
-      own && st.kind !== "open" && fmSwitch({ icon: "lock", title: "Private channel", desc: st.priv ? accSays(s) : "Everyone in the server can open it.", more: ACC_NAME, on: st.priv, set: (on) => { st.priv = on; again(); },
+      own && st.kind !== "open" && fmSwitch({ icon: "lock", title: "Private channel", desc: st.priv ? accSays(s) : accOpenSays(s), more: ACC_NAME, on: st.priv, set: (on) => { st.priv = on; again(); },
         sub: st.priv && [fmLabel({ label: "Who can open it", hint: "Besides the owner and administrators, who always can." }, fmChoose({ many: true, add: "Add people or roles", value: st.see, items: () => letIn(s, reads()), set: (v) => { st.see = v; } })), hidden()] })].filter(Boolean);
     return rows.length ? fmGroup({}, rows) : mkEl("div", { hidden: true });
   });
