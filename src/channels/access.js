@@ -108,9 +108,14 @@ export function accOpenSays(s) {
   return !g.secured || g.roles.get("everyone").perms & P.VIEW_CHANNEL ? "Everyone in the server can open it."
     : n ? `Only people with a role that sees every channel can open it: ${l.slice(0, 3).join(", ")}${n > 3 ? ` and ${n - 3} more` : ""}.` : "Only the owner and administrators can open it until someone is let in.";
 }
+// who opens a channel that isn't private, in a few words (an AI in one that is only for people has its own line)
+export function accEveryone(s, c) {
+  const n = rosterAll(s).filter((m) => !canSee(s, c.id, m.uid) && !aiShut(s.g, m.uid, c.id)).length;
+  return n ? `Everyone except ${n === 1 ? "one person" : n + " people"}` : "Everyone";
+}
 function accLine(s, c, w) {
   if (w.priv) return accByRole(s, c, w).length ? `Only some can ${accRead(s, c.plain)} it: who you let in, and whoever has a role that sees every channel.` : accSays(s, c.plain);
-  const r = s.g.roles.get(w.min), but = w.out.some((q) => q[0] === "m") ? ", except who is kept out" : "";
+  const r = s.g.roles.get(w.min), but = w.out.length ? ", except who is kept out" : "";
   return !w.min ? `Everyone in the server can open it${but}.` : r ? `Everyone with the role ${r.name} or a higher one can open it${but}.` : "Its lowest role was deleted: only the owner and administrators can open it.";
 }
 // a private channel that isn't a secret: in a server without protection, and when it isn't encrypted

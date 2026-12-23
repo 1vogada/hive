@@ -203,6 +203,17 @@ export const cases = {
     await t.wait(150);
     t.ok("nor does Permissions let him shut himself out", !(await t.p.bob.locator(SAVE).isVisible()) && (await still(t, "carol", true)) && (await still(t, "bob", true)));
   },
+  "what the pages say when someone is kept out of an open channel": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    const glance = async () => { await page(t, "alice", "overview"); return (await t.text("alice", `${PAGE} .fm-row`)).filter((x) => /^Who can/.test(x)).join(" | "); };
+    t.ok("nobody is yet", /Who can open it \| Everyone \| Who can write \| Everyone$/.test(await glance()), await glance());
+    await t.ev("alice", `${perms('rid("Artist")', 0, "P.VIEW_CHANNEL")} ${perms('uid("Carol")', 0, "P.SEND")} return 0`); await sees(t, "bob", false); // (Bob is an Artist)
+    t.ok("a role that can't open it, and a person who can't write: Overview", /Who can open it \| Everyone except one person \| Who can write \| Only some$/.test(await glance()), await glance());
+    await page(t, "alice", "access"); const line = (await t.text("alice", `${PAGE} .fm-row.sw`)).join(" | ");
+    t.ok("Access", /Everyone in the server can open it, except who is kept out\./.test(line), line);
+    await t.ev("alice", `closeChannelSettings(); openChanInfo(); return 0`); await t.wait(150); const info = (await t.text("alice", "#mfPanel")).join(" | ");
+    t.ok("and Channel info", /Who can open it \| Everyone except one person/.test(info), info);
+  },
   "someone who is kept out of an open channel, let in again": async (t) => {
     await t.server({ people: ["bob", "carol"] });
     await t.ev("alice", perms('uid("Bob")', 0, "P.VIEW_CHANNEL"));

@@ -17,6 +17,7 @@ import { iCan } from "../server/governance.js";
 import { openServerSettings, rosterAll } from "../server/settings-dialog.js";
 import { addCategoryFlow, chanNameSays, chanNameWhy } from "./new-channel.js";
 import { canSee, chanPrivate } from "./private.js";
+import { accEveryone } from "./access.js";
 import { chTtlRow, typeInfo } from "./options-tab.js";
 import { CH_TYPES, isPostChan } from "./forums.js";
 import { chSaid, cloneChannelFlow } from "./options.js";
@@ -176,12 +177,12 @@ function chPlace(s, c) {
 // the rest of its settings in a word each
 function chGlance(s, c, x) {
   const g = s.g, priv = chanPrivate(g, c.id), here = rosterAll(s).filter((m) => canSee(s, c.id, m.uid)), n = here.length;
-  const all = priv ? here.every((m) => permsIn(g, m.uid, c.id) & P.SEND) : chanAnyone(g, c.id) & P.SEND;
+  const all = here.every((m) => permsIn({ ...g, timeouts: null }, m.uid, c.id) & P.SEND) && (priv || chanAnyone(g, c.id) & P.SEND); // (and whoever joins later)
   const extra = [x.slow && "slowmode of " + fmtTtl(x.slow), x.ttl && "messages disappear after " + fmtTtl(x.ttl), x.issues && "issue mode", x.nsfw && "age-restricted"].filter(Boolean).join(", ");
   const row = (o) => fmRow({ ...o, go: () => chGo(o.to) });
   return fmGroup({ title: "How it is set up" },
     row({ to: "options", icon: kindIcon(x), title: "Type & options", desc: extra && extra[0].toUpperCase() + extra.slice(1), value: typeInfo(x).label }),
-    row({ to: "access", icon: priv ? "lock" : "eye", title: "Who can open it", value: priv ? `Private, ${n} ${n === 1 ? "person" : "people"}` : "Everyone" }),
+    row({ to: "access", icon: priv ? "lock" : "eye", title: "Who can open it", value: priv ? `Private, ${n} ${n === 1 ? "person" : "people"}` : accEveryone(s, c) }),
     row({ to: "perms", icon: "edit", title: "Who can write", value: !all ? "Only some" : priv ? "Everyone in it" : "Everyone" }),
     row({ to: "ai", icon: "bot", title: "AI", badge: c.plain && { text: "Not encrypted", tone: "warn" }, value: c.plain ? "Open" : aiModeLabel(s, c.id) }));
 }
