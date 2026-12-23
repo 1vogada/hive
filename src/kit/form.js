@@ -29,7 +29,7 @@ import { openEmojiPicker } from "../ui/emoji-picker.js";
 //   fmPicture({label, hint, src, shape, pick, clear, bare})   a picture with its preview; bare: only the picture, to click
 //   fmFiles({label, hint, accept, many, big, add(files)})   a place to drop files on, or to click and choose them
 //   fmNote({text, title, icon, tone, act})                 a sentence that stands out: tone "warn" | "bad" | "ok"
-//   fmFacts([{label, value, copy, mono}])                  things to read, not to change
+//   fmFacts([{label, value, copy, mono}])                  things to read, not to change (a long value stands under its name)
 //   fmPoints([{icon, title, text, tone, ctl}])             what something does, point by point (instead of a paragraph)
 //   fmQuote({pic | icon, who, when, text})                 what a window is about: a message, a task, as it was written
 //   fmProgress({label})                                    how far it is: .set(part, text, tone)

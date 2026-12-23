@@ -278,4 +278,9 @@ export const cases = {
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); d.style.width = "200px"; const w = d.offsetWidth; d.remove(); root.classList.remove("reduce-motion"); return w`);
     t.ok("is the new size (menus and the top bar are placed by that)", r === 200, r);
   },
+  "facts: a sentence beside a name": async (t) => {
+    const r = await t.ev("alice", `const w = dialogBox({ title: "x", body: fmFacts([{ label: "Type", value: "Text" }, { label: "Who can read it", value: "Encrypted, but anyone with the server's invite link can read it, AI included. Protect the server to choose." }]) });
+      const got = [...w.el.querySelectorAll(".fm-facts > div")].map((x) => { const [n, v] = [...x.children].map((e) => e.getBoundingClientRect()); return { under: v.top >= n.bottom - 1, wide: v.width / x.getBoundingClientRect().width }; }); w.close(); return got`);
+    t.ok("a short one stands beside it", !r[0].under, r); t.ok("a long one under it, over the whole width", r[1].under && r[1].wide > .8, r);
+  },
 };
