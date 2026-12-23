@@ -8,7 +8,7 @@ import {
   fmBtn, fmDrop, fmFacts, fmField, fmFlip, fmGroup, fmLive, fmMore, fmNote, fmPick, fmPoints, fmRow, fmSlider, fmSwitch,
   kitId,
 } from "../kit/form.js";
-import { lsBar, lsEmpty, lsFind, lsList } from "../kit/list.js";
+import { lsBar, lsEmpty, lsFind, lsList, nameOrder } from "../kit/list.js";
 import { fmChoose, pickBox } from "../kit/choose.js";
 import { iCan, rolesOf } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
@@ -81,7 +81,7 @@ async function botActive(s, uid, on) {
 
 // ---- the list
 export function srvBots(s, el, sub) {
-  const bots = aiBots(s).sort((a, b) => botName(s, a).localeCompare(botName(s, b)));
+  const bots = aiBots(s).sort((a, b) => nameOrder(botName(s, a), botName(s, b)));
   if (sub) return el.append(...botPage(s, bots.find((r) => r.uid === sub), bots));
   const may = bots.some((r) => !botCant(s, r.uid)), inv = iCan(s, P.CREATE_INVITE) && { label: "Go to Invites", icon: "link", primary: true, run: () => srvGo("invites") };
   return el.append(

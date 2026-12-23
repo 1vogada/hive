@@ -435,4 +435,12 @@ export const cases = {
       const at = await t.ev("alice", `const a = document.activeElement, r = a.getBoundingClientRect(); return [a.textContent, r.top > 0 && r.bottom < innerHeight]`); t.ok("from " + from, there && at[0] === "Protect it…" && at[1], [there, at]);
     }
   },
+  "the list of members is in the order of the names that it shows": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await t.ev("alice", `await sendGov(s, { k: "member-roles", uid: uid("Bob"), roles: [] }); await sendGov(s, { k: "nick", uid: uid("Bob"), nick: "Guest 10" }); await sendGov(s, { k: "nick", uid: uid("Carol"), nick: "Guest 9" })`);
+    await t.until("alice", `return /Guest 9/.test($("memberList").innerText) && /Guest 10/.test($("memberList").innerText)`); await t.wait(150);
+    await t.until("alice", `return !(s.g.memberRoles.get(uid("Bob")) || []).length`);
+    const l = await t.ev("alice", `return [...document.querySelectorAll("#memberList li:not(.mgroup)")].map((e) => (/alice|Guest \\d+/i.exec(e.innerText) || [""])[0])`);
+    t.ok("Guest 9 comes before Guest 10, whatever they are called behind their nicknames", JSON.stringify(l.slice(-2)) === JSON.stringify(["Guest 9", "Guest 10"]), l);
+  },
 };
