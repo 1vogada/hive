@@ -1,6 +1,6 @@
 import { clState } from "../shared/messages.js";
 import { HISTORY } from "../core/constants.js";
-import { toast } from "../core/helpers.js";
+import { fileWord, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { fmNote, fmPick, fmProgress } from "../kit/form.js";
@@ -73,8 +73,8 @@ export async function exportChannelFlow(s, chId) {
       if (stop) return false;
       const list = box.rows.filter((m) => !m.deleted && !m.local && !m.vo && !m.exp && !clearedId(s, chId, m.id) && Date.parse(m.at) >= from);
       if (!list.length) throw quietError(from ? "there's nothing from those days" : "there's nothing to export");
-      const blob = fmt === "json" ? exportData(where, list, box) : exportText(where, list, box), safe = (x) => x.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "hive";
-      const a = mkEl("a", { href: URL.createObjectURL(blob), download: `hive-${safe(s.dm ? dmTitle(s) : s.name)}-${safe(c.name)}-${new Date().toISOString().slice(0, 10)}.${fmt}` });
+      const blob = fmt === "json" ? exportData(where, list, box) : exportText(where, list, box);
+      const a = mkEl("a", { href: URL.createObjectURL(blob), download: `hive-${fileWord(s.dm ? dmTitle(s) : s.name, "hive")}-${fileWord(c.name, "hive")}-${new Date().toISOString().slice(0, 10)}.${fmt}` });
       document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
       return { n: list.length, part: box.more !== false && oldest() > from }; // part: over EXPORT_PAGES, the oldest ones aren't in it

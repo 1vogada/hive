@@ -270,6 +270,19 @@ export const cases = {
     t.ok("it reads further back", (await t.ev("alice", `return window.asked`)) === 1);
     t.ok("and exports what shows in them", /Exported 1 message/.test((await t.text("alice", "#toast")).join()), await t.text("alice", "#toast"));
   },
+  "a saved file is called like the server and the channel, in any alphabet": async (t) => {
+    await t.server({ people: [], name: "Дъга & приятели" }); const day = new Date().toISOString().slice(0, 10), long = "東京の天気".repeat(9);
+    await t.ev("alice", `for (const [id, name] of [["chobshta0001", "Общи приказки"], ["chtokyo00001", ${JSON.stringify(long)}]]) await sendGov(s, { k: "channel", id, name }); for (const id of [chan("general").id, "chobshta0001", "chtokyo00001"]) await sendEvent(s, id, { k: "msg", t: "hello" });`);
+    // (what the link says: a browser on a machine without a language, as here, calls every file that isn't plain letters "download")
+    await t.ev("alice", `document.addEventListener("click", (e) => { if (e.target.download) window.__saved = e.target.download; }, true)`);
+    const save = async (code, sel, words) => { await t.ev("alice", "window.__saved = ''; " + code); await t.wait(500); await t.click("alice", sel, words); return (await t.until("alice", "return window.__saved")) || ""; };
+    const chat = (id) => save(`exportChannelFlow(s, ${id})`, "#dlgExportOk"), one = await chat(`"chobshta0001"`), two = await chat(`chan("general").id`), three = await chat(`"chtokyo00001"`), four = await save(`qrDialog(s, "https://hive.example/#x")`, "#dlgQr button", "Save picture");
+    t.ok("an exported channel", one === `hive-дъга-приятели-общи-приказки-${day}.txt`, one); t.ok("one with a plain name", two === `hive-дъга-приятели-general-${day}.txt`, two);
+    t.ok("a long one: no longer than a file's name can be, and no half letters", three.startsWith("hive-дъга-приятели-東京の天気東京の") && three.endsWith(`-${day}.txt`) && Buffer.byteLength(three) < 200 && !/\ufffd/.test(three), [Buffer.byteLength(three), three]);
+    t.ok("the picture of an invite's code", four === "hive-invite-дъга-приятели.png", four);
+    const odd = await t.ev("alice", `return ["a/b\\\\c:d*?\\"<>|", "..", "🎉", "-", "con.", "\\u202Egnp.exe", "1️⃣ first", "\\u3164", "x".repeat(300)].map((x) => fileWord(x, "none"))`);
+    t.ok("nothing that a file system doesn't take, and nothing that can't be seen", odd.join() === ["abcd", "none", "none", "none", "con", "gnpexe", "1-first", "none", "x".repeat(40)].join(), odd);
+  },
   "a time and a face after a colon, and Enter": async (t) => {
     await t.server({ people: [] });
     const page = await t.page("alice"), said = () => t.ev("alice", `return boxFor(s, s.current).rows.map((m) => m.t)`), list = async () => (await t.text("alice", ".sg .sg-o")).length;
