@@ -22,4 +22,16 @@ export const cases = {
     t.ok("and what comes in next shows at once", /one,two,three/.test(await seen()), await seen());
     meant(t, /Cannot convert object to primitive value/);
   },
+  "who is online doesn't stand still because of one person": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    const say = (who, p, call) => run(t, who, `const real = presenceExtra; presenceExtra = () => ({ ...real(), ...${p} }); ${call ? `callPresence = async () => ({ call: ${call} });` : ""} await trackMe(s, true)`);
+    const st = (n, v) => t.until("alice", `return (s.members.find((m) => m.n === "${n}") || {}).st === "${v}"`, 1500);
+    await say("bob", `{ st: "constructor" }`); await t.wait(300);
+    const li = await t.ev("alice", `return [...document.querySelectorAll("#members li")].filter((l) => /Bob/.test(l.textContent)).map((l) => l.title).join()`);
+    t.ok("a status there isn't is Online", li === "Online", li);
+    await say("bob", `{ st: ${KNOT} }`); await say("carol", `{ st: "dnd" }`);
+    t.ok("Carol's new status shows, whatever Bob's app says", await st("Carol", "dnd"));
+    await say("bob", `{ st: "idle" }`, `{ ch: chan("general").id, id: ${KNOT}, pk: "x" }`); await say("carol", `{ st: "idle" }`);
+    t.ok("also with a call in it that can't be read", await st("Carol", "idle") && await st("Bob", "idle"));
+  },
 };

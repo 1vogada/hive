@@ -111,7 +111,7 @@ export function memberText(m, nameEl) {
 }
 // what onPresence makes of one decrypted payload (older clients only send idle)
 export function presenceOf(m) {
-  const st = STATUSES[m.st] && m.st !== "invisible" ? m.st : m.idle === true ? "idle" : "online";
+  const st = Object.hasOwn(STATUSES, m.st) && m.st !== "invisible" ? m.st : m.idle === true ? "idle" : "online";
   return { st, idle: st === "idle", cs: normCustom(m.cs) };
 }
 

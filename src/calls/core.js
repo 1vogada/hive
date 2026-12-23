@@ -114,7 +114,7 @@ export async function callPresence(s) {
 // --- presence, in: onPresence's signed entries → s.calls: Map channel → Map call id → person
 export async function callsIn(s, list, seq) {
   const next = new Map();
-  for (const m of list) {
+  for (const m of list) try { // (one that can't be read is left out by itself)
     let x = m.call, o = null;
     if (!x || typeof x !== "object") continue;
     try { o = typeof x.iv === "string" && typeof x.ct === "string" ? await openCall(s, "call:" + s.id, x.iv, x.ct) : { ch: null, m: x }; } catch {}
@@ -124,7 +124,7 @@ export async function callsIn(s, list, seq) {
     if (!next.has(x.ch)) next.set(x.ch, new Map());
     const of = next.get(x.ch);
     if (of.size < 120 && !of.has(x.id)) of.set(x.id, { id: x.id, uid: m.s, n: clean(m.n, 30) || "someone", pk: x.pk, at: Number(x.at) || 0, mu: !!x.mu, df: !!x.df, v: !!x.v, sc: !!x.sc, h: !!x.h });
-  }
+  } catch {}
   if (seq !== s.presSeq) return;
   const was = s.callsKey || "";
   s.calls = next;
