@@ -31,6 +31,9 @@ const games = async (t) => {
   await t.until("alice", `return PL.run.has("games") && !$("plToolbarBtn").hidden`, 10000);
 };
 const lit = (t) => run(t, "alice", `plUse(PL.run.get("games"), "messages:read:current"); plPrivacyDraw(); await new Promise((r) => setTimeout(r, 150)); return 0`);
+// in a call in this channel, as far as the page knows (no call server: tools/bench/calls.mjs has the real ones)
+const call = (t, chan) => run(t, "alice", `store.set("hive-demo-calls", "http://localhost:7999"); const h = cur(); CALL.me = { s: h, ch: ${chan}, id: "abcdefghijklmnop", at: Date.now(), muted: false, deaf: false, cam: false, screen: false, hand: false, speaks: true, state: "on", peers: new Map(), tracks: new Map(), keyed: new Set(), levels: new Map(), mic: {} }; callsDrawn(h); await new Promise((r) => setTimeout(r, 150)); return 0`);
+const hangUp = (t) => run(t, "alice", `const c = CALL.me; CALL.me = null; store.del("hive-demo-calls"); callsDrawn(c.s); await new Promise((r) => setTimeout(r, 150)); return 0`);
 
 export const cases = {
   "with room all buttons stand there, in the order they always had, and there is no ⋯": async (t) => {
@@ -254,5 +257,32 @@ export const cases = {
     await run(t, "alice", `const c = curChannel(); c.name = "${LONG}"; c.topic = "What this is about, in a few more words"; renderHead(); return 0`); await t.wait(150);
     const b = await bar(t);
     t.ok("a long name: cut with a …, Search and the ⋯ stay", !b.bad.length && b.ids.includes("search") && b.ids.endsWith("more") && b.name >= 108, b);
+  },
+
+  "a call going on: the bar keeps its place, the strip is only there in another channel (phone)": async (t) => {
+    await t.server({ people: ["bob"] });
+    await run(t, "alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); $("app").classList.remove("show-side"); return 0`);
+    await size(t, 360, 780);
+    const strip = () => run(t, "alice", `const e = $("callStrip"), p = $("callPanel"); return { strip: !!e && e.getClientRects().length > 0, panel: !!p && p.getClientRects().length > 0 }`), fine = (b) => !b.bad.length && !b.small.length && !b.cut.length && b.ids.includes("search") && b.ids.endsWith("more");
+    await run(t, "alice", `await sendGov(s, { k: "channel", id: rand(12), name: "lounge", type: "voice" }); await new Promise((r) => setTimeout(r, 100)); await openChannel(s, chan("lounge").id); await new Promise((r) => setTimeout(r, 200)); return 0`);
+    await call(t, "h.current");
+    const a = await strip(), b = await bar(t);
+    t.ok("in the call's own channel: its panel, no strip, from the first moment on", a.panel && !a.strip, a);
+    t.ok("... and the bar is whole", fine(b), b);
+    await run(t, "alice", `await openChannel(s, chan("design").id); await new Promise((r) => setTimeout(r, 200)); return 0`);
+    const c = await strip(), d = await bar(t);
+    t.ok("in another channel: the strip, no panel", c.strip && !c.panel, c);
+    t.ok("... and the bar is whole", fine(d), d);
+    await hangUp(t);
+    t.ok("hung up: no strip", !(await strip()).strip, await strip());
+    await run(t, "alice", `const r = [...s.g.roster.values()].find((x) => x.name === "Bob"); await dmOpenWith(r.uid, { ek: r.ek, n: "Bob" }); return 0`);
+    await t.until("alice", `const x = cur(); return !!(x && x.dm && x.current)`); await t.wait(200);
+    await run(t, "alice", `Object.assign(peerOf(cur().dm.uid, true), { st: "friend" }); store.set("hive-demo-calls", "http://localhost:7999"); callsDrawn(cur()); await new Promise((r) => setTimeout(r, 200)); return 0`);
+    const e = await bar(t);
+    t.ok("between two people: Call stands there", e.ids.startsWith("call ") && fine(e), e);
+    await call(t, "h.current");
+    const f = await bar(t), l = await more(t);
+    t.ok("in the call it is gone, from the ⋯ too", !/call|video/.test(f.ids) && fine(f) && !l.some((x) => /^(Call|Video call)$/.test(x)), [f, l]);
+    await shut(t); await hangUp(t);
   },
 };

@@ -47,7 +47,7 @@ export function renderHead() {
   renderHeadExtras(s, c);
   renderGovHead(s, c);
   homeHead(s, c); // Home: the friends page, a DM's name (friends and direct messages)
-  callHead(s, c); // the call panel (calls)
+  callHead(); // the call panel (calls)
   splitHead(); // (two chats side by side)
   topBarDraw(); // the buttons beside the name
   updateTitle();

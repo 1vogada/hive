@@ -176,13 +176,15 @@ function controls(c, all, cam = all) {
   ].filter(Boolean);
 }
 
-// --- the bar over my name in the channel list, and on phones a strip at the top of the page
+// --- the bar over my name in the channel list, and on phones a strip at the top of the page (in the call's own channel its
+// panel is there: class here, calls.css)
 function callBar() {
-  const c = CALL.me || CALL.wait, where = callWhere;
+  const c = CALL.me || CALL.wait, where = callWhere, s = cur(), here = !!c && c.s === s && c.ch === s.current;
   for (const [id, before] of [["callBar", document.querySelector("#side > .me")], ["callStrip", $("demo")]]) {
     let el = $(id);
     if (!c) { if (el) el.remove(); continue; }
     if (!el) { el = mkEl("div", { id, class: "call-bar", role: "status" }); before.before(el); }
+    el.classList.toggle("here", here);
     const mine = CALL.me, sig = JSON.stringify([c.s.id, c.ch, where(c.s, c.ch), mine && [mine.state, mine.muted, mine.deaf, mine.speaks]]);
     if (el.dataset.sig === sig) continue;
     el.dataset.sig = sig;
@@ -251,8 +253,8 @@ export function callTick() {
     if (Date.now() - V.slow > 2000) { V.slow = Date.now(); callCheck().catch((e) => console.error(e)); }
   }, 125);
 }
-// the head of a channel was drawn (renderHead): its panel
-export function callHead(s, c) { callPanel(); const st = $("callStrip"); if (st) st.classList.toggle("here", !!(s && c && inHere(s, c.id))); }
+// the head of a channel was drawn (renderHead)
+export function callHead() { callPanel(); callBar(); }
 export function wireCalls() {
   pttWire(document);
   popWire(callPanel);
