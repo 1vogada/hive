@@ -23,11 +23,12 @@ const lookOf = ({ icon, pic, ok, danger, tone }) => ({ pic, icon: icon === undef
 //   run(answer): work done while the window stays open (busy, then done on the button; fb: withFeedback's words). It only
 //          closes once that worked; a failure shows beside the button and keeps what was typed.
 //   extra: an element of your own under the field. password: dots, not trimmed. rows: several lines. emoji: a button
-//          that adds one. label, before, need (the button waits until something is typed), valid(v) → why it isn't right
+//          that adds one. label, before, need (the button waits until something is typed), valid(v) → why it isn't right,
+//          live(v) → words about what is in it now (kit/form.js fmField)
 //   password: true for the account's own password; "new-password" or "off" for any other one (what a password manager may do)
 //   icon, pic: another icon than the one its button has, or a picture in its place (who it is about)
-export function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60, check = null, checked = false, select = null, run = null, fb = {}, danger = DANGER.test(ok), extra = null, password = false, icon, pic, tone, label = null, rows = 0, emoji = false, before = null, need = false, valid = null }) {
-  const f = fmField({ id: "dlgInputField", label, aria: title, value, placeholder, max, rows, emoji, before, type: password ? "password" : "text", check: valid, autocomplete: password === true ? "current-password" : password || "off", input: (v) => { if (need) w.ready(!!v.trim()); } });
+export function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60, check = null, checked = false, select = null, run = null, fb = {}, danger = DANGER.test(ok), extra = null, password = false, icon, pic, tone, label = null, rows = 0, emoji = false, before = null, need = false, valid = null, live = null }) {
+  const f = fmField({ id: "dlgInputField", label, aria: title, value, placeholder, max, rows, emoji, before, type: password ? "password" : "text", check: valid, live, autocomplete: password === true ? "current-password" : password || "off", input: (v) => { if (need) w.ready(!!v.trim()); } });
   const sel = select && fmDrop({ id: "dlgInputSelect", options: select.options, value: select.value });
   const tick = check && fmTick({ id: "dlgInputCheck", title: check, on: checked });
   let answer = null; // (never what the button says: it may be a password)

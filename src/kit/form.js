@@ -193,6 +193,7 @@ export function fmTick(o) {
 //   icon, before, after   an icon or a few letters inside the box ("#", "@", "px"); emoji: a button that adds one
 //   tool    {icon, label, run(button, el)}: another small button in the box
 //   input(v), set(v)   while typing; when done     check(v)  → why it isn't right ("" when it is), shown under it
+//   live(v) → words about what is in it now, in place of the hint ("It will be #big-plans"); "" for the hint. .again() after something else changed them
 //   label: null and aria: the box alone, for a window that asks one thing
 export function fmField(o) {
   const id = o.id || kitId(), hid = kitId(), rows = o.rows || 0, pw = o.type === "password", num = o.type === "number";
@@ -222,7 +223,7 @@ export function fmField(o) {
   box.onpointerdown = (e) => { if (e.target === box || e.target.closest(".fm-in-i, .fm-in-t")) { e.preventDefault(); i.focus(); } };
   const el = mkEl("div", { class: named("fm-field", o.cls) }, o.label && mkEl("label", { class: "fm-lab", for: id }, o.label, o.optional && mkEl("span", { class: "fm-opt-l", text: "optional" })), box, under);
   let bad = "", caps = false;
-  const said = () => hint.replaceChildren(...(bad ? [icon("alert"), " ", bad] : caps ? [icon("up"), " Caps Lock is on"] : nodes(o.hint)));
+  const said = () => hint.replaceChildren(...(bad ? [icon("alert"), " ", bad] : caps ? [icon("up"), " Caps Lock is on"] : nodes((o.live && o.live(i.value)) || o.hint)));
   const paint = () => {
     const left = limit - i.value.length;
     count.textContent = limit && (o.count || left <= Math.max(10, limit * 0.2)) ? `${i.value.length}/${limit}` : "";
@@ -230,7 +231,8 @@ export function fmField(o) {
     under.hidden = !hint.textContent && !count.textContent;
   };
   el.input = i;
-  Object.defineProperty(el, "value", { get: () => i.value, set: (v) => { i.value = v; paint(); } });
+  el.again = () => { said(); paint(); };
+  Object.defineProperty(el, "value", { get: () => i.value, set: (v) => { i.value = v; el.again(); } });
   el.put = (v) => { i.value = v; for (const t of ["input", "change"]) i.dispatchEvent(new Event(t, { bubbles: true })); }; // (as if it was typed)
   // why it isn't right, in place of the hint, until it is typed in again; "" takes it away. Gives back whether it is fine
   el.err = (text) => {
@@ -244,14 +246,14 @@ export function fmField(o) {
   };
   el.ok = () => { const ok = el.err(o.check ? o.check(i.value) : ""); if (!ok) i.focus(); return ok; };
   i.setAttribute("aria-describedby", hid);
-  i.addEventListener("input", () => { if (bad) el.err(""); else paint(); if (o.input) o.input(i.value, el); });
+  i.addEventListener("input", () => { if (bad) el.err(""); else el.again(); if (o.input) o.input(i.value, el); });
   if (o.set) i.addEventListener("change", () => o.set(i.value, el));
   if (pw) {
     const lock = (on) => { if (on !== caps) { caps = on; said(); paint(); } };
     for (const t of ["keydown", "keyup"]) i.addEventListener(t, (e) => { if (e.getModifierState) lock(e.getModifierState("CapsLock")); });
     i.addEventListener("blur", () => lock(false));
   }
-  paint();
+  el.again();
   return el;
 }
 // a control with its name above it, for what fmField doesn't make (a drop-down in a form, a list of chips)
