@@ -295,4 +295,21 @@ export const cases = {
     t.ok("then he has the key", (await key("bob", true)) === true);
     t.ok("and reads what was written before", (await reads("bob")) === true);
   },
+  "Edit history of a message that a member edited over and over": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", 'await sendGov(s, { k: "server-setting", key: "edithist", value: "on" })');
+    await t.until("bob", "return s.eh");
+    // 2,000 signs, every one a word of its own, and every edit changes half of them; the last edit changes one word
+    const id = await t.ev("bob", `const g = chan("general").id, text = (i) => Array.from({ length: 1000 }, (_, j) => String.fromCharCode(97 + (j % 26)) + ".,:;!?"[(i + j) % 6]).join("");
+      const m = await sendEvent(s, g, { k: "msg", t: text(0) }); for (let i = 1; i <= 40; i++) await sendEvent(s, g, { k: "edit", ref: String(m.id), t: text(i) }); await sendEvent(s, g, { k: "edit", ref: String(m.id), t: "zebra" + text(40) }); return String(m.id)`);
+    const link = `[...document.querySelectorAll("#log .msg")].find((x) => x.dataset.id === "${id}").querySelector(".eh-link")`, rows = () => t.ev("alice", 'return [...document.querySelectorAll("#dlgEditHist .eh-ver")].map((r) => (r.querySelector("ins, del") ? "marks" : /Too much changed to mark it/.test(r.innerText) ? "says so" : "plain"))');
+    await t.until("alice", `return boxFor(s, chan("general").id).rows.find((m) => String(m.id) === "${id}").eds.length === 41 && !!${link}`);
+    const took = await t.ev("alice", `const t0 = performance.now(); ${link}.click(); return performance.now() - t0`);
+    t.ok("the window is there at once", took < 500, Math.round(took) + " ms");
+    const first = await rows();
+    t.ok("a small change is marked, what is too much says so", first[0] === "marks" && first.slice(1).every((x) => x === "says so"), first);
+    for (let i = 0; i < 6 && (await rows()).length < 42; i++) { await t.ev("alice", '[...document.querySelectorAll("#dlgEditHist .eh-ver")].pop().scrollIntoView()'); await t.wait(120); }
+    const all = await rows();
+    t.ok("scrolling down brings all 42 versions, down to how it was sent", all.length === 42 && all[41] === "plain", [all.length, all[41]]);
+  },
 };
