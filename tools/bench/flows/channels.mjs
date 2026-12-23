@@ -412,8 +412,8 @@ export const cases = {
   },
   "a private channel in a protected server: who gets its key": async (t) => {
     await t.server({ protect: true, people: ["bob", "carol"] });
-    // (whose Hive hands a key out first is by chance: here Alice's does, at once)
-    const key = async (who, yes) => { await t.ev("alice", "await ckTick(s)"); return t.until(who, `const k = ckCur(s.g, ${D}); return !!(k && ckHave(s, ${D}, k.kid)) === ${yes}`, 5000); };
+    // (whose Hive hands a key out first, and when, is by chance: here Alice's looks again and again)
+    const key = async (who, yes) => { for (let i = 0; i < 25; i++) { await t.ev("alice", "await ckTick(s)"); if ((await t.until(who, `const k = ckCur(s.g, ${D}); return !!(k && ckHave(s, ${D}, k.kid)) === ${yes}`, 200)) === true) return true; } return false; };
     await page(t, "alice", "access");
     await flip(t, "alice", "Private channel");
     await pick(t, "alice", "Besides the owner and administrators", "Carol");
