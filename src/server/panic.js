@@ -12,10 +12,10 @@ import { authAt, iCan } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { openJoins, protSoon } from "../protected/invite-dialog.js";
 import { quietError } from "./role-picker.js";
-import { renderServerSettings, SD, srvGo } from "./settings-dialog.js";
+import { renderServerSettings, SD } from "./settings-dialog.js";
 import { sendManyIn } from "./send-many.js";
 import { confirmBox } from "../ui/dialogs.js";
-import { setFlash } from "../settings/search.js";
+import { setOpenSrv } from "../settings/search.js";
 
 // ---------- the panic button ----------
 // For a raid: one click and nobody new gets in, every channel and thread has a slowmode and links are off, until it is
@@ -80,7 +80,7 @@ export function srvPanic(s, el) {
   el.append(...[
     mkEl("div", { class: "fm-card pan-now" + (on ? " on" : "") }, mkEl("span", { class: "pan-i" }, icon(on ? "alert" : "shield")),
       mkEl("div", { class: "pan-t", role: "status" }, mkEl("b", {}, on ? "The panic button is on" : "Everything is normal"), mkEl("span", {}, on ? `Since ${whenText(Date.parse(on.at))}, pressed by ${nameOf(s, on.by)}.${n ? ` ${n === 1 ? "One person" : `${n} people`} asked to join meanwhile.` : ""}` : "The button works at once, for everyone. Whoever may manage the server can lift it again.")), btn),
-    !s.g.prot && fmNote({ tone: "warn", title: "This server isn't protected", text: "Someone with the invite link can still read along without joining.", act: { label: "Go to Protection", run: () => { srvGo("overview"); setFlash($("dlgServer"), "Protection"); } } }),
+    !s.g.prot && fmNote({ tone: "warn", title: "This server isn't protected", text: "Someone with the invite link can still read along without joining.", act: { label: "Go to Protection", run: () => setOpenSrv(s, "overview", "Protection") } }),
     fmGroup({ title: on ? "While it is on" : "What it does" }, fmPoints([
       { icon: "user-x", title: "Nobody new gets in", text: "Requests to join wait. Whoever lifts it decides about them." },
       { icon: "slow", title: "Slow messages", text: `Everyone can send one message every ${PANIC_SLOW} seconds, in every channel and thread.` },

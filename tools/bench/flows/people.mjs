@@ -428,4 +428,11 @@ export const cases = {
     await t.until("bob", `return !rpHeld(s).has(rid("Moderator"))`); await t.wait(200);
     t.ok("what was taken doesn't come back with Save", (await t.ev("bob", `return rpHeld(s).size`)) === 0, await t.ev("bob", `return [...rpHeld(s)].map((r) => s.g.roles.get(r).name)`));
   },
+  "every way to a server's Protection has one name and ends at its button": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), clear = `for (const d of document.querySelectorAll("dialog[open]")) d.close(); await new Promise((r) => setTimeout(r, 60));`;
+    for (const [from, open, name] of [["the page Invites", `openServerSettings(s, "invites")`, "Go to Protection"], ["the page Panic button", `openServerSettings(s, "panic")`, "Go to Protection"], ["a channel's page AI", `openChannelSettings(s, s.current, "ai")`, "Go to Protection"], ["the window Invite people", "openInviteDialog(s)", "Protect…"]]) {
+      await t.ev("alice", `${clear} ${open}`); const b = p.locator("dialog[open]").last().getByRole("button", { name, exact: true }); const there = await b.waitFor({ timeout: 1500 }).then(() => true, () => false); if (there) { await b.click(); await t.wait(250); }
+      const at = await t.ev("alice", `const a = document.activeElement, r = a.getBoundingClientRect(); return [a.textContent, r.top > 0 && r.bottom < innerHeight]`); t.ok("from " + from, there && at[0] === "Protect it…" && at[1], [there, at]);
+    }
+  },
 };

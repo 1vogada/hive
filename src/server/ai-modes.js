@@ -12,7 +12,7 @@ import { lsEmpty, lsList } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
 import { iCan, isOwner } from "./governance.js";
 import { nameOf } from "./rekey.js";
-import { memberAvatar, openServerSettings } from "./settings-dialog.js";
+import { memberAvatar } from "./settings-dialog.js";
 import { CH_TABS, chanIcon, chShow } from "../channels/settings.js";
 import { canSee } from "../channels/private.js";
 import { CK_MISSING, ckMissing, ckRotate, ckSoon, ckTick } from "../channels/keys.js";
@@ -20,6 +20,7 @@ import { ACC_NAME } from "../channels/access.js";
 import { dispName } from "../people/profiles.js";
 import { cur, curChannel } from "../render/render.js";
 import { confirmBox } from "../ui/dialogs.js";
+import { setOpenSrv } from "../settings/search.js";
 import { encCard } from "../channels/encrypt.js";
 import { aiHelperWhyAt } from "../plugins/ai-provider.js";
 
@@ -177,7 +178,7 @@ function chAi(s, el, c) {
   const foot = "You need Manage channels to change this.";
   el.append(...[
     mode === "open" ? encCard(s, c)
-      : mode === "legacy" ? fmNote({ icon: "unlock", tone: "warn", title: "Anyone with the invite link can read it", text: "AI included. Channels that no AI can read need a protected server.", act: isOwner(s) && { label: "Protection", run: () => openServerSettings(s, "overview") } })
+      : mode === "legacy" ? fmNote({ icon: "unlock", tone: "warn", title: "Anyone with the invite link can read it", text: "AI included. Channels that no AI can read need a protected server.", act: isOwner(s) && { label: "Go to Protection", run: () => setOpenSrv(s, "overview", "Protection") } })
         : may ? fmPick({ title: "Who can read it", look: "cards", value: mode, options: ["none", "members"].map((k) => ({ value: k, label: AI_INFO[k].label, icon: AI_INFO[k].icon, desc: AI_INFO[k].card })), set: (v) => aiSwitch(s, c, v) })
           : fmGroup({ title: "Who can read it", foot }, fmRow({ icon: i.icon, title: i.label, desc: i.line })),
     g.prot && !c.plain && fmMore({ label: "What that means", icon: "info" }, fmPoints([

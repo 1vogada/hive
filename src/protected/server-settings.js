@@ -12,10 +12,11 @@ import { locked, serverRpc, withWrite } from "./keys.js";
 import { copyInvite, inviteLink, invQrNote, qrDialog, revokeInvite, showInviteQr } from "./invites.js";
 import { grantJoin, joinWhy, openInviteDialog, openJoins } from "./invite-dialog.js";
 import {
-  memberAvatar, openServerSettings, refreshServerSettings, renderServerSettings, roleChip, SD, srvGo, uidTag,
+  memberAvatar, openServerSettings, refreshServerSettings, renderServerSettings, roleChip, SD, uidTag,
 } from "../server/settings-dialog.js";
 import { sendManyIn } from "../server/send-many.js";
 import { confirmBox } from "../ui/dialogs.js";
+import { setOpenSrv } from "../settings/search.js";
 
 // ---- the page Invites (docs/invites.md): who asks to join, the links that work, who answers a request, and in a fold the
 // links that don't work any more. A server without protection has one link, which can't end
@@ -130,6 +131,6 @@ function oneLink(s) {
   return [lsEmpty({ icon: "link", title: "One link for everyone", text: "Whoever has this server's link can join and read everything. It never expires, it can't be taken back, and nobody can be removed for real.",
     act: may ? [{ label: "Invite people…", icon: "user-plus", primary: true, run: () => { openInviteDialog(s); } }, { label: "Copy link", icon: "copy", run: () => { copyInvite(s); } }, { label: "QR code", icon: "qr", run: () => { showInviteQr(s); } }] : null }),
   !may && fmNote({ icon: "lock", text: "You need the permission Create invite to see the link here." }),
-  isOwner(s) ? fmNote({ icon: "shield", title: "Protect the server", text: "Then there are invites that expire and can be revoked, and kicks and bans that lock people out for real.", act: { label: "To Overview", run: () => srvGo("overview") } })
+  isOwner(s) ? fmNote({ icon: "shield", title: "Protect the server", text: "Then there are invites that expire and can be revoked, and kicks and bans that lock people out for real.", act: { label: "Go to Protection", run: () => setOpenSrv(s, "overview", "Protection") } })
     : fmNote({ icon: "shield", text: "Once its owner protects the server there are invites that expire, and kicks and bans that lock people out for real. Until then, only share the link with people you trust." })].filter(Boolean);
 }
