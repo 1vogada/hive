@@ -282,7 +282,7 @@ export const cases = {
       await add(s, "emoji-party", "party"); await createServer("Behind", false); const o = [...S.servers.values()].find((x) => x.name === "Behind"); await add(o, "emoji-other", "other"); await add(o, "emoji-wrong", "party"); await openServer(o.id);
       openServerSettings(first, "commands"); scmdDialog(first)`);
     await f.locator("input").first().fill("hey"); await box.fill("Now :party: and :other:"); await box.press("End");
-    await t.click("alice", "#dlgCommand button[aria-label='Add an emoji']"); await t.wait(200);
+    await t.click("alice", "#dlgCommand button[aria-label^='Add an emoji']"); await t.wait(200);
     const own = await p.locator(".pk-cell[title*=':'], .pk-sec").first().innerHTML();
     t.ok("the picker has this server's emoji, not the other one's", /emoji-party/.test(own) && !/emoji-other|emoji-wrong/.test(own), own.slice(0, 300));
     await p.keyboard.press("Escape"); await t.wait(420);
