@@ -15,10 +15,11 @@ import { obBrake } from "../chat/outbox.js";
 //   sendManyIn(bar, s, list, send, {say, fail, left})   the same in a window: bar (fmProgress) says how far it is ("Given to 15
 //       of 46"), closing the window stops it. say: "Given to"   fail: "Not given", when not even one went through (the button's
 //       own fail is "" then)   left: what else to know when it was stopped   → true: all are done, false: it was stopped
+//   manySoon(wait)   the words for a wait that someone notices
 const MANY = { open: [[12, 1e4], [50, 6e4]], prot: [[50, 1e4], [100, 6e4]], again: [5e3, 1e4, 15e3, 3e4, 3e4, 3e4, 6e4] };
 const manySent = { open: [], prot: [] }; // when the last ones went out
 const manyWait = (kind) => Math.max(0, ...MANY[kind].map(([n, ms]) => (manySent[kind].at(-n) || 0) + ms - Date.now()));
-async function sendMany(s, list, send, { step = () => {}, gone = () => false } = {}) {
+export async function sendMany(s, list, send, { step = () => {}, gone = () => false } = {}) {
   const hold = async (ms) => { if (ms > 0) step(n, ms); for (const end = Date.now() + ms; Date.now() < end && !gone();) await sleep(Math.min(250, end - Date.now())); };
   let n = 0, tries = 0;
   try {
@@ -41,12 +42,13 @@ async function sendMany(s, list, send, { step = () => {}, gone = () => false } =
   step(n, 0);
   return n;
 }
+export const manySoon = (wait) => { const sec = Math.ceil(wait / 5e3) * 5; return wait > 1500 ? `. Only so many go out at a time: the next ones follow in about ${sec < 60 ? `${sec} seconds` : "a minute"}` : ""; };
 export async function sendManyIn(bar, s, list, send, { say, fail, left = "" }) {
   const all = list.length, others = [...bar.parentNode.children].filter((x) => x !== bar), part = (n) => `${say.toLowerCase()} ${n} of ${all}`;
   const step = (n, wait) => {
-    const long = wait > 1500, sec = Math.ceil(wait / 5e3) * 5;
-    bar.hidden = all < 4 && !long && bar.hidden;
-    bar.set(n / all, `${say} ${n} of ${all}${long ? `. Only so many go out at a time: the next ones follow in about ${sec < 60 ? `${sec} seconds` : "a minute"}` : ""}`);
+    const soon = manySoon(wait);
+    bar.hidden = all < 4 && !soon && bar.hidden;
+    bar.set(n / all, `${say} ${n} of ${all}${soon}`);
   };
   for (const x of others) x.inert = true; // (who is picked now would not get it)
   try {

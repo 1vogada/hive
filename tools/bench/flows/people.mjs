@@ -212,4 +212,30 @@ export const cases = {
     await t.until("bob", "return !iCan(s, P.CREATE_INVITE)"); await t.ev("bob", "leaveFlow(s)");
     t.ok("he may not any more: it isn't", !(await t.text("bob", "#dlgConfirm")).join().includes("invite link") || !(await t.text("bob", "#dlgConfirm .ls-row")).length, await t.text("bob", "#dlgConfirm"));
   },
+  "Cancel while a new server is being made": async (t) => {
+    await t.server({ people: [] });
+    const names = () => t.ev("alice", "return S.order.map((id) => S.servers.get(id).name).join()"), start = async () => {
+      await t.ev("alice", "createFlow(s)"); await t.wait(420); await t.click("alice", "#dlgNewServer button.primary"); await t.until("alice", "return S.order.length === 2");
+      await t.click("alice", "#dlgNewServer button", "Cancel");
+    };
+    await t.ev("alice", "const old = sendMeta; sendMeta = async (...a) => { await sleep(130); return old(...a); };"); // (as slow as a real database)
+    await start(); await t.wait(1500);
+    t.ok("nothing opens and no server is left", (await names()) === "Bench" && (await t.ev("alice", "return S.current === s.id && !document.querySelector('dialog[open]')")), [await names(), await t.text("alice", "dialog[open]")]);
+    t.ok("nor in the database", (await t.ev("alice", "return Object.values(demoDb().servers).filter((v) => !v.deleted_at).length")) === 0);
+    await t.ev("alice", `const old = serverRpc; serverRpc = async (fn, ...a) => { if (fn === "hive_server_delete") throw new Error("Failed to fetch"); return old(fn, ...a); };`);
+    await start(); await t.until("alice", `return /still in your server list/.test((document.querySelector("#toast.show") || {}).textContent)`, 2500);
+    t.ok("it says so when it can't be taken back", (await names()) === "Bench,Bench 2" && /Bench 2 is still in your server list: couldn't reach/.test(await t.text("alice", "#toast.show")), [await names(), await t.text("alice", "#toast.show")]);
+    meant(t, /Failed to fetch/);
+  },
+  "a new server that got only a part of another one's layout": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `await sendGov(s, { k: "topic", id: chan("design").id, topic: "Drafts" }); let n = 0; const old = sendMeta; sendMeta = async (...a) => { if (++n === 8) throw new Error("Failed to fetch"); return old(...a); }; createFlow(s)`);
+    await t.click("alice", "#dlgNewServer button.primary"); await t.until("alice", `return !!document.querySelector("dialog[open]:not(#dlgNewServer)")`);
+    const box = await t.text("alice", "dialog[open]:last-of-type");
+    t.ok("it can be opened as it is, or the rest tried again", /Only a part/.test(box) && /Open it as it is/.test(box) && /Try the rest again/.test(box), box);
+    await t.click("alice", "dialog[open] button.primary"); await t.until("alice", `return !!document.querySelector("#dlgInvite")`);
+    const made = await t.ev("alice", `const v = cur(); return [v.name, v.g.roleOrder.length, v.chOrder.map((c) => v.channels.get(c).name).join(), v.chOrder.some((c) => v.channels.get(c).topic === "Drafts")].join(" | ")`);
+    t.ok("then everything is there", made === "Bench 2 | 2 | general,design | true", made);
+    meant(t, /Failed to fetch/);
+  },
 };
