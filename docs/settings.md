@@ -90,10 +90,10 @@ The small Hive on top shows every change as you make it, and stays in view while
 have it too.
 
 - **Pick a theme:** Appearance → Theme, then a card. All, Light, Dark, Cards, Effects and Mine above them show only some.
-- **Make your own:** **New theme** beside the page's title, or **Make your own from this theme** under the cards. It
-  starts as the theme you use now. The editor is a page of its own: Colours, Effects and Messages, with the preview and how
-  readable it is beside them. Undo and redo are at the top (Ctrl+Z, Ctrl+Y); nothing in Hive changes until you press
-  **Create and use** or **Save and use**. ← goes back.
+- **Make your own:** **New theme** beside the page's title (under Mine while that is empty), or **Make your own from this
+  theme** under the cards. It starts as the theme you use now. The editor is a page of its own: Colours, Effects and
+  Messages, with the preview and how readable it is beside them. Undo and redo are at the top (Ctrl+Z, Ctrl+Y); nothing in
+  Hive changes until you press **Create and use** or **Save and use**. ← goes back.
 - **Edit, copy, share or delete one of yours:** ⋯ on its card (it is under Mine), or ⋯ at the top of the editor. A copy made
   there takes along what you haven't saved yet.
 - **Add a theme someone shared:** the row with that name, paste the `hive-theme:` code. You see it before you add it.
