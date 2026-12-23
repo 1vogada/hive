@@ -5,13 +5,16 @@ import { ckCur } from "../shared/keys.js";
 import { $, DEMO } from "../core/constants.js";
 import { colorFor, initials, store, toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
+import { ID } from "../core/identity.js";
 import { netBraked, netBrakeText } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmTick } from "../kit/form.js";
+import { lsRows } from "../kit/list.js";
 import { iCan, isOwner } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
-import { CS, openChannelSettings, renderChannelSettings } from "../channels/settings.js";
+import { openChannelSettings } from "../channels/settings.js";
 import { canSee } from "../channels/private.js";
 import { memberGroups, memberRow } from "../server/member-list.js";
 import { avatarRef, dispName, profileLocal } from "../people/profiles.js";
@@ -20,18 +23,20 @@ import { renderBell } from "../chat/notifications.js";
 import { cur } from "./render.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { renderMyStatus } from "../settings/status.js";
+import { nowSrv } from "../features/disappearing.js";
 import { pluginsView } from "../plugins/rpc.js";
 import { plActTyping } from "../plugins/activity.js";
 import { splitTyping } from "../features/split.js";
+import { topBarNum } from "../ui/top-bar.js";
 
 export function renderMembers() {
   pluginsView("members"); // (plugins)
   const s = cur();
-  const ul = $("memberList");
+  const ul = $("memberList"), keys = lsRows(ul, "li[data-member]", (li) => li.dataset.member);
   ul.textContent = "";
   const list = s ? s.members : [];
   const online = list.filter((m) => m.st !== "invisible").length;
-  $("onlineCount").textContent = online;
+  topBarNum("members", online);
   $("onlineCount2").textContent = online;
   const c = memTabChan(s);
   let groups = null;
@@ -45,12 +50,13 @@ export function renderMembers() {
     if (!groups.length) ul.append(mkEl("li", { class: "mempty", text: tab === "out" ? `Everyone here can see #${c.name}` : `Nobody can see #${c.name}` }));
   } else memTabsDraw(null);
   if (!s) return;
-  s.memAt = Date.now(); // drawn as of now (onPresence: timeoutEnded)
+  s.memAt = nowSrv(); // drawn as of now (onPresence: timeoutEnded)
   groups = groups || memberGroups(s); // hoisted roles, Online, Offline
   for (const g of groups) {
     if (groups.length > 1 || g.title !== "Online") ul.append(mkEl("li", { class: "mgroup", text: `${g.title} — ${g.list.length}` }));
     for (const m of g.list) { const li = memberRow(s, m), b = c && chanAccBtn(s, m.s); if (b) li.append(b); ul.append(li); } // Add to / Remove from #channel
   }
+  keys();
 }
 
 // --- member list tabs: "In #channel" (members who can see the open channel, canSee: View channel with
@@ -75,10 +81,12 @@ function memTabsDraw(c, tab, nIn, nOut, nAll) {
   const a = document.activeElement, keep = bar.contains(a) ? a.dataset.tab : null; // redraws (presence) keep the focus
   bar.textContent = "";
   if (!c) return;
-  for (const [id, label, n, tip] of [["in", "#" + c.name, nIn, `Members who can see #${c.name}`], ["out", "Others", nOut, `Members who can't see #${c.name}`], ["all", "All", nAll, "Every member of this server"]]) {
+  // (in a narrow list only the chosen one shows its number, so that the channel's name has room: all say it in their tooltip)
+  const some = (n, what) => `${n} member${n === 1 ? "" : "s"} ${what}`;
+  for (const [id, label, n, tip] of [["in", "#" + c.name, nIn, some(nIn, `who can see #${c.name}`)], ["out", "Others", nOut, some(nOut, `who can't see #${c.name}`)], ["all", "All", nAll, some(nAll, "in this server")]]) {
     const on = id === tab;
     const b = mkEl("button", { type: "button", id: "memTab-" + id, class: "mem-tab" + (on ? " on" : ""), role: "tab", "aria-selected": String(on), "aria-controls": "memberList", tabindex: on ? "0" : "-1", title: tip, onclick: () => memTabSet(id) },
-      mkEl("span", { class: "mt-label", text: label }), mkEl("span", { class: "mt-n", text: String(n), "aria-label": `${n} member${n === 1 ? "" : "s"}` }));
+      mkEl("span", { class: "mt-label", text: label }), mkEl("span", { class: "mt-n", text: String(n), "aria-hidden": "true" }));
     b.dataset.tab = id;
     bar.append(b);
   }
@@ -105,7 +113,7 @@ function chanAccSees(g, ch, uid, a, d) {
   const x = { ...g, chans: new Map(g.chans) }, c = chanOf(g, ch), m = new Map(c ? c.ow.m : []);
   if (a || d) m.set(uid, [a, d]); else m.delete(uid);
   setChan(x, ch, { ow: { r: c ? c.ow.r : new Map(), m } });
-  return !!(permsIn(x, uid, ch, Date.now()) & P.VIEW_CHANNEL);
+  return !!(permsIn(x, uid, ch, nowSrv()) & P.VIEW_CHANNEL);
 }
 // what I may do for uid in the open channel: null (nothing to offer) or {add, c, uid, label, o, why?, link?}
 //   why: shown disabled with that reason; link: the Channel settings tab the reason points to
@@ -135,8 +143,7 @@ function chanAccLink(s, x) {
   return () => {
     const pc = $("dlgProfile");
     if (pc && pc.open) pc.close();
-    openChannelSettings(s, x.c.id, x.link);
-    if (x.link === "perms") { CS.target = { t: "m", tid: x.uid }; CS.draft = null; renderChannelSettings(); } // their override, open
+    openChannelSettings(s, x.c.id, x.link, x.link === "perms" ? "m:" + x.uid : ""); // (what is set for them, open)
   };
 }
 // in a member's menu. One that can't be done here says why, and opens the settings where it can
@@ -162,20 +169,17 @@ async function chanAccFlow(s, uid) {
   if (pc && pc.open) pc.close();
   const g = s.g, c = x.c, ch = "#" + c.name, name = dispName(s, uid, nameOf(s, uid)), V = P.VIEW_CHANNEL, o = x.o;
   const own = g.prot && !c.plain && !!ckCur(g, c.id), mine = isOwner(s) ? P_ALL : permsIn(g, s.me);
-  const boxes = x.add ? [[P.SEND, "send messages"], [P.REACT, "add reactions"]].map(([bit, l]) => {
-    const ok = !!(mine & bit), cb = mkEl("input", { type: "checkbox", checked: ok, disabled: !ok });
-    return { bit, cb, el: mkEl("label", { class: "check", title: ok ? null : "You don't have this permission yourself, so you can't give it" }, cb, mkEl("span", { text: "Also let them " + l })) };
-  }) : [];
+  const boxes = x.add ? [[P.SEND, "send messages"], [P.REACT, "add reactions"]].map(([bit, l]) => ({ bit, el: fmTick({ title: "Also let them " + l, on: !!(mine & bit), off: mine & bit ? "" : "You don't have this permission yourself, so you can't give it" }) })) : [];
   await confirmBox({
     title: x.add ? `Add ${name} to ${ch}?` : `Remove ${name} from ${ch}?`,
     text: x.add ? `${name} gets their own permission in ${ch}: View channel allowed.` + (own ? ` ${ch} has its own key: the next Hive online that has it shares it with ${name}, history included.` : "")
       : `${name} gets their own permission in ${ch}: View channel denied. They stop seeing it and its threads.` + (own ? ` ${ch} gets a new key without them; what they already read, they keep.` : ""),
     ok: x.add ? "Add to " + ch : "Remove from " + ch,
-    extra: boxes.length ? () => mkEl("div", { class: "chan-acc-opts" }, boxes.map((b) => b.el)) : null,
+    extra: boxes.length ? () => boxes.map((b) => b.el) : null,
     run: () => {
       let a, d;
       if (x.add) {
-        const more = boxes.reduce((n, b) => (b.cb.checked ? n | b.bit : n), 0);
+        const more = boxes.reduce((n, b) => (b.el.input.checked ? n | b.bit : n), 0);
         a = o[0] | V | more; d = o[1] & ~(V | more);
       } else { a = o[0] & ~V; d = o[1] | V; }
       return sendGov(s, { k: "channel-perms", id: c.id, t: "m", tid: uid, a, d });
@@ -211,14 +215,14 @@ export function renderStatus() {
 // my picture as this server knows it, in el: the bar at the bottom left, menus and settings
 export function paintMe(el) {
   el.textContent = initials(S.name || "?");
-  el.style.background = colorFor(S.name || "?");
+  el.style.background = colorFor(ID.uid || S.name || "?"); // (the colour everyone sees)
   el.classList.remove("has-img");
   const s = cur();
   paintImg(el, s || [...S.servers.values()][0] || null, (s && avatarRef(s, s.me)) || profileLocal().av);
   return el;
 }
 export function renderMe() {
-  $("meName").textContent = S.name || "set your name";
+  $("meName").textContent = S.name || "Set your name";
   paintMe($("meAvatar"));
   renderBell();
   renderMyStatus();

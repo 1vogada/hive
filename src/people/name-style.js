@@ -1,6 +1,9 @@
+import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
+import { fmColor, fmLive, fmNote, fmPick, fmPreview, fmRow, fmSwitch } from "../kit/form.js";
 import { roleColor } from "../server/governance.js";
 import { normColor, rosterOf } from "./profiles.js";
+import { PF_COLORS } from "./edit-profile.js";
 import { prefs } from "../settings/prefs.js";
 
 // ---------- name styles ----------
@@ -9,7 +12,7 @@ import { prefs } from "../settings/prefs.js";
 //   ns: {a: "#rrggbb", b: "#rrggbb" | null, fx: "" | "glow" | "shimmer"}   b: a second color, for a gradient
 // It wins over the color of a role. extras.css makes a color lighter or darker where the theme needs it, so a
 // name stays readable. Whoever doesn't want to see them: Settings → Messages → Name styles (prefs.chat.nstyle).
-const NS_FX = [["", "No effect"], ["glow", "Glow"], ["shimmer", "Shimmer"]];
+const NS_FX = [["", "None"], ["glow", "Glow"], ["shimmer", "Shimmer"]];
 export function normNs(x) {
   if (!x || typeof x !== "object" || !normColor(x.a)) return null;
   return { a: normColor(x.a), b: normColor(x.b), fx: NS_FX.some(([v]) => v && v === x.fx) ? x.fx : "" };
@@ -28,14 +31,22 @@ export function paintName(el, s, uid) {
   else if (c) el.style.color = c;
 }
 export const paintNs = (el, ns) => { if (ns && prefs.chat.nstyle) nsApply(el, ns); };
-// Edit profile's row for draft d
-export function nsRow(d, draw) {
-  const st = { on: !!d.ns, a: (d.ns && d.ns.a) || "#b7791f", b: (d.ns && d.ns.b) || "#c0398b", two: !!(d.ns && d.ns.b), fx: (d.ns && d.ns.fx) || "" };
-  const set = () => { d.ns = st.on ? normNs({ a: st.a, b: st.two ? st.b : null, fx: st.fx }) : null; more.hidden = !st.on; b.hidden = !st.two; draw(); };
-  const col = (k, label) => mkEl("input", { type: "color", value: st[k], "aria-label": label, oninput: (e) => { st[k] = e.target.value; set(); } });
-  const box = (k, label) => mkEl("label", { class: "check" }, mkEl("input", { type: "checkbox", checked: st[k], onchange: (e) => { st[k] = e.target.checked; set(); } }), " " + label);
-  const b = col("b", "Second name color"), fx = mkEl("select", { "aria-label": "Name effect", onchange: () => { st.fx = fx.value; set(); } }, NS_FX.map(([v, l]) => mkEl("option", { value: v, text: l, selected: v === st.fx })));
-  const more = mkEl("div", { class: "row ns-more" }, col("a", "Name color"), box("two", "Second color"), b, fx);
-  more.hidden = !st.on; b.hidden = !st.two;
-  return mkEl("div", { class: "srv-field" }, mkEl("span", { text: "Name style" }), box("on", "Give my name its own color"), more);
+// Edit profile's part for draft d: on or off, and while it is on the colours, the effect and how that looks in a chat
+// (.named(): the name is another one now)
+export function nsPart(d, draw) {
+  let last = d.ns || { a: "#c99a1b", b: null, fx: "" };
+  const sample = mkEl("div", { class: "ns-line" });
+  const paint = () => { const n = mkEl("b", {}, d.name || "Your name"); paintNs(n, d.ns); sample.replaceChildren(n, mkEl("span", {}, "This is how your name looks in a chat")); emojify(sample); };
+  const put = (x) => { d.ns = normNs(last = { ...last, ...x }); paint(); draw(); };
+  const el = fmLive((again) => {
+    const now = d.ns;
+    paint();
+    return fmSwitch({ title: "Name style", desc: "Colours and an effect for your name.", on: !!now, set: (on) => { d.ns = on ? normNs(last) : null; again(); draw(); }, sub: now && [
+      fmColor({ title: "Colour", palette: PF_COLORS, value: now.a, live: (a) => put({ a }) }),
+      fmColor({ title: "Second colour", desc: "Together they make a gradient.", palette: PF_COLORS, def: "None", value: now.b, live: (b) => put({ b }) }),
+      fmRow({ title: "Effect", ctl: fmPick({ label: "Effect", look: "seg", options: NS_FX, value: now.fx, set: (fx) => { put({ fx }); } }) }),
+      prefs.chat.nstyle ? fmPreview(sample) : fmNote({ text: "You turned name styles off (Settings → Messages), so you don't see them. Others do." })] });
+  });
+  el.named = paint;
+  return el;
 }

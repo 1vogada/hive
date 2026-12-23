@@ -2,8 +2,8 @@ import { clean } from "../shared/basics.js";
 import { setChan } from "../shared/gov-rules.js";
 import { KEY_KINDS } from "../shared/keys.js";
 import { DEMO } from "../core/constants.js";
-import { channelSlug, clearHash, copy, inviteUrl, rand, store, toast } from "../core/helpers.js";
-import { fbText } from "../ui/save-bar.js";
+import { channelSlug, clearHash, rand, store, toast } from "../core/helpers.js";
+import { fbText, sendGov } from "../ui/save-bar.js";
 import { deriveServer, sha256hex } from "../core/crypto.js";
 import { ID, signEvent } from "../core/identity.js";
 import { demoConn, supabaseConn } from "../core/transport.js";
@@ -14,20 +14,18 @@ import { govAfterLoad, govInit, handleRow } from "./governance.js";
 import { rosterSync } from "./rekey.js";
 import { postRow, PROT, protInit, sendSealed, serverRpc } from "../protected/keys.js";
 import { postKeyRows } from "../protected/wraps.js";
-import { createInvite } from "../protected/invites.js";
 import { canSee } from "../channels/private.js";
-import { copyLayout } from "./copy-layout.js";
-import { readMeta } from "./settings-logs.js";
+import { copyLayout, copyMissed, layoutJob } from "./copy-layout.js";
+import { catchUp, readMeta } from "./settings-logs.js";
 import { onPresence, onTyping, trackMe } from "../chat/live.js";
 import { renderAll, renderRail } from "../render/render.js";
 import { closedKey } from "../render/sidebar.js";
 import { openServer } from "../ui/navigation.js";
-import { confirmBox } from "../ui/dialogs.js";
 import { setChannelMode } from "../channels/notify-types.js";
 import { rememberKey, T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
 import { applyServerSetting } from "../chat/delivery.js";
-import { obFlush } from "../chat/outbox.js";
+import { obFlush, obLeft } from "../chat/outbox.js";
 import { connStatus, onAck } from "../chat/acks.js";
 import { SEEN, seenKey } from "../chat/seen-heads.js";
 import { dmChannel, dmInit, dmLeft } from "../dm/direct.js";
@@ -82,6 +80,7 @@ export async function addServer(secret, cachedName, at = Date.now(), opts = {}) 
   s.ready = true;
   trackMe(s); // after the settings log: a protected server's presence is sealed with its current key
   await govAfterLoad(s);
+  if (s.status === "SUBSCRIBED") catchUp(s); // (the live feed was there before the log was read: what came between the two. Else it does this when it comes, connStatus)
   obFlush(s); // messages that waited for the internet
   renderRail();
   return s;
@@ -93,8 +92,12 @@ export function enqueue(s, fn) {
 }
 
 // prot: a protected server (setup-servers.sql): registered first, its rows only go through the gate
-// from the very first one, and invites instead of the secret link
-export async function createServer(name, prot = false, from = null) { // from: a server whose layout it starts with (copy-layout.js)
+// from the very first one, and invites instead of the secret link. from: a server whose layout it starts with
+// (copy-layout.js); step(done, all, wait): how far that is. Opens it (unless open is false) and gives back {s, part, rest};
+// part: what of the layout is missing, in words; rest: when only a part of it came through, copyLayout's job to go on with, and
+// it isn't opened yet. gone(): true when someone called it off: it stops between two events, and unmakeServer takes back what
+// is there by then. The window for it: new-server.js createFlow
+export async function createServer(name, prot = false, from = null, { step, gone = () => false, open = true } = {}) {
   const secret = rand(32);
   let keys = null, id = null;
   if (prot) {
@@ -110,26 +113,37 @@ export async function createServer(name, prot = false, from = null) { // from: a
   }
   let s;
   try {
-    s = await addServer(secret, name);
-    await sendMeta(s, { k: "genesis", name }); // the very first row: I own it, unsigned changes never count
-    if (prot) await postKeyRows(s, 0, [{ u: s.me, ek: ID.ek, x: { e: 0, m: keys.m[0], o: keys.o } }], { k: "protect", pid: s.pid });
-  } finally { if (id) { PROT.creating.delete(id); if (s) s.preProt = false; } }
-  await sendMeta(s, { k: "server", name });
-  let part = ""; // said at the end when the copy isn't whole
-  if (from) {
-    try { const n = await copyLayout(from, s); if (n) part = `${n} setting${n === 1 ? "" : "s"} of ${from.name} couldn't be copied`; }
-    catch (e) { console.error(e); part = `Only a part of ${from.name}'s layout was copied: ${fbText(e, "try again later")}`; }
-  } else await sendMeta(s, { k: "channel", id: rand(12), name: "general" });
-  await rosterSync(s);
-  await openServer(s.id);
-  if (prot) {
-    try { copy(await createInvite(s, 604800, 0), "Server made. An invite link (7 days) is copied: send it to your friends"); }
-    catch (e) { console.error(e); toast("Server made. Make an invite in Server settings → Invites"); }
-  } else copy(inviteUrl(s.secret), "Server made. Invite link copied, send it to your friends");
-  if (part) await confirmBox({ title: "Server made", text: part + ".", ok: "OK" });
+    try {
+      s = await addServer(secret, name);
+      await sendGov(s, { k: "genesis", name }); // the very first row: I own it, unsigned changes never count. It has to be taken: nobody could own the server later
+      if (prot) await postKeyRows(s, 0, [{ u: s.me, ek: ID.ek, x: { e: 0, m: keys.m[0], o: keys.o } }], { k: "protect", pid: s.pid });
+    } finally { if (id) { PROT.creating.delete(id); if (s) s.preProt = false; } }
+    if (!gone()) await sendMeta(s, { k: "server", name });
+    if (!gone() && !from) await sendMeta(s, { k: "channel", id: rand(12), name: "general" });
+  } catch (e) { // half a server is of no use to anyone: it goes, and a second try starts from the beginning
+    if (s) leaveServer(s);
+    if (id) store.del("hive-keys-" + id);
+    throw e;
+  }
+  let part = "", rest = null;
+  if (from && !gone()) {
+    const job = layoutJob(from, s);
+    try { await copyLayout(s, job, step, gone); part = copyMissed(job); }
+    catch (e) { console.error(e); rest = job; part = `Only a part of ${from.name}'s layout is copied: ${fbText(e, "").replace(/^./, (x) => x.toLowerCase())}`; }
+  }
+  if (!gone()) await rosterSync(s);
+  if (open && !rest && !gone()) await openServer(s.id);
+  return { s, part, rest };
+}
+// called off while it was being made: it goes again, a protected one from the database too. Nobody else is in it yet, so nobody has
+// to be told. When the database can't be asked this throws, and the server is still in my list
+export async function unmakeServer(s) {
+  if (s.g.prot) await serverRpc("hive_server_delete", { p_server: s.pid, p_owner: s.ks.o });
+  leaveServer(s);
+  store.del("hive-keys-" + s.id);
 }
 
-export function leaveServer(s) {
+export function leaveServer(s, at) { // at: when I left it (another device of mine did); now, if not given
   if (T.s === s) closeThread();
   callServerLeft(s); // out of its call (calls)
   store.del(rememberKey(s));
@@ -137,9 +151,10 @@ export function leaveServer(s) {
   s.conn.close();
   S.servers.delete(s.id);
   S.order = S.order.filter((id) => id !== s.id);
-  if (s.dm) dmLeft(s); else noteLeft(s.id); // off my account's server list too (DMs: off the DM list)
+  if (s.dm) dmLeft(s, at); else noteLeft(s.id, at); // off my account's server list too (DMs: off the DM list)
   saveServers();
   store.del("hive-chan-" + s.id);
+  obLeft(s); // what waited to be sent there
   store.del(closedKey(s));
   pluginsServerLeft(s.id); // its server plugins stop, their data on this device goes (plugins)
   if (S.current === s.id) {

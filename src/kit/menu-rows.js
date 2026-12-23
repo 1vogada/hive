@@ -1,6 +1,7 @@
 import { isTouch, rangeFill, toast } from "../core/helpers.js";
+import { fbText } from "../ui/save-bar.js";
 import { icon } from "../ui/icons.js";
-import { mkEl } from "./el.js";
+import { apart, mkEl } from "./el.js";
 import { byKeys } from "./float.js";
 
 // ---------- what a menu can hold ----------
@@ -11,6 +12,7 @@ import { byKeys } from "./float.js";
 //   {label, run}                      an entry. More about it:
 //       icon    a UI icon (ui/icons.js); pic: () => an element instead (someone's picture); dot: a colour instead
 //       hint    a second, quieter line     value  what it is set to now, on the right
+//       by      who added it, when that isn't Hive ("Plugin: Dice"): its second line, in the quick switcher too
 //       kbd     its shortcut               badge  a count
 //       danger  red                        tip    a tooltip
 //       off     why it can't be used now: greyed, the reason is its tooltip and shows on a click
@@ -20,7 +22,8 @@ import { byKeys } from "./float.js";
 //       id      its name: what prefs.menus hides or moves (menu-parts.js), and how the tests find it
 //   {label, on, set(on)}              a switch: stays open
 //   {label, check, run}               a tick box (with keep: several can be ticked)
-//   {label, picked, run}              one choice of a few: a tick after the one that is on
+//   {label, picked, run}              one choice of a few: a tick after the one that is on (near: true on another one: a long
+//                                     list opens there when none is picked)
 //   {label, range: {min, max, step, value, unit | fmt(v), def, input(v), change(v)}}   a slider (def: double-click)
 //   {label, seg: [[value, label, icon]], value, pick(v)}       a few choices next to each other
 //   {label, swatches: [[value, colour, name]], value, pick(v)} colours
@@ -49,7 +52,7 @@ function act(b, it, lv, e) {
   if (flips) it.on = !it.on; else if (it.check !== undefined) it.check = !it.check;
   if (res && typeof res.then === "function") {
     b.setAttribute("aria-busy", "true"); b.classList.add("busy");
-    return res.then((ok) => { if (ok === false) Object.assign(it, was); }, () => Object.assign(it, was)).finally(() => lv.redraw());
+    return res.then((ok) => { if (ok === false) Object.assign(it, was); }, (e) => { console.error(e); Object.assign(it, was); toast(fbText(e)); }).finally(() => lv.redraw());
   }
   return lv.redraw();
 }
@@ -65,8 +68,8 @@ function wireItem(b, it, lv) {
   return b;
 }
 function itemRow(it, lv) {
-  const more = it.hint && mkEl("span", { class: "mn-h", text: it.hint });
-  const b = mkEl("button", { type: "button", tabindex: "-1", role: roleOf(it), class: cls("mn-i", it.danger && "danger", it.off && "off", it.busy && "busy", it.picked && "on", it.cls) },
+  const more = (it.by || it.hint) && mkEl("span", { class: "mn-h", text: it.by || it.hint });
+  const b = mkEl("button", { type: "button", tabindex: "-1", role: roleOf(it), class: cls("mn-i", it.danger && "danger", it.off && "off", it.busy && "busy", it.picked && "on", it.near && "near", it.cls) },
     face(it), mkEl("span", { class: "mn-l" }, mkEl("span", { class: "mn-t", text: it.label }), more),
     it.value && mkEl("span", { class: "mn-v", text: it.value }),
     it.badge > 0 && mkEl("span", { class: "mn-badge", text: it.badge > 99 ? "99+" : String(it.badge) }),
@@ -105,10 +108,10 @@ function choices(it, lv, list, box) {
     b.type = "button"; b.tabIndex = -1; b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", String(v === it.value));
     b.onclick = () => {
       if (v === it.value) return;
-      const res = it.pick(v);
+      const was = it.value, res = it.pick(v);
       if (res === false) return;
       it.value = v;
-      if (res && typeof res.then === "function") res.finally(() => lv.redraw()); else lv.redraw();
+      if (res && typeof res.then === "function") res.then((ok) => { if (ok === false) it.value = was; }, (e) => { console.error(e); it.value = was; toast(fbText(e)); }).finally(() => lv.redraw()); else lv.redraw();
     };
     return b;
   });
@@ -122,16 +125,17 @@ function segRow(it, lv) {
 }
 function swatchRow(it, lv) {
   return labelled(it, choices(it, lv, it.swatches.map(([v, color, name]) => [v, (on) => mkEl("button", { class: "mn-sws" + (on ? " on" : ""), title: name, "aria-label": name, style: `--c:${color}` })]),
-    mkEl("div", { class: "mn-swatches", role: "group", "aria-label": it.label || "Color" })));
+    mkEl("div", { class: "mn-swatches", role: "group", "aria-label": it.label || "Colour" })));
 }
 // how an emoji is drawn is not the kit's business (a server's own ones are pictures): ui/emoji-picker.js says it, setEmojiDraw
 let emojiDraw = (b, e) => { b.textContent = e; };
 export function setEmojiDraw(fn) { emojiDraw = fn; }
+export const drawEmoji = (b, e) => emojiDraw(b, e);
 function emojiRow(it, lv) {
   return mkEl("div", { class: "emojis" + (it.grid ? " grid" : ""), role: "group", "aria-label": it.label || "Emoji" }, ...it.emojis.map((e) => {
     const b = mkEl("button", { type: "button", tabindex: "-1", role: "menuitem", class: "mn-e" });
     if (e === "…") { b.append(icon("more")); b.title = "More emoji"; b.setAttribute("aria-label", b.title); b.classList.add("more"); } else emojiDraw(b, e);
-    if (it.mine && it.mine.has(e)) { b.classList.add("on"); b.setAttribute("aria-pressed", "true"); }
+    if (it.mine && e !== "…") { const on = it.mine.has(e); b.classList.toggle("on", on); b.setAttribute("role", "menuitemcheckbox"); b.setAttribute("aria-checked", String(on)); }
     b.onclick = () => { if (!it.pick(e)) lv.close(); };
     return b;
   }));
@@ -188,7 +192,7 @@ export function menuHead(h, lv) {
   const go = h.run && ((e) => { lv.close(); h.run(e); });
   const main = mkEl(go ? "button" : "div", { class: "mn-hd-main", ...(go ? { type: "button", tabindex: "-1", role: "menuitem", title: h.tip || null, onclick: go } : {}) },
     h.pic ? mkEl("span", { class: "mn-hd-pic" }, h.pic()) : h.icon && mkEl("span", { class: "mn-hd-pic sym", style: h.color ? `--c:${h.color}` : null }, icon(h.icon)),
-    mkEl("span", { class: "mn-hd-text" }, mkEl("span", { class: "mn-hd-t", text: h.title }), h.sub && mkEl("span", { class: "mn-hd-s", text: h.sub })));
+    mkEl("span", { class: "mn-hd-text" }, mkEl("span", { class: "mn-hd-t", text: h.title }), h.sub && mkEl("span", { class: "mn-hd-s" }, apart(h.sub))));
   return mkEl("div", { class: "mn-head" }, main,
     ...(h.side || []).filter(Boolean).map((x) => wireItem(mkEl("button", { type: "button", tabindex: "-1", role: "menuitem", class: cls("icon-btn mn-hd-b", x.cls), ico: x.icon, "aria-label": x.label, title: x.label }), { ...x, tip: x.label }, lv)));
 }

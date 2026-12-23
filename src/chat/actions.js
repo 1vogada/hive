@@ -1,27 +1,29 @@
-import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
-import { signEvent } from "../core/identity.js";
+import { CLOCK_WRONG, clockMissed, clockWrong, signEvent } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { PACK_KEYS } from "../ui/emoji-packs.js";
 import { enqueue } from "../server/lifecycle.js";
-import { handleRow, iCan } from "../server/governance.js";
-import { fmtUntilShort, myTimeout } from "../server/legacy-claim.js";
+import { handleRow } from "../server/governance.js";
 import { sendSealed } from "../protected/keys.js";
 import { realDelete } from "../protected/deletes.js";
+import { quietError } from "../server/role-picker.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { boxFor } from "./incoming.js";
 import { updateTitle } from "./notifications.js";
 import { snippet } from "./files.js";
 import { cur, renderRail, renderSide } from "../render/render.js";
+import { chatInFront } from "../ui/navigation.js";
 import { confirmBox } from "../ui/dialogs.js";
-import { qrCount } from "../ui/emoji-picker.js";
+import { qrCount } from "../ui/quick-reactions.js";
 import { T } from "../threads/rules.js";
 import { sendFor } from "../threads/sending.js";
 import { setThreadCompose, threadStartEdit, threadStartReply } from "../threads/composer.js";
 import { outExp } from "../features/disappearing.js";
+import { laterDraw } from "../features/send-later.js";
 import { EH_EDIT_NOTE } from "../features/edit-history.js";
+import { answerBox, boxOff, lockNo, reactNo } from "./extras.js";
 import { inSplit, SP, splitCompose, splitEdit, splitReply } from "../features/split.js";
 
 // ---------- message actions ----------
@@ -37,15 +39,20 @@ export async function sendEvent(s, chId, payload) {
   outExp(s, chId, null, body); // disappearing: exp (the channel's timer, a per-message one, or the message it is about)
   // plain JSON, or sealed with the current server key (again with a newer one if the key changes right now),
   // or a private channel's own key
-  const row = await sendSealed(s, c.room, await signEvent(s, c.room, body), c.plain ? "plain" : { c: chId });
+  const signed = await signEvent(s, c.room, body), row = await sendSealed(s, c.room, signed, c.plain ? "plain" : { c: chId });
   await enqueue(s, () => handleRow(s, row, false));
+  if (clockMissed(signed, row)) return sendEvent(s, chId, payload);
+  rowTaken(s, null, chId, row, signed);
   return row; // (a forum post's thread points at it)
 }
+// A row that doesn't pass the gate (row-gate.js) counts in nobody's app, in mine neither. Whoever sent one of mine hears that
+// instead of "done": a window or a menu can have been open since before I was timed out
+export function rowLost(s, id) { const l = (s.lost ||= new Set()); if (l.size > 500) l.clear(); l.add(id); }
+export function rowTaken(s, t, chId, row, signed) { if (s.lost && s.lost.has(String(row.id))) throw quietError(lockNo(s, t, chId) || (clockWrong(signed, row) ? CLOCK_WRONG : "you may not do that here")); }
 
 export async function react(s, m, e) {
-  if (myTimeout(s)) return toast(`You're timed out until ${fmtUntilShort(myTimeout(s).until)}`);
-  const rch = m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : m.vch || s.current;
-  if (s.g && s.g.secured && !iCan(s, P.REACT, rch)) return toast("You can't add reactions in this channel");
+  const no = reactNo(s, m);
+  if (no) return toast(no);
   const who = m.reacts && m.reacts.get(e);
   const on = !(who && (who.has(s.me) || who.has(s.lme)));
   try { await sendFor(s, m, { k: "react", ref: m.id, e, on }); if (on) qrCount(e); } // (quick reactions: My most used)
@@ -60,7 +67,7 @@ export async function deleteMessage(s, m, now = false) {
     catch (err) { if (!err.quiet) console.error(err); toast(fbText(err, "Not deleted")); return false; }
   } else if (!(await confirmBox({ title: "Delete message?", text: snippet(m, 140), ok: "Delete",
     run, fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } }))) return false;
-  // protected server, moderator: gone from the database too (the message, its edits and reactions)
+  // protected server, moderator: gone from the database too (the message, its edits, reactions and pins)
   if (s.g.prot) realDelete(s, m).then((n) => { if (n) toast("Deleted for good: removed from the database"); }).catch((e) => { console.error(e); toast("Hidden, but not removed from the database: " + e.message); });
   if (S.compose && S.compose.id === m.id) setCompose(null);
   if (T.compose && T.compose.id === m.id) setThreadCompose(null);
@@ -79,7 +86,8 @@ export function markUnreadFrom(s, m) {
 
 export function insertMention(name, intoThread = false) {
   const ta = $(intoThread === "split" ? "splitText" : intoThread ? "tText" : "text"); // ("split": the chat beside)
-  if (ta.closest("form").hidden) return;
+  if (boxOff(ta)) return;
+  chatInFront(); // (from the list of members)
   const add = "@" + name + " ";
   const at = ta.selectionStart ?? ta.value.length;
   const before = ta.value.slice(0, at);
@@ -90,6 +98,7 @@ export function insertMention(name, intoThread = false) {
 
 export function setCompose(state) {
   S.compose = state;
+  laterDraw("main"); // (an edit goes out at once, also with a time set for the next message)
   const bar = $("composeBar"), txt = $("composeBarText");
   if (!state) { bar.hidden = true; return; }
   bar.hidden = false;
@@ -99,14 +108,14 @@ export function setCompose(state) {
   else { b.textContent = "Editing message"; txt.append(b, cur() && cur().eh ? " · " + EH_EDIT_NOTE : "", " · Esc to cancel"); } // (edit history)
 }
 export function startReply(m) {
-  if (m.local) return;
+  if (m.local || boxOff(answerBox(m))) return;
   if (m.th) return threadStartReply(m);
   if (inSplit(S.servers.get(SP.sid), m)) return splitReply(m);
   setCompose({ mode: "reply", id: m.id, n: m.n, x: m.exp || 0 });
   $("text").focus();
 }
 export function startEdit(m) {
-  if (m.local) return;
+  if (m.local || boxOff(answerBox(m))) return;
   if (m.th) return threadStartEdit(m);
   if (inSplit(S.servers.get(SP.sid), m)) return splitEdit(m);
   setCompose({ mode: "edit", id: m.id, n: m.n, prev: $("text").value });

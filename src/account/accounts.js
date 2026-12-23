@@ -14,7 +14,7 @@ import { sessionEnded } from "./devices.js";
 
 // ---------- accounts ----------
 // Username + password + one recovery code, for things that follow you to other devices (GIF
-// favorites, settings, and your identity and server list). Nothing to do with your chat name.
+// favourites, settings, and your identity and server list). Nothing to do with your chat name.
 // The database side is setup-accounts.sql + setup-accounts-v2.sql: plain Postgres functions
 // called with rpc. In demo mode a fake backend in localStorage stands in for it.
 //
@@ -34,8 +34,9 @@ export const account = {
     settingsSync.reset(); settingsSync.load();
   },
   clear() {
+    const kept = store.get("hive-session"), newer = !!kept && kept !== this.token; // another tab of this browser has signed in again since: that sign-in stays
     this.token = ""; this.user = "";
-    store.del("hive-session"); store.del("hive-session-user");
+    if (!newer) { store.del("hive-session"); store.del("hive-session-user"); }
     ACCF.manager = ACCF.trusted = false; ACCF.tok = "";
     gifFavs.reset();
     settingsSync.reset();
@@ -43,7 +44,7 @@ export const account = {
     readSync.reset();
     myNickSync.reset();
     pnoteSync.reset();
-    idVault.close();
+    idVault.close(newer);
     notesReset(); // (forgets the notes and locks the hidden ones)
   },
 };
@@ -55,7 +56,9 @@ export async function accountRpc(fn, args) {
     try { ({ data, error } = await getSb().rpc(fn, args)); } catch (e) { error = { message: String(e && e.message || e) }; }
   }
   if (error) {
-    if (error.code === "28000") sessionEnded(); // session ended on the server (or the Hive was reset)
+    // the session ended on the server: signed out from another device (that has its own window), the password changed or the
+    // account deleted there, or the Hive was reset. An answer to a session from before this one says nothing about this one
+    if (error.code === "28000" && (!args || !args.p_token || args.p_token === account.token)) sessionEnded("You were signed out of your Hive account");
     const offline = !error.code && /fetch|network/i.test(error.message || "");
     const e = new Error(offline ? "Couldn't reach the server. Check your connection and try again." : error.message || "Something went wrong.");
     e.code = error.code;
@@ -64,3 +67,5 @@ export async function accountRpc(fn, args) {
   if (data && typeof data === "object" && typeof data.error === "string") throw new Error(data.error);
   return data;
 }
+// a save that runs by itself: what went wrong is only in the console, and who waits for it hears false (accountSave)
+export const worked = (job) => job.then(() => true, (e) => { console.error(e); return false; });

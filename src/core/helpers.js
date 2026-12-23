@@ -76,8 +76,11 @@ export function toast(text, opt) {
   }
   t.classList.add("show");
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove("show"), (opt && opt.ms) || 2200);
+  toast.timer = setTimeout(() => t.classList.remove("show"), Math.max((opt && opt.ms) || 2200, Math.min(9000, 900 + String(text).length * 50))); // (as long as it takes to read it)
 }
+// somebody else's words in a sentence of Hive's, in quotes. Their own quotation marks become single ones: else they could close
+// Hive's and go on as if Hive said the rest
+export const quoted = (text) => `“${String(text).replace(/["“”„‟″‶ʺ˝❝❞〝〞〟＂]/g, "'")}”`;
 export function channelSlug(s) { return clean(s, 40).toLowerCase().replace(/[^a-z0-9\-_ ]/g, "").replace(/ /g, "-") || "channel"; }
 export function colorFor(id) {
   let h = 0;
@@ -99,9 +102,11 @@ export function secretFrom(text) {
   const frag = s.includes("#") ? s.slice(s.lastIndexOf("#") + 1) : s;
   try { return unb64u(frag).length === 32 ? frag : null; } catch { return null; }
 }
+// → did it work? (false: a window shows the text, to copy it by hand)
 export async function copy(text, msg) {
-  try { await navigator.clipboard.writeText(text); toast(msg || "Copied"); }
-  catch { ask({ title: "Copy this", value: text, max: 4000 }); }
+  try { await navigator.clipboard.writeText(text); } catch { ask({ title: "Copy this", value: text, max: 4000 }); return false; }
+  toast(msg || "Copied");
+  return true;
 }
 export const isTouch = matchMedia("(hover: none)").matches;
 // how full a slider's track is drawn (base.css "one slider"): call it after every change of its value

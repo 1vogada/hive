@@ -11,7 +11,7 @@ const PANES = {
 const MIN_MAIN = 360;
 export const phoneLayout = () => matchMedia("(max-width: 680px)").matches;
 const sideShown = () => !phoneLayout() && !$("app").classList.contains("side-collapsed");
-const membersShown = () => !matchMedia("(max-width: 1000px)").matches && !$("app").classList.contains("no-members");
+const membersShown = () => memberColumn() && !$("app").classList.contains("no-members");
 function setPaneWidth(kind, w, save) {
   const p = PANES[kind];
   const other = kind === "side" ? (membersShown() ? $("members").getBoundingClientRect().width : 0) : (sideShown() ? $("side").getBoundingClientRect().width : 0);
@@ -42,6 +42,16 @@ export function toggleSide() {
   }
   updateSideBtn();
 }
+// the member list: a column beside the chat, in a narrower window a drawer over it
+export const memberColumn = () => !matchMedia("(max-width: 1000px)").matches;
+export function toggleMemberList() {
+  const app = $("app");
+  if (!memberColumn()) { app.classList.toggle("show-members"); return; }
+  store.set("hive-members", app.classList.toggle("no-members") ? "0" : "1");
+  applyPaneWidths();
+}
+// what lies over the chat goes away: the list of channels on a phone, the member list
+export function shutDrawers() { $("app").classList.remove("show-side", "show-members"); updateSideBtn(); }
 function wireGrip(kind) {
   const p = PANES[kind], grip = $(p.grip), pane = $(p.el);
   grip.setAttribute("aria-valuemin", String(p.min));

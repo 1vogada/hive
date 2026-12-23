@@ -1,5 +1,6 @@
 import { store } from "../core/helpers.js";
 import { S } from "../core/state.js";
+import { mergeSettings } from "../settings/merge.js";
 import { hasOwn } from "./source.js";
 import { splCfg, splHere } from "./server-plugins.js";
 
@@ -70,7 +71,7 @@ export const AI_MAX_IN = 48000; // ai.generate: characters of system + prompt / 
 export const PLUGIN_PERMS = {
   "messages:read:current": { risk: 1, label: "Read the channel you have open", desc: "Messages, names and times in the channel or DM you are looking at, while it is open. Not other channels, not files, not view-once messages." },
   "messages:read:all": { risk: 2, label: "Read new messages everywhere", desc: "Every new message in every server and DM you're in, as it arrives (not older history)." },
-  "messages:send": { risk: 2, label: "Send messages as you", desc: "Post text in the channel you have open, under your name. Hive shows you each message first and asks, unless you turn that off below." },
+  "messages:send": { risk: 2, label: "Send messages as you", desc: "Post text in the channel you have open, under your name. Hive shows you each message first and asks, unless you turn that off." },
   "presence:read": { risk: 1, label: "See who's online", desc: "The names of the people online in the server you have open." },
   "ui:message": { risk: 1, label: "Add entries to the message menu", desc: "When you pick one of its entries on a message, the plugin gets that one message." },
   "ui:note": { risk: 0, label: "Show notes under messages", desc: "Small text under a message, only on this device and only for you, marked with the plugin's name (for example a translation). Never posted or saved on the server; gone when you reload." },
@@ -118,7 +119,7 @@ export const PL_PERM_UI = {
 };
 Object.setPrototypeOf(PL_PERM_UI, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 // the four states of an optional permission (and of a careful one in a server plugin): allow, open (only while its panel
-// or floating window is open), ask (not until it asks and you say yes; "Only this time" lasts until it stops), deny
+// or floating window is open), ask (not until it asks and you say yes; "Allow this time" lasts until it stops), deny
 export const PL_STATES = { allow: "Allowed", open: "Only while its window is open", ask: "Ask every time", deny: "Denied" };
 // what no plugin can ever get, whatever anyone allows: not permissions, so never a switch (PLUGINS.md "Never available")
 export const PL_NEVER = [
@@ -127,7 +128,7 @@ export const PL_NEVER = [
   ["Raw data", "Database rows, server and room ids, other plugins' data, Hive's page, storage and cookies."],
   ["The network", "No plugin frame can download or upload anything (its AI requests go through Hive, with your key kept in Hive)."],
   ["Other servers (server plugins)", "A server plugin only ever sees its own server: never your other servers, DMs, Home or your account."],
-  ["Your AI key (server plugins)", "Only plugins you install yourself may use your AI key."],
+  ["Your AI key (server plugins)", "Only plugins you add yourself may use your AI key."],
 ];
 export const PL = {
   reg: null,              // the stored registry
@@ -148,10 +149,26 @@ export const PL = {
   seq: 0,
   notes: new Map(),       // (ui:note) "<server id>|<message id>" → the plugins' notes under that message (memory only)
 };
+// Every tab of this browser has the whole list in its memory. Only what was changed in this tab since it last read or saved it goes
+// into what is kept now, or a plugin that was removed, turned off or denied something in another tab would be as it was before
+const plHad = new Map(); // key: the list as this tab had it then
+export const plRead = (key, v) => { plHad.set(key, JSON.stringify(v)); return v; };
+export function plWrite(key, v) {
+  const had = plHad.get(key), kept = store.get(key), mine = JSON.stringify(v);
+  const text = had && kept && kept !== had ? JSON.stringify(plMerged(JSON.parse(had), JSON.parse(mine), store.json(key, {}))) : mine;
+  store.set(key, text);
+  if (store.get(key) === text) plHad.set(key, mine); // (not while the storage is full: it goes in with the next one)
+}
+function plMerged(had, mine, now) {
+  const out = mergeSettings(had, mine, now);
+  // a plugin removed there may still run here, and be denied something or updated: it stays removed (added anew here, it has another time)
+  for (const [id, r] of Object.entries(out.list || {})) if (hasOwn(had.list, id) && !hasOwn(now.list, id) && (had.list[id] || {}).at === (r || {}).at) delete out.list[id];
+  return out;
+}
 export const plReg = () => {
   if (PL.reg) return PL.reg;
   const r = store.json(PLUGIN_KEY, null);
-  PL.reg = r && typeof r === "object" && r.list && typeof r.list === "object" ? { v: Number(r.v) || 1, dev: r.dev === true, auto: r.auto !== false, list: r.list } : { v: 2, dev: false, auto: true, list: {} };
+  PL.reg = plRead(PLUGIN_KEY, r && typeof r === "object" && r.list && typeof r.list === "object" ? { v: Number(r.v) || 1, dev: r.dev === true, auto: r.auto !== false, list: r.list } : { v: 2, dev: false, auto: true, list: {} });
   // v2 (the plugin store): Settings → Plugins lists only what I installed; plugins hosted with Hive are found in Browse
   // plugins. A record of one of them that was never turned on (no code pinned, nothing allowed, off) goes; anything I
   // turned on at some point stays, on or off, with what I allowed.
@@ -164,7 +181,7 @@ export const plReg = () => {
   }
   return PL.reg;
 };
-export function plSave() { store.set(PLUGIN_KEY, JSON.stringify(plReg())); }
+export function plSave() { plWrite(PLUGIN_KEY, plReg()); }
 // a refusal for a plugin: code (PLUGINS.md's list) and, optionally, a plain sentence it may show (msg, the Error's message)
 export const plErr = (code, msg = "") => Object.assign(new Error(code), { plCode: code, plMsg: msg ? plLine(msg, 300) : "" });
 // what a running instance may do right now: a user plugin what the person ticked; a server plugin what the server

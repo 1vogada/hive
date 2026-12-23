@@ -14,9 +14,7 @@ import {
   curEpoch, epochKey, hasKey, locked, postRow, PROT, sealRow, serverRpc, skidOf, writeToken,
 } from "../protected/keys.js";
 import { keyMembers, makeWraps, protectServer, rotateKey, unwrapFrom } from "../protected/wraps.js";
-import {
-  banRevokeInvites, copyInvite, createInvite, inviteFrom, invTerms, revokeInvite,
-} from "../protected/invites.js";
+import { banRevokeInvites, copyInvite, createInvite, inviteFrom, revokeInvite } from "../protected/invites.js";
 import { grantJoin, joinWhy, openInviteDialog, openJoins } from "../protected/invite-dialog.js";
 import { inviteAsk, inviteMine, joinInvite, JOINS, pendingJoins } from "../protected/joins.js";
 import { demoDb, realDelete } from "../protected/deletes.js";
@@ -24,7 +22,8 @@ import { memberAvatar, openServerSettings, SD } from "../server/settings-dialog.
 import { CS, openChannelSettings } from "../channels/settings.js";
 import { openProfile } from "../people/profile-card.js";
 import { dispName, profileLocal } from "../people/profiles.js";
-import { cropImage, uploadImage } from "../people/pictures.js";
+import { uploadImage } from "../people/pictures.js";
+import { cropImage } from "../people/crop.js";
 import { editProfileDialog, saveProfile } from "../people/edit-profile.js";
 import { catchUp, readMeta } from "../server/settings-logs.js";
 import { fmtTime } from "../render/message.js";
@@ -279,7 +278,7 @@ if (DEMO) window.hiveGov = { S, ID, P, can, iCan, permsIn, authAt, signEvent, se
 if (DEMO) Object.assign(window.hiveGov, { createServer, joinSecret, setName, openServer, openProfile, editProfileDialog, saveProfile, uploadImage, cropImage, profileLocal, SD, CS, openChannelSettings, dispName, sendEvent, inviteUrl });
 if (DEMO) window.hiveTest = { S, T, thr, shouldNotify, channelMode, canCloseThread, canRenameThread, canManageChannel, receipts, receiptsMode, scanReads, connStatus, RX, SEEN, seenPlaces, seenStore, seenReack, deliveryOf, askAcks, ackLoaded };
 // demo only: protected servers, for tests (demoInsert: a direct insert with the public key, past the gate)
-if (DEMO) window.hiveProt = { PROT, protectServer, rotateKey, createInvite, revokeInvite, banRevokeInvites, joinInvite, serverRpc, demoInsert, demoDb, locked, curEpoch, sealRow, postRow, writeToken, grantJoin, openJoins, joinWhy, pendingJoins, JOINS, realDelete, keyMembers, inviteFrom, inviteAsk, inviteMine, copyInvite, openInviteDialog, invTerms, catchUp, readMeta, makeWraps, unwrapFrom, skidOf, epochKey, hasKey };
+if (DEMO) window.hiveProt = { PROT, protectServer, rotateKey, createInvite, revokeInvite, banRevokeInvites, joinInvite, serverRpc, demoInsert, demoDb, locked, curEpoch, sealRow, postRow, writeToken, grantJoin, openJoins, joinWhy, pendingJoins, JOINS, realDelete, keyMembers, inviteFrom, inviteAsk, inviteMine, copyInvite, openInviteDialog, catchUp, readMeta, makeWraps, unwrapFrom, skidOf, epochKey, hasKey };
 
 // demo only: what an old client sends (unsigned), to test legacy servers and claims
 async function rawMeta(s, obj) {

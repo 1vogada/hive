@@ -17,7 +17,7 @@
   --badge: #c03c3c;
   --code: rgba(0,0,0,.06);
   --menu-shadow: 0 8px 24px rgba(0,0,0,.18);
-  --link: var(--accent);   /* the accent as text (theme.js makes it 4.5:1 for custom themes) */
+  --link: var(--accent);   /* the accent as words, icons, thin edges and focus rings (theme.js makes it 4.5:1 for custom themes); --accent itself is for filled things */
   --on-bad: #fff; --on-ok: #fff;
   /* scrollbars (see "scrollbars" at the end; theme.js derives the same for every theme) */
   --scroll-thumb: #adaba6; --scroll-thumb-hover: #898783; --scroll-track: transparent;
@@ -31,7 +31,7 @@
   --r-sm: 6px; --r-md: 8px; --r-lg: 12px;
   --fs-title: 22px; --fs-sec: 17px; --fs-body: 15px; --fs-row: 14px; --fs-help: 13px; --fs-cap: 12px;
   --ctl-h: 32px;
-  --ctl-line: light-dark(color-mix(in srgb, var(--text) 58%, var(--panel)), color-mix(in srgb, var(--text) 40%, var(--panel)));
+  --ctl-line: light-dark(color-mix(in srgb, var(--text) 58%, var(--panel)), color-mix(in srgb, var(--text) 45%, var(--panel))); /* (also on a card in a window) */
   --track: color-mix(in srgb, var(--text) 20%, var(--panel)); /* a slider's empty part */
   --ctl-w: 220px; /* the width of a drop-down or a slider in a settings row: one column */
   /* a plain button and a field, the same in every menu, dialog and settings page (docs/menu-style.md) */
@@ -40,7 +40,17 @@
   /* what floats (menus, cards) and the rows in it: its corners; the row under the mouse or the keyboard, and pressed; a
      tile's own fill; the chosen part of a segmented control */
   --r-pop: 14px; --row-on: color-mix(in srgb, var(--text) 8%, transparent); --row-press: color-mix(in srgb, var(--text) 13%, transparent);
-  --tile: color-mix(in srgb, var(--text) 5%, transparent); --seg-on: light-dark(var(--panel), color-mix(in srgb, var(--text) 20%, var(--panel)));
+  --tile: color-mix(in srgb, var(--text) 5%, transparent); --seg-on: light-dark(var(--panel), color-mix(in srgb, var(--text) 20%, var(--panel))); --seg-sh: 0 1px 2px rgba(0,0,0,.18);
+  /* three edges that only show when more contrast is asked for (below): round a search box, which is known by its icon and its words,
+     round the row the mouse or the keyboard is at and round the chosen part of a segmented control, which have their fill */
+  --find-line: transparent; --row-line: transparent; --seg-edge: 0 0 #0000;
+  /* quiet and coloured words on a fill (a pill, a segment, the chosen row, the one under the mouse): a step toward the text, so
+     they keep 4.5:1 there in every theme. A part with a fill sets --muted: var(--muted-on): all that is quiet in it follows
+     (tools/bench/contrast.mjs measures it) */
+  --muted-on: color-mix(in srgb, var(--text) 34%, var(--muted)); --link-on: color-mix(in srgb, var(--text) 12%, var(--link));
+  --ok-on: color-mix(in srgb, var(--text) 32%, var(--ok)); --warn-on: color-mix(in srgb, var(--text) 26%, var(--warn)); --bad-on: color-mix(in srgb, var(--text) 30%, var(--bad));
+  /* the hairline in a window or a sheet (there --line is this one: on a card in a window the page's own would be gone in a dark theme) */
+  --hair: color-mix(in srgb, var(--text) 11%, transparent);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -69,15 +79,19 @@
 html, body { height: 100%; margin: 0; overflow: hidden; }
 body { background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; min-width: 0; }
 button, input, textarea { font: inherit; color: inherit; }
+::placeholder { color: var(--muted); opacity: 1; }
+a { color: var(--link); }
 button { border: 1px solid var(--btn-line); background: var(--btn); border-radius: var(--r-md); padding: 7px 14px; cursor: pointer; }
 button:hover { border-color: var(--muted); }
-:where(dialog, .home-page) button:not(.primary, .ghost, .danger-fill):hover { background: var(--btn-hover); }
+:where(dialog, .home-page) button:not(.primary, .ghost, .danger-fill, .fm-choose):hover { background: var(--btn-hover); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
 button.danger-fill { background: var(--bad); border-color: var(--bad); color: var(--on-bad); }
-button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-/* one drop-down: the field's look with Hive's own chevron (two short strokes), not the browser's */
-select:not([multiple], [size]) { appearance: none; -webkit-appearance: none; cursor: pointer; text-overflow: ellipsis;
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+/* one drop-down: the field's look with Hive's own chevron (two short strokes), not the browser's. (.fm-choose: a button that opens
+   a list, kit/choose.js; the two look the same) */
+select:not([multiple], [size]) { appearance: none; -webkit-appearance: none; cursor: pointer; text-overflow: ellipsis; }
+select:not([multiple], [size]), button.fm-choose {
   background-image: linear-gradient(45deg, transparent 38%, var(--muted) 38% 62%, transparent 62%), linear-gradient(-45deg, transparent 38%, var(--muted) 38% 62%, transparent 62%);
   background-size: 6px 6px; background-position: right 15px center, right 11px center; background-repeat: no-repeat; }
 :is(dialog, body) select:not([multiple], [size]) { padding-right: 30px; }
@@ -88,7 +102,12 @@ input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius:
 input[type="range"]::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5px; border: 0; border-radius: 50%; background: var(--accent); }
 input[type="range"]::-moz-range-track { height: 6px; border-radius: 999px; background: linear-gradient(to right, var(--accent) var(--fill), var(--track) var(--fill)); }
 input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--accent); }
-@media (prefers-contrast: more) { :root { --ctl-line: color-mix(in srgb, var(--text) 75%, var(--panel)); --track: color-mix(in srgb, var(--text) 45%, var(--panel)); } }
+/* more contrast, asked for by the device or as the theme "High contrast": strong edges and lines in windows and menus too */
+@media (prefers-contrast: more) { :root { --ctl-line: color-mix(in srgb, var(--text) 75%, var(--panel)); --track: color-mix(in srgb, var(--text) 45%, var(--panel)); --hair: color-mix(in srgb, var(--text) 40%, var(--panel)); --btn-line: color-mix(in srgb, var(--text) 55%, var(--panel));
+  --find-line: var(--ctl-line); --row-line: var(--text); --seg-edge: 0 0 0 1px var(--text); --seg-sh: var(--seg-edge); }
+  .us-dlg, .mf-panel { --line: var(--hair); } }
+:root[data-theme-id="contrast"] { --hair: var(--line); --btn-line: var(--line); --find-line: var(--line); --row-line: var(--text); --seg-edge: 0 0 0 1px var(--text); --seg-sh: var(--seg-edge);
+  --row-on: color-mix(in srgb, var(--text) 15%, transparent); --row-press: color-mix(in srgb, var(--text) 24%, transparent); }
 @media (forced-colors: active) { select:not([multiple], [size]), input[type="range"], input[type="range"]::-webkit-slider-thumb { appearance: auto; -webkit-appearance: auto; } }
 .icon-btn { background: transparent; border: 0; padding: 6px 8px; border-radius: 6px; color: var(--muted); white-space: nowrap; flex: none; }
 .icon-btn:hover { background: var(--hover); color: var(--text); }

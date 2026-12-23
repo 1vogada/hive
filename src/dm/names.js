@@ -41,6 +41,7 @@ export function groupAvatarEl(s, cls = "avatar sm") {
   return mkEl("span", { class: "av-wrap" }, av);
 }
 export const groupMembers = (s) => (s.g ? [...s.g.roster.values()].filter((r) => !r.left && !s.g.bans.has(r.uid)) : []);
+export const groupSize = (s) => { const n = groupMembers(s).length; return n > 1 ? `${n} members` : "Only you so far"; };
 export function dmTitle(s) { return s.dm.kind === "dm" ? peerName(s.dm.uid) : s.name; }
 export function dmIntro(s, h, p) {
   if (s.dm.kind === "dm") {

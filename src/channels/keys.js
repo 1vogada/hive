@@ -60,6 +60,9 @@ export function chanLayer(s, chId) {
   const cur = s.g && s.g.prot ? ckCur(s.g, chId) : null;
   return cur ? { c: chId, v: cur.v, kid: cur.kid } : null;
 }
+// a channel with a key of its own that nobody has handed me yet (I just joined, or it changed a moment ago)
+export const ckMissing = (s, chId) => { const l = chanLayer(s, chId); return !!l && !ckHave(s, chId, l.kid); };
+export const CK_MISSING = "What was written here shows once you have this channel's key. Someone who has it hands it over while their Hive is open.";
 // a row sealed with a channel key I don't have: wait for it if I may see the channel, else drop it
 // (and load the channel again if I'm let in later, see chanSeeChanged)
 export function ckHold(s, row, chId, box) {

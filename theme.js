@@ -70,7 +70,8 @@ function derive(b, over, scroll) {
   const t = { dark, bg: b.bg, panel: b.panel, text: b.text, accent: b.accent };
   t.rail = dark ? mix(b.bg, "#000000", 0.35) : mix(b.bg, b.text, 0.065);
   t.side = dark ? mix(b.bg, b.panel, 0.4) : mix(b.bg, b.text, 0.03);
-  const grounds = [b.bg, b.panel, t.side];
+  const card = mix(b.panel, b.text, 0.05); // (a card in a window: base.css --tile)
+  const grounds = [b.bg, b.panel, t.side, card];
   t.muted = ensure(mix(b.text, b.bg, 0.42), grounds, 4.5, b.text);
   t.line = mix(b.bg, b.text, dark ? 0.1 : 0.13);
   t.hover = rgba(b.text, dark ? 0.045 : 0.05);
@@ -78,20 +79,20 @@ function derive(b, over, scroll) {
   t.onAccent = isHex(b.on) ? b.on : ink(b.accent);
   t.accentSoft = rgba(b.accent, dark ? 0.16 : 0.14);
   t.link = ensure(b.accent, [b.bg, b.panel], 4.5, b.text);
-  t.ok = ensure(dark ? "#3fb871" : "#2f9e5b", [b.bg, b.panel], 4.5, b.text);
-  t.warn = ensure(dark ? "#e3a92b" : "#a8701c", [b.bg, b.panel], 4.5, b.text);
-  t.bad = ensure(dark ? "#e5605e" : "#d14b4b", [b.bg, b.panel], 4.5, b.text);
+  t.ok = ensure(dark ? "#3fb871" : "#2f9e5b", [b.bg, b.panel, card], 4.5, b.text);
+  t.warn = ensure(dark ? "#e3a92b" : "#a8701c", [b.bg, b.panel, card], 4.5, b.text);
+  t.bad = ensure(dark ? "#e5605e" : "#d14b4b", [b.bg, b.panel, card], 4.5, b.text);
   t.greentext = ensure(dark ? "#789922" : "#577510", [b.bg, b.panel], 4.5, b.text); // 4chan's green, darker on light grounds
   t.onOk = ink(t.ok);
-  t.onBad = contrast("#ffffff", t.bad) >= 3 ? "#ffffff" : "#111111"; // badges stay white on red where they can
+  t.onBad = ink(t.bad); // (a light red, as the dark themes have it, has dark words on it, like the accent)
   t.badge = t.bad;
   t.code = rgba(b.text, dark ? 0.08 : 0.06);
   t.shadow = dark ? "0 8px 24px rgba(0,0,0,.5)" : "0 8px 24px rgba(0,0,0,.18)";
   Object.assign(t, over || {});
-  // The message box: b.box / b.boxLine are optional ("" = like the panels / the accent). Its text
+  // The message box: b.box / b.boxLine are optional ("" = like the panels / the accent, as readable as a link). Its text
   // and placeholder are pushed toward black or white until they stay readable on the box colour.
   t.box = isHex(b.box) ? b.box : t.panel;
-  t.boxFocus = isHex(b.boxLine) ? b.boxLine : t.accent;
+  t.boxFocus = isHex(b.boxLine) ? b.boxLine : t.link;
   t.boxLine = isHex(b.boxLine) ? mix(b.boxLine, t.box, 0.45) : t.line;
   t.boxText = isHex(b.box) ? ensure(t.text, [t.box], 4.5, ink(t.box)) : t.text;
   t.boxMuted = isHex(b.box) ? ensure(t.muted, [t.box], 4.5, ink(t.box)) : t.muted;
@@ -306,7 +307,7 @@ function resolve(id, themes) {
   const c = customOf(id, themes);
   if (c) return { id, name: c.name, css: false, t: derive(c.c, null, c.scroll), fx: themeFx(c), ms: normMs(themeMs(c)) };
   if (id !== "system" && own(PRESETS, id)) return { id, name: PRESETS[id].name, css: !!PRESETS[id].css, t: presetTokens(id), fx: presetFx(id), ms: presetMs(id) };
-  return { id: "system", name: "Match my system", css: true, t: presetTokens(sysDark() ? "dark" : "light"), fx: null, ms: null };
+  return { id: "system", name: "My system", css: true, t: presetTokens(sysDark() ? "dark" : "light"), fx: null, ms: null };
 }
 // a theme's message style (a copy), to start a custom one from it
 const msOf = (id, themes) => { const m = resolve(id, themes).ms; return m ? clone(m) : null; };

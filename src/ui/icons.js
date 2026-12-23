@@ -11,7 +11,8 @@ import { emojify } from "./emoji-packs.js";
 //   icon(name | glyph, {title, cls, mode}) → <span class="ui-ico" data-ico="name" aria-hidden="true">. A
 //     glyph (an old emoji like "🧵") is mapped to its name; one that isn't ours stays as text (emojified).
 //     title: a labelled image (role="img") instead of aria-hidden. mode: draw it in that mode always.
-//   iconText("🔒 Locked") → [icon("lock"), " Locked"] when the text starts with one of ours, else [text]
+//   iconText("🔒 Locked") → [icon("lock"), " Locked"] when the text starts with one of our glyphs, else [text]. Only for words of
+//     Hive's own: what people wrote (a name, a role) is put in as it is, their emoji stays an emoji
 //   setIcon(el, name), setIconText(el, text): replace el's content
 //   mkEl(tag, {ico: "lock", text: "Locked"}) puts the icon first; {itext: "🔒 Locked"} = iconText
 //   openMenu items: {icon: "lock"} (or the old glyph) goes through icon()
@@ -88,10 +89,12 @@ export const ICON_SVG = {
   cover: '<rect class="f" x="4" y="7" width="16" height="10" rx="1.5"/>',
   text: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
   droplet: '<path d="M12 3.5c3.5 4.2 6 7 6 10.5a6 6 0 0 1-12 0c0-3.5 2.5-6.3 6-10.5z"/><path d="M9 14.5a3 3 0 0 0 3 2.5"/>',
+  mirror: '<path d="M12 3.5v2M12 8.5v2M12 13.5v2M12 18.5v2"/><path d="M8.5 7v10H3zM15.5 7v10H21z"/>',
   rotate: '<rect x="4" y="10" width="11" height="10.5" rx="1.5"/><path d="M12 4.5h2a6 6 0 0 1 6 6V13M17.5 10.5L20 13l2.5-2.5M14 2L11.5 4.5 14 7"/>',
   redo: '<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5"/>',
   sigma: '<path d="M17.5 6.5V4H6l6 8-6 8h11.5v-2.5"/>', // tables and maths
   table: '<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 4.5v15M15 4.5v15"/>',
+  "align-left": '<path d="M4 5.5h16M4 10h10M4 14.5h16M4 19h10"/>', "align-center": '<path d="M4 5.5h16M7 10h10M4 14.5h16M7 19h10"/>', "align-right": '<path d="M4 5.5h16M10 10h10M4 14.5h16M10 19h10"/>',
   hourglass: '<path d="M6.5 3.5h11M6.5 20.5h11M8 3.5V6c0 3 4 3.5 4 6s-4 3-4 6v2.5M16 3.5V6c0 3-4 3.5-4 6s4 3 4 6v2.5"/>',
   slow: '<path d="M4.6 18.3a8.5 8.5 0 1 1 14.8 0"/><path d="M12 14l-4.5-3.5"/><circle class="f" cx="12" cy="14" r="1.6"/>',
   broom: '<path d="M12 2.5V10M7.5 10h9l2 10.5h-13zM10 20.5l.5-4.5M14 20.5l-.5-4.5"/>',
@@ -106,6 +109,7 @@ export const ICON_SVG = {
   key: '<circle cx="8" cy="15.5" r="4.5"/><path d="M11.2 12.3L20 3.5M16.5 7l2.5 2.5M14 9.5l2 2"/>',
   logout: '<path d="M9.5 20.5h-4A1.5 1.5 0 0 1 4 19V5a1.5 1.5 0 0 1 1.5-1.5h4M15.5 16.5L20 12l-4.5-4.5M20 12H9.5"/>',
   copy: '<rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 8.5v-3a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/>',
+  paste: '<path d="M9 5H6.5a2 2 0 0 0-2 2v11.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H15"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M12 10.5v6M9.3 13.8l2.7 2.7 2.7-2.7"/>',
   hammer: '<path d="M13.5 3l7.5 7.5-3.5 3.5L10 6.5z"/><path d="M12.5 11.5l-8 8"/>',
   palette: '<path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.8-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3z"/><circle class="f" cx="7.5" cy="11.5" r="1.25"/><circle class="f" cx="10" cy="7.5" r="1.25"/><circle class="f" cx="15" cy="7.5" r="1.25"/>',
   qr: '<rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM14 20.5h.01M20.5 14h.01"/>',
@@ -138,6 +142,8 @@ export const ICON_SVG = {
   hand: '<path d="M7 12.5V6.2a1.6 1.6 0 0 1 3.2 0V11M10.2 10.5V4.6a1.6 1.6 0 0 1 3.2 0v5.9M13.4 10.5V5.7a1.6 1.6 0 0 1 3.2 0v6.8M16.6 9.7a1.6 1.6 0 0 1 3.2 0V14a7 7 0 0 1-7 7h-.6a7 7 0 0 1-5.6-2.8l-3.2-4.3a1.6 1.6 0 0 1 2.5-2L7 13.3"/>',
   expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8.5 20.5h7M12 16v4.5"/>',
+  install: '<path d="M13 4H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-1M8.5 20.5h7M12 16v4.5M17.5 3v7M14.5 7.2l3 3 3-3"/>',
+  mobile: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>', // a phone as a device ("phone" is a call)
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z"/>',
   age: '<rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10l1.5-1.5v7"/><circle cx="14.5" cy="10.25" r="1.75"/><circle cx="14.5" cy="14" r="2"/>',
   ruler: '<rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M6.5 8v3M10.5 8v4M14.5 8v3M18.5 8v4"/>',
@@ -164,6 +170,15 @@ export const ICON_SVG = {
   board: '<rect x="3.5" y="4" width="4.5" height="16" rx="1"/><rect x="9.75" y="4" width="4.5" height="10" rx="1"/><rect x="16" y="4" width="4.5" height="13" rx="1"/>', // the issue board (List | Board)
   checklist: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><path d="M5.3 7.1l1.5 1.5 3.4-3.7M13.5 7h7M13.5 17h7"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/>', // checklist messages, /checklist
   dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle class="f" cx="8.5" cy="8.5" r="1.4"/><circle class="f" cx="12" cy="12" r="1.4"/><circle class="f" cx="15.5" cy="15.5" r="1.4"/>', // dice messages, /roll
+  // the groups of the emoji picker (smile, hand and history are above)
+  leaf: '<path d="M19.8 4.2C10.8 3.7 5 7.6 5 13.6a5.4 5.4 0 0 0 5.4 5.4c6 0 9.9-5.4 9.4-14.8z"/><path d="M3.5 20.5c1.8-4.6 5.1-7.7 9.7-9.7"/>',
+  food: '<path d="M4.5 3.5v4.3a2.7 2.7 0 0 0 5.4 0V3.5M7.2 3.5v17"/><path d="M17.8 20.5v-17c-2.6 1.3-4 4.3-4 8.2v2.1h4"/>',
+  car: '<path d="M5 16.5H3.8a1 1 0 0 1-1-1v-2.9a1.5 1.5 0 0 1 1.1-1.4l2.4-.7 2.3-3.4a1.8 1.8 0 0 1 1.5-.8h4a1.8 1.8 0 0 1 1.4.7l2.8 3.5 1.8.5a1.5 1.5 0 0 1 1.1 1.4v3.1a1 1 0 0 1-1 1H19M9.5 16.5h5M6.5 10.5H18M12 6.4v4.1"/><circle cx="7.25" cy="16.5" r="2.2"/><circle cx="16.75" cy="16.5" r="2.2"/>',
+  ball: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M3.5 12h17M6 6c3.2 3.2 3.2 8.8 0 12M18 6c-3.2 3.2-3.2 8.8 0 12"/>',
+  bulb: '<path d="M9.2 17.2c0-2.3-3.4-3.4-3.4-7.7a6.2 6.2 0 0 1 12.4 0c0 4.3-3.4 5.4-3.4 7.7z"/><path d="M9.8 20.5h4.4"/>',
+  heart: '<path d="M12 20S3.5 15.2 3.5 9A4.6 4.6 0 0 1 12 6.5 4.6 4.6 0 0 1 20.5 9C20.5 15.2 12 20 12 20z"/>',
+  flag: '<path d="M5.5 21V3.5M5.5 4.8c4.2-2.4 7.6 1.8 13 0v8.6c-5.4 1.8-8.8-2.4-13 0"/>',
+  backspace: '<path d="M9 5.5h10.5a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9L3 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/>', // takes the last thing typed away
 };
 // the "Emoji" look: what each icon was before (typographic ones stay text, as they were)
 export const ICON_EMOJI = {
@@ -172,33 +187,37 @@ export const ICON_EMOJI = {
   "user-x": "👢", "user-plus": "➕", "user-minus": "➖", plus: "+", minus: "−", more: "⋯", bell: "🔔", "bell-off": "🔕",
   gear: "⚙", download: "⤓", upload: "⤒", menu: "☰", hash: "#", x: "✕", check: "✓", attach: "📎", smile: "😀",
   poll: "📊", eye: "👁", send: "➤", back: "←", next: "→", up: "↑", down: "↓", chevup: "⌃", chevdown: "⌄", chevright: "›", edit: "✎", lock: "🔒", unlock: "🔓", crown: "👑",
-  shield: "🛡", reply: "↩", forward: "↪", quote: "»", timer: "⏱", alarm: "⏰", sigma: "Σ", table: "▦", hourglass: "⏳", crop: "✂️", easel: "🎨", eraser: "🧽", split: "◫", swap: "⇄", arrow: "↗", square: "▭", cover: "⬛", text: "T", droplet: "💧", rotate: "⟳", redo: "↻", clock: "🕒", history: "🕰", sliders: "🎚", grip: "⠿", home: "🏠", medal: "🏅", terminal: "⌘", database: "💾", contrast: "◐", access: "♿", "eye-off": "🕶", calendar: "📅", party: "🎉", slow: "🐢", broom: "🧹",
+  shield: "🛡", reply: "↩", forward: "↪", quote: "»", timer: "⏱", alarm: "⏰", sigma: "Σ", table: "▦", "align-left": "⇤", "align-center": "↔", "align-right": "⇥", hourglass: "⏳", crop: "✂️", mirror: "🪞", easel: "🎨", eraser: "🧽", split: "◫", swap: "⇄", arrow: "↗", square: "▭", cover: "⬛", text: "T", droplet: "💧", rotate: "⟳", redo: "↻", clock: "🕒", history: "🕰", sliders: "🎚", grip: "⠿", home: "🏠", medal: "🏅", terminal: "⌘", database: "💾", contrast: "◐", access: "♿", "eye-off": "🕶", calendar: "📅", party: "🎉", slow: "🐢", broom: "🧹",
   megaphone: "📢", image: "🖼", file: "📄", rules: "📜", archive: "🗄", folder: "🗂", "folder-out": "⇱", trash: "🗑",
-  key: "🔑", logout: "⎋", copy: "⧉", hammer: "🔨", palette: "🎨", qr: "▦", list: "▤", refresh: "↻", undo: "↺",
+  key: "🔑", logout: "⎋", copy: "⧉", paste: "📋", hammer: "🔨", palette: "🎨", qr: "▦", list: "▤", refresh: "↻", undo: "↺",
   external: "↗", info: "ℹ️", alert: "❗", warn: "⚠", block: "🚫", at: "@", play: "▶", keyboard: "⌨", tag: "🏷",
-  bot: "🤖", volume: "🔊", "volume-off": "🔈", music: "♪", mic: "🎤", hand: "✋", "mic-off": "🔇", phone: "📞", "phone-off": "📵", camera: "📹", "camera-off": "🙈", headphones: "🎧", "headphones-off": "🙉", expand: "⛶", moon: "🌙", sun: "☀️", monitor: "🖥", globe: "🌐",
+  bot: "🤖", volume: "🔊", "volume-off": "🔈", music: "♪", mic: "🎤", hand: "✋", "mic-off": "🔇", phone: "📞", "phone-off": "📵", camera: "📹", "camera-off": "🙈", headphones: "🎧", "headphones-off": "🙉", expand: "⛶", moon: "🌙", sun: "☀️", install: "📲", monitor: "🖥", mobile: "📱", globe: "🌐",
   age: "🔞", ruler: "📏", star: "☆", "star-fill": "★", dot: "●", "st-online": "🟢", "st-idle": "🌙", "st-dnd": "⛔",
   "st-off": "⚪", sparkle: "✨", stop: "■", issue: "◉", "file-text": "📄", "file-audio": "🎵", "file-pdf": "📕",
   "iss-open": "🟢", "iss-doing": "🟡", "iss-done": "🟣", "iss-wontfix": "⚪", puzzle: "🧩", pip: "🗗", dice: "🎲", board: "📋", calendar: "📅", checklist: "☑️",
+  leaf: "🌿", food: "🍔", car: "🚗", ball: "⚽", bulb: "💡", heart: "💛", flag: "🚩", backspace: "⌫",
 };
 // other glyphs the code used for the same things
 const ICON_ALIAS = {
   "⬇": "download", "✍": "edit", "🔐": "key", "⛔": "block", "📷": "image", "📁": "folder", "🌙": "moon", "🙋": "user",
   "🍏": "smile", "🎮": "smile", "🙂": "smile", "⏫": "upload", "🟩": "quote", "👥+": "user-plus", "⚙️": "gear", "🟢": "st-online", "⚪": "st-off",
 };
+const ICON_ONLY = ["leaf", "food", "car", "ball", "bulb", "heart", "flag"]; // (asked for by name; a heart someone wrote stays theirs)
 const ICON_OF = new Map();
-for (const [n, e] of Object.entries(ICON_EMOJI)) { ICON_OF.set(e, n); ICON_OF.set(e.replace(/️/g, ""), n); }
+for (const [n, e] of Object.entries(ICON_EMOJI)) if (!ICON_ONLY.includes(n)) { ICON_OF.set(e, n); ICON_OF.set(e.replace(/️/g, ""), n); }
 for (const [g, n] of Object.entries(ICON_ALIAS)) ICON_OF.set(g, n);
 export let iconMode = (store.json("hive-prefs", {}) || {}).icons === "emoji" ? "emoji" : "hive"; // prefs.icons (setIconMode)
 export function setIconModeNow(m) { iconMode = m; } // (applyIcons in prefs, when the setting changes; an imported variable can't be assigned to)
-export const iconName = (x) => (ICON_SVG[x] ? x : ICON_OF.get(x) || ICON_OF.get(String(x).replace(/️/g, "")) || null);
+const iconOwn = (o, k) => (Object.hasOwn(o, k) ? o[k] : ""); // ("constructor" is no icon of ours)
+const glyphName = (x) => ICON_OF.get(x) || ICON_OF.get(String(x).replace(/️/g, "")) || null;
+export const iconName = (x) => (Object.hasOwn(ICON_SVG, x) ? x : glyphName(x));
 const iconTpl = new Map(); // name → parsed <svg>, cloned for each use
 function iconFill(el) {
   const n = el.dataset.ico, mode = el.dataset.mode || iconMode;
   el.textContent = "";
-  if (mode === "emoji" || !ICON_SVG[n]) {
+  if (mode === "emoji" || !iconOwn(ICON_SVG, n)) {
     el.classList.add("emo");
-    el.textContent = ICON_EMOJI[n] || n;
+    el.textContent = iconOwn(ICON_EMOJI, n) || n;
     el.dataset.es = S.emoji; // its own style: an emojify of the menu / message around it leaves it alone
     emojify(el, S.emoji);
     return;
@@ -209,7 +228,7 @@ function iconFill(el) {
   if (!t) {
     t = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     t.setAttribute("viewBox", "0 0 24 24"); t.setAttribute("focusable", "false");
-    t.innerHTML = ICON_SVG[n];
+    t.innerHTML = iconOwn(ICON_SVG, n);
     iconTpl.set(n, t);
   }
   el.append(t.cloneNode(true));
@@ -225,7 +244,7 @@ export function icon(x, { title = "", cls = "", mode = "" } = {}) {
 }
 export function iconText(str) {
   const m = /^(\S+?)\s+([\s\S]*)$/.exec(str || "");
-  const n = m && iconName(m[1]);
+  const n = m && !/^[\x20-\x7e]+$/.test(m[1]) && glyphName(m[1]); // (a glyph, never the name of one: "crown Alice", "# general" stay words)
   return n ? [icon(n), " " + m[2]] : [str || ""];
 }
 export function setIcon(el, x) { if (el) el.replaceChildren(...(x ? [icon(x)] : [])); }

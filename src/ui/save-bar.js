@@ -8,7 +8,7 @@ import { quietError } from "../server/role-picker.js";
 import { motion } from "./motion.js";
 
 // ---------- the save bar: a form's commit buttons (Save, Apply, Create…) in a bar that never scrolls away ----------
-// saveBar(save, {before, dirty, discard, root, track}) → <div class="row end sticky save-bar">. It stays at the bottom of
+// saveBar(save, {before, dirty, discard, root, track}) → <div class="row end save-bar">. It stays at the bottom of
 // whatever scrolls with the content passing under it; it comes after the fields, so it's also last in the tab order.
 // While there are unsaved changes it says so ("Unsaved changes", or the string dirty() returns), the save button is
 // highlighted, and a Discard button shows (only when discard is given). On a settings page it isn't there at all until
@@ -24,7 +24,7 @@ import { motion } from "./motion.js";
 export function saveBar(save, { before = [], dirty = null, discard = null, root = null, track = true, holds = null, cls = "" } = {}) {
   const note = mkEl("span", { class: "save-note", "aria-live": "polite" });
   const disc = discard && mkEl("button", { type: "button", class: "ghost", text: "Discard", title: "Put back what is saved", hidden: true, onclick: discard });
-  const bar = mkEl("div", { class: "row end sticky save-bar" + (track && ![].concat(before).some(Boolean) ? "" : " keep") + (cls ? " " + cls : "") }, note, ...[].concat(before), disc, save);
+  const bar = mkEl("div", { class: "row end save-bar" + (track && ![].concat(before).some(Boolean) ? "" : " keep") + (cls ? " " + cls : "") }, note, ...[].concat(before), disc, save);
   let base = null, r = null, fresh = false; // fresh: just saved, and dirty() may not know yet (until the next edit)
   const check = () => {
     const v = !track || (dirty && fresh) ? false : dirty ? dirty() : r ? fieldState(r, bar) !== base : false;
@@ -55,10 +55,13 @@ export function saveBar(save, { before = [], dirty = null, discard = null, root 
   Promise.resolve().then(() => start(true));
   return bar;
 }
+// the bars in root that hold something someone would lose. Not those of a page that was already left: on a phone it stays
+// there, unseen, behind the list of pages
+const holding = (root) => [...root.querySelectorAll(".save-bar.dirty")].filter((b) => b.getClientRects().length && (!b.saveHolds || b.saveHolds()));
 // someone is about to leave root while something in it isn't saved: the first time its bar shakes and says so, and true
 // comes back (don't leave yet); again within a few seconds, and they mean it
 export function saveHolds(root) {
-  const bar = root && [...root.querySelectorAll(".save-bar.dirty")].find((b) => !b.saveHolds || b.saveHolds());
+  const bar = root && holding(root)[0];
   if (!bar || Date.now() - (bar.heldAt || 0) < 6000) return false;
   bar.heldAt = Date.now(); bar.classList.add("held");
   bar.querySelector(".save-note").textContent = "Save or discard this first";
@@ -66,7 +69,7 @@ export function saveHolds(root) {
   motion.nudge(bar);
   return true;
 }
-export const unsaved = (root) => [...root.querySelectorAll(".save-bar.dirty")].some((b) => !b.saveHolds || b.saveHolds());
+export const unsaved = (root) => holding(root).length > 0;
 // the bar's "more below" shadow (style.css .save-bar.floating): only while it floats over content that goes on under it
 function saveBarFloat(bar) {
   // the area that scrolls it: looked up once (getComputedStyle up the tree), again only if the bar has moved
@@ -100,11 +103,12 @@ document.addEventListener("scroll", (e) => {
   saveScrolled.add(t);
 }, { capture: true, passive: true });
 // a readable reason: governance refusals (sendGov), rate limits, being signed out, the network
+const FB_START = /^(The|A|An|This|That|That's|These|It|You|Your|You're|Too|Only|Not|No|Nobody|Someone|Something|There|Couldn't|Could|Can't|Send|Sent|Wrong|View|Usernames|Unknown|Simulated|Join|Invites|Hidden|Files|Bad|Slowmode|Usage|Stopped|Server|Links|Enter|Big|At|Another|Adding|Pick|Write|Give|Check|Wait|Ask|Try)\b/;
 export function fbText(e, fail = "Not saved") {
   if (e && e.pending) return e.message;
   let why;
-  if (e && e.plain) why = e.message; // already written for people (warnings: "you need … Timeout members" isn't a network timeout)
-  else if (e && e.refusal) why = refusalText(e.refusal);
+  if (e && e.refusal) why = refusalText(e.refusal);
+  else if (e && (e.plain || e.quiet)) why = e.message; // already written for people ("You're timed out until 9:41" isn't a network timeout)
   else {
     const m = String((e && e.message) || e || "");
     if (/too many/i.test(m)) why = m;
@@ -114,7 +118,7 @@ export function fbText(e, fail = "Not saved") {
     else if (/row-level security|permission denied|42501/i.test(m)) why = "the server refused it (no permission).";
     else why = m ? m.replace(/^Error:\s*/, "") : "something went wrong.";
   }
-  why = why.charAt(0).toLowerCase() + why.slice(1);
+  if (FB_START.test(why)) why = why.charAt(0).toLowerCase() + why.slice(1); // (not a name: "Not sent: Bob needs a newer Hive first")
   return fail ? `${fail}: ${why}` : why.charAt(0).toUpperCase() + why.slice(1);
 }
 // authorize()'s reasons (about "them", the actor) said to me
@@ -133,16 +137,24 @@ const REFUSALS = {
   "unsigned": "it wasn't signed",
   "banned": "you're banned from this server",
   "this key was replaced by a newer one": "this device's key was replaced. Reload the page",
-  "a role can't be self-assignable": "a role with more than Send, React, Attach, Invite, View channels and Change nickname can't be self-assignable",
+  "a role can't be self-assignable": "people can't pick a role themselves that may do more than View channels, Send messages, Attach files, Add reactions, Create invite and Change nickname",
+  "a role with strong permissions can't be self-assignable": "people can't pick a role themselves that may do more than View channels, Send messages, Attach files, Add reactions, Create invite and Change nickname",
+  "role isn't self-assignable": "that isn't a role to pick yourself any more",
+  "timed out": "you're timed out here",
   // nicknames (checkNick)
   "missing Change nickname": "your roles don't let you change your own nickname here (Change nickname is off)",
   "missing Manage nicknames": "you need Manage nicknames to change other members' nicknames",
-  "member has the same top role": "that member has the same top role as you. Your role needs \"Members with the same top role: Can change\" (Server settings → Roles)",
-  "member is above them": "that member's top role is above yours. Your role needs \"Members with a higher role: Can change\" (Server settings → Roles)",
+  "member has the same top role": "that member has the same top role as you. A role of yours needs \"Also rename people with the same top role\" (Server settings → Roles → Permissions)",
+  "member is above them": "that member's top role is above yours. A role of yours needs \"Also rename people with a higher role\" (Server settings → Roles → Permissions)",
   "only the owner changes the owner's nickname": "only the owner can change the owner's nickname",
   "can't grant nickname scopes they don't have": "you can't let a role change same-role or higher members' nicknames unless one of your own roles can",
-  "no self-assignable roles here": "this server has no self-assignable roles",
+  "no self-assignable roles here": "this server has no roles to pick",
   "the server already has an owner": "the server already has an owner",
+  "signature stale": "the clock of this device is wrong. Try again, or set it right if that doesn't help", // (often Hive has the right time by now: noteClock)
+  // a channel's settings: a role that was picked, and deleted before it was saved
+  "bad target": "that role was deleted",
+  "bad minimum role": "the role you picked as the lowest was deleted",
+  "bad exempt roles": "a role you picked was deleted",
 };
 export function refusalText(why) {
   why = String(why || "not allowed");

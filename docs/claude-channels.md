@@ -21,7 +21,7 @@ In a protected server (every new server) the tool can only read: its rows sit un
 
 ## Encrypting an open channel
 
-An open channel shows a banner for people who may change it: "Not encrypted: … **Encrypt it**". The same is in Channel settings → AI ("Encrypt this channel…") and the channel's right-click menu ("Encrypt channel…"). Who: Manage channels in that channel, protected servers only (an unprotected server: protect it first). The dialog asks:
+An open channel shows a banner for people who may change it: "Not encrypted: … **Encrypt it**". The same is in Channel settings → AI ("Encrypt this channel…") and the channel's right-click menu ("Encrypt channel…"). Who: Manage channels in that channel, protected servers only (an unprotected server: protect it first). The window asks:
 
 - **Who can read it**: **AI + users** (the default: Claude's MCP server, the Claude bot and other AI members keep reading and posting, encrypted, and everyone gets the "AI can read this" warning) or **User only** (no AI anymore, Claude included).
 - **Delete the old unencrypted messages from the database (can't be undone)**, ticked by default. It runs the "Clear channel" path right after the switch: a `channel-clear` event up to the switch and `hive_channel_clear` (`setup-clear.sql`, the moderator key) over the channel's room and its threads' rooms. Needs Manage messages and the moderator key on this device too; otherwise the box is off and says why. Unticked, the old messages stay: readable in Hive with a small open lock ("sent before encryption") and a line "Alice encrypted #claude" where the switch was, and still readable in the database for anyone with the public key. "Export the messages first…" opens the channel export.

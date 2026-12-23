@@ -5,6 +5,7 @@ import { initials } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
+import { lsRows } from "../kit/list.js";
 import { muted } from "../features/gifs.js";
 import { sideGroups } from "../server/lifecycle.js";
 import { iCan } from "../server/governance.js";
@@ -12,6 +13,7 @@ import { joinDialog, pendingJoins } from "../protected/joins.js";
 import { renderServerBanner } from "../server/settings-dialog.js";
 import { chanIconEl } from "../channels/settings.js";
 import { chanPrivate } from "../channels/private.js";
+import { welcomeDraw } from "../server/new-server.js";
 import { aiBadge } from "../server/ai-modes.js";
 import { baBadge } from "../bots/approvals.js";
 import { paintImg } from "../people/pictures.js";
@@ -46,6 +48,7 @@ export function renderRail() {
     b.append(mkEl("span", { class: "badge wait", ico: "hourglass" }));
     list.append(b);
   }
+  if (!$("welcome").hidden) welcomeDraw(); // (it lists those too)
 }
 
 // a server's picture (or initials), for menus and lists
@@ -98,6 +101,7 @@ export function renderSide() {
   $("addChannel").hidden = !s || !iCan(s, P.MANAGE_CHANNELS);
   const ul = $("channelList");
   if (sideDrag) { sideDrag.dirty = true; return; } // redraw once the drag is over
+  const keys = lsRows(ul, "li.cat, li[data-channel]", (li) => li.dataset.channel || li.dataset.cat);
   ul.textContent = "";
   if (!s) return;
   const closed = closedCats(s);
@@ -109,15 +113,14 @@ export function renderSide() {
       ul.append(channelRow(s, chId), ...callRows(s, chId)); // under a voice channel: who is in it (calls)
     }
   }
+  keys();
 }
 
 function catRow(s, catId, isClosed) {
   const li = document.createElement("li");
   li.className = "cat" + (isClosed ? " closed" : "");
   li.dataset.cat = catId;
-  li.tabIndex = 0;
-  li.setAttribute("role", "button");
-  li.setAttribute("aria-expanded", String(!isClosed));
+  li.setAttribute("aria-expanded", String(!isClosed)); li.setAttribute("aria-label", s.cats.get(catId).name);
   const caret = document.createElement("span"); caret.className = "caret"; caret.textContent = "▾";
   const n = document.createElement("span"); n.className = "name"; n.textContent = s.cats.get(catId).name;
   const add = document.createElement("button");
@@ -125,7 +128,6 @@ function catRow(s, catId, isClosed) {
   add.onclick = (e) => { e.stopPropagation(); newChannelMenu(s, add, catId); };
   li.append(caret, n, add);
   li.onclick = () => { if (Date.now() - dragEndedAt > 300) toggleCat(s, catId); };
-  li.onkeydown = (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === li) { e.preventDefault(); toggleCat(s, catId); } };
   return li;
 }
 
@@ -147,6 +149,7 @@ function channelRow(s, chId) {
   g.className = "icon-btn gear"; g.append(icon("gear")); g.title = "Channel options"; g.setAttribute("aria-label", "Channel options");
   g.onclick = (e) => { e.stopPropagation(); channelMenu(s, chId, g); };
   li.append(g);
+  li.setAttribute("aria-label", [c.name, s.g && chanPrivate(s.g, chId) && "private", unread && `${unread} unread`, muted.channel(chId) && "muted"].filter(Boolean).join(", "));
   li.onclick = () => { if (Date.now() - dragEndedAt < 300) return; openChannel(s, chId); $("app").classList.remove("show-side"); };
   return li;
 }

@@ -1,5 +1,5 @@
 import { clean, enc } from "../shared/basics.js";
-import { b64u, GUEST, hex, store, toast, unb64u } from "../core/helpers.js";
+import { b64u, GUEST, hex, store, toast, unb64u, userKey } from "../core/helpers.js";
 import { seal, unseal } from "../core/crypto.js";
 import { adoptEcdh, ECDH, ECDSA, loadIdentity, uidOf } from "../core/identity.js";
 import { S } from "../core/state.js";
@@ -16,7 +16,7 @@ import { settingsSync } from "../settings/sync.js";
 import { DM, normSocial, socialSync } from "../dm/friends.js";
 import { dmkForget, dmkSync } from "../dm/turns.js";
 import { dirPublish } from "../dm/friend-actions.js";
-import { takeoverWipe } from "./resets.js";
+import { RESET, takeoverWipe } from "./resets.js";
 
 // ---------- Your identity on every device: account keys and the vault ----------
 // accountKeys(secret, salt): master = PBKDF2-SHA256(secret, salt, 600 000 rounds), then
@@ -81,7 +81,7 @@ export const idVault = {
     if (!r || !account.token) return this.close();
     try { await this.open(unb64u(r)); } catch (e) { console.error(e); this.close(); }
   },
-  close() { this.raw = this.key = null; this.id = ""; store.del("hive-vault-key"); },
+  close(keep = false) { this.raw = this.key = null; this.id = ""; if (!keep) store.del("hive-vault-key"); }, // keep: the one in this browser is a newer sign-in's (account.clear)
   async seal(name, obj) { return { v: 1, vid: this.id, ...(await seal(this.key, "hive/" + name + "/v1", obj)) }; },
   // undefined: nothing there (or sealed under an older vault key); throws when it doesn't open
   async unseal(name, blob) {
@@ -113,6 +113,17 @@ export const sameJwk = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y;
 // device the account's. A device that still holds ANOTHER account's identity (they signed out, someone else signed
 // in) syncs nothing of its own into this account: not its servers, read markers or private nicknames.
 export const accOwnsDevice = () => { const id = store.json("hive-identity", null); return !!id && !!account.user && id.acct === account.user; };
+// Another tab of this browser took the identity away that this tab runs with: everything was removed here, a backup was
+// restored, or an account brought its own. What this tab still has in memory isn't this browser's any more (it may be
+// another person's by now): it writes nothing more, and starts again. (A reset of all of Hive has its own notice: resets.js.)
+addEventListener("storage", (e) => {
+  if (GUEST || RESET.stopped || store.frozen || e.storageArea !== localStorage || e.key !== userKey("hive-identity") || !e.oldValue) return;
+  const pub = (t) => { try { return JSON.parse(t).pub; } catch { return null; } };
+  if (sameJwk(pub(e.oldValue), pub(e.newValue))) return; // the same one: only its second key, or whose account it is in
+  store.frozen = true;
+  if (e.newValue === null) try { sessionStorage.clear(); } catch {} // as in wipeDevice
+  location.reload();
+});
 // After signing in (and on every start while signed in): the account's identity becomes this
 // device's. None in the account yet: this device's is uploaded. A different one here: it's kept in
 // hive-identity-prev (so its roles can move over with a rekey), the account's takes its place, the

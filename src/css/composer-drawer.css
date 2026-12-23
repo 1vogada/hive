@@ -37,35 +37,29 @@ html.m-ready .cb-drawer:not([hidden]) { transition: opacity var(--m-in) var(--m-
 .cb-drawer.cb-drop-on, .cb-lay-list.cb-drop-on { outline: 2px dashed var(--accent); outline-offset: 2px; }
 .input-box.cb-drop-on { border-color: var(--accent); }
 html.cb-drag-on, html.cb-drag-on * { cursor: grabbing !important; }
-/* Settings → Chat box: the same layout as tiles (cbLayEditor) */
-.cb-lay-title { margin: 6px 0 2px; }
-.cb-lay { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 14px; }
-.cb-lay-label { font-size: var(--fs-cap); font-weight: 700; color: var(--muted); margin-bottom: 4px; }
-.cb-lay-list { display: flex; flex-wrap: wrap; gap: 6px; min-height: 48px; padding: 6px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); align-items: center; }
-.cb-tile { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px 0 8px; border: 1px solid var(--line); border-radius: var(--r-md);
-  background: var(--panel); color: var(--text); font-size: var(--fs-help); user-select: none; -webkit-touch-callout: none; cursor: grab;
-  touch-action: pan-y; } /* a swipe on a tile scrolls Settings; a 350 ms hold picks it up (cbDragWire) */
-.cb-tile:hover { border-color: var(--accent); }
-.cb-tile.menu-open { border-color: var(--accent); background: var(--accent-soft); }
-.cb-tile-ico { display: inline-flex; font-size: 16px; color: var(--muted); }
-.cb-tile-gif { font-size: 10px; font-weight: 800; letter-spacing: .02em; }
-.cb-tile-name { white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
-.cb-lay-empty { font-size: var(--fs-cap); color: var(--muted); padding: 0 4px; }
-.cb-lay-off { margin: 0; }
-.cb-lay-btns { display: flex; gap: 8px; }
-.cb-lay-reset:disabled { opacity: .55; cursor: default; }
-.cb-ghost .cb-tile-name { max-width: none; }
+/* Settings → Chat box: the same layout as a picture of the box (cbLayEditor): the open drawer, the bar under it */
+.cb-lay { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px var(--sp-4); padding: var(--sp-4); background: var(--bg); }
+.cb-lay-chat { display: flex; flex-direction: column; gap: var(--sp-4); padding: 0 0 var(--sp-3) var(--sp-1); } .cb-lay-chat > span { display: flex; gap: 10px; } .cb-lay-chat i { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--row-press); } /* two messages without words */
+.cb-lay-chat span > span { flex: 1; max-width: 190px; display: flex; flex-direction: column; gap: 7px; padding-top: 4px; } .cb-lay-chat b { height: 7px; border-radius: 4px; background: var(--row-on); } .cb-lay-chat b:first-child { background: var(--row-press); }
+.cb-lay-list { min-width: 0; border-radius: var(--r-md); }
+.cb-lay-list.dr { display: grid; grid-template-columns: repeat(var(--cols, 4), 82px); gap: 6px; min-height: 80px; padding: 8px; border: 1px solid var(--btn-line); border-radius: var(--r-pop); background: var(--panel); box-shadow: 0 4px 16px rgba(0,0,0,.18); }
+.cb-lay-list.dr.none { grid-template-columns: minmax(180px, 262px); align-items: center; }
+.cb-lay-list.bar { flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; min-height: 36px; min-width: 36px; }
+.cb-lay-box { grid-column: 1 / -1; display: flex; align-items: center; gap: 2px; padding: 5px 8px; border: 1px solid var(--box-focus, var(--accent)); border-radius: var(--r-lg); background: var(--box, var(--panel)); color: var(--box-muted, var(--muted)); }
+.cb-lay-ph { flex: 1 1 0; min-width: 0; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-row); }
+.cb-lay-i { flex: none; display: grid; place-items: center; width: 34px; height: 36px; font-size: 18px; } .cb-lay-i.chev { width: 26px; border-radius: var(--r-md); background: var(--row-press); color: var(--text); } .cb-lay-i.go { color: var(--link); }
+.us-dlg button.cb-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: auto; min-width: 0; height: 62px; min-height: 0; padding: 8px 4px 6px; border: 1px solid transparent; border-radius: 10px;
+  background: var(--tile); color: var(--text); font-size: 20px; user-select: none; -webkit-touch-callout: none; cursor: grab; touch-action: pan-y; } /* a swipe on a tile scrolls Settings; a 350 ms hold picks it up (cbDragWire) */
+.us-dlg button.cb-tile:hover { background: var(--row-press); } .us-dlg button.cb-tile.menu-open { border-color: var(--accent); background: var(--accent-soft); }
+.cb-tile-ico { display: grid; place-items: center; height: 22px; } .cb-tile-gif { font-size: var(--fs-help); font-weight: 800; letter-spacing: .02em; }
+.cb-tile-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 500; line-height: 1.2; color: var(--muted); }
+.us-dlg .bar > button.cb-tile { width: 36px; height: 36px; padding: 0; border-radius: var(--r-md); background: none; color: inherit; font-size: 18px; } .us-dlg .bar > button.cb-tile:hover { background: var(--row-press); color: var(--text); } .bar > .cb-tile > .cb-tile-name { display: none; }
+.cb-lay-empty { align-self: center; padding: 4px 8px; font-size: var(--fs-cap); color: var(--muted); }
+.us-dlg button.cb-ghost.cb-tile { flex-direction: column; background: var(--panel); border-color: var(--accent); } .cb-ghost.cb-tile .cb-tile-gif { font-size: var(--fs-help); }
+@media (hover: none) { .us-dlg .bar > button.cb-tile { width: 40px; height: 44px; } }
+@media (max-width: 560px) { .cb-lay { grid-template-columns: minmax(0, 1fr); padding: var(--sp-3); } .cb-lay-chat { display: none; } .cb-lay-list.dr { justify-self: end; grid-template-columns: repeat(var(--cols, 4), minmax(0, 82px)); } }
+/* small phones: the names of the tiles stay whole ("Disappearing", "Whiteboard") */
+@media (max-width: 400px) { .cb-drawer .icon-btn, .us-dlg .dr > button.cb-tile { padding-inline: 0; } .cb-drawer .icon-btn::after, .cb-tile-name { font-size: clamp(9.5px, 2.8vw, 11px); } }
+@media (max-width: 359px) { .cb-lay-list.dr:not(.none) { grid-template-columns: repeat(3, minmax(0, 82px)); } }
 /* an empty box shows its placeholder on one line (cut with …) instead of wrapping it onto a second one */
 .composer textarea:placeholder-shown { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* phones: the channel header has up to 8 buttons; tighter ones leave the channel name more than a letter or two */
-@media (max-width: 420px) {
-  .chan-head { gap: 0; padding-right: 4px; }
-  .chan-head .icon-btn { padding: 6px 5px; }
-}
-/* a narrow chat column on a wide screen (thread panel open at ~1100 px): the header's buttons used to squeeze the
-   channel name down to one letter. Measured on the header itself, so it follows the column, not the window. */
-.main > .chan-head { container-type: inline-size; }
-@container (max-width: 560px) {
-  .chan-head .icon-btn { padding: 6px 5px; }
-  .chan-head #invite .hide-sm, .chan-head .topic { display: none; }
-}

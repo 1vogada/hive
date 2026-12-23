@@ -2,15 +2,19 @@ import { chanOf } from "../shared/gov-rules.js";
 import { DEMO } from "../core/constants.js";
 import { GUEST, store, toast } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
+import { fmBtn, fmField, fmGroup, fmMore, fmNote, fmPick, fmPoints, fmRow } from "../kit/form.js";
+import { lsList } from "../kit/list.js";
 import { chanAi } from "../server/ai-modes.js";
-import { curThread, T } from "../threads/rules.js";
-import { openUserSettings, usBtn, usH, usHr, usId, usP, usRenderSection, usRow, usSelect } from "../settings/page.js";
-import { AI_MAX_IN, PL, plErr, plGranted, plReg, plText } from "./plugins.js";
+import { confirmBox } from "../ui/dialogs.js";
+import { curThread, fmtAgo, T } from "../threads/rules.js";
+import { openUserSettings, usGo, usRenderSection } from "../settings/page.js";
+import { AI_MAX_IN, PL, PL_STATES, plDeclared, plErr, plGranted, plReg, plText } from "./plugins.js";
 import { hasOwn } from "./source.js";
 import { plEmit, plPost } from "./runtime.js";
 import { plCurrent } from "./rpc.js";
 import { plComposerWin } from "./surfaces.js";
-import { plPermsFlow } from "./install.js";
+import { plLastUse, plTargetCfg, plTargets } from "./permissions.js";
+import { plStateBadge } from "./plugin-page.js";
 import { plGallery } from "./gallery.js";
 
 // ---------- AI provider (your own API key), for plugins ----------
@@ -38,13 +42,14 @@ import { plGallery } from "./gallery.js";
 const AI_KEY = "hive-ai";
 const AI_PROVIDERS = {
   anthropic: { label: "Anthropic (Claude)", url: "https://api.anthropic.com/v1/messages", host: "api.anthropic.com", hint: "sk-ant-…",
-    models: [["claude-haiku-5-5", "Claude Haiku 5.5 (fast, cheapest)"], ["claude-sonnet-5-5", "Claude Sonnet 5.5"], ["claude-opus-5-5", "Claude Opus 5.5 (most capable, slower)"]] },
-  openai: { label: "OpenAI", url: "https://api.openai.com/v1/chat/completions", host: "api.openai.com", hint: "sk-…" },
-  openrouter: { label: "OpenRouter (OpenAI-compatible)", url: "https://openrouter.ai/api/v1/chat/completions", host: "openrouter.ai", hint: "sk-or-…" },
+    name: "Anthropic", about: "The Claude models", icon: "sparkle", site: "console.anthropic.com",
+    models: [["claude-haiku-5-5", "Claude Haiku 5.5", "Fast and the cheapest. Plenty for chat messages."], ["claude-sonnet-5-5", "Claude Sonnet 5.5", "Between the two."], ["claude-opus-5-5", "Claude Opus 5.5", "The most capable. Slower, and it costs more."]] },
+  openai: { label: "OpenAI", url: "https://api.openai.com/v1/chat/completions", host: "api.openai.com", hint: "sk-…", name: "OpenAI", about: "The GPT models", icon: "bot", site: "platform.openai.com" },
+  openrouter: { label: "OpenRouter (OpenAI-compatible)", url: "https://openrouter.ai/api/v1/chat/completions", host: "openrouter.ai", hint: "sk-or-…", name: "OpenRouter", about: "Models of many makers, with one key", icon: "globe", site: "openrouter.ai" },
 };
 // demo mode only (?demo): a fake provider, so the AI helper can be clicked through without a key. Nothing leaves the
 // browser and every answer says it is fake (aiFake).
-if (DEMO) AI_PROVIDERS.demo = { label: "Demo (fake answers, nothing sent)", fake: true, hint: "", models: [["demo-fake", "Fake model (demo)"]] };
+if (DEMO) AI_PROVIDERS.demo = { label: "Demo (fake answers, nothing sent)", name: "Demo", about: "Fake answers, nothing is sent", icon: "dice", fake: true, hint: "", models: [["demo-fake", "Fake model (demo)"]] };
 const AI_RATE = { min: 6, hour: 60 }; // ai.generate requests per plugin
 const AI_MOVED = "hive-ai-moved"; // this device was told once that the AI helper is a plugin now
 // {p, key, model, keys, models}: the provider in use, its key and model; keys/models per provider
@@ -189,10 +194,15 @@ function plAiHere(job) {
 // what a plugin may know: is there a key, which provider and model, may it be used here (and why not). Never the key.
 export function plAiStatus(r) {
   const c = aiConf(), p = plAiPlace(r), why = p ? aiHelperWhyAt(p.s, p.chId, false) : "Open a channel first.";
+  r.aiSaid = !why; // (plAiNews: what it knows)
   return { key: !!(c.key && c.model), provider: AI_PROVIDERS[c.p].label, model: c.model, allowed: !why, why: why || null, busy: !!r.ai };
 }
 // plViewNow's hook (the open channel changed): requests for another place stop
 export function plAiMoved() { for (const r of PL.run.values()) if (r.ai && !plAiHere(r.ai)) r.ai.ctl.abort(); }
+// plViewNow's other hook: the AI may be used in the open place now, or no longer (another channel, or its setting changed). A
+// plugin that isn't told where I am (plCanRead) had no way to notice, and its button stayed as it was when Hive started. Only
+// for one that has asked before, and only when the answer changed: it may ask ai.status at any time
+export function plAiNews() { plEmit("ai", (r) => { const was = r.aiSaid; if (was === undefined || !plGranted(r, "ai:generate")) return undefined; const st = plAiStatus(r); return st.allowed === was ? undefined : st; }); }
 // aiSave's hook: the key or model changed
 function plAiChanged() { plEmit("ai", (r) => (plGranted(r, "ai:generate") ? plAiStatus(r) : undefined)); }
 let aiNoKeyAt = 0;
@@ -266,54 +276,55 @@ export function aiMovedNote() {
   if (!Object.keys(c.keys).length) return;
   store.set(AI_MOVED, "1");
   if (hasOwn(plReg().list, "ai-helper")) return;
-  setTimeout(() => toast("The AI helper is now a plugin: Browse plugins to turn it on.", { ms: 15000, action: "Browse plugins", run: () => plGallery() }), 2500);
+  setTimeout(() => toast("The AI helper is now a plugin: add it from Browse plugins.", { ms: 15000, action: "Show it", run: () => { plGallery({ id: "ai-helper" }); } }), 2500);
 }
 
-// ---- Settings → AI keys
+// ---- Settings → AI keys: whose AI, the key for it, the model, and which plugins may use it. The key is only ever shown as
+// its first and last letters
+const AI_MODEL_RE = /^[\w.:/@+-]{1,120}$/;
+// one short real question with the key and model as they are saved, for the person who just put one in
+async function aiTry() {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 30000);
+  try { await aiGenerate(aiConf(), "", "Say hello in one word.", () => {}, ctl.signal, { maxTokens: 200 }); }
+  catch (e) { throw e && e.name === "AbortError" ? aiErr("No answer after 30 seconds. Try again.") : e && e.ai ? aiErr(e.message.replace(" in Settings → AI keys", "")) : e; } // (this is that page)
+  finally { clearTimeout(t); }
+}
 export function usAi(el) {
-  const c = aiConf(), P = AI_PROVIDERS[c.p];
-  const save = () => { aiSave(c); usRenderSection({ keepScroll: true }); };
-  el.append(usP("Your own key for an AI provider. Hive doesn't use it by itself: plugins you allow to \"Use your AI key\" (like the AI helper, which writes drafts and catches you up on what you missed) send their requests through Hive with it. They never see the key."));
-  el.append(mkEl("div", { class: "us-card ai-privacy" },
-    mkEl("b", { text: "Your key stays on this device" }),
-    mkEl("p", { class: "us-desc", text: (GUEST ? "In this guest tab it's kept only in this tab. " : "It's kept only in this browser. ")
-      + "It isn't saved in your Hive account, isn't synced to your other devices, isn't in settings exports and never goes to Hive's database. "
-      + "Requests go straight from this browser to the provider, who bills you. Anyone who can use this browser profile could read the key, so give it a spending limit." }),
-    mkEl("p", { class: "us-desc", text: "What a plugin sends with it leaves the encrypted chat and goes to the provider: what you type for it, and the messages it may read if you allowed that." })));
-  const pid = usId();
-  el.append(usHr(), usRow({ title: "Provider", id: pid, ctl: usSelect(pid, Object.entries(AI_PROVIDERS).map(([id, p]) => [id, p.label]), c.p, (v) => { c.p = v; save(); }) }));
-  if (P.fake) el.append(usRow({ title: "API key", desc: "None: demo mode makes up a marked fake answer in this browser. Nothing is sent anywhere." })); // (demo mode only)
-  else if (c.keys[c.p]) {
-    const k = c.keys[c.p];
-    el.append(usRow({ title: "API key", desc: `Saved on this device: ${k.slice(0, Math.min(7, k.length - 4))}…${k.slice(-4)}`,
-      ctl: usBtn("Remove key", () => { delete c.keys[c.p]; aiSave(c); usRenderSection({ keepScroll: true }); toast("Key removed from this device"); }, "us-danger") }));
-  } else {
-    const kid = usId();
-    const inp = mkEl("input", { id: kid, type: "password", class: "us-input ai-key", placeholder: P.hint, autocomplete: "off", spellcheck: "false", "aria-label": P.label + " API key" });
-    inp.setAttribute("autocapitalize", "none");
-    const add = () => {
-      const v = inp.value.trim();
-      if (!v) return inp.focus();
-      if (v.length > 400 || !/^[\x21-\x7e]+$/.test(v)) return toast("That doesn't look like an API key");
-      c.keys[c.p] = v; inp.value = "";
-      save(); toast("Key saved on this device only");
-    };
-    inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } };
-    el.append(usRow({ title: "API key", id: kid, desc: c.p === "anthropic" ? "Make one at console.anthropic.com → API keys." : `From your ${P.label.replace(/ \(.*/, "")} account.`,
-      ctl: mkEl("div", { class: "ai-key-row" }, inp, usBtn("Save", add, "primary")) }));
-  }
-  const mid = usId();
-  if (P.models) el.append(usRow({ title: "Model", id: mid, desc: P.fake ? "" : "Haiku is fast and cheap, and plenty for chat messages.", ctl: usSelect(mid, P.models, c.model, (v) => { c.models[c.p] = v; save(); }) }));
-  else {
-    const inp = mkEl("input", { id: mid, class: "us-input", value: c.model, placeholder: "model id", autocomplete: "off", spellcheck: "false" });
-    inp.onchange = () => { const v = inp.value.trim(); if (v && !/^[\w.:/@+-]{1,120}$/.test(v)) { toast("That isn't a model id"); return; } c.models[c.p] = v; aiSave(c); };
-    el.append(usRow({ title: "Model", id: mid, desc: `The exact model id your ${P.label.replace(/ \(.*/, "")} account offers.`, ctl: inp }));
-  }
-  el.append(usHr(), usH("Plugins that may use it"));
-  const users = Object.values(plReg().list).filter((rec) => Array.isArray(rec.granted) && rec.granted.includes("ai:generate"));
-  for (const rec of users) el.append(usRow({ title: (rec.manifest && rec.manifest.name) || rec.id, desc: rec.on ? "On" : "Off (Settings → Plugins)", ctl: usBtn("Permissions…", () => plPermsFlow(rec.id)) }));
-  if (!users.length) el.append(usP("None yet. The AI helper plugin writes drafts for you (the ✨ button, /ai) and summarizes what you missed (Catch up)."),
-    mkEl("div", { class: "us-btns" }, mkEl("button", { type: "button", class: "primary", ico: "search", text: "Browse plugins", onclick: () => plGallery() })));
-  el.append(usP("Plugins can only use the key where the channel allows the AI helper (Channel settings → AI, off by default; in DMs and groups the ⋯ menu), never in user-only channels, and never as a server plugin."));
+  const c = aiConf(), P = AI_PROVIDERS[c.p], key = P.fake ? "" : c.keys[c.p], redraw = () => usRenderSection({ keepScroll: true });
+  const users = plTargets().filter((t) => !t.sid && plDeclared(t.man).includes("ai:generate"));
+  const tryIt = fmBtn({ label: "Try it", icon: "play", tip: "Asks it to say hello", off: !P.fake && !c.model && "Fill in a model first", fbKey: "ai-try", fb: { busy: "Asking…", done: P.fake ? "It answers (nothing was sent)" : "It works", fail: "" }, run: aiTry });
+  const takeOut = async () => {
+    if (!(await confirmBox({ title: `Remove your ${P.name} key?`, ok: "Remove key", icon: "key", text: "It is deleted from this device, and plugins can't use the AI any more until you put one in. At the provider the key still works: delete it there too if someone else may have seen it." }))) return;
+    delete c.keys[c.p]; aiSave(c); redraw(); toast("Key removed from this device");
+  };
+  // putting one in
+  const site = P.site && mkEl("a", { href: `https://${P.site}/`, target: "_blank", rel: "noopener noreferrer", text: P.site });
+  const f = fmField({ id: "aiKey", aria: `Your ${P.name} API key`, type: "password", placeholder: P.hint, autocomplete: "off", spellcheck: false, hint: ["Make one at ", site, " → API keys, and give it a spending limit there."],
+    check: (v) => (v.trim().length <= 400 && /^[\x21-\x7e]+$/.test(v.trim()) ? "" : v.trim() ? "That doesn't look like an API key" : "Paste your key here first") });
+  const add = () => { if (!f.ok()) return; c.keys[c.p] = f.value.trim(); f.value = ""; aiSave(c); redraw(); toast("Key saved on this device only"); };
+  f.input.setAttribute("autocapitalize", "none");
+  f.input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); add(); } });
+  el.append(...[
+    fmNote({ icon: "lock", title: "Your key stays on this device", text: `${GUEST ? "In this guest tab it is kept only in this tab. " : ""}It isn't in your Hive account, and Hive's server never gets it. Requests go straight from this browser to the provider, who bills you.` }),
+    fmPick({ title: "Provider", look: "cards", value: c.p, options: Object.entries(AI_PROVIDERS).map(([id, p]) => ({ value: id, label: p.name, desc: p.about, icon: p.icon, badge: c.keys[id] ? { text: "Key saved", tone: "ok" } : null })), set: (v) => { c.p = v; aiSave(c); redraw(); } }),
+    fmGroup({ title: "API key" },
+      P.fake ? fmRow({ icon: "key", title: "Demo mode needs no key", desc: "Hive makes up an answer in this browser, and says that it is fake.", ctl: tryIt })
+        : key ? fmRow({ icon: "key", title: `${key.slice(0, Math.min(7, key.length - 4))}…${key.slice(-4)}`, desc: `Your ${P.name} key, saved on this device.`, cls: "ai-has", ctl: tryIt })
+          : mkEl("div", { class: "ai-key" }, f, fmBtn({ label: "Save key", primary: true, run: add }))),
+    P.fake ? null : P.models ? fmPick({ title: "Model", value: c.model, options: P.models, set: (v) => { c.models[c.p] = v; aiSave(c); } })
+      : fmGroup({ title: "Model" }, fmField({ id: "aiModel", aria: `The ${P.name} model`, value: c.model, max: 120, spellcheck: false, mono: true, placeholder: "model id", hint: `Its exact id, as ${P.site} lists it. One that is fast and cheap is plenty for chat messages.`,
+        check: (v) => (!v.trim() || AI_MODEL_RE.test(v.trim()) ? "" : "That isn't a model id: only letters, digits and . : / @ + - _"),
+        set: (v, x) => { if (!x.ok() || v.trim() === c.model) return; c.model = c.models[c.p] = v.trim(); aiSave(c); tryIt.disabled = !c.model; tryIt.title = c.model ? "Asks it to say hello" : "Fill in a model first"; toast(c.model ? "Model saved" : "No model any more"); } })),
+    fmGroup({ title: "Plugins that may use it", bare: true, foot: users.length > 0 && "Hive doesn't use the key by itself. A plugin sends its requests through Hive, and never sees the key." },
+      lsList({ label: "Plugins that may use your key", rows: users.map((t) => { const x = plTargetCfg(t).find((y) => y.p === "ai:generate") || {}, used = plLastUse(t.key, "ai:generate");
+        return { id: t.key, title: t.name, pic: t.face(), sub: used ? `Used ${fmtAgo(used)}` : "Not used yet", badges: [plStateBadge(t)], value: PL_STATES[x.st] || "", go: true, run: () => usGo("plugins", "", t.key) }; }),
+      empty: { icon: "puzzle", title: "No plugin uses it yet", text: "The AI helper does: it writes drafts for you and sums up what you missed.", act: { label: "See the AI helper", icon: "search", primary: true, run: () => { plGallery({ id: "ai-helper" }); } } } })),
+    fmMore({ label: "What leaves this device, and where it works", icon: "info" }, fmPoints([
+      { icon: "send", title: "What a plugin sends leaves the encrypted chat", text: "It goes to the provider: what you type for the plugin, and the messages it may read if you allowed that." },
+      { icon: "hash", title: "Only where a channel allows it", text: "Channel settings → AI, off to begin with; in direct messages and groups the ⋯ menu. Never in user-only channels, and never for the plugins of a server." },
+      { icon: "database", title: "The key is nowhere else", text: "It isn't synced to your other devices, isn't in settings exports and is never logged. Remove it here, or with Clear local data." },
+      { icon: "warn", tone: "warn", title: "This browser profile can read it", text: "Anyone who can use it could take the key. That is what the spending limit is for." },
+      { icon: "timer", title: "Limits", text: `Each plugin gets one request at a time, at most ${AI_RATE.min} a minute and ${AI_RATE.hour} an hour, with up to ${AI_MAX_IN.toLocaleString()} characters in one.` }])),
+    key && fmGroup({}, fmRow({ icon: "trash", tone: "danger", title: `Remove your ${P.name} key…`, desc: "It is deleted from this device, and plugins can't use the AI any more.", go: () => { takeOut(); } }))].filter(Boolean));
 }
 if (DEMO) window.hiveAi = { aiConf, aiSave, aiGenerate, aiStatusText, aiHelperWhyAt, plAiStatus, AI_RATE, AI_MAX_IN, AI_MOVED, aiMovedNote }; // test handle

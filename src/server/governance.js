@@ -81,28 +81,28 @@ import { splitRow } from "../features/split.js";
 // Server profile: {k:"server-profile", desc, icon, banner} (Manage server; fields left out stay as they were,
 //   older clients only send desc). icon/banner: image refs encrypted with the server key, see profiles.
 // Messages in channels and threads are checked against the state as of their row id (authAt).
-export const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog lists them in this order
-  ["ADMIN", "Administrator", "Every permission below. Only the owner can transfer or delete the server."],
-  ["MANAGE_SERVER", "Manage server", "Rename the server, change its description and settings."],
-  ["MANAGE_ROLES", "Manage roles", "Create, edit, order and hand out roles below their own top role."],
-  ["MANAGE_CHANNELS", "Manage channels", "Create, rename, move and delete channels and categories."],
-  ["MANAGE_EMOJI", "Manage emoji and sounds", "Add, rename and delete the server's custom emoji and its soundboard sounds."],
-  ["MANAGE_PLUGINS", "Manage plugins", "Turn plugins on and off for everyone in the server, and choose what they may do. Each member can still turn one off for themselves."],
-  ["MANAGE_MESSAGES", "Manage messages", "Delete other people's messages, pin messages."],
-  ["MANAGE_THREADS", "Manage threads", "Rename, close and reopen anyone's threads, post in closed ones."],
-  ["MENTION_EVERYONE", "Mention @everyone", "@everyone, @here and every role actually ping people."],
-  ["VIEW_AUDIT_LOG", "View audit log", "See who changed what."],
-  ["CREATE_INVITE", "Create invite", "Copy the invite link."],
-  ["VIEW_CHANNEL", "View channels", "See channels and read them, unless a channel's own permissions say otherwise. Off for @everyone: every channel is opt-in."],
-  ["SEND", "Send messages", "Post in channels and start threads."],
-  ["REACT", "Add reactions", "React to messages."],
-  ["ATTACH", "Attach files", "Send images and files."],
-  ["LONG_MESSAGES", "Send long messages", "Messages up to 10,000 characters instead of 2,000. Older versions of Hive can't read the longest ones."],
-  ["KICK", "Kick members", "Remove members below their own top role (they can come back with the invite link)."],
-  ["BAN", "Ban members", "Ban and unban members below their own top role: what they send afterwards is hidden, and they can't rejoin."],
-  ["TIMEOUT", "Timeout members", "Stop members below their own top role from chatting, reacting and starting threads for a while."],
-  ["CHANGE_NICKNAME", "Change nickname", "Set and reset their own nickname in this server. On for @everyone unless you turn it off."],
-  ["MANAGE_NICKNAMES", "Manage nicknames", "Change and reset other members' nicknames below their own top role (the two options below can widen that). Only the owner changes the owner's nickname."],
+export const PERM_INFO = [ // [bit, name, what it allows, more about it]; Server settings → Roles puts them in cards (role-page.js PERM_CARDS)
+  ["ADMIN", "Administrator", "Can do everything here, in every channel.", "Every permission there is, whatever a channel says. Only the owner can hand the server over or delete it."],
+  ["MANAGE_SERVER", "Manage server", "Its name, pictures, welcome screen, badges and other settings."],
+  ["MANAGE_ROLES", "Manage roles", "Make, change and hand out roles below their own top role."],
+  ["MANAGE_CHANNELS", "Manage channels", "Make, rename, move and delete channels and categories."],
+  ["MANAGE_EMOJI", "Manage emoji and sounds", "Add, rename and delete the server's emoji and its soundboard sounds."],
+  ["MANAGE_PLUGINS", "Manage plugins", "Turn plugins on and off for everyone, and choose what they may do.", "Everyone can still turn a plugin off for themselves."],
+  ["MANAGE_MESSAGES", "Manage messages", "Delete other people's messages, and pin messages."],
+  ["MANAGE_THREADS", "Manage threads", "Rename, close and reopen anyone's threads, and write in closed ones."],
+  ["MENTION_EVERYONE", "Mention @everyone", "@everyone, @here and every role really ping people."],
+  ["VIEW_AUDIT_LOG", "View audit log", "See who changed what in this server."],
+  ["CREATE_INVITE", "Create invite", "Let new people in with a link."],
+  ["VIEW_CHANNEL", "View channels", "See channels and read what is in them.", "A channel's own permissions can say otherwise. With this off for everyone, people see no channel until a role or the channel itself lets them in."],
+  ["SEND", "Send messages", "Write in channels and start threads."],
+  ["REACT", "Add reactions", "React to messages with an emoji."],
+  ["ATTACH", "Attach files", "Send pictures and files."],
+  ["LONG_MESSAGES", "Send long messages", "Up to 10,000 letters instead of 2,000.", "Older versions of Hive can't read the longest ones."],
+  ["KICK", "Kick members", "Take people below their own top role out of the server.", "They can come back with an invite link."],
+  ["BAN", "Ban members", "Keep people below their own top role out, for a while or for good.", "Who is banned can't join again, and what they send afterwards is hidden. This also allows lifting a ban."],
+  ["TIMEOUT", "Timeout members", "Stop people below their own top role from writing for a while.", "They can still read, but not write, react or start threads until it runs out."],
+  ["CHANGE_NICKNAME", "Change nickname", "Set and reset their own nickname here.", "Everyone may do this unless you turn it off for them."],
+  ["MANAGE_NICKNAMES", "Manage nicknames", "Change and reset the nicknames of people below their own top role.", "Only the owner can change the owner's nickname."],
 ];
 
 function govDefaults() {
@@ -153,19 +153,23 @@ export async function govAfterLoad(s) {
   chanSeeChanged(s); // private channels: what I can see, their keys (channel features)
 }
 // every row goes through here: s.evalAt is the row being handled, so permission checks made while
-// handling it (threads, messages) use the server's state as of that row
+// handling it (threads, messages) use the server's state as of that row. A row that breaks on the way (a changed app can put
+// anything in one) is left out by itself: what reads a channel, a thread or held rows goes on with the ones after it
 export async function handleRow(s, row, live) {
   const prev = s.evalAt, prevTs = s.evalTs;
   s.evalAt = Number(row.id); s.evalTs = Date.parse(row.created_at) || Date.now();
-  try { return await handleRowInner(s, row, live); } finally { s.evalAt = prev; s.evalTs = prevTs; splitRow(s, row); } // (two chats side by side)
+  try { return await handleRowInner(s, row, live); } catch (e) { console.error(e); } finally { s.evalAt = prev; s.evalTs = prevTs; splitRow(s, row); } // (two chats side by side)
 }
 
 // --- permissions
 // the state a row is judged by; at: its time (ms), for bans and roles that end
 export const authAt = (s, rowId, at = null) => (s.g ? authPick(s.g, s.authHist, rowId, at) : LEGACY_AUTH);
-// may uid do perm? While a row is being handled: as of that row; otherwise now
-export function can(s, uid, perm, ch = null) { return !s || !s.g ? true : (permsIn(authAt(s, s.evalAt, s.evalTs), uid, ch, s.evalTs ?? Date.now()) & perm) === perm; }
-export const iCan = (s, perm, ch = null) => !!s && !!s.g && (permsIn(s.g, s.me, ch, Date.now()) & perm) === perm; // me, now (for the UI)
+// may uid do perm? While a row is being handled: as of that row; otherwise now. Now is always the database's time (nowSrv): the rules
+// go by it, and a computer whose clock is an hour off would end timeouts and roles an hour too soon or too late
+export function can(s, uid, perm, ch = null) { return !s || !s.g ? true : (permsIn(authAt(s, s.evalAt, s.evalTs), uid, ch, s.evalTs ?? nowSrv()) & perm) === perm; }
+export const iCan = (s, perm, ch = null) => !!s && !!s.g && (permsIn(s.g, s.me, ch, nowSrv()) & perm) === perm; // me, now (for the UI)
+// a rule that goes by can(), asked for the screen: as things are now, also when a row is being handled just then
+export function asNow(s, fn) { const at = s.evalAt, ts = s.evalTs; s.evalAt = s.evalTs = undefined; try { return fn(); } finally { s.evalAt = at; s.evalTs = ts; } }
 export const securedAt = (s) => !!s.g && authAt(s, s.evalAt).secured;
 export const isOwner = (s, uid = s.me) => !!s.g && s.g.secured && s.g.owner === uid;
 export const rolesOf = (a, uid) => { const mine = new Set(a.memberRoles.get(uid) || []); return a.roleOrder.filter((rid) => mine.has(rid)); }; // top first

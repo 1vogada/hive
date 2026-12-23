@@ -1,46 +1,73 @@
 import { clean } from "../shared/basics.js";
-import { P, permsIn, rolePos, topPos } from "../shared/governance.js";
-import { chanOf, SLOW_STEPS } from "../shared/gov-rules.js";
+import { P, permsIn } from "../shared/governance.js";
+import { chanOf } from "../shared/gov-rules.js";
 import { $ } from "../core/constants.js";
-import { channelSlug } from "../core/helpers.js";
-import { fbReset, withFeedback } from "../ui/feedback.js";
-import { saveBar, saveHolds, sendGov } from "../ui/save-bar.js";
+import { channelSlug, toast } from "../core/helpers.js";
+import { fbReset } from "../ui/feedback.js";
+import { saveBar, saveHolds, sendGov, unsaved } from "../ui/save-bar.js";
+import { oneEmoji } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
-import { closeMenu } from "../kit/menu.js";
-import { iCan, isOwner } from "../server/governance.js";
-import { OW_INFO } from "../server/gov-apply.js";
-import { nameOf } from "../server/rekey.js";
-import { fmtSlow } from "../server/legacy-claim.js";
-import { memberAvatar, rosterAll, srvCard, srvSwitch, stickyWatch, uidTag } from "../server/settings-dialog.js";
-import { CH_TYPES } from "./forums.js";
-import { dispName } from "../people/profiles.js";
+import { closeMenu, menuEl } from "../kit/menu.js";
+import { menuAdd } from "../kit/menu-parts.js";
+import { fmBtn, fmField, fmGroup, fmLive, fmNote, fmRow } from "../kit/form.js";
+import { fmChoose, fmEmoji } from "../kit/choose.js";
+import { catOf } from "../server/lifecycle.js";
+import { iCan } from "../server/governance.js";
+import { openServerSettings, rosterAll } from "../server/settings-dialog.js";
+import { addCategoryFlow, chanNameSays, chanNameWhy } from "./new-channel.js";
+import { canSee, chanPrivate } from "./private.js";
+import { accEveryone } from "./access.js";
+import { chTtlRow, typeInfo } from "./options-tab.js";
+import { CH_TYPES, isPostChan } from "./forums.js";
+import { chSaid, cloneChannelFlow } from "./options.js";
+import { aiModeLabel } from "../server/ai-modes.js";
+import { placeChannel } from "../render/sidebar.js";
 import { phoneLayout } from "../render/panes.js";
+import { exportChannelFlow } from "../chat/export.js";
+import { deleteChannel } from "../chat/flows.js";
 import { drawFrame, frameFocus, frameNews, frameSection, settingsDialog } from "../settings/frame.js";
 import { chFindEntries } from "../settings/search.js";
-import { DIS, fmtTtl, ttlMenuSteps } from "../features/disappearing.js";
+import { fmtTtl } from "../features/disappearing.js";
+import { dmTitle, groupAvatarEl, peerAvatarEl } from "../dm/names.js";
 import { clearChannelFlow, mayClear } from "./clear.js";
-import { chOverviewIssues } from "../features/issues.js";
 
-// ---------- channel settings: overview (name, topic, slowmode, type) and permissions ----------
-export const CS = { s: null, chId: null, tab: "overview", target: null, draft: null, q: "", inSection: true };
+// ---------- channel settings: the frame, and Overview ----------
+// drafts: what was changed on a page and waits for its save bar (chDraft); find: the search box over a long list of permissions
+export const CS = { s: null, chId: null, tab: "overview", q: "", inSection: true, sub: "", drafts: {} };
 // (settings regroup) grp: the nav's groups; Access, Options and AI are pushed further down (their sections), and the
 // nav sorts by CH_ORDER so they land in their group. Ids unchanged (chanAccLink's "perms" / "access" / "ai" links)
 const CH_ORDER = ["overview", "options", "access", "perms", "ai"];
+// (a page: as in server/settings-dialog.js SRV_TABS, with the channel after the server: render(s, el, c, sub), tools(s, c),
+// sub(s, id, c); dm: its words in a group or a direct message, where they differ)
 export const CH_TABS = [
-  { id: "overview", label: "Overview", icon: "hash", render: chOverview, grp: "Channel" },
-  { id: "perms", label: "Permissions", icon: "shield", render: (s, el, c) => chPermsTab(s, el, c), show: (s) => s.g.secured, grp: "Who can see and post" },
+  { id: "overview", label: "Overview", icon: "hash", lead: "What this channel is called and what it is for.", dm: { icon: "chat", lead: "This conversation, for everyone in it.", grp: "Chat" }, render: chOverview, grp: "Channel" },
 ];
-// tab: open that page; without it the first one (on a phone: the list of pages)
-export function openChannelSettings(s, chId, tab = "") {
+// the pages this channel or conversation has, in the nav's order (a tab added later goes last)
+function chTabs(s) {
+  const ord = (t) => (CH_ORDER.includes(t.id) ? CH_ORDER.indexOf(t.id) : CH_ORDER.length);
+  return CH_TABS.filter((t) => !t.show || t.show(s)).map((t, i) => [t, i]).sort((a, b) => ord(a[0]) - ord(b[0]) || a[1] - b[1]).map((x) => x[0]);
+}
+// tab: open that page; without it the first one (on a phone: the list of pages, when there is more than one). sub: a page inside it
+export function openChannelSettings(s, chId, tab = "", sub = "") {
   if (!s || !s.g || !s.channels.has(chId)) return;
   closeMenu();
-  const dlg = settingsDialog("dlgChannel", "Channel settings", (d) => d.addEventListener("close", () => { CS.s = null; }));
-  if (!dlg.open || CS.s !== s || CS.chId !== chId) CS.q = ""; // the search box starts empty
-  Object.assign(CS, { s, chId, tab: tab || "overview", target: null, draft: null, ov: null, acc: null, opt: null, inSection: !!tab || !phoneLayout() });
+  const dlg = settingsDialog("dlgChannel", "Channel settings", (d) => d.addEventListener("close", () => { if (!d.open) CS.s = null; })); // (the event comes late: it may be open again)
+  if (!dlg.open || CS.s !== s || CS.chId !== chId) Object.assign(CS, { q: "", find: null }); // the search boxes start empty
+  Object.assign(CS, { s, chId, tab: tab || "overview", drafts: {}, sub, inSection: !!tab || !phoneLayout() || chTabs(s).length < 2 });
   renderChannelSettings({ nav: !dlg.open });
   if (!dlg.open) dlg.showModal();
   frameFocus(dlg);
+}
+// (a group's are in its menu; everything a direct message has to set is a line of that menu already)
+menuAdd("dm", "edit", { id: "settings", name: "Chat settings", short: "Settings", icon: "gear", at: 5, make: ({ s, ch, one }) => ch && !one && { hint: "What it is about, who may do what", run: () => openChannelSettings(s, ch) } });
+// another page of the open Channel settings, or a page inside one. Not while something on this one isn't saved: asked for once
+// more, it goes (a row of the page, a button in a note; the nav and the way back ask by themselves, kit: saveHolds)
+export function chGo(id, sub = "") {
+  if (saveHolds($("dlgChannel"))) return;
+  Object.assign(CS, { tab: id, sub, inSection: true, drafts: {} });
+  renderChannelSettings();
+  if (phoneLayout()) frameFocus($("dlgChannel"));
 }
 function closeChannelSettings() { const d = $("dlgChannel"); CS.s = null; if (d && d.open) d.close(); }
 export function renderChannelSettings({ nav = false } = {}) {
@@ -48,132 +75,114 @@ export function renderChannelSettings({ nav = false } = {}) {
   if (!d || !s) return;
   const c = s.channels.get(CS.chId);
   if (!c) return closeChannelSettings();
-  const ord = (t) => (CH_ORDER.includes(t.id) ? CH_ORDER.indexOf(t.id) : CH_ORDER.length); // a tab added later goes last
-  const tabs = CH_TABS.filter((t) => !t.show || t.show(s)).map((t, i) => [t, i]).sort((a, b) => ord(a[0]) - ord(b[0]) || a[1] - b[1]).map((x) => x[0]);
-  if (!tabs.some((t) => t.id === CS.tab)) CS.tab = "overview";
+  const tabs = chTabs(s);
+  if (!tabs.some((t) => t.id === CS.tab)) Object.assign(CS, { tab: "overview", sub: "" });
+  const on = tabs.find((t) => t.id === CS.tab);
+  if (CS.sub && !(on.sub && on.sub(s, CS.sub, c))) CS.sub = "";
+  const dm = s.dm, title = dm ? "Chat settings" : "Channel settings", name = dm ? dmTitle(s) : c.name;
   drawFrame(d, {
-    key: s.id + ":" + c.id, title: "Channel settings", label: "Channel settings sections",
-    card: { key: c.name + "|" + chanIcon(s, c), pic: () => mkEl("span", { class: "us-who-sym" }, chanIconEl(s, c)), title: c.name, sub: s.name }, cls: "srv-content", emoji: true, keepScroll: true, nav,
-    tabs, on: CS.tab, inSection: CS.inSection,
-    go: (id) => { CS.tab = id; CS.inSection = true; renderChannelSettings(); if (phoneLayout()) frameFocus(d); }, back: () => { CS.inSection = false; frameSection(d, false); }, close: closeChannelSettings,
-    render: (el) => tabs.find((t) => t.id === CS.tab).render(s, el, c),
-    search: { q: CS.q, entries: () => (s.channels.has(c.id) ? chFindEntries(s, s.channels.get(c.id)) : []), onQuery: (q) => { CS.q = q; }, label: "Search these settings" },
+    key: s.id + ":" + c.id, title, label: title + " sections",
+    card: { key: name + "|" + chanIcon(s, c), pic: () => (!dm ? mkEl("span", { class: "us-who-sym" }, chanIconEl(s, c)) : dm.kind === "dm" ? peerAvatarEl(dm.uid, "avatar") : groupAvatarEl(s, "avatar")), title: name, sub: !dm ? s.name : dm.kind === "dm" ? "Direct message" : "Group" }, cls: "srv-content", emoji: true, keepScroll: true, nav,
+    tabs: tabs.map((t) => ({ ...t, ...(dm && t.dm), tools: t.tools && (() => t.tools(s, c)), sub: t.sub && ((id) => t.sub(s, id, c)) })), on: CS.tab, sub: CS.sub, up: () => chGo(CS.tab), inSection: CS.inSection,
+    go: (id) => chGo(id), back: () => { if (tabs.length < 2) return closeChannelSettings(); CS.inSection = false; frameSection(d, false); return null; }, close: closeChannelSettings,
+    render: (el) => on.render(s, el, c, CS.sub),
+    search: { q: CS.q, entries: () => (s.channels.has(c.id) ? chFindEntries(s, s.channels.get(c.id)) : []), onQuery: (q) => { CS.q = q; } },
   });
-  stickyWatch(d.querySelector(".us-scroll"));
 }
-export function refreshChannelSettings() { if (CS.s) frameNews($("dlgChannel"), renderChannelSettings); } // (on news)
+// on news. When someone deleted the channel, what was typed about it has nowhere to go: the window goes too
+export function refreshChannelSettings() {
+  if (!CS.s) return;
+  if (CS.s.channels.has(CS.chId)) return frameNews($("dlgChannel"), renderChannelSettings);
+  if (unsaved($("dlgChannel"))) toast("This channel was deleted just now");
+  closeChannelSettings();
+}
+// what was changed on the open page and waits for its save bar: {what: value}. It outlives a redraw (a Save that was
+// refused); going to another page asks first (chGo) and starts over
+export const chDraft = (page) => (CS.drafts[page] ||= {});
+export function chDrop(page, key = "") { delete CS.drafts[page]; if (key) fbReset(key); }
+// a setting that works at once: sent, and the page drawn again when it counts (what hangs on it comes or goes)
+export const chSet = async (s, c, patch) => { if (Object.keys(patch).length) await sendGov(s, { k: "channel-settings", id: c.id, ...patch }); chShow(s, c); };
+export function chShow(s, c) { if (CS.s === s && CS.chId === c.id) { if (menuEl) refreshChannelSettings(); else renderChannelSettings(); } } // (not under an open list)
 // (channel features: an icon emoji of its own, forum 💬 and media 🖼 channels)
-export const chanIcon = (s, c) => { const x = chanOf(s.g, c.id) || {}; return c.plain ? "🔓" : x.icon || (x.ann ? "📢" : (CH_TYPES[x.type] || CH_TYPES.text).icon); };
+const kindIcon = (x) => (x.ann ? "📢" : (CH_TYPES[x.type] || CH_TYPES.text).icon);
+export const chanIcon = (s, c) => { const x = chanOf(s.g, c.id) || {}; return c.plain ? "🔓" : x.icon || kindIcon(x); };
 // the same as an element: a UI icon for the types, the channel's own emoji as text (UI icons)
 export const chanIconEl = (s, c) => { const x = chanOf(s.g, c.id) || {}; return !c.plain && x.icon ? document.createTextNode(x.icon) : icon(chanIcon(s, c)); };
+// what is set for a channel; the standard when nothing is
+export const chanSet = (g, chId) => chanOf(g, chId) || { slow: 0, ann: false, ttl: 0, ow: { r: new Map(), m: new Map() } };
+// what a member without any role may do in a channel
+const chanAnyone = (g, chId) => permsIn({ ...g, memberRoles: new Map(), timeouts: null }, "?", chId);
+
+// ---- Overview: what it is called and what it is for (saved together), where it is in the list, how it is set up (each
+// line opens its page), and what can be done to all of it. A conversation has no name, category or kind of its own
 function chOverview(s, el, c) {
-  const g = s.g, manage = g.secured ? iCan(s, P.MANAGE_CHANNELS) : true, cs = chanOf(g, c.id) || { slow: 0, ann: false };
-  const name = mkEl("input", { value: c.name, maxLength: 40, disabled: !manage, "aria-label": "Channel name" });
-  const topic = mkEl("input", { value: c.topic || "", maxLength: 200, disabled: !manage, placeholder: manage ? "What's this channel for?" : "", "aria-label": "Topic" });
-  const slow = mkEl("select", { disabled: !manage || !g.secured, "aria-label": "Slowmode" }, SLOW_STEPS.map((v) => mkEl("option", { value: String(v), text: v ? fmtSlow(v) : "Off" })));
-  slow.value = String(cs.slow || 0);
-  const ann = mkEl("input", { type: "checkbox", checked: !!cs.ann, disabled: !manage || !g.secured });
-  // disappearing messages: also in a server nobody owns (anyone may set it there, like the rest)
-  const ttl = mkEl("select", { disabled: !manage, "aria-label": "Disappearing messages" }, ttlMenuSteps(cs.ttl).map((v) => mkEl("option", { value: String(v), text: v ? fmtTtl(v) : "Off" })));
-  ttl.value = String(cs.ttl || 0);
-  const iss = mkEl("input", { type: "checkbox", checked: !!cs.issues, disabled: !manage || !g.secured }); // (issue mode; like every channel setting but the timer, it needs an owner)
-  const tri = mkEl("select", { disabled: !manage || !g.secured, "aria-label": "Who can change an issue's status" },
-    mkEl("option", { value: "", text: "The author and people with Manage messages" }), mkEl("option", { value: "everyone", text: "Everyone in the channel" }));
-  tri.value = cs.issueTriage === "everyone" ? "everyone" : "";
-  // what was typed comes back after the redraws a refused Save causes
-  const ov = CS.ov && CS.ov.id === c.id ? CS.ov : null;
-  if (ov) { name.value = ov.name; topic.value = ov.topic; slow.value = ov.slow; ann.checked = ov.ann; if ([...ttl.options].some((o) => o.value === ov.ttl)) ttl.value = ov.ttl; iss.checked = ov.iss; tri.value = ov.tri; }
-  const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": "ch-overview-save:" + c.id, onclick: async () => {
-    CS.ov = { id: c.id, name: name.value, topic: topic.value, slow: slow.value, ann: ann.checked, ttl: ttl.value, iss: iss.checked, tri: tri.value };
-    const ok = await withFeedback(save, async () => {
-      const n = channelSlug(name.value), t = clean(topic.value, 200);
-      if (n !== c.name) await sendGov(s, { k: "rename-channel", id: c.id, name: n });
-      if (t !== (c.topic || "")) await sendGov(s, { k: "topic", id: c.id, topic: t });
-      const patch = {};
-      if (Number(slow.value) !== (cs.slow || 0)) patch.slow = Number(slow.value);
-      if (ann.checked !== !!cs.ann) patch.ann = ann.checked;
-      if (Number(ttl.value) !== (cs.ttl || 0)) patch.ttl = Number(ttl.value);
-      if (iss.checked !== !!cs.issues) patch.issues = iss.checked; // (issue mode)
-      if ((tri.value || null) !== (cs.issueTriage || null)) patch.issueTriage = tri.value || null;
-      if (Object.keys(patch).length) await sendGov(s, { k: "channel-settings", id: c.id, ...patch });
-    }, { done: "Saved", fail: "Not saved" });
-    if (ok) CS.ov = null;
-    renderChannelSettings();
+  const g = s.g, own = g.secured, dm = s.dm, x = chanOf(g, c.id) || {}, manage = dm && dm.kind === "dm" ? false : !own || iCan(s, P.MANAGE_CHANNELS);
+  if (!own && !dm) el.append(fmNote({ icon: "crown", title: "Nobody owns this server yet", text: "Until someone does, everyone in it can change its channels, and a channel's kind, who can open it and what people may do in it can't be set.", act: { label: "Claim it", run: () => openServerSettings(s, "overview") } }));
+  const bar = manage ? chAbout(s, el, c, x) : chRead(s, el, c, x);
+  if (manage && !dm) el.append(chPlace(s, c));
+  if (own && !dm) el.append(chGlance(s, c, x));
+  if (!own) el.append(fmGroup({ title: "Messages" }, chTtlRow(s, c))); // (elsewhere it is on Type & options)
+  const all = [
+    manage && !dm && fmRow({ icon: "copy", title: "Make a copy", desc: "A new channel with the same settings and permissions, without the messages.", ctl: fmBtn({ label: "Clone…", run: () => { if (!saveHolds($("dlgChannel"))) cloneChannelFlow(s, c.id).then((id) => { if (id && CS.s === s) closeChannelSettings(); }); } }) }), // (the copy opens, and this page goes)
+    !isPostChan(s, c.id) && fmRow({ icon: "download", title: "Export the messages", desc: "The whole history as a file on this device. Whoever has the file can read it.", ctl: fmBtn({ label: "Export…", run: () => { exportChannelFlow(s, c.id); } }) }),
+  ].filter(Boolean);
+  if (all.length) el.append(fmGroup({ title: dm ? "Keep it" : "Copy and keep" }, all));
+  const clear = mayClear(s, c.id), drop = manage && !dm;
+  if (clear || drop) el.append(fmGroup({ title: !drop ? "Clear" : clear ? "Clear or delete" : "Delete", desc: clear && drop ? "Neither can be undone." : "This can't be undone." },
+    clear && fmRow({ icon: "broom", tone: "danger", title: "Clear channel…", desc: "Every message goes, for everyone, with its threads, pins, reactions and files. New ones show as usual.", go: () => { clearChannelFlow(s, c.id); } }), // (clearing a channel)
+    drop && fmRow({ icon: "trash", tone: "danger", title: "Delete channel…", desc: clear ? "The channel itself goes too, for everyone in the server." : "It goes for everyone in the server, with everything in it.", go: () => { deleteChannel(s, c.id); } })));
+  if (bar) el.append(bar);
+}
+// name, topic, icon, description and guidelines: typed, then saved together
+const tidy = (v) => String(v).replace(/\r/g, "").trim();
+const ABOUT = { name: channelSlug, topic: (v) => clean(v, 200), icon: (v) => v, desc: tidy, guide: tidy }; // as each is kept
+function chAbout(s, el, c, x) {
+  const own = s.g.secured, d = chDraft("about"), key = "ch-about:" + c.id;
+  const is = (k) => (k === "name" ? c.name : k === "topic" ? c.topic || "" : (chanOf(s.g, c.id) || {})[k] || ""), other = (k) => k in d && ABOUT[k](d[k]) !== is(k);
+  const put = (k, v) => { d[k] = v; if (!other(k)) delete d[k]; }; // (typed back to what it is: not mine to save, should someone else change it meanwhile)
+  const box = (k, o) => fmField({ value: k in d ? d[k] : is(k), input: (v) => put(k, v), ...o });
+  const name = !s.dm && box("name", { label: "Name", max: 40, hint: "Small letters and numbers. A space becomes a dash.", check: chanNameWhy, live: (v) => chanNameSays(s, v, c.id),
+    front: own && fmEmoji({ label: "Icon", title: "Channel icon", value: "icon" in d ? d.icon : is("icon"), hold: kindIcon(x), none: "Take the icon away", off: c.plain && "A channel that isn't encrypted always shows an open lock", set: (e) => put("icon", oneEmoji(e) || "") }) });
+  const topic = box("topic", { label: "Topic", optional: true, max: 200, hint: s.dm ? "Beside the group's name, at the top." : "Beside the name, at the top of the channel.", placeholder: `What is this ${s.dm ? "group" : "channel"} for?` });
+  if (name) el.append(fmGroup({ title: "Name and topic" }, name, topic));
+  if (own) el.append(fmGroup({ title: s.dm ? "About this group" : "More to read" },
+    s.dm && (c.topic || "topic" in d) && topic, // (a group's comes from an older Hive: only there to be changed or taken away)
+    box("desc", { label: "Description", optional: true, max: 1000, rows: 2, emoji: true, hint: s.dm ? "In the panel that opens when someone clicks the group's name." : "In Channel info, which opens when someone clicks the channel's name.", placeholder: s.dm ? "What this group is for, links" : "What goes here, links, who to ask" }),
+    box("guide", { label: "Guidelines", optional: true, max: 2000, rows: 2, emoji: true, hint: isPostChan(s, c.id) ? "Above the posts, and in the window for a new one. Formatting works." : "Above the messages until someone folds them away. Formatting works.", placeholder: "How to write here" })));
+  const save = fmBtn({ label: "Save", primary: true, fbKey: key, fb: { fail: "Not saved" }, run: async () => {
+    if (name && !name.ok()) return false;
+    if (other("name")) await sendGov(s, { k: "rename-channel", id: c.id, name: channelSlug(d.name) });
+    if (other("topic")) await sendGov(s, { k: "topic", id: c.id, topic: ABOUT.topic(d.topic) });
+    const patch = {};
+    for (const k of ["icon", "desc", "guide"]) if (other(k)) patch[k] = k === "icon" ? d.icon || null : tidy(d[k]);
+    if (Object.keys(patch).length) await sendGov(s, { k: "channel-settings", id: c.id, ...patch });
+    chDrop("about"); renderChannelSettings();
+    return true;
   } });
-  el.append(srvCard("Channel",
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Name" }), name),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Topic" }), topic),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Slowmode" }), slow),
-    mkEl("p", { class: "muted small", text: "How long people wait between their messages. People with Manage messages or Manage channels are exempt. Slowmode in threads and exempt roles: Type & options." }),
-    chOverviewType(s, c, ann),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { itext: "⏱ Disappearing messages" }), ttl),
-    mkEl("p", { class: "muted small", text: "New messages in this channel disappear for everyone after this time, and are deleted from the database. Messages sent before you turn it on stay." }),
-    chOverviewIssues(s, c, iss, tri), // (issue mode)
-    manage && DIS.sql === false ? mkEl("p", { class: "muted small warn-text", text: "Run setup-disappearing.sql so expired messages are also deleted from the database. Until then they are only hidden." }) : null,
-    !g.secured ? mkEl("p", { class: "muted", text: "Slowmode, announcement channels, issue mode and permissions need a server owner: claim the server first." }) : null,
-    manage ? saveBar(save, { discard: () => { CS.ov = null; fbReset(save.dataset.fb); renderChannelSettings(); },
-      dirty: () => channelSlug(name.value) !== c.name || clean(topic.value, 200) !== (c.topic || "") || Number(slow.value) !== (cs.slow || 0) || ann.checked !== !!cs.ann
-        || Number(ttl.value) !== (cs.ttl || 0) || iss.checked !== !!cs.issues || (tri.value || null) !== (cs.issueTriage || null) })
-      : mkEl("p", { class: "muted", text: "You need Manage channels to change these." })));
-  if (mayClear(s, c.id)) el.append(srvCard("Clear channel", // (clearing a channel)
-    mkEl("p", { class: "muted small", text: `Removes every message in #${c.name} for everyone, with its threads, pins, reactions and files. New messages show as usual. It can't be undone.` }),
-    mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "danger-fill", text: "Clear channel…", onclick: () => clearChannelFlow(s, c.id) }))));
+  return saveBar(save, { dirty: () => Object.keys(ABOUT).some(other), discard: () => { chDrop("about", key); renderChannelSettings(); } });
 }
-function chOverviewType(s, c, ann) {
-  if (c.plain) return null;
-  return srvSwitch(ann, "📢 Announcement channel", "Only people with Manage server or Manage channels (or a channel override that allows Send messages) can post. Everyone can still read and react.");
+// the same for someone who can't change it: to read
+function chRead(s, el, c, x) {
+  if (s.dm && !x.desc && !x.guide && !c.topic) return;
+  el.append(fmGroup({ title: s.dm ? "About this group" : "About this channel", foot: s.dm ? "Only the group's owner can change this." : "You need Manage channels to change this." },
+    !s.dm && fmRow({ title: "Name", value: c.name }), (!s.dm || c.topic) && fmRow({ title: "Topic", desc: c.topic || "None yet" }),
+    x.desc && fmRow({ title: "Description", desc: chSaid(x.desc) }), x.guide && fmRow({ title: "Guidelines", desc: chSaid(x.guide) })));
 }
-function chPermsTab(s, el, c) {
-  const g = s.g, cs = chanOf(g, c.id), ow = cs ? cs.ow : { r: new Map(), m: new Map() };
-  const manage = iCan(s, P.MANAGE_CHANNELS), owner = isOwner(s), mine = permsIn(g, s.me), top = topPos(g, s.me);
-  const canTarget = (t, tid) => manage && (owner || (t === "r" ? tid === "everyone" || rolePos(g, tid) < top : tid === s.me || (tid !== g.owner && topPos(g, tid) < top)));
-  if (!CS.target) CS.target = { t: "r", tid: "everyone" };
-  const T = CS.target;
-  const label = (t, tid) => (t === "r" ? (tid === "everyone" ? "@everyone" : (g.roles.get(tid) || {}).name || "role") : dispName(s, tid, nameOf(s, tid)));
-  // left: @everyone, then roles and members that have an override
-  const list = mkEl("ul", { class: "role-list" });
-  const item = (t, tid) => {
-    const on = T.t === t && T.tid === tid, r = t === "r" ? g.roles.get(tid) : null;
-    list.append(mkEl("li", { class: on ? "on" : "", tabindex: 0, onclick: () => { if (saveHolds($("dlgChannel"))) return; CS.target = { t, tid }; CS.draft = null; renderChannelSettings(); }, onkeydown: (e) => { if (e.key === "Enter") e.currentTarget.click(); } },
-      t === "r" ? mkEl("i", { class: "dot", style: `background:${(r && r.color) || "var(--muted)"}` }) : memberAvatar(label(t, tid), tid, "avatar xs", s), mkEl("span", { class: "nm", text: label(t, tid) })));
-  };
-  item("r", "everyone");
-  for (const rid of g.roleOrder) if (ow.r.has(rid) || (T.t === "r" && T.tid === rid)) item("r", rid);
-  for (const uid of new Set([...ow.m.keys(), ...(T.t === "m" ? [T.tid] : [])])) item("m", uid);
-  const add = mkEl("select", { "aria-label": "Add a role or member", disabled: !manage },
-    mkEl("option", { value: "", text: "+ Add a role or member…" }),
-    mkEl("optgroup", { label: "Roles" }, g.roleOrder.filter((rid) => !ow.r.has(rid) && canTarget("r", rid)).map((rid) => mkEl("option", { value: "r:" + rid, text: g.roles.get(rid).name }))),
-    mkEl("optgroup", { label: "Members" }, rosterAll(s).filter((m) => !ow.m.has(m.uid) && canTarget("m", m.uid)).map((m) => mkEl("option", { value: "m:" + m.uid, text: `${dispName(s, m.uid, m.name)} ${uidTag(m.uid)}` }))));
-  add.onchange = () => { if (!add.value) return; if (saveHolds($("dlgChannel"))) { add.value = ""; return; } const [t, tid] = [add.value.slice(0, 1), add.value.slice(2)]; CS.target = { t, tid }; CS.draft = null; renderChannelSettings(); };
-  const left = mkEl("div", { class: "role-col" }, list, add,
-    mkEl("button", { type: "button", itext: "🔒 Make read-only", disabled: !manage, title: "@everyone: deny Send messages", "data-fb": "ch-readonly:" + c.id,
-      onclick: (e) => setOverride(s, c, "r", "everyone", ((ow.r.get("everyone") || [0, 0])[0]) & ~P.SEND, ((ow.r.get("everyone") || [0, 0])[1]) | P.SEND, e.currentTarget, "Read-only now") }));
-  // right: the target's override, three states per permission
-  const cur0 = (T.t === "r" ? ow.r : ow.m).get(T.tid) || [0, 0];
-  if (!CS.draft || CS.draft.key !== T.t + T.tid) CS.draft = { key: T.t + T.tid, a: cur0[0], d: cur0[1] };
-  const d = CS.draft, editable = canTarget(T.t, T.tid);
-  const rows = mkEl("div", { class: "perm-list" });
-  for (const [bit, name, hint] of OW_INFO) {
-    const state = d.a & bit ? "allow" : d.d & bit ? "deny" : "inherit";
-    const settable = editable && (owner || (mine & bit));
-    const btn = (st, txt, title) => mkEl("button", { type: "button", class: "tri " + st + (state === st ? " on" : ""), text: txt, title, "aria-label": title + ": " + name, "aria-pressed": String(state === st), disabled: !settable,
-      onclick: () => { d.a &= ~bit; d.d &= ~bit; if (st === "allow") d.a |= bit; if (st === "deny") d.d |= bit; renderChannelSettings(); } });
-    rows.append(mkEl("div", { class: "perm" }, mkEl("span", {}, mkEl("b", { text: name }), hint ? mkEl("small", { class: "muted", text: hint }) : null),
-      mkEl("span", { class: "tri-group", role: "group" }, btn("deny", "✕", "Deny"), btn("inherit", "/", "Default"), btn("allow", "✓", "Allow"))));
-  }
-  const box = mkEl("div", { class: "role-edit" },
-    mkEl("h3", { text: label(T.t, T.tid) + " in #" + c.name }),
-    mkEl("p", { class: "muted", text: T.t === "r" && T.tid === "everyone" ? "Changes everybody's permissions in this channel. Role and member overrides below win over this." : "Wins over @everyone here. A member's own override wins over their roles'." }),
-    !editable ? mkEl("p", { class: "muted", text: manage ? "That role or member isn't below your top role." : "You need Manage channels to change permissions." }) : null,
-    rows,
-    editable && saveBar(mkEl("button", { type: "button", class: "primary", text: "Save changes", "data-fb": "ch-perm-save:" + c.id + T.t + T.tid, onclick: (e) => setOverride(s, c, T.t, T.tid, d.a, d.d, e.currentTarget) }), {
-      before: !(T.t === "r" && T.tid === "everyone") && !!(cur0[0] || cur0[1]) && mkEl("button", { type: "button", class: "ghost danger-text", text: "Remove override", "data-fb": "ch-perm-rm:" + c.id + T.t + T.tid, onclick: (e) => setOverride(s, c, T.t, T.tid, 0, 0, e.currentTarget, "Removed") }),
-      dirty: () => d.a !== cur0[0] || d.d !== cur0[1],
-      discard: () => { CS.draft = null; fbReset("ch-perm-save:" + c.id + T.t + T.tid); renderChannelSettings(); } }));
-  el.append(mkEl("p", { class: "muted", text: "Per-channel exceptions to the server's roles. Owners and Administrators aren't affected." }), mkEl("div", { class: "roles-grid" }, left, box));
+// its category: moved at once, to the end of it (dragging it in the list puts it in between)
+function chPlace(s, c) {
+  return fmLive((again) => fmGroup({ title: "In the channel list" }, fmRow({ icon: "folder", title: "Category", desc: "Or drag the channel in the list.", ctl: [
+    fmChoose({ value: catOf(s, c.id) || "", none: "No category", items: () => s.catOrder.map((id) => ({ value: id, label: s.cats.get(id).name, icon: "folder" })), set: async (v) => { await placeChannel(s, c.id, { cat: v || null, end: true }); return (catOf(s, c.id) || "") === v; } }),
+    fmBtn({ icon: "plus", tip: "New category", aria: "New category", run: () => { addCategoryFlow(s, c.id).then(again); } })] })));
 }
-// a refused change keeps the draft (CS.draft) and says why next to the button
-async function setOverride(s, c, t, tid, a, d, btn = null, done = "Saved") {
-  if (await withFeedback(btn, () => sendGov(s, { k: "channel-perms", id: c.id, t, tid, a, d }), { done, fail: "Not saved" })) CS.draft = null;
-  renderChannelSettings();
+// the rest of its settings in a word each
+function chGlance(s, c, x) {
+  const g = s.g, priv = chanPrivate(g, c.id), here = rosterAll(s).filter((m) => canSee(s, c.id, m.uid)), n = here.length;
+  const all = here.every((m) => permsIn({ ...g, timeouts: null }, m.uid, c.id) & P.SEND) && (priv || chanAnyone(g, c.id) & P.SEND); // (and whoever joins later)
+  const extra = [x.slow && "slowmode of " + fmtTtl(x.slow), x.ttl && "messages disappear after " + fmtTtl(x.ttl), x.issues && "issue mode", x.nsfw && "age-restricted"].filter(Boolean).join(", ");
+  const row = (o) => fmRow({ ...o, go: () => chGo(o.to) });
+  return fmGroup({ title: "How it is set up" },
+    row({ to: "options", icon: kindIcon(x), title: "Type & options", desc: extra && extra[0].toUpperCase() + extra.slice(1), value: typeInfo(x).label }),
+    row({ to: "access", icon: priv ? "lock" : "eye", title: "Who can open it", value: priv ? `Private, ${n} ${n === 1 ? "person" : "people"}` : accEveryone(s, c) }),
+    row({ to: "perms", icon: "edit", title: "Who can write", value: !all ? "Only some" : priv ? "Everyone in it" : "Everyone" }),
+    row({ to: "ai", icon: "bot", title: "AI", badge: c.plain && { text: "Not encrypted", tone: "warn" }, value: c.plain ? "Open" : aiModeLabel(s, c.id) }));
 }

@@ -1,49 +1,60 @@
-/* setup wizard (new people) and the guest strip */
-dialog.setup-dlg { width: min(560px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); padding: 0; overflow-y: auto; }
-.setup-card { display: flex; flex-direction: column; gap: 14px; padding: 18px 22px 20px; min-height: min(480px, calc(100dvh - 16px)); }
-.setup-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.setup-count { font-size: var(--fs-cap); font-weight: 600; color: var(--muted); }
-.setup-dots { display: flex; gap: 5px; }
-.setup-dots span { width: 22px; height: 4px; border-radius: 2px; background: var(--line); }
-.setup-dots span.on { background: var(--accent); }
-.setup-skip { margin-left: auto; }
-.setup-body { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.setup-body h2 { margin: 6px 0 6px; font-size: var(--fs-title); overflow-wrap: anywhere; }
-.setup-dlg p.setup-lead { color: var(--muted); font-size: var(--fs-body); margin: 0 0 16px; }
-.setup-dlg p.setup-note { color: var(--muted); font-size: var(--fs-help); margin: 0 0 12px; }
-.setup-choices { display: flex; flex-direction: column; gap: 8px; }
-.setup-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 12px 14px; border-radius: var(--r-md); background: var(--btn); min-width: 0; }
-.setup-choice:hover, .setup-choice:focus-visible { border-color: var(--accent); }
-.setup-choice-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 700; }
-.setup-choice-desc { color: var(--muted); font-size: var(--fs-help); overflow-wrap: anywhere; }
-.setup-form { display: flex; flex-direction: column; }
-.setup-join { display: flex; gap: 8px; align-items: flex-start; }
-.setup-join input { flex: 1; min-width: 0; }
-.setup-join button { flex: none; }
-.setup-or { color: var(--muted); font-size: var(--fs-help); text-align: center; margin: 4px 0 10px; }
-.setup-body > button { align-self: flex-start; }
-.setup-theme { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
-.setup-radio { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); cursor: pointer; }
-.setup-radio:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
-dialog .setup-radio input[type="radio"] { width: auto; margin: 0; padding: 0; flex: none; accent-color: var(--accent); }
-.setup-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-.setup-foot .row { display: flex; gap: 8px; margin-left: auto; }
-.setup-foot > .primary:only-child, .setup-foot > :first-child:empty + .primary { margin-left: auto; }
-@media (max-width: 480px) {
-  dialog.setup-dlg { width: 100vw; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; }
-  .setup-card { min-height: 100%; padding: 14px 16px 16px; }
-  .setup-body h2 { font-size: 19px; }
+/* ===== first-time setup (account/setup.js setupWizard): the whole window, one question at a time, in a column in the middle ===== */
+dialog.dlg.setup-dlg { --col: max(20px, calc(50% - 300px)); background: radial-gradient(75% 60% at 50% 0, color-mix(in srgb, var(--accent) 10%, transparent), transparent), var(--panel); }
+/* a honeycomb behind it, towards the edges */
+.setup-dlg::before { content: ""; position: absolute; inset: 0; background: var(--accent); opacity: .16; pointer-events: none;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='55.4' height='96' viewBox='0 0 55.4 96'%3E%3Cpath d='M27.7 0V16L0 32V64L27.7 80V96M27.7 16 55.4 32V64L27.7 80' fill='none' stroke='%23000'/%3E%3C/svg%3E") 50% 0 / 55.4px 96px, radial-gradient(70% 80% at 50% 50%, transparent 45%, #000 130%); mask-composite: intersect; }
+.setup-dlg > .dlg-form { position: relative; }
+.setup-dlg .dlg-head.dlg-head { align-items: center; gap: 12px; padding: 16px 20px 0; }
+.setup-dlg .dlg-pic > * { width: 34px; height: 34px; }
+.dlg.setup-dlg .dlg-t h3 { font-size: var(--fs-body); }
+.setup-dlg .dlg-tools { top: 16px; right: 20px; } .setup-dlg .dlg-x { display: none; } /* (Skip setup, right there, is the same) */
+.setup-dlg .dlg-steps { margin: 14px var(--col) 0; }
+.setup-dlg .dlg-body { flex: 0 1 auto; margin-top: auto; padding: 28px var(--col) 8px; }
+.setup-dlg .dlg-foot { margin-bottom: auto; padding: 20px var(--col) max(32px, 8vh); }
+@media (min-width: 681px) { .setup-dlg .dlg-foot > .dlg-l { margin-left: -14px; } } /* (its words in line with the column) */
+.setup-dlg .dlg-body:has(+ .dlg-foot[hidden]) { margin-bottom: auto; padding-bottom: max(32px, 8vh); }
+.setup-step { display: flex; flex-direction: column; gap: 22px; }
+.setup-step h2 { margin: 0; outline: none; font-size: 28px; font-weight: 700; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; text-wrap: balance; }
+.setup-top > .hive-mark { display: block; width: 68px; height: 68px; margin: 0 0 16px -4px; }
+/* what the step is about, in a cell of the honeycomb */
+.setup-hex { display: grid; place-items: center; width: 50px; height: 56px; margin: 0 0 16px; font-size: 24px; color: var(--on-accent); background: var(--accent); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); } .setup-hex svg { margin: 0; }
+.setup-dlg p.setup-lead { margin: 8px 0 0; font-size: 16px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
+.setup-step > :is(.fm-group, .fm-pick, .fm-field, .fm-note, .fm-points) { margin: 0; }
+.setup-step .ls-row { min-height: 66px; } .setup-step .ls-pic.sym { width: 40px; height: 40px; border-radius: var(--r-lg); font-size: 20px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--link); }
+dialog .setup-step > button.setup-quiet { align-self: center; margin: -10px 0; }
+/* how your name looks in a chat */
+.setup-live { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 18px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg); }
+.setup-live > div { min-width: 0; } .setup-face .avatar { width: 44px; height: 44px; font-size: var(--fs-sec); }
+.setup-live b { font-size: var(--fs-body); overflow-wrap: anywhere; } .setup-live time { margin-left: 8px; font-size: var(--fs-cap); color: var(--muted); } .setup-live p { margin: 1px 0 0; overflow-wrap: anywhere; }
+/* what a notification looks like */
+.setup-ping { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg); box-shadow: var(--shadow); }
+.setup-ping .hive-mark { flex: none; width: 36px; height: 36px; } .setup-ping > div { flex: 1 1 auto; min-width: 0; } .setup-ping b { font-size: var(--fs-row); overflow-wrap: anywhere; } .setup-ping p { margin: 1px 0 0; font-size: var(--fs-row); } .setup-ping time { flex: none; font-size: var(--fs-cap); color: var(--muted); }
+/* the looks: each a small picture of Hive in it */
+.setup-looks > .fm-opts { grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.setup-looks > .fm-opts > .fm-opt { gap: 0; padding: 0; overflow: hidden; } .setup-looks .fm-ico.pic { width: 100%; } .setup-looks .fm-ico.pic > * { width: 100%; height: 88px; } .setup-looks .us-tsw { height: 88px; }
+.setup-looks > .fm-opts > .fm-opt > .fm-text { width: 100%; padding: 9px 12px; } .setup-looks .fm-opt.on .fm-t { font-weight: 650; }
+.setup-looks.few .rest { display: none; }
+.setup-looks .us-fx-badge { position: absolute; top: 6px; right: 6px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); color: var(--text); font-size: 10px; font-weight: 700; line-height: 16px; pointer-events: none; }
+@media (max-width: 680px) {
+  .setup-dlg .dlg-head.dlg-head { padding: calc(12px + env(safe-area-inset-top)) 16px 0; } .dlg.setup-dlg .dlg-tools { top: calc(11px + env(safe-area-inset-top)); right: 10px; } .setup-dlg .dlg-steps { margin: 10px 0 0; }
+  .setup-dlg .dlg-body { flex: 1 1 auto; margin: 0; padding: 24px 18px 12px; } .setup-dlg .dlg-foot { margin: 0; padding: 14px 18px calc(16px + env(safe-area-inset-bottom)); }
+  .setup-step { gap: 18px; } .setup-step h2 { font-size: 24px; } .setup-dlg p.setup-lead { font-size: var(--fs-body); }
+  .setup-looks > .fm-opts { grid-template-columns: repeat(2, 1fr); }
 }
-@media (max-width: 300px) {
-  .setup-join { flex-direction: column; align-items: stretch; }
-  .setup-card { padding: 12px; }
-}
-/* the "Hive was reset" notice (resetNotice in app.js): the setup wizard's card */
-.reset-dlg .setup-card { min-height: 0; }
-.reset-dlg .setup-body { gap: 0; }
-.reset-dlg p.reset-when { color: var(--muted); font-size: var(--fs-row); margin: 0 0 14px; }
-.reset-note { margin: 0 0 16px; padding: 10px 14px; border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; background: var(--accent-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
-.reset-dlg .setup-foot { margin-top: 8px; }
+/* the strip under the header of a guest's tab */
 .banner.guest { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; color: var(--text); background: var(--accent-soft); padding: 6px 12px; }
 .banner.guest span { flex: 1 1 180px; min-width: 0; font-weight: 600; }
 .banner.guest button { padding: 3px 10px; font-size: var(--fs-help); }
+/* ===== a new server, joining one, a new channel (server/new-server.js, channels/new-channel.js) ===== */
+/* the page while there is no server at all */
+.welcome:not([hidden]) { display: flex; flex-direction: column; }
+.wc-in { display: flex; flex-direction: column; gap: 22px; width: min(480px, 100%); margin: auto; padding: 32px 20px; }
+.wc-in > header { text-align: center; } .wc-in .hive-mark { width: 64px; height: 64px; margin: 0 auto; }
+.wc-in h2 { margin: 12px 0 0; font-size: var(--fs-title); } .welcome .wc-in header > p { margin: 6px 0 0; line-height: 1.5; color: var(--muted); text-wrap: balance; }
+.wc-in > :is(.fm-group, .fm-note) { margin: 0; }
+.ns-who { display: flex; align-items: flex-start; gap: 16px; } .ns-who > .fm-field { flex: 1 1 auto; min-width: 0; }
+.fm-pic > .ns-l { padding: 0 8px 8px 0; color: var(--on-accent); background: var(--accent); font-size: 23px; font-weight: 650; } /* (its letters beside the pencil) */
+.nc-kinds > .fm-opts { grid-template-columns: repeat(auto-fit, minmax(max(146px, 10em), 1fr)); gap: 6px; }
+.nc-kinds > .fm-opts:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(max-content, 1fr)); } /* (max-content: on the smallest phones "Announcements" needs more than half) */
+.nc-kinds > .fm-opts > .fm-opt { flex-direction: row; align-items: center; gap: 6px; padding: 11px 8px; border-radius: var(--r-md); }
+dialog .nc-says { margin: 8px 2px 0; font-size: var(--fs-help); line-height: 1.45; color: var(--muted); }

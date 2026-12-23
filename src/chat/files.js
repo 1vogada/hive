@@ -1,10 +1,14 @@
 import { clean, enc, MAX_FILES } from "../shared/basics.js";
 import { layerOf } from "../shared/keys.js";
 import { $ } from "../core/constants.js";
-import { b64u, toast, unb64u } from "../core/helpers.js";
+import { b64u, isTouch, toast, unb64u } from "../core/helpers.js";
 import { aesKey } from "../core/crypto.js";
 import { icon, setIconText } from "../ui/icons.js";
-import { curEpoch, epochKey, gated } from "../protected/keys.js";
+import { mkEl } from "../kit/el.js";
+import { backCloses, cameUp } from "../kit/float.js";
+import { tabRound } from "../kit/menu.js";
+import { msgSpot } from "../kit/form.js";
+import { curEpoch, epochKey, gated, noChanKey } from "../protected/keys.js";
 import { chanLayer, ckKey, ckVerKey } from "../channels/keys.js";
 import { prefs } from "../settings/prefs.js";
 import { vofSnippet } from "../features/view-once-files.js";
@@ -22,10 +26,12 @@ import { motion } from "../ui/motion.js";
 // URLs on our own origin, so we never render or open anything that could run script.
 export const IMG_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp"]);
 export const isImage = (f) => IMG_TYPES.has(f.type);
-export const fmtSize = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(0) + " KB" : (n / 1048576).toFixed(1) + " MB";
+export const fmtSize = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(0) + " KB" : (n / 1048576).toFixed(1).replace(".0", "") + " MB";
 
+// a message in one line, for a list, a reply's line, a question, a notification
 export function snippet(m, max) {
-  let t = (m.t || "").replace(/\s+/g, " ").trim();
+  // code without its fences; a spoiler stays one (it would be read in a reply's line, a list or a notification)
+  let t = (m.t || "").replace(/```(?:[\w+#.-]+\n)?([\s\S]*?)```/g, " $1 ").replace(/\|\|[^|\n]+\|\|/g, "▒▒▒").replace(/\s+/g, " ").trim();
   t = timePlain(cemoPlain(t)); // <:name:id> → :name: (custom server emoji), <t:…> → the time
   if (!t && m.files && m.files.length === 1 && m.files[0].voice) t = "🎤 Voice message"; // (voice messages)
   if (!t && m.files && m.files.length === 1 && m.files[0].vmsg) t = "📹 Video message"; // (video messages)
@@ -64,7 +70,7 @@ export async function encryptFile(s, path, bytes, chId = null) {
   }
   const cl = chId ? chanLayer(s, chId) : null;
   const e = gated(s) ? curEpoch(s) : 0, key = cl ? await ckKey(s, cl.c, cl.kid) : await epochKey(s, e);
-  if (!key) throw new Error(cl ? "You don't have this private channel's key yet" : "You don't have this server's current key");
+  if (!key) throw cl ? noChanKey() : new Error("You don't have this server's current key");
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode("file:" + path) }, key, bytes);
   return { iv: (cl ? "c" + cl.v + "." + cl.c + ":" : e ? "e" + e + ":" : "") + b64u(iv), data: new Uint8Array(ct) };
@@ -160,19 +166,30 @@ function fileCard(s, f) {
   return b;
 }
 
-// full-screen image viewer
+// ---- what fills the screen over the chat: a picture, a view-once attachment
+// No <dialog>, it grows out of the small picture and back into it (ui/motion.js). So it sees to all this itself: the keys stay in it, and
+// go back to what opened it; a phone's back closes it. It has the focus, not its ✕, and the second half of a double click isn't for it: that,
+// or Enter still held, would close it at once, and a view-once picture is gone then
+export function viewerUp(box, says) {
+  const from = document.activeElement, log = from && from.closest(".log"), inLog = log && msgSpot(log);
+  for (const [k, v] of Object.entries({ id: "viewer", role: "dialog", "aria-modal": "true", "aria-label": says, tabindex: "-1" })) box.setAttribute(k, v);
+  box.addEventListener("keydown", (e) => { if (e.key === "Tab" && !e.ctrlKey && !e.altKey) tabRound(e, box); });
+  document.body.append(box); cameUp();
+  const back = backCloses(closeViewer, true);
+  box.back = () => {
+    back();
+    if (inLog) inLog(); // (its message was drawn again meanwhile)
+    if (from && from.isConnected && !(isTouch && from.matches("textarea, input"))) from.focus({ preventScroll: true });
+  };
+  box.focus({ preventScroll: true });
+}
 function openViewer(s, f) {
   closeViewer();
-  const box = document.createElement("div"); box.className = "viewer"; box.id = "viewer";
-  const img = document.createElement("img"); img.alt = f.name;
-  const bar = document.createElement("div"); bar.className = "viewer-bar";
-  const name = document.createElement("span"); name.textContent = `${f.name} · ${fmtSize(f.size)}`;
-  const dl = document.createElement("button"); dl.textContent = "⤓ Save"; dl.onclick = (e) => { e.stopPropagation(); downloadFile(s, f); };
-  const x = document.createElement("button"); x.append(icon("x")); x.setAttribute("aria-label", "Close"); x.onclick = closeViewer;
-  bar.append(name, dl, x);
-  box.append(img, bar);
+  const name = mkEl("span", { role: "status", text: `${f.name} · ${fmtSize(f.size)}` }), img = mkEl("img", { alt: f.name });
+  const save = mkEl("button", { type: "button", ico: "download", text: "Save", onclick: () => downloadFile(s, f) });
+  const box = mkEl("div", { class: "viewer" }, img, mkEl("div", { class: "viewer-bar" }, name, save, mkEl("button", { type: "button", ico: "x", "aria-label": "Close", onclick: closeViewer })));
   box.onclick = (e) => { if (e.target === box) closeViewer(); };
-  document.body.append(box);
+  viewerUp(box, f.name);
   fileUrl(s, f).then((u) => { img.src = u; }).catch(() => { name.textContent = "Couldn't load image"; });
 }
-export function closeViewer() { const v = $("viewer"); if (!v) return; if (v.vofDone) { const d = v.vofDone; v.vofDone = null; d(); } motion.out(v); } // vofDone: view-once attachments
+export function closeViewer() { const v = $("viewer"); if (!v) return; if (v.vofDone) { const d = v.vofDone; v.vofDone = null; d(); } if (v.back) v.back(); motion.out(v); } // vofDone: view-once attachments

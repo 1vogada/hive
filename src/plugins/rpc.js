@@ -6,7 +6,7 @@ import { nsfwBlocked } from "../channels/options.js";
 import { srvName } from "../people/profiles.js";
 import { cur, curChannel } from "../render/render.js";
 import { nowSrv } from "../features/disappearing.js";
-import { isBlocked } from "../dm/friends.js";
+import { blockedMsg, isBlocked } from "../dm/friends.js";
 import { dmTitle } from "../dm/names.js";
 import { PL, PL_PERM_UI, plCanRead, plCfg, plGranted, plIsOpt, PLUGIN_MAX_MSG } from "./plugins.js";
 import { hasOwn } from "./source.js";
@@ -17,7 +17,7 @@ import { plOvSoon, plOvTicket } from "./overlay.js";
 import { plActChan, plActMsg } from "./activity.js";
 import { plAskText, plQuery, plUse } from "./permissions.js";
 import { splHere, splSync } from "./server-plugins.js";
-import { plAiMoved } from "./ai-provider.js";
+import { plAiMoved, plAiNews } from "./ai-provider.js";
 
 // ---- the RPC: checks, then the method
 // plain JSON data only (no Blobs, ports, Dates, Maps...), bounded in depth and size
@@ -127,7 +127,7 @@ export function plVisible(s, m, r = null) {
   if (!m || m.deleted || m.vo || m.botOff) return false;
   if (m.lat && m.lat > nowSrv()) return false;
   if (m.exp && m.exp <= nowSrv() && !m.local) return false;
-  if (m.v && m.s !== s.me && !(s.dm && s.dm.kind === "dm") && isBlocked(m.s)) return false;
+  if (blockedMsg(s, m)) return false;
   if (r && (m.exp || m.local || (m.v && m.s !== s.me && isBlocked(m.s))) && plGranted(r, "ai:generate")) return false;
   return true;
 }
@@ -156,6 +156,7 @@ export function plViewNow() {
     plEmit("channel", (r) => { if (!plCanRead(r)) return undefined; const y = plCurrent(r); return y ? plChanInfo(r, y.s, y.c) : null; });
     plPresence();
   }
+  plAiNews(); // (ai:generate) it may be used here now, or no longer
   plEmit("messages", (r) => (plGranted(r, "messages:read:current") ? {} : undefined));
 }
 export function plOnline(r) {

@@ -2,26 +2,25 @@ import { clean } from "../shared/basics.js";
 import { POLL_GRACE, POLL_MAX } from "../shared/messages.js";
 import { toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
-import { anonVoteKey, signEvent } from "../core/identity.js";
+import { anonVoteKey, CLOCK_WRONG, clockMissed, clockWrong, signEvent } from "../core/identity.js";
 import { icon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
 import { fmField, fmGroup, fmPick, fmSwitch } from "../kit/form.js";
 import { lsLines } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
 import { enqueue } from "../server/lifecycle.js";
 import { handleRow } from "../server/governance.js";
 import { sendSealed } from "../protected/keys.js";
+import { quietError } from "../server/role-picker.js";
 import { ckBeforeSend } from "../channels/keys.js";
-import { cur } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
 import { fillInline } from "../render/markdown.js";
 import { patchMessage } from "../render/message.js";
 import { ensureName } from "../chat/flows.js";
-import { canPostInThread, curThread, T } from "../threads/rules.js";
 import { sendFor } from "../threads/sending.js";
 import { scheduleThreadRender } from "../threads/panel.js";
-import { sendOptimistic } from "../chat/delivery.js";
 import { outExp } from "./disappearing.js";
-import { mfEl } from "../chat/extras.js";
+import { postTarget, reactNo } from "../chat/extras.js";
 
 // ---- 5. polls: {k:"msg", t:"📊 <question>", poll:{q, a:[2-10 answers], multi, end: ms|null, anon?: true}}
 // Votes: {k:"vote", ref: poll message id, answers:[answer indexes]} in the same room; per sender the
@@ -84,20 +83,20 @@ export function renderPoll(s, box, m, poll, body, text, log) {
     if (ak && !ak.v) ak.then(() => pollRedraw(s, m), () => {});
   }
   const { counts, voters, total, mine } = pollTally(s, box, m, poll, me);
-  const card = mfEl("div", { className: "poll" + (ended ? " ended" : "") + (poll.multi ? " multi" : "") + (poll.anon ? " anon" : "") });
-  const q = mfEl("div", { className: "poll-q" });
+  const card = mkEl("div", { class: "poll" + (ended ? " ended" : "") + (poll.multi ? " multi" : "") + (poll.anon ? " anon" : "") });
+  const q = mkEl("div", { class: "poll-q" });
   fillInline(q, poll.q);
-  card.append(poll.anon ? mfEl("div", { className: "poll-tag", title: POLL_ANON_INFO }, icon("lock"), " Anonymous poll") : mfEl("div", { className: "poll-tag" }, icon("poll"), " Poll"), q,
-    mfEl("div", { className: "poll-sub", textContent: ended ? "Final results" : poll.multi ? "Select one or more answers" : "Select one answer" }));
+  card.append(poll.anon ? mkEl("div", { class: "poll-tag", title: POLL_ANON_INFO }, icon("lock"), " Anonymous poll") : mkEl("div", { class: "poll-tag" }, icon("poll"), " Poll"), q,
+    mkEl("div", { class: "poll-sub", text: ended ? "Final results" : poll.multi ? "Select one or more answers" : "Select one answer" }));
   poll.a.forEach((ans, i) => {
     const pct = total ? Math.round((counts[i] * 100) / total) : 0;
     const chosen = mine.includes(i);
-    const b = mfEl("button", { type: "button", className: "poll-opt" + (chosen ? " mine" : ""), disabled: ended });
-    const bar = mfEl("span", { className: "poll-bar" });
+    const b = mkEl("button", { type: "button", class: "poll-opt" + (chosen ? " mine" : ""), disabled: ended });
+    const bar = mkEl("span", { class: "poll-bar" });
     bar.style.width = pct + "%";
-    const lab = mfEl("span", { className: "poll-label" });
+    const lab = mkEl("span", { class: "poll-label" });
     fillInline(lab, ans);
-    b.append(bar, mfEl("span", { className: "poll-check", textContent: chosen ? "✓" : "" }), lab, mfEl("span", { className: "poll-num", textContent: `${counts[i]} · ${pct}%` }));
+    b.append(bar, mkEl("span", { class: "poll-check", text: chosen ? "✓" : "" }), lab, mkEl("span", { class: "poll-num", text: `${counts[i]} · ${pct}%` }));
     b.title = poll.anon ? `${counts[i]} vote${counts[i] === 1 ? "" : "s"} (anonymous: no names)` : voters[i].length ? voters[i].join(", ") : "No votes yet";
     b.onclick = (e) => {
       e.stopPropagation();
@@ -107,14 +106,14 @@ export function renderPoll(s, box, m, poll, body, text, log) {
     };
     card.append(b);
   });
-  const foot = mfEl("div", { className: "poll-foot", textContent: `${total} vote${total === 1 ? "" : "s"}` + (ended ? " · Poll ended" : poll.end ? " · ends in " + fmtUntil(poll.end) : "") });
+  const foot = mkEl("div", { class: "poll-foot", text: `${total} vote${total === 1 ? "" : "s"}` + (ended ? " · Poll ended" : poll.end ? " · ends in " + fmtUntil(poll.end) : "") });
   if (mine.length && !ended) {
-    const undo = mfEl("button", { type: "button", className: "link-btn", textContent: "Remove vote" });
+    const undo = mkEl("button", { type: "button", class: "link-btn", text: "Remove vote" });
     undo.onclick = (e) => { e.stopPropagation(); castVote(s, m, []); };
     foot.append(" · ", undo);
   }
   card.append(foot);
-  if (poll.anon) card.append(mfEl("div", { className: "poll-anon", textContent: POLL_ANON_LINE, title: POLL_ANON_INFO }));
+  if (poll.anon) card.append(mkEl("div", { class: "poll-anon", text: POLL_ANON_LINE, title: POLL_ANON_INFO }));
   if (text && text.parentNode) { for (const tag of text.querySelectorAll(":scope > .edited")) foot.append(tag); text.replaceWith(card); }
   else body.append(card);
   // redraw when it ends (timers past ~24 days would overflow)
@@ -124,11 +123,13 @@ export function renderPoll(s, box, m, poll, body, text, log) {
 }
 // the poll's row drawn again (only it, when that is enough), or its thread's panel
 function pollRedraw(s, m) { if (m.th) scheduleThreadRender(); else if (!patchMessage(s, m.vch, m, "vote")) scheduleRender(); }
-export async function castVote(s, m, answers) { // true when it was sent
+export async function castVote(s, m, answers, what = "vote") { // true when it was sent
+  const no = reactNo(s, m, what); // (an anonymous vote is asked nowhere else: nobody can check whose it is)
+  if (no) { toast(no); return false; }
   try { await (m.poll && m.poll.anon ? sendAnonVote(s, m, answers) : sendFor(s, m, { k: "vote", ref: m.id, answers })); return true; }
   catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Vote not counted")); return false; }
 }
-// what an anonymous poll hides and what it doesn't: on the card, its badge's hover and in the poll dialog
+// what an anonymous poll hides and what it doesn't: on the card, its badge's hover and behind the ? in the window
 const POLL_ANON_LINE = "Names aren't shown or stored with the votes. Not hidden: when a vote comes in. One vote per person is up to each app.";
 const POLL_ANON_INFO = "Each vote is signed with a one-off key made for this poll from your own key, so neither Hive nor the stored data shows who voted, "
   + "and your votes in different polls can't be linked. Still visible: the time each vote arrives (if only one person is online, that gives it away). "
@@ -145,33 +146,32 @@ async function sendAnonVote(s, m, answers) {
   const key = await anonVoteKey(s.id, m.id);
   const body = { k: "vote", ref: m.id, answers, an: 1 }; // signEvent adds s = the poll key's id, never mine
   outExp(s, chId, t, body);
-  const row = await sendSealed(s, room, await signEvent(s, room, body, key), c.plain ? "plain" : { c: chId });
+  const signed = await signEvent(s, room, body, key), row = await sendSealed(s, room, signed, c.plain ? "plain" : { c: chId });
   await enqueue(s, () => handleRow(s, row, false));
+  if (clockMissed(signed, row)) return sendAnonVote(s, m, answers);
+  if (clockWrong(signed, row)) throw quietError(CLOCK_WRONG); // (rowTaken can't tell: the row isn't signed as mine)
 }
 export function openPollDialog(k, question) {
-  const thread = k === "thread";
-  const s = thread ? T.s : cur();
-  const t = thread ? curThread() : null;
-  if (!s || (thread ? !t : !s.current)) return;
-  if (thread && !canPostInThread(s, t, s.me)) return toast("This thread is closed");
+  const chat = postTarget(k);
+  if (!chat) return;
+  const { s } = chat;
   const q = fmField({ label: "Question", placeholder: "Ask a question", value: question || "", max: 300, rows: 1 });
-  const answers = lsLines({ label: "Answers", min: 2, max: POLL_MAX, letters: 100, placeholder: "Answer", add: "Add an answer", hint: `2 to ${POLL_MAX}` });
+  const answers = lsLines({ label: "Answers", min: 2, max: POLL_MAX, letters: 100, placeholder: "Answer", add: "Add an answer", hint: `2 to ${POLL_MAX}`, from: q.input });
   const opt = { hours: 24, multi: false, anon: false };
   dialogBox({ id: "dlgPoll", title: "New poll", icon: "poll", size: "md", guard: true, focus: () => (question ? answers.querySelector("input") : q.input),
     body: [q, answers,
       fmPick({ title: "Ends after", look: "chips", value: opt.hours, set: (v) => { opt.hours = v; }, options: [[1, "1 hour"], [4, "4 hours"], [8, "8 hours"], [24, "1 day"], [72, "3 days"], [168, "1 week"], [0, "Never"]] }),
       fmGroup({}, fmSwitch({ title: "More than one answer", desc: "People can tick as many as they like.", set: (on) => { opt.multi = on; } }),
         // (off by default; not in a direct message: the other one would know)
-        !(s.dm && s.dm.kind === "dm") && fmSwitch({ title: "Anonymous poll", desc: POLL_ANON_LINE + " Can't be changed after posting.", more: POLL_ANON_INFO, set: (on) => { opt.anon = on; } }))],
-    acts: [{ label: "Cancel", close: true }, { label: "Post poll", primary: true, run: async (w) => {
+        !(s.dm && s.dm.kind === "dm") && fmSwitch({ title: "Anonymous poll", desc: "Names aren't shown or stored with the votes. Can't be changed after posting.", more: POLL_ANON_INFO, set: (on) => { opt.anon = on; } }))],
+    acts: [{ label: "Cancel", close: true }, { label: "Post poll", primary: true, fb: { fail: "Not posted" }, run: async (w) => {
       const ask = clean(q.value, 300), a = answers.values().map((x) => clean(x, 100)).filter(Boolean);
       if (!ask) { q.err("Write a question"); q.input.focus(); return false; }
       if (a.length < 2) { w.say("A poll needs at least two answers."); answers.focus(); return false; }
       if (new Set(a.map((x) => x.toLowerCase())).size !== a.length) { w.say("Two answers are the same."); return false; }
       if (!(await ensureName())) return false;
       const poll = { q: ask, a, multi: opt.multi, end: opt.hours ? Date.now() + opt.hours * 3600e3 : null, ...(opt.anon ? { anon: true } : {}) };
-      if (thread ? curThread() !== t : cur() !== s || !s.current) { toast("The channel changed, poll not sent"); return true; }
-      sendOptimistic(s, thread ? { t } : { chId: s.current }, { k: "msg", t: "📊 " + ask, poll });
+      chat.post({ k: "msg", t: "📊 " + ask, poll });
       return true;
     } }] });
 }

@@ -1,13 +1,20 @@
 import { clean } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
-import { initials, rand, toast } from "../core/helpers.js";
+import { initials, isTouch, rand, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
+import { icon } from "./icons.js";
+import { mkEl } from "../kit/el.js";
 import { closeMenu, openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmColor, fmField, fmGroup, focusBack, focusSpot } from "../kit/form.js";
+import { clsOf, lsList } from "../kit/list.js";
+import { pickBox } from "../kit/choose.js";
+import { dialogBox } from "../kit/dialog.js";
 import { saveServers } from "../features/gifs.js";
-import { renderRail, unreadOf } from "../render/render.js";
+import { renderRail, serverPic, unreadOf } from "../render/render.js";
 import { markRead } from "./navigation.js";
-import { cfDialog, elt, prefs, savePrefs } from "../settings/prefs.js";
+import { prefs, savePrefs } from "../settings/prefs.js";
+import { srvItems } from "./choosers.js";
 
 // ---------- server folders ----------
 // prefs.folders: [{id, name, color, open, ids}]. A folder sits in the rail where its first server
@@ -59,15 +66,13 @@ function newFolder(ids) {
 export function dropServer(id, tg) {
   if (!tg || tg.id === id) return;
   const model = railLayout().map((it) => (it.f ? { f: it.f, ids: it.ids.slice() } : { id: it.id }));
-  let from = model.length; // where it was (after its folder, if it was in one)
   for (let i = 0; i < model.length; i++) {
     const it = model[i];
-    if (it.id === id) { model.splice(i, 1); from = i; break; }
-    if (it.f && it.ids.includes(id)) { it.ids.splice(it.ids.indexOf(id), 1); from = i + 1; break; }
+    if (it.id === id) { model.splice(i, 1); break; }
+    if (it.f && it.ids.includes(id)) { it.ids.splice(it.ids.indexOf(id), 1); break; }
   }
   let made = false;
   if (tg.kind === "end") model.push({ id });
-  else if (tg.kind === "new") { model.splice(from, 0, { f: newFolder([]), ids: [id] }); made = true; }
   else if (tg.kind === "folder") {
     const i = model.findIndex((it) => it.f && it.f.id === tg.fid);
     if (i < 0) return;
@@ -82,42 +87,34 @@ export function dropServer(id, tg) {
     else model.splice(i + (tg.zone === "after" ? 1 : 0), 0, { id });
   }
   commitLayout(model);
-  if (made) toast("Folder made. Right-click it to name it or pick a color");
+  if (made) toast(`Folder made. ${isTouch ? "Hold" : "Right-click"} it to give it a name and a colour`);
 }
 export function folderEl(f, ids, button) {
-  const servers = ids.map((id) => S.servers.get(id));
-  const unread = servers.reduce((n, s) => n + unreadOf(s), 0);
-  const hasCur = ids.includes(S.current);
-  const label = f.name || servers.map((s) => s.name).join(", ");
-  const wrap = elt("div", { className: "rail-folder" + (f.open ? " open" : "") });
-  wrap.dataset.folder = f.id;
-  wrap.style.setProperty("--fc", f.color);
-  const b = elt("button", { className: "rail-btn folder-btn" + (hasCur && !f.open ? " active" : ""), title: label });
-  b.dataset.folder = f.id;
-  b.setAttribute("aria-label", "Folder " + label);
-  b.setAttribute("aria-expanded", String(f.open));
-  if (f.open) b.append(elt("span", { className: "folder-ico" }));
-  else b.append(elt("span", { className: "folder-grid" }, ...servers.slice(0, 4).map((s) => elt("span", { textContent: initials(s.name) }))));
-  if (!f.open && (unread || hasCur)) b.prepend(elt("span", { className: "pip" }));
-  if (!f.open && unread) b.append(elt("span", { className: "badge", textContent: unread > 99 ? "99+" : unread }));
-  b.onclick = () => { if (Date.now() - railDragEndedAt < 300) return; f.open = !f.open; savePrefs(); renderRail(); };
-  wrap.append(b);
-  if (f.open) for (const id of ids) wrap.append(button(id));
-  return wrap;
+  const servers = ids.map((id) => S.servers.get(id)), unread = servers.reduce((n, s) => n + unreadOf(s), 0);
+  const inIt = ids.includes(S.current), label = f.name || servers.map((s) => s.name).join(", ");
+  const toggle = () => { if (Date.now() - railDragEndedAt < 300) return; f.open = !f.open; savePrefs(); renderRail(); };
+  const b = mkEl("button", { class: clsOf("rail-btn folder-btn", inIt && !f.open && "active"), title: label, "data-folder": f.id, "aria-label": "Folder " + label, "aria-expanded": String(!!f.open), onclick: toggle },
+    !f.open && (unread > 0 || inIt) && mkEl("span", { class: "pip" }),
+    f.open ? mkEl("span", { class: "folder-ico" }) : folderGrid(ids),
+    !f.open && unread > 0 && mkEl("span", { class: "badge", text: unread > 99 ? "99+" : String(unread) }));
+  return inColor(f.color, mkEl("div", { class: clsOf("rail-folder", f.open && "open"), "data-folder": f.id }, b, f.open && ids.map((id) => button(id))));
 }
+const inColor = (color, el) => { el.style.setProperty("--fc", color); return el; };
+// the first letters of a folder's first servers
+const folderGrid = (ids) => mkEl("span", { class: "folder-grid" }, ids.slice(0, 4).map((id) => mkEl("span", { text: initials(S.servers.get(id).name) })));
 export function folderMenu(fid, at) {
   const f = folderById(fid);
   if (!f) return null;
   const servers = f.ids.map((id) => S.servers.get(id)).filter(Boolean), n = servers.reduce((k, s) => k + unreadOf(s), 0);
-  const color = (c) => { f.color = c; savePrefs(); renderRail(); };
+  const set = (o) => { Object.assign(folderById(fid) || f, o); savePrefs(); renderRail(); }; // (settings from another device may have come in while the menu is open)
   return openMenu(at, [
     n > 0 && { label: "Mark all as read", icon: "check", value: `${n} new`, run: () => servers.forEach((s) => markRead(s)) },
-    { label: f.open ? "Collapse folder" : "Expand folder", icon: f.open ? "chevup" : "chevdown", run: () => { f.open = !f.open; savePrefs(); renderRail(); } },
+    { label: f.open ? "Collapse folder" : "Expand folder", icon: f.open ? "chevup" : "chevdown", run: () => set({ open: !f.open }) },
     "-",
-    { label: "Color", icon: "palette", swatches: FOLDER_COLORS.map((c, i) => [c, c, COLOR_NAMES[i]]), value: f.color, pick: color },
-    { label: "Name and any color", icon: "edit", run: () => folderDialog(f) },
+    { label: "Colour", icon: "palette", swatches: FOLDER_COLORS.map((c, i) => [c, c, COLOR_NAMES[i]]), value: f.color, pick: (c) => set({ color: c }) },
+    { label: "Edit folder…", icon: "edit", hint: "Name, colour, servers", run: () => folderDialog(f) },
     "-",
-    { label: "Take the servers out", icon: "folder-out", hint: "The folder goes, the servers stay", run: () => { prefs.folders = prefs.folders.filter((x) => x !== f); savePrefs(); renderRail(); } },
+    { label: "Take the folder apart", icon: "folder-out", hint: "The folder goes, the servers stay", run: () => folderApart(f) },
   ], { kind: "folder", label: "Folder", owner: $("serverList").querySelector(`.folder-btn[data-folder="${CSS.escape(fid)}"]`),
     head: { title: f.name || "Folder", sub: servers.map((s) => s.name).join(", "), icon: "folder", color: f.color } });
 }
@@ -127,39 +124,54 @@ menuAdd("server", "org", { id: "folder", name: "Folder", icon: "folder", at: 30,
   return { label: "Folder", value: inF ? nameOfF(inF) : "None", sub: () => [
     { label: "No folder", picked: !inF, run: () => { if (inF) dropServer(s.id, { kind: "folder", fid: inF.id, zone: "after" }); } },
     ...prefs.folders.filter((f) => f.ids.some((id) => S.servers.has(id))).map((f) => ({ label: nameOfF(f), dot: f.color, picked: f === inF, run: () => { if (f !== inF) dropServer(s.id, { kind: "folder", fid: f.id, zone: "into" }); } })),
-    "-", inF ? { label: "Name and color", icon: "edit", run: () => folderDialog(inF) } : { label: "New folder", icon: "plus", run: () => { dropServer(s.id, { kind: "new" }); const f = folderOf(s.id); if (f) folderDialog(f); } },
+    "-", inF ? { label: "Edit this folder…", icon: "edit", run: () => folderDialog(inF) } : { label: "New folder…", icon: "plus", run: () => folderDialog(null, [s.id]) },
   ] };
 } });
-function folderDialog(f) {
-  const dlg = cfDialog("dlgFolder");
-  const name = elt("input", { value: f.name, maxLength: 40, placeholder: "Folder name", autocomplete: "off" });
-  name.setAttribute("aria-label", "Folder name");
-  let color = f.color;
-  const sw = elt("div", { className: "swatches" });
-  const custom = elt("input", { type: "color", value: color, title: "Any color", className: "sw-custom" });
-  const mark = () => { [...sw.querySelectorAll("button")].forEach((b) => b.classList.toggle("on", b.dataset.c === color)); custom.value = color; };
-  for (const c of FOLDER_COLORS) {
-    const b = elt("button", { type: "button", className: "sw", title: c });
-    b.dataset.c = c; b.style.background = c;
-    b.onclick = () => { color = c; mark(); };
-    sw.append(b);
-  }
-  custom.oninput = () => { color = custom.value; mark(); };
-  sw.append(custom);
-  mark();
-  const save = elt("button", { className: "primary", type: "submit", textContent: "Save" });
-  const cancel = elt("button", { type: "button", className: "ghost", textContent: "Cancel" });
-  cancel.onclick = () => dlg.close();
-  const form = elt("form", { noValidate: true }, elt("h3", { textContent: "Folder" }), name, sw, elt("div", { className: "row end" }, cancel, save));
-  form.onsubmit = (e) => {
-    e.preventDefault();
-    f.name = clean(name.value, 40);
-    if (/^#[0-9a-f]{6}$/i.test(color)) f.color = color;
-    savePrefs(); renderRail(); dlg.close();
+// a folder as the rail shows it closed: its colour, and the first letters of its first servers
+const folderTile = (color, ids) => inColor(color, mkEl("span", { class: "fold-tile", "aria-hidden": "true" }, ids.length ? folderGrid(ids) : icon("folder")));
+// Name, colour and servers of a folder; all of it is kept with Save. f null: a new one, for these servers (ids)
+function folderDialog(f, ids = []) {
+  const known = (list) => list.filter((id) => S.servers.has(id)), nameOf = (id) => S.servers.get(id).name;
+  let color = f && f.color ? f.color : FOLDER_COLORS[prefs.folders.length % FOLDER_COLORS.length], list = known(f ? f.ids : ids);
+  const pic = mkEl("span", {}), box = mkEl("div", {}), order = mkEl("input", { type: "hidden" }); // (order: so the window knows that something changed)
+  const name = fmField({ label: "Name", value: f ? f.name : "", max: 40, optional: true, emoji: true, placeholder: "Friends, Games, Work…", hint: "Without one it shows the names of its servers." });
+  const draw = () => {
+    const spot = focusSpot(box), plus = { label: "Add servers…", icon: "plus", run: () => { add(); }, off: railOrder().every((id) => list.includes(id)) ? "All your servers are in it" : "" };
+    pic.replaceChildren(folderTile(color, list)); order.value = list.join(" ");
+    box.replaceChildren(order, fmGroup({ title: "Servers in it", level: 3, bare: true, desc: list.length > 1 ? "In this order. Drag one by its dots to move it." : "", act: list.length > 0 && plus },
+      lsList({ label: "Servers in it", sort: (to) => { list = to; draw(); }, rows: list.map((id) => ({ id, grip: list.length > 1, title: nameOf(id), pic: serverPic(S.servers.get(id), "avatar sm"), acts: [{ icon: "x", label: "Take it out", run: () => { list = list.filter((x) => x !== id); draw(); } }] })),
+        empty: { icon: "folder", small: true, title: "No servers in it", text: "A folder without servers goes away.", act: plus } })));
+    if (spot) focusBack(box, spot);
   };
-  dlg.append(form);
-  dlg.showModal();
-  name.focus();
+  const add = async () => {
+    const more = await pickBox({ title: "Add servers", sub: name.value.trim() ? `To the folder ${name.value.trim()}` : "To this folder", icon: "folder", many: true, ok: "Add", search: "Search your servers",
+      items: srvItems(railOrder().filter((id) => !list.includes(id)).map((id) => S.servers.get(id))).map((it) => { const o = folderOf(it.value); return o ? { ...it, sub: `In the folder ${o.name || known(o.ids).map(nameOf).join(", ")}` } : it; }) });
+    if (more) { list = [...list, ...known(more)]; draw(); }
+  };
+  draw();
+  dialogBox({ id: "dlgFolder", size: "md", title: f ? "Folder" : "New folder", pic, guard: true, body: [name, fmGroup({}, fmColor({ title: "Colour", value: color, palette: FOLDER_COLORS.map((c, i) => [c, COLOR_NAMES[i]]), live: (c) => { color = c; pic.replaceChildren(folderTile(color, list)); } })), box],
+    acts: [f && { label: "Take the folder apart", icon: "folder-out", left: true, cls: "ghost", tip: "The folder goes, the servers stay", run: () => { folderApart(f); } }, { label: "Cancel", close: true }, { label: f ? "Save" : "Create folder", primary: true, run: () => {
+      list = known(list); // (one may have gone meanwhile)
+      const to = (f && folderById(f.id)) || newFolder([]); // (taken apart on another device meanwhile: it is made again)
+      to.name = clean(name.value, 40);
+      if (/^#[0-9a-f]{6}$/i.test(color)) to.color = color;
+      folderSet(to, list);
+    } }] });
+}
+const folderApart = (f) => { prefs.folders = prefs.folders.filter((x) => x.id !== f.id); savePrefs(); renderRail(); };
+// these servers, in this order, are what the folder holds: they leave the folder they were in, and what is no longer in
+// it comes right after it. (Servers this browser doesn't know stay in it for the other devices: commitLayout)
+function folderSet(f, ids) {
+  const model = [], had = railLayout().find((it) => it.f === f), out = had ? had.ids.filter((x) => !ids.includes(x)) : [];
+  let placed = false;
+  const place = () => { if (!placed) { placed = true; model.push({ f, ids: [...ids] }); } };
+  for (const it of railLayout()) {
+    if (it.f === f) { place(); model.push(...out.map((id) => ({ id }))); }
+    else if (it.f) { model.push({ f: it.f, ids: it.ids.filter((x) => !ids.includes(x)) }); if (!had && it.ids.includes(ids[0])) place(); }
+    else if (!ids.includes(it.id)) model.push({ id: it.id });
+    else if (!had && it.id === ids[0]) place(); // a new folder: where its first server was
+  }
+  commitLayout(model);
 }
 // what's under the pointer while dragging a server
 function railTargetAt(x, y) {

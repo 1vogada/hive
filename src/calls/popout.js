@@ -24,7 +24,7 @@ export async function popToggle() {
   const d = w.document;
   // nothing in it may load from anywhere else, and no scripts run in it
   d.head.append(mkEl("meta", { "http-equiv": "Content-Security-Policy", content: "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob: mediastream:; font-src 'self'" }),
-    mkEl("link", { rel: "stylesheet", href: new URL("style.css", location.href).href }));
+    mkEl("link", { rel: "stylesheet", href: document.querySelector("link[rel=stylesheet]").href }));
   d.title = "Hive call";
   for (const at of ["data-theme", "style", "class"]) { const v = document.documentElement.getAttribute(at); if (v != null) d.documentElement.setAttribute(at, v); }
   d.body.className = "call-pop";

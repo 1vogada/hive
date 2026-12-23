@@ -2,25 +2,28 @@ import { $, DEMO } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
 import { CLOCK } from "../core/identity.js";
 import { S } from "../core/state.js";
-import { emojify, PACK_KEYS } from "../ui/emoji-packs.js";
+import { PACK_KEYS } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
-import { chanIcon } from "../channels/settings.js";
+import { fmPoints, fmTick } from "../kit/form.js";
+import { fmtIn } from "../kit/when.js";
+import { dialogBox } from "../kit/dialog.js";
+import { chanIconEl } from "../channels/settings.js";
 import { panicCheck } from "../server/panic.js";
 import { fmtSize } from "../chat/files.js";
 import { clearAttach } from "../composer/attachments.js";
-import { insertAtCaret, mention } from "../composer/mentions.js";
+import { insertAtCaret } from "../composer/mentions.js";
 import { cur } from "../render/render.js";
 import { renderLog } from "../render/log.js";
 import { appendMessage, jumpTo } from "../render/message.js";
 import { renderMembers } from "../render/members.js";
-import { emojiSug, inCode, replaceShortcodes } from "../ui/shortcodes.js";
+import { inCode, replaceShortcodes } from "../ui/shortcodes.js";
 import { cancelCompose, setCompose } from "../chat/actions.js";
 import { curThread, T } from "../threads/rules.js";
 import { renderThread } from "../threads/panel.js";
 import { cancelThreadCompose, clearThreadAttach, setThreadCompose } from "../threads/composer.js";
-import { cbLayNorm, cfDialog, normChat, normPrefs, prefs, savePrefs } from "./prefs.js";
+import { cbLayNorm, normChat, normPrefs, prefs, savePrefs } from "./prefs.js";
 import { applySynced } from "./sync.js";
 import { openUserSettings, usRefresh } from "./page.js";
 import {
@@ -31,7 +34,7 @@ import { DIS, outExp } from "../features/disappearing.js";
 import { laterBase, laterNote } from "../features/send-later.js";
 import { growTa } from "../composer/box.js";
 import { CMP, refreshComposer, updatePreview } from "../chat/extras.js";
-import { hideSlash } from "../composer/slash.js";
+import { sgClose } from "../composer/suggest.js";
 import { stashDraft } from "../composer/drafts.js";
 import { dmTitle } from "../dm/names.js";
 import { cemoOut } from "../server/emoji.js";
@@ -42,8 +45,8 @@ import { cancelSplitCompose, clearSplitAttach, inSplit, SP, splitCompose } from 
 // prefs.chat (synced with the account, see CHAT_DEF / normChat). Hooks elsewhere, marked "(chat box settings)":
 //   fillText / fillLines   o.gt (greentext), o.md (markdown off), from msgFmt in appendMessage
 //   submitComposer / submitThread / sendGif / sendThreadGif   gtMark + sendCheck before anything goes out
-//   the composers' keydown (sendKey), submit (cbOut), grow (prefs.chat.maxH), updatePreview, updateMention,
-//   updateEmojiSug, shortcodeTyped, updateSlash, stashDraft, sendTyping, renderMsgExtras (embeds), jumbo emoji
+//   the composers' keydown (sendKey), submit (cbOut), grow (prefs.chat.maxH), updatePreview, mentionView,
+//   emojiView, shortcodeTyped, slashView, stashDraft, sendTyping, renderMsgExtras (embeds), jumbo emoji
 //   serverMenuAt / dmMenu (pvMenuItem), messageMenu (Quote as >>id), applySynced (applyChat), resetWipe (pv)
 //
 // Greentext: the SENDER's choice travels with the message. With prefs.chat.gt on, a message (or an edit) whose
@@ -90,8 +93,9 @@ const EMOTICONS = {
 // only as a word of its own (so "1:30", "http://" and ">:(" at the start of a greentext line stay), never in code
 const EMOTICON_RE = new RegExp("(^|\\s)(" + Object.keys(EMOTICONS).sort((a, b) => b.length - a.length).map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")(?=$|\\s|[.,!?])", "g");
 function emoticonize(text) { return text.replace(EMOTICON_RE, (all, pre, e, off) => (inCode(text, off + pre.length) ? all : pre + EMOTICONS[e])); }
-export function cbOut(v) {
-  if (prefs.chat.emojiType) v = cemoOut(v); // :name: of the open server's own emoji → <:name:id> (custom server emoji)
+// (s: the server it goes to, else the open one)
+export function cbOut(v, s) {
+  if (prefs.chat.emojiType) v = cemoOut(v, s); // :name: of the server's own emoji → <:name:id> (custom server emoji)
   let t = prefs.chat.emojiType ? replaceShortcodes(v) : v;
   if (prefs.chat.emoticons) t = emoticonize(t);
   return t;
@@ -99,11 +103,13 @@ export function cbOut(v) {
 
 // ---- preview before sending, per server
 export const pvOn = (s) => !!(s && prefs.chat.pv[s.id]);
-export function setPv(s, on) {
+// (page: from its own switch in Settings, which shows it already)
+export function setPv(s, on, page = false) {
   if (!s) return;
   if (on) prefs.chat.pv[s.id] = 1; else delete prefs.chat.pv[s.id];
   savePrefs();
   cbChips();
+  if (page) return;
   usRefresh();
   toast(`${s.dm ? dmTitle(s) : s.name}: ${on ? "you'll see each message and confirm it before it's sent" : "messages are sent right away"}`);
 }
@@ -175,7 +181,7 @@ function sendCheckView(s, k, o) {
     re: e ? e.re : p.re || null, rex: 0, edited: !!e, deleted: false, reacts: e ? e.reacts : null, es: PACK_KEYS.has(S.emoji) ? S.emoji : "native",
     sl: e ? e.sl : p.sl === true, im: e ? e.im : p.im === true, gt: p.gt === true, exp, th: t ? t.id : undefined, fw: e ? e.fw : null,
   };
-  const log = mkEl("div", { class: "log pv-log", "aria-label": "Your message" });
+  const log = mkEl("div", { class: "log pv-log", role: "group", tabindex: "0", "aria-label": "Your message, as everyone will see it", "data-exp": exp || null });
   const md = prefs.chat.md, gv = prefs.chat.gtView;
   prefs.chat.md = true; prefs.chat.gtView = "sender"; // how the others see it by default, not my own view
   try { appendMessage(s, o.box, m, log); } finally { prefs.chat.md = md; prefs.chat.gtView = gv; }
@@ -191,43 +197,31 @@ function sendCheckView(s, k, o) {
   }
   return log;
 }
-function sendCheckDialog(s, k, o, long) {
-  return new Promise((resolve) => {
-    const dlg = cfDialog("dlgSendCheck");
-    dlg.classList.add("pv-dlg");
-    const p = o.payload, e = o.edit, t = o.t || null;
-    const c = s.channels.get(o.chId);
-    const where = s.dm ? dmTitle(s) : (t ? "🧵 " + t.name + " in " : "") + (c ? chanIcon(s, c) + c.name : "this channel") + " · " + s.name;
-    let done = false;
-    const close = (v) => { if (done) return; done = true; if (dlg.open) dlg.close(); resolve(v); };
-    const notes = mkEl("ul", { class: "pv-notes" });
-    const note = (ico, text) => notes.append(mkEl("li", {}, mkEl("span", { class: "pv-ico", ico }), mkEl("span", { text })));
-    if (e) note("✎", s.eh ? "This changes your message. Edit history is on in this server: everyone can still see what it said before." : "This changes your message. Everyone sees it marked (edited).");
-    if (p.at && !e) note("⏰", laterNote(p.at)); // (send later)
-    if (p.sl) note("🔕", "Silent: nobody gets a notification.");
-    if (p.im) note("❗", "Important: notifies everyone, even people who muted this.");
-    if (s.vo && !e) note("👁", "View-once mode: it disappears once everyone has seen it.");
-    if (p.gt) note("🟩", "Your > lines show as greentext (your setting in Settings → Messages → Greentext).");
-    if (!e && o.files && o.files.length) note("📎", `${o.files.length} attachment${o.files.length > 1 ? "s" : ""}: ${o.files.map((f) => f.name).join(", ")}`);
-    if (long) note("📏", `A long message: ${(p.t || "").length.toLocaleString()} characters.`);
-    const send = mkEl("button", { type: "submit", class: "primary", text: e ? "Save edit" : p.at ? "Schedule" : "Send" });
-    const edit = mkEl("button", { type: "button", class: "ghost", text: "Edit", title: "Back to the message box, the text stays (Esc)", onclick: () => close("edit") });
-    const discard = mkEl("button", { type: "button", class: "ghost pv-discard", text: e ? "Cancel edit" : "Discard", title: e ? "Keep the message as it was" : "Don't send, and empty the message box", onclick: () => close("discard") });
-    const off = pvOn(s) ? mkEl("button", { type: "button", class: "link-btn pv-off", text: `Send, and stop asking in ${s.dm ? dmTitle(s) : s.name}`, onclick: () => { setPv(s, false); close("send"); } }) : null;
-    const form = mkEl("form", { noValidate: true, onsubmit: (ev) => { ev.preventDefault(); close("send"); } },
-      mkEl("h3", { text: e ? "Save this edit?" : p.at ? "Schedule this message?" : "Send this message?" }),
-      mkEl("p", { class: "muted pv-where", text: (e ? "In " : "To ") + where }),
-      sendCheckView(s, k, o),
-      notes.childElementCount ? notes : null,
-      mkEl("p", { class: "muted pv-keys", text: "Enter sends · Esc goes back to edit it" }),
-      mkEl("div", { class: "row end pv-btns" }, off, discard, edit, send));
-    dlg.oncancel = (ev) => { ev.preventDefault(); close("edit"); };
-    dlg.onclose = () => close("edit");
-    dlg.append(form);
-    emojify(dlg);
-    dlg.showModal();
-    send.focus();
-  });
+// → "send" | "edit" (Esc) | "discard"
+async function sendCheckDialog(s, k, o, long) {
+  const p = o.payload, e = o.edit, t = o.t || null, c = s.channels.get(o.chId), files = (!e && o.files) || [], name = s.dm ? dmTitle(s) : s.name;
+  const where = mkEl("span", {}, e ? "In " : "To ", t && `${t.name} in `, ...(s.dm ? [name] : [...(c ? [chanIconEl(s, c), c.name] : ["this channel"]), " · " + name]));
+  const view = sendCheckView(s, k, o), exp = e ? 0 : Number(view.dataset.exp) || 0;
+  const notes = [
+    e && (s.eh ? { icon: "history", text: "Edit history is on here: everyone can still see what it said before." } : { icon: "edit", text: "Everyone sees it marked (edited)." }),
+    p.at && !e && { icon: "alarm", text: laterNote(p.at) }, // (send later)
+    p.sl && { icon: "bell-off", text: "Silent: nobody gets a notification." },
+    p.im && { icon: "alert", tone: "warn", text: "Important: notifies everyone, even people who muted this." },
+    s.vo && !e ? { icon: "eye", text: "View-once mode: it disappears once everyone has seen it." } : exp && { icon: "timer", text: `Disappears for everyone ${fmtIn(exp - laterBase(p))} after it's sent.` },
+    p.gt && { icon: "quote", text: "Your > lines show as greentext, as set in Settings → Messages." },
+    files.length > 0 && { icon: "attach", text: `${files.length} ${files.length > 1 ? "attachments" : "attachment"}, ${fmtSize(files.reduce((n, f) => n + (f.size || 0), 0))}.` },
+    long && { icon: "text", text: `A long message: ${(p.t || "").length.toLocaleString()} characters.` },
+  ].filter(Boolean);
+  const r = await dialogBox({
+    id: "dlgSendCheck", size: "md", cls: "pv-dlg", icon: e ? "edit" : p.at ? "alarm" : "send", title: e ? "Save this edit?" : p.at ? "Schedule this message?" : "Send this message?", sub: where, focus: "ok",
+    body: [view, notes.length > 0 && fmPoints(notes),
+      pvOn(s) && fmTick({ title: `Stop asking in ${name}`, desc: "Your messages go out right away. To switch it on again: Settings → Chat box.", set: (on) => setPv(s, !on, true) })],
+    acts: [
+      { label: e ? "Cancel edit" : "Discard", tip: e ? "The message stays as it was" : "Don't send it, and empty the message box", left: true, danger: !e, cls: "ghost", run: () => "discard" },
+      { label: "Edit", tip: "Back to the message box, with your text (Esc)", id: "dlgSendCheckCancel", run: () => "edit" },
+      { label: e ? "Save edit" : p.at ? "Schedule" : "Send", tip: "Enter", primary: true, run: () => "send" }],
+  }).done;
+  return r || "edit";
 }
 
 // ---- applying: every change takes effect at once (no reload)
@@ -243,9 +237,7 @@ export function applyChat(redraw = true) {
   app.style.setProperty("--cb-maxh", c.maxH + "px");
   if (c.font) app.style.setProperty("--cb-font", c.font + "px"); else app.style.removeProperty("--cb-font");
   for (const id of ["text", "tText"]) { const ta = $(id); if (ta) { ta.spellcheck = c.spell; growTa(ta); } }
-  if (!c.mention) { mention.list = []; $("mentionPop").hidden = true; }
-  if (!c.emojiSug) { emojiSug.list = []; $("emojiPop").hidden = true; }
-  if (!c.slash) { hideSlash("main"); hideSlash("thread"); }
+  sgClose(); // (one of its lists may be off now)
   cbChips();
   updatePreview("main"); updatePreview("thread");
   cbFitSoon("main"); cbFitSoon("thread"); // the buttons that show or their layout changed: bar, drawer, what fits (composer drawer)

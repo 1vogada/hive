@@ -5,18 +5,21 @@
 //   windows   questions and forms: a double click or tap, a held Enter, a password never in clear, pressed twice, closed
 //             while it works, typed text kept (Esc, news from others), a sheet's list and grips don't drag it away
 //   mine      Settings → Menus: hide, quick buttons, order by keyboard and by dragging, grouped and smaller menus, reset
+//   boxes     every window (tools/bench/windows.mjs) on a computer and a phone: a title, an icon and a ✕, nothing wider than
+//             its box, every control has a name, big enough for a finger, and Esc closes it
 //   pages     every page of User, Server and Channel settings on a computer and a phone: nothing breaks, nothing is
 //             wider than its box, every control has a name, and what the settings search promises is really there
 //
 //   NODE_PATH=<node_modules with playwright> node tools/bench/menus.mjs <hive url> [part,part]
 //   Demo mode only, about a minute. Exit code 1 if something fails.
 import { launch, context, open, settle, realErrors } from "./env.mjs";
+import { NEEDS, SETUP, WINDOWS } from "./windows.mjs";
 
-const URL_ = process.argv[2], ONLY = (process.argv[3] || "").split(",").filter(Boolean);
-if (!URL_) { console.error("usage: node tools/bench/menus.mjs <hive url> [keys,touch,windows,mine,pages]"); process.exit(2); }
+const URL_ = process.argv[2], ONLY = (process.argv[3] || "").split(",").filter(Boolean), NAMED = new RegExp(process.argv[4] || "", "i");
+if (!URL_) { console.error("usage: node tools/bench/menus.mjs <hive url> [keys,touch,windows,mine,boxes,pages] [only: a pattern for the names of boxes or pages]"); process.exit(2); }
 let bad = 0;
 const check = (name, ok, got) => { if (!ok) bad++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok || got === undefined ? "" : ": " + JSON.stringify(got)}`); };
-const browser = await launch();
+const browser = await launch(), PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 
 // a small server of my own with a few messages in it
 async function start(part, o = {}) {
@@ -41,6 +44,25 @@ const menu = (p) => p.evaluate(() => {
   const all = [...document.querySelectorAll(".mn.ctx, dialog.mn-sheet[open] .mn:not([hidden])")].filter((x) => !x.closest("[inert]")), a = document.activeElement, kind = document.querySelector(".ctx[data-kind]:not([inert])");
   return { n: all.length, at: a && a.closest(".mn") ? (a.querySelector(".mn-t, .mn-tt") || a).textContent.trim() || a.getAttribute("aria-label") : a ? a.id || a.tagName : "", kind: kind ? kind.dataset.kind : "", labels: all.length ? [...all[all.length - 1].querySelectorAll(".mn-i .mn-t, .mn-tile .mn-tt")].map((x) => x.textContent) : [] };
 });
+
+// what was drawn by hand before there was src/kit/ (docs/menu-style.md): none of it should come back
+const OLD = ".us-row, .us-h, .us-desc:not(.us-lead), .us-hr, .us-radios, .us-range, .us-select, .us-copy, .srv-card, .srv-sec, .srv-row, .srv-note, .acc-field, .acc-err, .mf-row, .mf-dlg, .cf-dlg, p.muted:not(.fm-p), .save-bar.sticky:not(.us-content .save-bar)"; // (a settings page saves with the save bar, a window with its buttons)
+// what is wrong with the window on top: wider than its box, a control without a name or under something else; on a phone: too small for a finger
+const faults = (p, phone) => p.evaluate(async ([phone, OLD]) => {
+  const d = [...document.querySelectorAll("dialog[open]")].pop(), out = [], seen = (x) => { const c = x.getBoundingClientRect(); return c.width > 0 && c.height > 0; }, name = (x) => `${x.tagName.toLowerCase()}.${String(x.className).split(" ").slice(0, 2).join(".")}`;
+  if (!d) return ["nothing open"];
+  const junk = /\[object \w+\]|\bundefined\b|\bNaN\b/.exec(d.innerText); if (junk) out.push(`not words: ${junk[0]}`);
+  await Promise.all(d.getAnimations().map((a) => a.finished.catch(() => {}))); // (it has come in)
+  const box = d.getBoundingClientRect();
+  if (box.left < -1 || box.top < -1 || box.right > innerWidth + 1 || box.bottom > innerHeight + 1) out.push(`off the screen: ${[box.left, box.top, box.right, box.bottom].map(Math.round)}`);
+  for (const x of d.querySelectorAll("*")) { const c = getComputedStyle(x); if (x.scrollWidth > x.clientWidth + 1 && x.clientWidth > 30 && !/hidden|clip|auto|scroll/.test(c.overflowX) && c.display !== "inline" && !x.closest("svg, code, textarea, input, select, .msg, table") && seen(x)) out.push(`wide: ${name(x)} ${x.scrollWidth}>${x.clientWidth}`); }
+  for (const x of d.querySelectorAll("button, input:not([type=hidden]), select, textarea")) if (seen(x) && !(x.getAttribute("aria-label") || x.getAttribute("aria-labelledby") || x.title || x.textContent.trim() || (x.labels && x.labels.length) || x.placeholder)) out.push(`no name: ${name(x)}`);
+  if (phone) for (const x of d.querySelectorAll("button, select, input:not([type=hidden], [type=checkbox], [type=radio], [type=range], [type=color])")) { const r = (x.matches(".ls-main") ? x.closest(".ls-row") || x : x).getBoundingClientRect(); /* (a row's own button covers the row) */ if (seen(x) && !x.closest("p, .msg, .mn-emojis, table") && !x.matches(".fm-q") && r.height < 31.5) out.push(`small for a finger: ${name(x)} ${Math.round(r.width)}x${Math.round(r.height)} "${(x.getAttribute("aria-label") || x.textContent).trim().slice(0, 20)}"`); }
+  // (in a row that is a button all over, the other buttons lie above it)
+  for (const x of d.querySelectorAll(":is(.ls-row, .fm-row) :is(button:not(.ls-main), a[href], input, select)")) { const c = x.getBoundingClientRect(), hit = seen(x) && getComputedStyle(x).visibility === "visible" && document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2), l = hit && hit.closest("label"); if (hit && !x.contains(hit) && !hit.contains(x) && !(l && l.contains(x)) && x.closest(".ls-row, .fm-row").contains(hit)) out.push(`can't be reached: ${name(x)} under ${name(hit)}`); }
+  const old = [...new Set([...d.querySelectorAll(OLD)].filter(seen).map((x) => "." + [...x.classList].join(".")))];
+  return [...new Set(out)].slice(0, 5).concat(old.length ? `old parts: ${old.slice(0, 5).join(" ")}` : []);
+}, [phone, OLD]);
 
 const parts = {
   async keys() {
@@ -109,7 +131,7 @@ const parts = {
   },
 
   async touch() {
-    const { p, done } = await start("touch", { view: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } });
+    const { p, done } = await start("touch", { view: PHONE });
     const msg = await p.locator("#log .msg").last().boundingBox(), x = msg.x + 120, y = msg.y + msg.height / 2;
     const cdp = await p.context().newCDPSession(p);
     const touch = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y]) => ({ x, y })) });
@@ -165,7 +187,7 @@ const parts = {
       check("closed while it works: who asked still hears that it worked", (await p.evaluate(() => window.__got)) === "x", await p.evaluate(() => window.__got));
       // what is typed on a settings page stays when others do something, and leaving asks first
       await e(`openChannelSettings(cur(), cur().current, "overview")`);
-      const d = p.locator("#dlgChannel[open]"), topic = d.locator("textarea, input").nth(1);
+      const d = p.locator("#dlgChannel[open]"), topic = d.getByLabel("Topic");
       await topic.fill("a new topic"); await d.locator(".us-head h2").click(); await p.evaluate(() => document.activeElement.blur());
       await e("refreshChannelSettings()");
       check("news from others doesn't take what I typed", (await topic.inputValue()) === "a new topic", await topic.inputValue());
@@ -179,9 +201,13 @@ const parts = {
       await p.locator("#inboxBtn").focus(); await p.keyboard.press("Enter"); await p.waitForTimeout(200);
       await p.locator('#mfPanel [aria-label="Close"]').click(); await p.waitForTimeout(300);
       check("a closed side panel gives the focus back", (await p.evaluate(() => document.activeElement.id)) === "inboxBtn", await p.evaluate(() => document.activeElement.id || document.activeElement.tagName));
+      // Esc on a window that a side panel opened closes the window alone
+      await e("openChanInfo()"); await p.waitForTimeout(200);
+      await p.locator('#mfPanel [aria-label="Channel settings"]').click(); await p.waitForTimeout(300); await p.keyboard.press("Escape"); await p.waitForTimeout(400);
+      check("Esc closes a window, not the panel behind it", await p.evaluate(() => !document.querySelector("dialog[open]") && !!document.querySelector("#mfPanel") && document.activeElement.getAttribute("aria-label") === "Channel settings"), await p.evaluate(() => [!!document.querySelector("dialog[open]"), !!document.querySelector("#mfPanel"), document.activeElement.outerHTML.slice(0, 90)]));
       await done();
     }
-    const { p, done, e } = await start("windows, phone", { view: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } });
+    const { p, done, e } = await start("windows, phone", { view: PHONE });
     const cdp = await p.context().newCDPSession(p), touch = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y]) => ({ x, y })) });
     const drag = async (x, y, dy) => { await touch("touchStart", [[x, y]]); for (let i = 1; i <= 12; i++) { await touch("touchMove", [[x, y + dy * i / 12]]); await p.waitForTimeout(16); } await touch("touchEnd", []); await p.waitForTimeout(500); };
     // a double tap on Delete: the red button comes up under the finger
@@ -210,6 +236,8 @@ const parts = {
 
   async mine() {
     const { p, done, e } = await start("mine");
+    const lost = await e(`[...menuKindsBy].filter(([, K]) => !K.name).map(([k, K]) => k + ": " + K.parts.map((x) => x.id).join())`); // (a kind that nobody named: its entries would never show)
+    check("every entry belongs to a menu that exists", !lost.length, lost);
     const openIt = async () => { await p.locator("#log .msg").last().click({ button: "right" }); const m = await menu(p); await p.keyboard.press("Escape"); await p.keyboard.press("Escape"); return m.labels; };
     const before = await openIt();
     await p.locator("#log .msg").last().click({ button: "right" });
@@ -249,34 +277,89 @@ const parts = {
     await done();
   },
 
-  async pages() {
-    for (const [w, phone] of [["computer", false], ["phone", true]]) {
-      const { p, done, e } = await start("pages, " + w, phone ? { view: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } } : {});
-      const list = await e(`[...US_TABS.filter((t) => t.id).map((t) => ["user", t.id]), ...SRV_TABS.filter((t) => !t.show || t.show(cur())).map((t) => ["server", t.id]), ...CH_TABS.filter((t) => !t.show || t.show(cur())).map((t) => ["channel", t.id])]`);
-      const wrong = [];
-      for (const [who, id] of list) {
-        await e(who === "user" ? `openUserSettings("${id}")` : who === "server" ? `openServerSettings(cur(), "${id}")` : `openChannelSettings(cur(), cur().current, "${id}")`);
-        await p.waitForTimeout(120);
-        const r = await p.evaluate(() => {
-          const d = [...document.querySelectorAll("dialog[open]")].pop(), out = [], seen = (x) => { const c = x.getBoundingClientRect(); return c.width > 0 && c.height > 0; };
-          for (const x of d.querySelectorAll("*")) { const c = getComputedStyle(x); if (x.scrollWidth > x.clientWidth + 1 && x.clientWidth > 30 && !/hidden|clip|auto|scroll/.test(c.overflowX) && c.display !== "inline" && !x.closest("svg, code, textarea, input, select, .msg, table") && seen(x)) out.push(`wide ${x.tagName}.${String(x.className).slice(0, 30)} ${x.scrollWidth}>${x.clientWidth}`); }
-          for (const x of d.querySelectorAll("button, input:not([type=hidden]), select, textarea")) if (seen(x) && !(x.getAttribute("aria-label") || x.getAttribute("aria-labelledby") || x.title || x.textContent.trim() || (x.labels && x.labels.length) || x.placeholder)) out.push(`no name ${x.tagName}.${String(x.className).slice(0, 40)}`);
-          return out.slice(0, 4);
-        });
-        if (r.length) wrong.push([who + "/" + id, ...r]);
+  async boxes() {
+    await Promise.all([["computer", false], ["phone", true]].map(async ([w, phone]) => {
+      const { p, done, e, errors } = await start("boxes, " + w, phone ? { view: PHONE } : {});
+      await e(SETUP);
+      const wrong = [], all = Object.entries(WINDOWS).filter(([name]) => NAMED.test(name));
+      for (const [name, code] of all) {
+        const n = errors.length;
+        // (a window that waits for its answer doesn't come back: only its first moment counts)
+        const threw = await p.evaluate(([needs, code]) => Promise.race([Promise.resolve(__e(`(async () => { ${needs} await (${code}); })()`)).then(() => "", (x) => String((x && x.message) || x)), new Promise((r) => setTimeout(() => r(""), 350))]), [NEEDS, code]);
+        await p.waitForTimeout(150);
+        const r = threw ? ["threw: " + threw] : await faults(p, phone);
+        if (!threw && r[0] !== "nothing open") {
+          const kit = await p.evaluate(() => { const d = [...document.querySelectorAll("dialog[open]")].pop(); return d.matches(".dlg") ? [!(d.querySelector(".dlg-head h3") || {}).textContent && "no title", !d.querySelector(".dlg-x") && "no ✕", !d.querySelector(".dlg-ico, .dlg-pic, .dlg-head.own") && "no icon"].filter(Boolean) : ["not made with dialogBox"]; });
+          r.push(...kit);
+          // (one step each: a window over a settings page first, and on a phone from the page to the list of pages)
+          for (let i = 0; i < (phone ? 3 : 2) && await p.locator("dialog[open]").count(); i++) { await p.keyboard.press("Escape"); await p.waitForTimeout(60); }
+          if (await p.locator("dialog[open]").count()) r.push("Esc doesn't close it");
+        }
+        await p.evaluate(() => { for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) d.close(); });
+        r.push(...realErrors(errors.slice(n)));
+        if (r.length) wrong.push([name, ...r]);
       }
-      check(`${w}: ${list.length} settings pages, nothing too wide or without a name`, wrong.length === 0, wrong.slice(0, 12));
+      for (const x of wrong) console.log(`     ${w}: ${JSON.stringify(x)}`);
+      check(`${w}: ${all.length} windows, each with a title, an icon, a ✕, names, room, and closed by Esc`, wrong.length === 0, wrong.length + " are not");
+      await done();
+    }));
+  },
+
+  async pages() {
+    await Promise.all([["computer", false], ["phone", true]].map(async ([w, phone]) => {
+      const { p, done, e } = await start("pages, " + w, phone ? { view: PHONE } : {});
+      await e(SETUP); // (roles to list and to open, a badge)
+      const list = await e(`[...US_TABS.filter((t) => t.id).map((t) => ["user", t.id]), ...SRV_TABS.filter((t) => !t.show || t.show(cur())).map((t) => ["server", t.id]), ...CH_TABS.filter((t) => !t.show || t.show(cur())).map((t) => ["channel", t.id]), ["server", "roles", cur().g.roleOrder[0]]]`);
+      const wrong = [];
+      for (const [who, id, sub] of list.filter((x) => NAMED.test(x.join("/")))) {
+        await e(who === "user" ? `openUserSettings("${id}")` : who === "server" ? `openServerSettings(cur(), "${id}"${sub ? `, "${sub}"` : ""})` : `openChannelSettings(cur(), cur().current, "${id}")`);
+        await p.waitForTimeout(120);
+        const r = await faults(p, phone);
+        if (r.length) wrong.push([who + "/" + id + (sub ? "/one" : ""), ...r]);
+      }
+      for (const x of wrong) console.log(`     ${w}: ${JSON.stringify(x)}`);
+      check(`${w}: ${list.length} settings pages, nothing too wide or without a name`, wrong.length === 0, wrong.length + " have something");
       if (!phone) {
-        // every promise of the settings search: the heading or row it names is on that page
+        // every promise of the settings search: the heading or row it names is on that page, or it is a page of its own by that name
         const gone = [];
+        await e(`openUserSettings("account")`);
         for (const [i, x] of (await e(`usFindEntries().map((x) => [x.label, x.path])`)).entries()) {
+          if (/^(Server|Channel) settings/.test(x[1])) continue; // (they open in a window of their own)
           await e(`usFindEntries()[${i}].run()`); await p.waitForTimeout(25);
-          if (x[1] && !/^(User settings|App settings|Plugins & AI)$/.test(x[1]) && !(await e(`!!document.querySelector("#dlgUser .set-flash")`))) gone.push(x.join(" @ "));
+          if (x[1] && !/^(User settings|App settings|Plugins & AI)$/.test(x[1]) && !(await e(`!!document.querySelector("#dlgUser .set-flash") || document.querySelector("#dlgUser .us-head h2").textContent === ${JSON.stringify(x[0])}`))) gone.push(x.join(" @ "));
         }
         check("the settings search only promises what is there", gone.length === 0, gone);
+        // the channel's too, in its own settings (a server's may name what only some servers have: then the page just opens)
+        const lost = [], pages = await e(`CH_TABS.filter((t) => !t.show || t.show(cur())).length`);
+        for (const [i, label] of (await e(`chFindEntries(cur(), curChannel()).map((x) => x.label)`)).entries()) {
+          if (i < pages) continue;
+          await e(`(document.querySelectorAll(".set-flash").forEach((x) => x.classList.remove("set-flash")), chFindEntries(cur(), curChannel())[${i}].run())`); await p.waitForTimeout(25);
+          if (!(await e(`!!document.querySelector("#dlgChannel .set-flash")`))) lost.push(label);
+        }
+        check("... of the channel as well", lost.length === 0, lost);
+        // the other way round: every heading, setting and choice on a page is found by its own name. Not what people wrote
+        // or made (rows of a list), a row that only leads to another page, nor a choice that says nothing without its setting
+        // ("All", "1 day")
+        const unknown = [];
+        for (const [who, id] of list.filter((x) => !x[2])) {
+          await e(who === "user" ? `openUserSettings("${id}")` : who === "server" ? `openServerSettings(cur(), "${id}")` : `openChannelSettings(cur(), cur().current, "${id}")`);
+          unknown.push(...(await p.evaluate(([who, id]) => {
+            const d = document.querySelector({ user: "#dlgUser", server: "#dlgServer", channel: "#dlgChannel" }[who]), page = d.querySelector(".us-head h2").textContent, out = new Set();
+            const all = __e({ user: "usFindEntries()", server: "srvFindEntries(cur())", channel: "chFindEntries(cur(), curChannel())" }[who]), find = __e("setFind"), norm = __e("setNorm");
+            for (const n of d.querySelectorAll(".us-content :is(.fm-h, .fm-t, .fm-lab, legend)")) {
+              if (n.closest(".ls, [data-id], .fm-preview, .fm-note, .fm-points") || (n.closest(".fm-row") || n).querySelector(".fm-go")) continue;
+              const x = n.cloneNode(true); for (const y of x.querySelectorAll(".fm-pill, .fm-opt-l, button")) y.remove();
+              const t = x.textContent.replace(/\s+/g, " ").trim();
+              if (!t || /^(\d.*|All|None|Other|More|Normal|Everyone|Demo|Claude .*|Erin.*|.*\bHome|Interests)$/.test(t)) continue;
+              if (!find(all, norm(t).split(" ").filter(Boolean)).some((h) => h.label === page || h.path.includes(page) || h.label === t)) out.add(`${who}/${id}: ${t}`);
+            }
+            return [...out];
+          }, [who, id])));
+        }
+        check("... and it finds every setting by its own name", unknown.length === 0, unknown);
       }
       await done();
-    }
+    }));
   },
 };
 for (const [name, run] of Object.entries(parts)) if (!ONLY.length || ONLY.includes(name)) { try { await run(); } catch (err) { check(name, false, String(err && err.message).split("\n").slice(0, 3).join(" ")); } }

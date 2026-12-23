@@ -1,6 +1,6 @@
 import { setIconText } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
 import { fileUrl, fmtSize } from "../chat/files.js";
-import { mfEl } from "../chat/extras.js";
 
 // ---- 6. YouTube and video embeds (click to play; nothing loads from YouTube or a video host before that)
 export const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/ogg", "video/quicktime"]);
@@ -19,7 +19,7 @@ export function keepVideo(key, el) {
   if (videoEls.size > 40) for (const [k, v] of videoEls) { if (videoEls.size <= 40) break; if (!v.isConnected) videoEls.delete(k); }
 }
 export function renderEmbeds(m, body) {
-  const seen = new Set(), wrap = mfEl("div", { className: "embeds" }), key = m.cn || m.id; // cn: same key before and after the local copy turns real
+  const seen = new Set(), wrap = mkEl("div", { class: "embeds" }), key = m.cn || m.id; // cn: same key before and after the local copy turns real
   for (const u of urlsIn(m.t)) {
     if (seen.size >= 4 || seen.has(u)) continue;
     const yt = u.match(YT_RE);
@@ -31,19 +31,19 @@ export function renderEmbeds(m, body) {
   if (wrap.childElementCount) body.append(wrap);
 }
 function ytEmbed(key, vid, start, url) {
-  const box = mfEl("div", { className: "yt" });
+  const box = mkEl("div", { class: "yt" });
   const play = (auto) => {
     box.textContent = "";
-    const f = mfEl("iframe", { title: "YouTube video", referrerPolicy: "strict-origin-when-cross-origin" });
+    const f = mkEl("iframe", { title: "YouTube video", referrerpolicy: "strict-origin-when-cross-origin" });
     f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
     f.src = `https://www.youtube-nocookie.com/embed/${vid}?rel=0${auto ? "&autoplay=1" : ""}${start ? "&start=" + start : ""}`;
     box.append(f);
   };
   if (ytPlaying.has(key)) { play(false); return box; }
-  const b = mfEl("button", { type: "button", className: "yt-thumb", title: "Play here (loads the video from youtube-nocookie.com)" });
-  const img = mfEl("img", { alt: "YouTube video", loading: "lazy", referrerPolicy: "no-referrer", src: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` });
+  const b = mkEl("button", { type: "button", class: "yt-thumb", title: "Play here (loads the video from youtube-nocookie.com)" });
+  const img = mkEl("img", { alt: "YouTube video", loading: "lazy", referrerpolicy: "no-referrer", src: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` });
   img.onerror = () => img.remove();
-  b.append(img, mfEl("span", { className: "yt-play", textContent: "▶" }), mfEl("span", { className: "yt-label", textContent: "YouTube" }));
+  b.append(img, mkEl("span", { class: "yt-play", text: "▶" }), mkEl("span", { class: "yt-label", text: "YouTube" }));
   b.onclick = (e) => { e.stopPropagation(); ytPlaying.add(key); play(true); };
   box.append(b);
   return box;
@@ -51,13 +51,13 @@ function ytEmbed(key, vid, start, url) {
 // opt.muted: starts muted (uploaded videos, file previews); it only ever plays after a click on ▶
 function videoBox(key, label, getSrc, opt = {}) {
   if (videoEls.has(key)) return videoEls.get(key);
-  const box = mfEl("div", { className: "vid" });
-  const b = mfEl("button", { type: "button", className: "vid-start" }, mfEl("span", { className: "yt-play", textContent: "▶" }), mfEl("span", { className: "vid-name", textContent: label }));
+  const box = mkEl("div", { class: "vid" });
+  const b = mkEl("button", { type: "button", class: "vid-start" }, mkEl("span", { class: "yt-play", text: "▶" }), mkEl("span", { class: "vid-name", text: label }));
   b.onclick = async (e) => {
     e.stopPropagation();
     b.disabled = true; b.classList.add("busy");
     try {
-      const v = mfEl("video", { controls: true, autoplay: true, playsInline: true, preload: "metadata" });
+      const v = mkEl("video", { controls: true, autoplay: true, playsInline: true, preload: "metadata" });
       if (opt.muted) { v.muted = true; v.defaultMuted = true; }
       v.src = await getSrc();
       box.textContent = "";

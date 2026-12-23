@@ -9,6 +9,7 @@ import { stripMeta } from "./strip-meta.js";
 import { curChannel } from "../render/render.js";
 import { curThread, T } from "../threads/rules.js";
 import { vofTray } from "../features/view-once-files.js";
+import { boxOff } from "../chat/extras.js";
 import { canEditImage, openImageEditor } from "./image-editor.js";
 import { SP } from "../features/split.js";
 
@@ -44,24 +45,31 @@ export async function cleanedFile(file) {
   } catch { return null; }
 }
 
+// a file as something to send: a huge picture smaller, without its location, with its measures and an address to show it by
+// → {file, name, type, size, url, w, h}, or {why}: why it can't be added
+export async function attachOf(original) {
+  let f = original;
+  try { f = await shrinkImage(original); } catch {}
+  if (f.size <= maxFile()) f = await cleanedFile(f);
+  if (!f) return { why: `${original.name || "That picture"} looks damaged, so its location can't be taken out. Not added` };
+  if (f.size > maxFile()) return { why: `${original.name || "That file"} is over ${fmtSize(maxFile())}` };
+  if (!f.size) return { why: `${original.name || "That file"} is empty` };
+  const a = { file: f, name: clean(f.name, 120) || (IMG_TYPES.has(f.type) ? "image.png" : "file"), type: f.type || "application/octet-stream", size: f.size, url: null, w: 0, h: 0 };
+  if (IMG_TYPES.has(a.type)) {
+    a.url = URL.createObjectURL(f);
+    try { const bmp = await createImageBitmap(f); a.w = bmp.width; a.h = bmp.height; bmp.close(); } catch {}
+  }
+  return a;
+}
 // toThread: add them to the open thread's composer instead of the channel's
 export async function addFiles(list, toThread = false) {
   if (toThread === "split" ? !SP.sid : toThread ? !curThread() : !curChannel()) return;
+  if (boxOff($(toThread === "split" ? "splitText" : toThread ? "tText" : "text"))) return; // (they would wait there for the next chat I may write in)
   const into = toThread === "split" ? SP.attach : toThread ? T.attach : S.attach; // ("split": the chat beside)
   for (const original of list) {
     if (into.length >= MAX_FILES) { toast(`Max ${MAX_FILES} files per message`); break; }
-    let f = original;
-    try { f = await shrinkImage(original); } catch {}
-    if (f.size <= maxFile()) f = await cleanedFile(f);
-    if (!f) { toast(`${original.name || "That picture"} looks damaged, so its location can't be taken out. Not added`); continue; }
-    if (f.size > maxFile()) { toast(`${original.name || "That file"} is over ${fmtSize(maxFile())}`); continue; }
-    if (!f.size) continue;
-    const a = { file: f, name: clean(f.name, 120) || (IMG_TYPES.has(f.type) ? "image.png" : "file"), type: f.type || "application/octet-stream", size: f.size, url: null, w: 0, h: 0 };
-    if (IMG_TYPES.has(a.type)) {
-      a.url = URL.createObjectURL(f);
-      try { const bmp = await createImageBitmap(f); a.w = bmp.width; a.h = bmp.height; bmp.close(); } catch {}
-    }
-    into.push(a);
+    const a = await attachOf(original);
+    if (a.why) toast(a.why); else into.push(a);
   }
   if (toThread === "split") { if (into === SP.attach) renderTray($("splitTray"), SP.attach); $("splitText").focus(); return; }
   if (toThread) { renderTray($("tTray"), T.attach); $("tText").focus(); return; }
@@ -78,7 +86,8 @@ export function renderTray(tray = $("tray"), list = S.attach) {
   tray.hidden = !list.length;
   list.forEach((a, i) => {
     const item = document.createElement("div"); item.className = "tray-item";
-    if (a.url) { const img = document.createElement("img"); img.src = a.url; img.alt = a.name; item.append(img);
+    const sym = () => { const ico = document.createElement("div"); ico.className = "tray-ico"; ico.append(icon("file")); return ico; };
+    if (a.url) { const img = document.createElement("img"); img.src = a.url; img.alt = a.name; img.onerror = () => img.replaceWith(sym()); item.append(img); // (a damaged one: like any file)
       if (canEditImage(a)) { // (edit a picture before sending)
         const b = document.createElement("button"); b.type = "button"; b.className = "tray-edit"; b.append(icon("edit")); b.title = "Edit: crop, draw, blur"; b.setAttribute("aria-label", "Edit " + a.name);
         img.classList.add("can-edit"); img.title = "Edit: crop, draw, blur";
@@ -86,7 +95,7 @@ export function renderTray(tray = $("tray"), list = S.attach) {
         item.append(b);
       }
     }
-    else { const ico = document.createElement("div"); ico.className = "tray-ico"; ico.append(icon("file")); item.append(ico); }
+    else item.append(sym());
     const nm = document.createElement("div"); nm.className = "tray-name"; nm.textContent = a.name; nm.title = `${a.name} · ${fmtSize(a.size)}`;
     const x = document.createElement("button"); x.className = "tray-x"; x.append(icon("x")); x.title = "Remove"; x.setAttribute("aria-label", "Remove " + a.name);
     x.onclick = () => { if (a.url) URL.revokeObjectURL(a.url); list.splice(i, 1); renderTray(tray, list); };

@@ -1,5 +1,5 @@
 import { clean } from "../shared/basics.js";
-import { $, DEMO, QUICK } from "../core/constants.js";
+import { DEMO, QUICK } from "../core/constants.js";
 import { store } from "../core/helpers.js";
 import { oneEmoji } from "../ui/emoji-packs.js";
 import { icon, ICON_EMOJI, ICON_SVG, iconMode, iconName, iconsRefresh, setIconModeNow } from "../ui/icons.js";
@@ -190,12 +190,3 @@ export function applyIcons() {
 }
 export function setIconMode(m) { prefs.icons = m === "emoji" ? "emoji" : "hive"; savePrefs(); applyIcons(); }
 if (DEMO) window.hiveIcons = { icon, iconName, setMode: setIconMode, ICON_SVG, ICON_EMOJI, setTheme: (v) => setTheme(v), setEmojiStyle: (k) => setEmojiStyle(k) };
-// the dialogs of this section: <dialog class="acc-dlg cf-dlg">, made on first use
-export function cfDialog(id) {
-  let dlg = $(id);
-  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = id; dlg.className = "acc-dlg cf-dlg"; document.body.append(dlg); }
-  if (dlg.open) dlg.close();
-  dlg.textContent = "";
-  return dlg;
-}
-export const elt = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null)); return n; };

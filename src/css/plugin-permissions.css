@@ -1,33 +1,7 @@
-/* ---- plugin permissions, Android-style (app.js "permissions, Android-style"): the review's rows, the runtime question,
-   the permission manager, the privacy dot */
-.pl-perm.pl-perm-req, .pl-perm.pl-perm-opt { cursor: default; align-items: center; }
-.pl-perm.pl-perm-req:hover, .pl-perm.pl-perm-opt:hover { background: none; }
-.pl-perm .pl-perm-text { flex: 1; }
-.pl-perm .us-select, .plm-row .us-select { flex: none; width: auto; max-width: 200px; }
-.plm-ico { flex: none; display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; border-radius: var(--r-md); background: var(--hover); color: var(--text); }
-.plm-why { font-style: italic; }
-.pl-ask-pills { display: flex; gap: 6px; flex-wrap: wrap; margin: 2px 0 6px; }
-.pl-ask-why { margin: 4px 0; font-size: var(--fs-help); overflow-wrap: anywhere; }
-.pl-ask-never { display: flex; gap: 6px; align-items: center; margin-top: 6px; font-size: var(--fs-help); cursor: pointer; }
-.pl-ask-never input { width: auto; margin: 0; accent-color: var(--accent); }
-.pl-ask .us-desc, .pl-perm-ask .us-desc { margin: 4px 0; font-size: var(--fs-cap); }
-dialog.plm-dlg { width: min(680px, calc(100vw - 24px)); }
-.plm-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin: 8px 0 10px; }
-.plm-tab { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 10px; color: var(--muted); font-weight: 600; }
-.plm-tab.on { color: var(--text); border-bottom-color: var(--accent); }
-.plm-body { display: flex; flex-direction: column; gap: 10px; }
-.plm-card { display: flex; flex-direction: column; gap: 4px; }
-.plm-row { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
-.plm-text { flex: 1; min-width: 0; }
-.plm-text p { margin: 2px 0 0; }
-.plm-label { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.plm-sw { display: flex; flex-direction: column; align-items: center; gap: 2px; flex: none; }
-.plm-fixed { flex: none; font-size: var(--fs-cap); color: var(--muted); max-width: 40%; text-align: right; }
-.plm-log, .plm-never { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.plm-log li, .plm-never li { display: flex; gap: 8px; align-items: center; font-size: var(--fs-help); overflow-wrap: anywhere; }
-.plm-log .plm-ico, .plm-never .plm-ico { width: 22px; height: 22px; }
-.spl-req { display: flex; gap: 6px; align-items: center; font-size: var(--fs-help); margin-top: 4px; cursor: pointer; }
-.srv-card .spl-req input[type="checkbox"] { width: auto; margin: 0; accent-color: var(--accent); }
+/* ---- the permission manager (plugins/permissions.js) and the light that shows a plugin using your things ---- */
+.plm-dlg .ls-tabs { position: sticky; top: -16px; z-index: 2; margin-top: -8px; padding-top: 8px; background: var(--panel); box-shadow: -20px 0 var(--panel), 20px 0 var(--panel); } @media (max-width: 680px) { .plm-dlg .ls-tabs { top: -14px; } }
+.plm-body, .plm-folds { display: flex; flex-direction: column; gap: 10px; } .plm-body > * { margin: 0; } .plm-folds > .fm-fold { scroll-margin-top: 44px; }
+.fm-fold-in > .plm-log.plm-log { padding: 0; } .plm-log { margin: 0; list-style: none; } .plm-log > li { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px var(--sp-4); font-size: var(--fs-row); } .plm-log > li + li { border-top: 1px solid var(--line); } .plm-log .fm-d { display: block; }
 .pl-privacy { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 130px; padding: 3px 10px 3px 8px; border-radius: 999px; border: 1px solid var(--line);
   background: var(--panel); color: var(--text); font-size: var(--fs-cap); font-weight: 600; white-space: nowrap; }
 .pl-privacy-text { overflow: hidden; text-overflow: ellipsis; }
@@ -35,16 +9,4 @@ dialog.plm-dlg { width: min(680px, calc(100vw - 24px)); }
 .pl-privacy.ai .pl-privacy-dot { background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 @media (prefers-reduced-motion: no-preference) { .pl-privacy-dot { animation: plDot 1.6s ease-in-out infinite; } }
 @keyframes plDot { 50% { opacity: .45; } }
-@media (max-width: 560px) {
-  .pl-privacy-text { display: none; }
-  .pl-privacy { padding: 6px; }
-  .plm-row { flex-wrap: wrap; }
-  .plm-row .us-select, .pl-perm .us-select { max-width: 100%; width: 100%; }
-}
-@media (forced-colors: active) { .pl-privacy-dot { background: CanvasText; } .plm-ico { border: 1px solid CanvasText; } }
-.plm-card .pl-card-head { justify-content: flex-start; }
-.plm-more { font-size: var(--fs-cap); color: var(--muted); margin-top: 2px; }
-.plm-more summary { cursor: pointer; width: fit-content; }
-.plm-more p { margin: 2px 0 0; }
-.plm-card { align-items: stretch; text-align: left; flex-wrap: nowrap; gap: 0; margin: 0; }
-.plm-card > * { align-self: stretch; }
+@media (forced-colors: active) { .pl-privacy-dot { background: CanvasText; } }

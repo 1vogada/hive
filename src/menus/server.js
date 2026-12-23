@@ -1,8 +1,7 @@
 import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
-import { copy } from "../core/helpers.js";
+import { copy, isTouch } from "../core/helpers.js";
 import { S } from "../core/state.js";
-import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd, menuKind, openKind } from "../kit/menu-parts.js";
 import { iCan } from "../server/governance.js";
@@ -13,11 +12,13 @@ import { openInviteDialog } from "../protected/invite-dialog.js";
 import { needsWelcome, openWelcome } from "../server/welcome.js";
 import { openRolePicker, rpOffered } from "../server/role-picker.js";
 import { openServerSettings, rosterAll, SRV_TABS } from "../server/settings-dialog.js";
+import { addCategoryFlow } from "../channels/new-channel.js";
+import { createFlow, joinFlow } from "../server/new-server.js";
 import { editProfileDialog } from "../people/edit-profile.js";
-import { cur, serverPic, unreadOf } from "../render/render.js";
+import { serverPic, unreadOf } from "../render/render.js";
 import { markRead, openServer } from "../ui/navigation.js";
 import { newKinds } from "./channel.js";
-import { addCategoryFlow, createFlow, joinFlow, leaveFlow, renameServer } from "../chat/flows.js";
+import { leaveFlow, renameServer } from "../chat/flows.js";
 
 // ---------- a server's menu ----------
 // Right-click a server in the rail, or its name over the channel list. c: {s}. Other entries: settings/notify-levels.js,
@@ -29,7 +30,7 @@ const serverHead = (s) => {
 export const serverMenuAt = (s, at) => openKind("server", at, { s });
 const invites = (s) => iCan(s, P.CREATE_INVITE) && !locked(s);
 const there = (s) => { if (S.current !== s.id) openServer(s.id); };
-menuKind("server", { at: 60, name: "Server", icon: "home", where: "Right-click a server, or click its name over the channels", quick: ["read", "invite", "mute", "settings"], open: ["notify", "edit"],
+menuKind("server", { at: 60, name: "Server", icon: "home", where: isTouch ? "Hold a server, or tap its name over the channels" : "Right-click a server, or click its name over the channels", quick: ["read", "invite", "mute", "settings"], open: ["notify", "edit"],
   head: ({ s }) => serverHead(s), owner: ({ s }) => (S.current === s.id ? null : $("serverList").querySelector(`.rail-btn[data-server="${CSS.escape(s.id)}"]`)) });
 menuAdd("server", "main", [
   { id: "claim", name: "Claim ownership", short: "Claim", icon: "crown", at: 5, make: ({ s }) => mayClaim(s) && { run: () => claimFlow(s) } },
@@ -71,13 +72,9 @@ export function addMenu(at) {
     { label: "Join with an invite", icon: "link", hint: "Paste a link someone sent you", run: () => joinFlow() },
   ], { kind: "add", label: "Add a server", side: "right", head: { title: "Add a server", icon: "plus" } });
 }
-// ---- the invite button in the channel header: right-click for the quick ways
-export function inviteMenu(at) {
-  const s = cur();
-  return s && openMenu(at, [
-    { label: "Invite people", icon: "user-plus", run: () => openInviteDialog(s) },
-    invites(s) && { label: gated(s) ? "Copy a 7-day link" : "Copy invite link", icon: "link", run: () => copyInvite(s) },
-    invites(s) && { label: "Show QR code", icon: "qr", run: () => showInviteQr(s) },
-  ], { kind: "invite", label: "Invite people", align: "end" });
-}
-const folderPic = (color) => mkEl("span", { class: "mn-folder", style: `--fc:${color}`, ico: "folder" });
+// ---- the invite button on top of a channel: a right-click has the quick ways (ui/top-bar.js)
+export const inviteWays = (s) => [
+  { label: "Invite people", icon: "user-plus", run: () => openInviteDialog(s) },
+  invites(s) && { label: gated(s) ? "Copy a 7-day link" : "Copy invite link", icon: "link", run: () => copyInvite(s) },
+  invites(s) && { label: "Show QR code", icon: "qr", run: () => showInviteQr(s) },
+];

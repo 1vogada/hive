@@ -39,7 +39,11 @@ export async function runOverlay({ check = null, until = null, log = true } = {}
     for (let i = 0; i < 40; i++) { if ((await count()) > n) return true; await wait(50); } // until the answer to its draw is back in the probe
     return false;
   };
-  const draw = async (id, j) => { await ask(id, "next", j); await tick(id); const s = await ask(id, "seen"); return s && s.draw ? s.draw : { missing: "no answer" }; };
+  const draw = async (id, j) => {
+    await ask(id, "next", j); await tick(id);
+    for (let i = 0; i < 40; i++) { const s = await ask(id, "seen"); if (s && s.asked) return s.asked; await wait(50); }
+    return { missing: "no answer" };
+  };
   const SECRET = "hmm my SECRET-" + Math.random().toString(36).slice(2, 8);
   const sent = [], realPost = MessagePort.prototype.postMessage;
   MessagePort.prototype.postMessage = function (m, ...rest) { try { sent.push(JSON.stringify(m)); } catch { sent.push("?"); } return realPost.call(this, m, ...rest); };

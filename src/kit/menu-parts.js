@@ -17,7 +17,9 @@ import { openUserSettings } from "../settings/page.js";
 // (["member", "friend"] as the kind: the same entries in both menus.)
 // A kind:  name, icon, where (what opens it), at (its place) and title for Settings → Menus, head(c) (menuHead), top(c): rows above everything (the
 //          quick reactions), quick: the ids that start in the quick row, open: the sections that start open while menus
-//          are in sections, titles: other names for its sections, owner(c): the row it is about.
+//          are in sections, titles: other names for its sections, owner(c): the row it is about. changed(): the person
+//          changed something in it. A kind that isn't a menu (the buttons on top of a channel: ui/top-bar.js) draws its parts
+//          itself, and says in edit what the settings page calls things there (settings/tab-menus.js).
 // A part:  id, name and icon (what it is called, also in the settings), at: its place in its section (10, 20...),
 //          short: its name on a tile, calm: it isn't red in the settings' preview (danger sections are), make(c): the entry (menu-rows.js: run, sub, on...; it only has to say what differs
 //          from name and icon), a list of entries, or nothing when it doesn't belong in the menu now.
@@ -26,8 +28,9 @@ import { openUserSettings } from "../settings/page.js";
 // The person can hide parts, put up to five in the quick row, and change their order (Settings → Menus, or the small
 // button at the top of the menu): prefs.menus.kinds. "Group long menus" there draws each section under a header that
 // folds (prefs.menus.grouped), "Smaller menus" makes the rows lower (prefs.menus.small).
+// What plugins add (the section "plugin") always stands together under its heading, also in a menu without sections, and is
+// never a quick button: nobody should take it for one of Hive's own entries.
 const MENU_GROUPS = [["main", "Actions"], ["notify", "Notifications"], ["org", "Organise"], ["edit", "Edit & settings"], ["share", "Copy & share"], ["plugin", "Plugins"], ["mod", "Moderation"], ["danger", "Danger zone"]];
-const GROUP_AT = new Map(MENU_GROUPS.map(([k], i) => [k, i]));
 const MENU_MIN = 6; // shorter menus are never put in sections
 export const QUICK_MAX = 5;
 const byPlace = (a, b) => (a.at || 500) - (b.at || 500) || a.n - b.n;
@@ -44,7 +47,7 @@ export function menuAdd(kinds, sec, parts) {
   }
 }
 // the kinds a person can change, for the settings page
-export const menuKinds = () => [...menuKindsBy].filter(([, K]) => K.where).sort((a, b) => a[1].at - b[1].at).map(([kind, K]) => ({ kind, name: K.name, title: K.title || K.name + " menu", icon: K.icon, where: K.where }));
+export const menuKinds = () => [...menuKindsBy].filter(([, K]) => K.where).sort((a, b) => a[1].at - b[1].at).map(([kind, K]) => ({ kind, name: K.name, title: K.title || K.name + " menu", icon: K.icon, where: K.where, edit: K.edit || {} }));
 
 // ---- what a person made of it
 const mineOf = (kind) => prefs.menus.kinds[kind] || {};
@@ -69,17 +72,19 @@ export function menuSections(kind) {
     return { sec, title, parts: ids.map((id) => list.find((p) => p.id === id)) };
   }).filter((g) => g.parts.length);
 }
-export const menuQuick = (kind) => mineOf(kind).quick || kindOf(kind).quick || [];
+const ofPlugins = (kind, id) => kindOf(kind).parts.some((p) => p.id === id && p.sec === "plugin");
+export const menuQuick = (kind) => (mineOf(kind).quick || kindOf(kind).quick || []).filter((id) => !ofPlugins(kind, id));
 export const menuHidden = (kind) => mineOf(kind).hide || [];
 export const menuChanged = (kind) => !!prefs.menus.kinds[kind];
 const partIds = (kind) => { const l = kindOf(kind).parts; return MENU_GROUPS.flatMap(([sec]) => l.filter((p) => p.sec === sec).sort(byPlace).map((p) => p.id)); };
+const kindSaved = (kind) => { const K = kindOf(kind); savePrefs(); if (K.changed) K.changed(); };
 function setMine(kind, o) {
   const now = { ...mineOf(kind), ...o };
   for (const k of ["hide", "order"]) if (now[k] && !now[k].length) delete now[k];
   if (now.order && now.order.join() === partIds(kind).join()) delete now.order;
   if (now.quick && now.quick.join() === (kindOf(kind).quick || []).join()) delete now.quick;
   if (Object.keys(now).length) prefs.menus.kinds[kind] = now; else delete prefs.menus.kinds[kind];
-  savePrefs();
+  kindSaved(kind);
 }
 export function menuHide(kind, id, hide) {
   setMine(kind, { hide: [...menuHidden(kind).filter((x) => x !== id), ...(hide ? [id] : [])], ...(hide && menuQuick(kind).includes(id) ? { quick: menuQuick(kind).filter((x) => x !== id) } : {}) });
@@ -92,7 +97,7 @@ export function menuSetQuick(kind, ids) {
 export function menuOrder(kind, sec, ids) {
   setMine(kind, { order: menuSections(kind).flatMap((g) => (g.sec === sec ? ids : g.parts.map((p) => p.id))) });
 }
-export function menuReset(kind) { delete prefs.menus.kinds[kind]; savePrefs(); }
+export function menuReset(kind) { delete prefs.menus.kinds[kind]; kindSaved(kind); }
 
 // ---- putting one together
 function madeOf(p, c) {
@@ -112,13 +117,14 @@ export function menuFor(kind, c, { plain = false, skip = [], make = (p) => madeO
   const out = [...((!plain && c && K.top && K.top(c)) || [])];
   if (inRow.size) out.push({ tiles });
   const list = secs.map((g) => ({ ...g, items: g.items.filter((it) => !inRow.has(it)) })).filter((g) => g.items.some((it) => it !== "-"));
-  const n = list.reduce((k, g) => k + g.items.length, 0);
+  const n = list.reduce((k, g) => k + g.items.length, 0), lined = (g) => ["-", ...(g.sec === "plugin" ? [{ title: g.title }] : []), ...g.items];
   if (!plain && prefs.menus.grouped && n >= MENU_MIN && list.length > 1) {
     const st = menuOpenState(kind, list.map((g) => g.sec));
-    return [...out, ...list.flatMap((g) => (g.items.filter((it) => it !== "-").length < 2 ? ["-", ...g.items] : ["-", { fold: { title: g.title, open: st[g.sec], set: (on) => { prefs.menus.open[kind] = { ...(prefs.menus.open[kind] || {}), [g.sec]: on }; savePrefs(); } }, items: g.items, danger: g.sec === "danger" || g.sec === "mod" }]))];
+    return [...out, ...list.flatMap((g) => (g.items.filter((it) => it !== "-").length < 2 ? lined(g) : ["-", { fold: { title: g.title, open: st[g.sec], set: (on) => { prefs.menus.open[kind] = { ...(prefs.menus.open[kind] || {}), [g.sec]: on }; savePrefs(); } }, items: g.items, danger: g.sec === "danger" || g.sec === "mod" }]))];
   }
-  return [...out, ...list.flatMap((g) => ["-", ...g.items])];
+  return [...out, ...list.flatMap(lined)];
 }
+const menuHas = (items, id) => items.some((it) => it && (it.id === id || (it.tiles && menuHas(it.tiles, id)) || (it.fold && menuHas(it.items, id))));
 // which sections start open: as they were left; before that the kind's own (none of them here: the first)
 function menuOpenState(kind, keys) {
   const saved = prefs.menus.open[kind] || {}, st = {};
@@ -128,12 +134,18 @@ function menuOpenState(kind, keys) {
 }
 // the menu as it would look now, from the parts' names alone (the settings page's preview)
 export const menuSample = (kind) => menuFor(kind, null, { make: (p, sec) => [{ id: p.id, label: p.name, icon: p.icon, short: p.short, danger: sec === "danger" && !p.calm, run: () => {} }] });
-// opens it. o: what openMenu takes; the head, the row it is about and its name come from the kind. skip: parts to leave out here
+// opens it. o: what openMenu takes; the head, the row it is about and its name come from the kind. skip: parts to leave out
+// here; first, last: entries of whoever opens it, above and below the kind's own: (has) => items, has(id): is that one of
+// the kind's parts in the menu now?
 export function openKind(kind, at, c, o = {}) {
   const K = kindOf(kind), tune = K.where && { label: "Customise this menu", icon: "sliders", cls: "mn-tune", run: () => openUserSettings("menus", "", kind) };
   const head = () => { const h = K.head && K.head(c); return h ? { ...h, side: [...(h.side || []), tune] } : null; };
   // (a menu without a head has the way to its settings at the end instead)
-  return openMenu(at, () => [...menuFor(kind, c, { skip: o.skip }), ...(tune && !head() ? ["-", tune] : [])], { kind, label: K.name, head, owner: K.owner && K.owner(c), wide: K.wide, ...o });
+  const items = () => {
+    const own = menuFor(kind, c, { skip: o.skip }), has = (id) => menuHas(own, id);
+    return [...(o.first ? o.first(has) : []), "-", ...own, "-", ...(o.last ? o.last(has) : []), ...(tune && !head() ? ["-", tune] : [])];
+  };
+  return openMenu(at, items, { kind, label: K.name, head, owner: K.owner && K.owner(c), wide: K.wide, ...o });
 }
 
 // ---- prefs.menus: {grouped, small, open: {kind: {section: open?}}, kinds: {kind: {hide: [ids], quick: [ids], order: [ids]}}}

@@ -1,5 +1,4 @@
 import { clean, LONG_MAX } from "../shared/basics.js";
-import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
@@ -8,7 +7,6 @@ import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
-import { iCan } from "../server/governance.js";
 import { myMaxLen, tooLongText } from "../server/row-gate.js";
 import { composerBlock, lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
@@ -28,25 +26,29 @@ import { phoneLayout } from "../render/panes.js";
 import { appendMessage } from "../render/message.js";
 import { openServer } from "../ui/navigation.js";
 import { openEmojiPicker } from "../ui/emoji-picker.js";
+import { channelMenu } from "../menus/channel.js";
 import { sendEvent } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
 import { T, threadMsg } from "../threads/rules.js";
 import { sendOptimistic } from "../chat/delivery.js";
 import { readSoon } from "../chat/acks.js";
 import { seenDraw, seenSoon } from "../chat/seen-heads.js";
-import { prefs } from "../settings/prefs.js";
 import { quickSwitcher } from "../ui/quick-switcher.js";
 import { cbOut, gtMark, sendCheck, sendKey } from "../settings/chatbox.js";
 import { appendTtlNote, replyExp, replyGone, ttlNotes } from "./disappearing.js";
 import { vofOut } from "./view-once-files.js";
 import { growTa } from "../composer/box.js";
+import { attachNo, boxOff } from "../chat/extras.js";
 import { SLASH } from "../composer/slash.js";
+import { sgClose, sgWire } from "../composer/suggest.js";
+import { draftIn, draftKeep } from "../composer/drafts.js";
 import { dmTitle } from "../dm/names.js";
 
 // ---------- two chats side by side ----------
 // A second pane next to the chat (#splitPane): one channel, DM or group that stays open while the main chat goes
 // elsewhere. Its own log, reply / edit bar, files and message box; commands, polls, GIFs and the rest need the main chat
-// ("Swap" puts it there). Opened from the button in the channel header, or a right-click on a channel or DM.
+// ("Swap" puts it there). Opened from the button on top of the channel, or a right-click on a channel or DM. Its head has
+// what is about this chat (the ⋯: its menu); Search, Pins and the others on top of the main chat are about that one.
 // - Both can show the same chat for a moment (keep this one beside, then go somewhere else): the pane says so and has no
 //   message box then, and replies go to the main one.
 // - Opening the pane's chat in the main chat swaps the two (splitMain, called by openChannel).
@@ -54,7 +56,7 @@ import { dmTitle } from "../dm/names.js";
 // - Its log is drawn whole after a change, except for a new last message (appended) and my own message the server took
 //   (adoptLocal). Hooks: splitRow (every row handled), splitDirty (whatever redraws the main log).
 // Kept in this browser: "hive-split" {sv, ch}, "hive-split-w" (width in px). Needs SPLIT_ROOM px, so not on a phone.
-export const SP = { sid: "", chId: "", main: null, compose: null, attach: [], n: 0, full: false, timer: 0, adopted: "", draftT: 0 };
+export const SP = { sid: "", chId: "", main: null, compose: null, attach: [], n: 0, full: false, timer: 0, adopted: "", draftT: 0, draftWas: "" };
 const SPLIT_ROOM = 600, SPLIT_MIN = 280;
 
 const splitS = () => (SP.sid && S.servers.get(SP.sid)) || null;
@@ -77,7 +79,7 @@ export function rowMsg(row) {
 }
 
 // ---- open, close, swap
-function openSplit(s, chId) {
+export function openSplit(s, chId) {
   if (!canSee(s, chId)) return toast("You don't have access to that channel");
   if (isPostChan(s, chId)) return toast("Post channels only open in the main chat");
   if (!splitRoom()) return toast(phoneLayout() ? "This needs a wider screen" : "Not enough room beside this chat. Make the window wider, or hide the member list or the channels");
@@ -110,7 +112,7 @@ function closeSplit(keep = false) {
   if (!keep) store.del("hive-split");
   splitFit();
 }
-function splitSwap() {
+export function splitSwap() {
   const s = splitS();
   if (s) openServer(s.id, SP.chId); // → openChannel → splitMain
 }
@@ -142,7 +144,6 @@ function splitFit() {
   $("splitPane").hidden = !on;
   $("app").classList.toggle("split-open", on);
   if (on && SP.sid) { SP.n = -1; renderSplit(); }
-  $("splitBtn").classList.toggle("on", on);
 }
 function splitGrip(px, save) {
   const w = splitWidth();
@@ -151,8 +152,8 @@ function splitGrip(px, save) {
   if (save) store.set("hive-split-w", String(px));
 }
 
-// ---- the button in the channel header, and the menu entry of a channel or DM
-function splitMenu() {
+// ---- the button on top of the channel, and the menu entry of a channel or DM
+export function splitMenu() {
   const s = cur(), here = s && s.current && !isPostChan(s, s.current), nm = here ? splitName(s, s.current) : "", open = !!SP.sid, other = splitS();
   openMenu($("splitBtn"), [
     here && !splitSame() && { label: `Keep ${nm} open beside`, icon: "pin", hint: "Then open another chat, this one stays", run: () => { openSplit(s, s.current); if (splitShown()) toast("Now open another chat, this one stays beside it"); } },
@@ -163,7 +164,7 @@ function splitMenu() {
   ], { kind: "split", label: "Two chats side by side", align: "end", head: { title: "Two chats side by side", sub: other ? "Beside: " + splitName(other, SP.chId) : "Read and write in both", icon: "split" } });
 }
 function splitPick() {
-  quickSwitcher({ hint: "Pick the chat to open beside this one · ↑↓ to choose · Enter to open · Esc to close", only: (it) => (it.kind === "channel" || it.kind === "dm") && !!it.at, go: (it) => openSplit(it.at.s, it.at.ch) });
+  quickSwitcher({ title: "Open a chat beside this one", only: (it) => (it.kind === "channel" || it.kind === "dm") && !!it.at, go: (it) => openSplit(it.at.s, it.at.ch) });
 }
 menuAdd(["channel", "dm"], "main", { id: "split", name: "Open beside this chat", short: "Beside", icon: "split", at: 22, make: ({ s, chId, ch }) => { const id = chId || ch; return !phoneLayout() && !!id && !isPostChan(s, id) && !splitIs(s, id) && { run: () => openSplit(s, id) }; } });
 const splitName = (s, chId) => { const c = s.channels.get(chId); return s.dm ? dmTitle(s) : chanIcon(s, c) + (c ? c.name : ""); };
@@ -181,6 +182,8 @@ export function splitHead() {
   emojify($("splitName"));
   $("splitPlain").hidden = !c.plain;
   $("splitAi").hidden = !(!s.dm && chanAi(s, c.id) === "members");
+  $("splitMore").title = s.dm ? "Conversation options" : "Channel options";
+  $("splitMore").setAttribute("aria-label", $("splitMore").title);
   $("splitSame").hidden = !same;
   $("splitForm").hidden = same || gate;
   $("splitSwap").hidden = same;
@@ -303,16 +306,15 @@ const splitDraftKey = () => "hive-draft-" + SP.sid + "-" + SP.chId;
 function splitStash() {
   clearTimeout(SP.draftT);
   if (!SP.sid || splitSame() && $("splitForm").hidden) return; // the main box has it
-  const st = SP.compose, t = st && st.mode === "edit" ? st.prev || "" : $("splitText").value;
-  const re = st && st.mode === "reply" ? { id: st.id, n: st.n, ...(st.x ? { x: st.x } : {}) } : null;
-  if (!prefs.chat.drafts || (!t.trim() && !re)) store.del(splitDraftKey());
-  else store.set(splitDraftKey(), JSON.stringify({ t: t.slice(0, LONG_MAX), re, at: Date.now() }));
+  SP.draftWas = draftKeep(splitDraftKey(), { st: SP.compose, ta: $("splitText") }, SP.draftWas);
 }
 function splitDraft() {
   const d = store.json(splitDraftKey(), null), ta = $("splitText");
   ta.value = d && typeof d.t === "string" ? d.t.slice(0, LONG_MAX) : "";
   const re = d && d.re && typeof d.re.id === "string" && /^\d{1,18}$/.test(d.re.id) ? { mode: "reply", id: d.re.id, n: clean(d.re.n, 30) || "someone", x: Number(d.re.x) || 0 } : null;
   splitCompose(re && !replyGone(splitS(), re) ? re : null);
+  SP.draftWas = draftIn({ st: SP.compose, ta });
+  sgClose("split");
   growTa(ta);
 }
 async function submitSplit(text) {
@@ -321,6 +323,7 @@ async function submitSplit(text) {
   if (why) throw quietError(why);
   if (c && c.mode === "edit") {
     const m = box.byId.get(c.id);
+    if (m && m.deleted) throw quietError("That message was deleted"); // (what was written stays in the box)
     if (m && text !== m.t) {
       const ev = gtMark({ k: "edit", ref: c.id, t: text });
       await sendCheck(s, "split", { payload: ev, box, chId, edit: m });
@@ -332,8 +335,8 @@ async function submitSplit(text) {
   if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
   else if (IMPORTANT_RE.test(text)) { payload.t = text.replace(IMPORTANT_RE, "").trim(); payload.im = true; }
   if (!payload.t && !SP.attach.length) return;
-  if (SP.attach.length && s.g.secured && !iCan(s, P.ATTACH, chId)) throw quietError("You don't have permission to attach files in this channel");
-  const wait = slowLeft(s, chId);
+  const noFiles = SP.attach.length && attachNo(s, chId), wait = slowLeft(s, chId);
+  if (noFiles) throw quietError(noFiles);
   if (wait) throw quietError(`Slowmode: you can send again in ${fmtLeft(wait)}`);
   if (c && c.mode === "reply") { payload.re = c.id; replyExp(box, payload); }
   gtMark(payload);
@@ -349,20 +352,21 @@ async function submitSplit(text) {
 }
 export function wireSplit() {
   const pane = $("splitPane"), ta = $("splitText"), form = $("splitForm"), grip = $("splitGrip");
-  $("splitBtn").onclick = splitMenu;
   $("splitX").onclick = () => closeSplit();
   $("splitSwap").onclick = splitSwap;
+  $("splitMore").onclick = () => { const v = splitView(); if (v) channelMenu(v.s, v.chId, $("splitMore"), { align: "end" }); };
   $("splitBarCancel").onclick = () => { cancelSplitCompose(); ta.focus(); };
-  $("splitAttach").onclick = () => $("splitFile").click();
+  $("splitAttach").onclick = () => boxOff(ta) || $("splitFile").click();
   $("splitFile").onchange = () => { addFiles([...$("splitFile").files], "split"); $("splitFile").value = ""; };
-  $("splitEmoji").onclick = () => openEmojiPicker($("splitEmoji"), { title: "Emoji", keep: true, side: "top", pick: (e) => insertAtCaret(e, ta) });
+  $("splitEmoji").onclick = () => boxOff(ta) || openEmojiPicker($("splitEmoji"), { keep: true, ta, s: splitS(), side: "top", align: "end", pick: (e) => insertAtCaret(e, ta) });
+  sgWire("split", { ta, form, edit: () => !!SP.compose && SP.compose.mode === "edit", at: () => { const s = splitS(); return { s, chId: SP.chId, rows: s && SP.chId ? boxFor(s, SP.chId).rows : [] }; } });
   ta.addEventListener("input", () => {
     growTa(ta);
     if (ta.value.trim() && !/^\//.test(ta.value)) { const v = splitView(); if (v) sendTyping(v.s, v.chId); }
     clearTimeout(SP.draftT); SP.draftT = setTimeout(splitStash, 300);
   });
   ta.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.isComposing && sendKey(e)) { e.preventDefault(); form.requestSubmit(); }
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && sendKey(e)) { e.preventDefault(); form.requestSubmit(); }
     else if (e.key === "Escape") { if (cancelSplitCompose()) e.preventDefault(); else if (SP.attach.length) { e.preventDefault(); clearSplitAttach(); } }
     else if (e.key === "ArrowUp" && !ta.value) {
       const v = splitView(), m = v && v.box.rows.findLast((r) => r.s === v.s.me && !r.deleted && !r.local && !r.dice && !r.wb && r.t);
@@ -374,7 +378,7 @@ export function wireSplit() {
     e.preventDefault();
     const s = splitS();
     if (sending || !s) return;
-    const text = cbOut(ta.value).trim(), editing = SP.compose && SP.compose.mode === "edit";
+    const text = cbOut(ta.value, s).trim(), editing = SP.compose && SP.compose.mode === "edit";
     if (!text && (editing || !SP.attach.length)) return;
     const word = !editing && /^\/([a-z]+)(\s|$)/i.exec(text);
     if (word && !/^(silent|important)$/i.test(word[1]) && SLASH.some((x) => x.c === word[1].toLowerCase())) return toast("Commands work in the main chat", { action: "Swap", run: splitSwap, ms: 7000 });

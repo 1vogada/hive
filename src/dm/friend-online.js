@@ -1,15 +1,18 @@
 import { UID_RE } from "../shared/basics.js";
-import { toast } from "../core/helpers.js";
+import { isTouch, toast } from "../core/helpers.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmGroup, fmLabel, fmPick, fmRow, fmSwitch } from "../kit/form.js";
+import { nameOrder } from "../kit/list.js";
+import { fmChoose } from "../kit/choose.js";
 import { prefs, savePrefs } from "../settings/prefs.js";
-import {
-  openUserSettings, usH, usHr, usId, usP, usRenderSection, usRow, usSelect, usSwitch,
-} from "../settings/page.js";
+import { editList } from "../settings/merge.js";
+import { closeUserSettings, openUserSettings } from "../settings/page.js";
 import { friendsList, peerOf } from "./friends.js";
 import { dmOpenWith } from "./direct.js";
-import { peerName, peerStatus } from "./names.js";
+import { peerAvatarEl, peerName, peerStatus } from "./names.js";
 import { socialNotify } from "./inbox.js";
 import { friendSt } from "./friend-actions.js";
+import { openFriends } from "./home.js";
 
 // ---------- a ping when a friend comes online ----------
 // prefs.fon {on, all, f: [uid]}: off by default; for every friend, or the ones picked here or in a friend's menu. It
@@ -33,7 +36,7 @@ export function friendPresence(s) {
   const r = peerOf(uid);
   if (!r || r.st !== "friend" || r.blk || !fonFor(uid)) return;
   fonSeen.get(uid).told = now;
-  socialNotify(peerName(uid) + " is online", "Click to open your conversation", () => dmOpenWith(uid), "hive-online-" + uid);
+  socialNotify(peerName(uid) + " is online", `${isTouch ? "Tap" : "Click"} to open your conversation`, () => dmOpenWith(uid), "hive-online-" + uid);
 }
 function setFonPick(uid, on) {
   prefs.fon.f = on ? [...new Set([...prefs.fon.f, uid])] : prefs.fon.f.filter((u) => u !== uid);
@@ -50,17 +53,15 @@ menuAdd(["member", "friend", "dm"], "notify", { id: "online", name: "Tell me whe
   } };
 } });
 // Settings → Notifications & Sounds
-export function usFriendOnline(el) {
-  const oid = usId(), wid = usId(), f = prefs.fon;
-  const again = () => usRenderSection({ keepScroll: true });
-  el.append(usHr(), usH("When a friend comes online"),
-    usRow({ title: "Tell me when a friend comes online", id: oid, desc: "A popup and a sound, not on Do not disturb. Friends who are Invisible never show up.",
-      ctl: usSwitch(oid, f.on, (on) => { f.on = on; savePrefs(); again(); }) }));
-  if (!f.on) return;
-  el.append(usRow({ title: "Which friends", id: wid, desc: f.all ? "" : "Turn on the ones you want below, or in a friend's right-click menu.",
-    ctl: usSelect(wid, [["all", "All my friends"], ["pick", "Only the ones I pick"]], f.all ? "all" : "pick", (v) => { f.all = v === "all"; savePrefs(); again(); }) }));
-  if (f.all) return;
-  const list = friendsList().map((r) => [r.uid, peerName(r.uid)]).sort((a, b) => a[1].localeCompare(b[1]));
-  if (!list.length) el.append(usP("No friends yet. Add someone on the Friends page first.", "us-desc us-empty"));
-  for (const [uid, name] of list) { const id = usId(); el.append(usRow({ title: name, id, cls: "us-row-tight", ctl: usSwitch(id, f.f.includes(uid), (on) => setFonPick(uid, on)) })); }
+export function friendOnlinePart(again) {
+  const f = prefs.fon, save = (o) => { Object.assign(prefs.fon, o); savePrefs(); again(); };
+  const list = friendsList().map((r) => ({ value: r.uid, label: peerName(r.uid), pic: () => peerAvatarEl(r.uid) })).sort((a, b) => nameOrder(a.label, b.label));
+  const known = new Set(list.map((x) => x.value));
+  let shown = f.f.filter((u) => known.has(u)); // (the others are no friends just now, or still loading: they stay picked)
+  return fmGroup({ title: "When a friend comes online" },
+    fmSwitch({ title: "Tell me when a friend comes online", icon: "users", desc: "A popup and a sound, not on Do not disturb.", more: "At most once in 10 minutes for each friend, and not when they were only gone for a moment. Friends who are Invisible never show up.", on: f.on, set: (on) => { save({ on }); },
+      sub: f.on && [
+        fmRow({ title: "Which friends", ctl: fmPick({ look: "seg", label: "Which friends", value: f.all ? "all" : "pick", options: [["all", "All of them"], ["pick", "Only some"]], set: (v) => { save({ all: v === "all" }); } }) }),
+        !f.all && (list.length ? fmLabel({ label: "Only these", hint: "Also in the menu of each friend." }, fmChoose({ many: true, items: list, value: shown, add: "Add a friend", set: (l) => { prefs.fon.f = editList(shown, l, prefs.fon.f); shown = l; savePrefs(); } }))
+          : fmRow({ title: "No friends yet", desc: "Add someone on the Friends page first.", go: () => { closeUserSettings(); openFriends("add"); } }))] }));
 }

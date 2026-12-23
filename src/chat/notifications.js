@@ -1,5 +1,5 @@
 import { $ } from "../core/constants.js";
-import { GUEST, toast } from "../core/helpers.js";
+import { GUEST, isTouch, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { setIcon } from "../ui/icons.js";
 import { snippet } from "./files.js";
@@ -87,7 +87,7 @@ export function renderBell() {
 }
 export async function askNotify() {
   if (!("Notification" in window)) return toast("This browser can't show notifications");
-  if (Notification.permission === "granted") return toast("Notifications are on. Mute servers or channels with right-click");
+  if (Notification.permission === "granted") return toast(`Notifications are on. ${isTouch ? "Hold" : "Right-click"} a server or a channel to mute it`);
   if (Notification.permission === "denied") return toast("Blocked: allow notifications in this site's settings");
   await Notification.requestPermission();
   renderBell();

@@ -24,44 +24,37 @@
 .dm-name, .dm-prev { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-prev { font-size: var(--fs-cap); color: var(--muted); font-weight: 400; }
 .dm-row .dm-x { visibility: hidden; padding: 0 4px; }
-.dm-row:hover .dm-x, .dm-row.active .dm-x { visibility: visible; }
+.dm-row:is(:hover, :focus-within, .active) .dm-x { visibility: visible; }
 @media (hover: none) { .dm-row .dm-x { visibility: visible; } }
 .channel-list li.dm-empty { cursor: default; font-size: var(--fs-help); padding: 10px 8px; white-space: normal; }
 .channel-list li.dm-empty:hover { background: none; color: var(--muted); }
-.home-page { flex: 1; min-height: 0; overflow-y: auto; }
-.home-tabs { display: flex; align-items: center; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; position: sticky; top: 0; background: var(--bg); z-index: 1; }
-.home-tab { background: transparent; border: 0; padding: 4px 10px; border-radius: var(--r-sm); color: var(--muted); font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
-.home-tab:hover { background: var(--hover); color: var(--text); }
-.home-tab.on { background: var(--active); color: var(--text); }
-.home-tab.add { background: var(--ok); color: var(--on-ok); }
-.home-tab.add.on { background: transparent; color: var(--ok); }
-.home-body { padding: 0 16px 24px; }
-.fr-title { font-size: var(--fs-cap); font-weight: 700; color: var(--muted); padding: 16px 8px 8px; }
-.fr-list { list-style: none; margin: 0; padding: 0; }
-.fr-row { display: flex; align-items: center; gap: 12px; padding: 10px 8px; border-top: 1px solid var(--line); border-radius: var(--r-md); min-width: 0; }
-.fr-row[tabindex] { cursor: pointer; }
-.fr-row:hover { background: var(--hover); }
-.fr-row .st-dot { border-color: var(--bg); }
-.fr-row:hover .st-dot { border-color: var(--bg); }
-.fr-text { flex: 1; min-width: 0; }
-.fr-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fr-tag { color: var(--muted); font-weight: 400; font-size: var(--fs-cap); margin-left: 6px; }
-.fr-sub { font-size: var(--fs-help); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fr-acts { display: flex; gap: 8px; flex: none; }
-.fr-act { width: 36px; height: 36px; border-radius: 50%; padding: 0; display: grid; place-items: center; background: var(--panel); }
-.fr-act.ok:hover { color: var(--ok); border-color: var(--ok); }
-.fr-act.no:hover { color: var(--bad); border-color: var(--bad); }
-.fr-empty { color: var(--muted); padding: 32px 8px 0; text-align: center; margin: 0; }
-.fr-add { padding: 16px 0; max-width: 680px; }
-.fr-add h2 { margin: 0 0 4px; font-size: var(--fs-sec); }
-.fr-form { display: flex; gap: 8px; margin: 12px 0 6px; flex-wrap: wrap; }
-.fr-input { flex: 1 1 200px; min-width: 0; padding: 10px 12px; border: 1px solid var(--ctl-line); border-radius: var(--r-md); background: var(--panel); }
-.fr-msg { margin: 4px 0 12px; min-height: 1.2em; font-size: var(--fs-row); }
-.fr-msg.ok { color: var(--ok); }
-.fr-msg.bad { color: var(--bad); }
+/* the page beside the conversations (#homePage): the friends page (dm/friends-page.js) and Notes to self (notes/view.js). A
+   bar on top, and under it what scrolls: a column no wider than one can read. (The bar isn't in what scrolls, so it needs no
+   background of its own: a theme with a picture shows through) */
+.home-page { flex: 1; min-height: 0; overflow-y: auto; } .home-page:not([hidden]) ~ .log-wrap, .home-page:not([hidden], .notes) ~ .typing { display: none; } /* (the empty log took half of the height) */
+.home-frame { height: 100%; display: flex; flex-direction: column; } .home-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.home-top { flex: none; box-shadow: inset 0 -1px var(--line); } .home-page .home-top .ls-tab { margin-bottom: 0; } .home-frame > .home-top { overflow: hidden; } .home-frame > * { scrollbar-gutter: stable; } /* (the bar and the column stay in line, scrollbar or not) */
+.home-top-in, .home-in { width: 100%; max-width: 792px; margin: 0 auto; padding-inline: 16px; }
+.home-top-in { display: flex; align-items: center; gap: 12px; min-height: 52px; }
+.home-top h2 { margin: 0; font-size: var(--fs-sec); font-weight: 650; }
+.home-tabs { flex: 1; min-width: 0; align-self: flex-end; } .home-tabs > .ls-tabs { border-bottom: 0; } .home-page .home-tabs .ls-tab { min-height: 46px; }
+.home-page .home-back { width: 34px; height: 34px; margin-left: -8px; padding: 0; display: grid; place-items: center; font-size: 18px; }
+.home-in { display: flex; flex-direction: column; gap: 14px; padding-block: 16px 32px; }
+.home-in > .fm-group { margin: 6px 0; } .home-part { display: flex; flex-direction: column; gap: 14px; min-width: 0; } .home-part:empty { display: none; } .home-part > .fm-group { margin: 6px 0; } .fm-card > .home-part { gap: 0; }
+.home-page .ls-row { min-height: 60px; padding-block: 10px; } .home-page .ls-pic, .home-page .ls-pic:not(.sym) > *, .home-page .ls-pic .avatar { width: 40px; height: 40px; } .home-page .ls-row .st-dot { border-color: var(--panel); }
+.home-page .ls-s:has(> .cstatus) { display: flex; gap: 5px; white-space: nowrap; } .home-page .ls-s > .cstatus { font-size: inherit; }
+.home-tag { font-size: var(--fs-cap); color: var(--muted); }
+.home-say { margin-top: 6px; padding: 7px 11px; border-radius: 3px 12px 12px 12px; background: var(--tile); font-size: var(--fs-row); line-height: 1.4; overflow-wrap: anywhere; }
+.home-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding: 14px var(--sp-4); } .home-add > .fm-field { display: contents; } .home-add > .fm-btn { grid-area: 1 / 2; min-height: 38px; } .home-add .fm-under { grid-column: 1 / -1; } /* (what is wrong, over the full width) */
+.home-note > .fm-note { margin: 0 var(--sp-4) 14px; } .fm-card > .home-note { border-top: 0; }
+/* a narrow bar, on a phone or beside a second chat: room for every tab */
+.home-top { container-type: inline-size; }
+@container (max-width: 520px) {
+  .home-top-in { gap: 4px; } .home-tabs .ls-tab:not([data-id="pending"]) > .ls-n { display: none; }
+  .home-page .home-add-b { flex: none; width: 42px; height: 38px; padding: 0; font-size: 18px; } .home-add-b > span:last-child { display: none; }
+}
 @media (max-width: 680px) {
-  .home-tabs { padding: 8px; gap: 4px; }
-  .home-body { padding: 0 8px 16px; }
-  .fr-row { gap: 10px; padding: 8px 4px; }
-  .fr-act { width: 32px; height: 32px; }
+  .home-top-in, .home-in { padding-inline: 12px; } .home-frame > * { scrollbar-gutter: auto; }
+  .home-page .ls-act[title="Message"] { display: none; } /* (the row does that) */
+  .home-page .ls-row.ask { flex-wrap: wrap; } .ls-row.ask > .ls-acts { flex: 1 0 100%; padding-left: 52px; } .ls-row.ask > .ls-acts > .fm-btn { margin: 0 6px 0 0; } .ls-row.ask > .ls-acts > .more { margin-left: auto; }
 }

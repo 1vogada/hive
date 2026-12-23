@@ -1,15 +1,15 @@
 import { P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
 import { $ } from "../core/constants.js";
-import { copy, toast } from "../core/helpers.js";
+import { copy, isTouch, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
-import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd, menuKind, openKind } from "../kit/menu-parts.js";
 import { catOf, sideGroups } from "../server/lifecycle.js";
 import { iCan } from "../server/governance.js";
 import { locked } from "../protected/keys.js";
 import { chanIcon, openChannelSettings } from "../channels/settings.js";
+import { addCategoryFlow, addChannelFlow, chanKinds } from "../channels/new-channel.js";
 import { CH_TYPES, isPostChan, isVoiceChan } from "../channels/forums.js";
 import { channelInvite, cloneChannelFlow, openChanInfo } from "../channels/options.js";
 import { boxFor } from "../chat/incoming.js";
@@ -19,13 +19,10 @@ import { channelSteps, closeCats, closedCats, moveCategory, placeChannel, toggle
 import { markRead, openServer } from "../ui/navigation.js";
 import { exportChannelFlow } from "../chat/export.js";
 import { dmMenu } from "./dm.js";
-import {
-  addCategoryFlow, addChannelFlow, deleteCategory, deleteChannel, renameCategory, renameChannel, setTopic,
-} from "../chat/flows.js";
+import { deleteCategory, deleteChannel, renameCategory, renameChannel, setTopic } from "../chat/flows.js";
 import { openSearchPanel } from "../chat/search.js";
 import { callPeople, callsUrl } from "../calls/core.js";
 import { canCall, joinCall } from "../calls/room.js";
-import { allowPlain } from "../channels/encrypt.js";
 import { canJumpDate, jumpDateDialog } from "../chat/jump-date.js";
 
 // ---------- a channel's and a category's menu, and "new channel" ----------
@@ -44,12 +41,13 @@ async function inChannel({ s, chId }, run) {
   const c = curChannel();
   if (S.current === s.id && c && c.id === chId) run();
 }
-export function channelMenu(s, chId, at) {
-  if (s.dm) return dmMenu(s, at); // (a conversation's one channel is nobody's to rename or delete)
-  const c = s.channels.get(chId);
-  return c && openKind("channel", at, { s, chId, c, x: chanOf(s.g, chId) || {}, mc: iCan(s, P.MANAGE_CHANNELS) });
+export const channelCtx = (s, chId) => { const c = s.channels.get(chId); return c && { s, chId, c, x: chanOf(s.g, chId) || {}, mc: iCan(s, P.MANAGE_CHANNELS) }; };
+export function channelMenu(s, chId, at, o) {
+  if (s.dm) return dmMenu(s, at, o); // (a conversation's one channel is nobody's to rename or delete)
+  const x = channelCtx(s, chId);
+  return x && openKind("channel", at, x, o);
 }
-menuKind("channel", { at: 30, name: "Channel", icon: "hash", where: "Right-click a channel, or its ⚙", quick: ["read", "mute", "copy", "settings"], open: ["notify"], head: (c) => chanHead(c.s, c.c), owner: (c) => chanRow(c.chId) });
+menuKind("channel", { at: 30, name: "Channel", icon: "hash", where: `${isTouch ? "Hold" : "Right-click"} a channel, or its ⚙`, quick: ["read", "mute", "copy", "settings"], open: ["notify"], head: (c) => chanHead(c.s, c.c), owner: (c) => chanRow(c.chId) });
 menuAdd("channel", "main", [
   { id: "join", name: "Join voice", short: "Join", icon: "phone", at: 10, make: ({ s, chId }) => callsUrl() && canCall() && isVoiceChan(s, chId) && { badge: callPeople(s, chId).length, run: () => joinCall(s, chId) } },
   { id: "search", name: "Search in here", short: "Search", icon: "search", at: 30, make: (x) => !isPostChan(x.s, x.chId) && { run: () => inChannel(x, () => openSearchPanel(`in:#${x.c.name} `)) } },
@@ -61,7 +59,7 @@ menuAdd("channel", "main", [
 menuAdd("channel", "notify", { id: "read", name: "Mark as read", short: "Read", icon: "check", at: 10, make: ({ s, chId }) => s.unread.get(chId) && { value: `${s.unread.get(chId)} new`, run: () => markRead(s, chId) } });
 menuAdd("channel", "org", [
   { id: "move", name: "Move", icon: "swap", at: 10, make: ({ s, chId, mc }) => mc && { sub: () => moveList(s, chId) } },
-  { id: "clone", name: "Make a copy of it", short: "Clone", icon: "copy", at: 20, make: ({ s, chId, mc }) => mc && { label: "Clone channel", run: () => cloneChannelFlow(s, chId) } },
+  { id: "clone", name: "Clone channel", short: "Clone", icon: "copy", at: 20, make: ({ s, chId, mc }) => mc && { run: () => cloneChannelFlow(s, chId) } },
 ]);
 menuAdd("channel", "edit", [
   { id: "settings", name: "Channel settings", short: "Settings", icon: "gear", at: 10, make: ({ s, chId }) => ({ run: () => openChannelSettings(s, chId) }) },
@@ -71,7 +69,7 @@ menuAdd("channel", "edit", [
 menuAdd("channel", "share", [
   { id: "copy", name: "Copy name", short: "Copy", icon: "copy", at: 10, make: ({ c }) => ({ run: () => copy("#" + c.name, "Copied") }) },
   { id: "invite", name: "Invite to this channel", short: "Invite", icon: "user-plus", at: 20, make: ({ s, chId }) => s.g && s.g.prot && !locked(s) && (!s.g.secured || iCan(s, P.CREATE_INVITE)) && { run: () => channelInvite(s, chId) } },
-  { id: "export", name: "Export messages", short: "Export", icon: "download", at: 30, make: ({ s, chId }) => !isPostChan(s, chId) && { run: () => exportChannelFlow(s, chId) } },
+  { id: "export", name: "Export messages…", short: "Export", icon: "download", at: 30, make: ({ s, chId }) => !isPostChan(s, chId) && { run: () => exportChannelFlow(s, chId) } },
 ]);
 menuAdd("channel", "danger", { id: "delete", name: "Delete channel", short: "Delete", icon: "trash", at: 90, make: ({ s, chId, mc }) => mc && { danger: true, run: () => deleteChannel(s, chId) } });
 // Move ▸: a step up or down, or into a category
@@ -92,7 +90,7 @@ export function categoryMenu(s, catId, at) {
   const c = s.cats.get(catId), g = sideGroups(s, true).find((x) => x.cat === catId);
   return c && openKind("category", at, { s, catId, c, chs: g ? g.chs : [], mc: iCan(s, P.MANAGE_CHANNELS) });
 }
-menuKind("category", { at: 40, name: "Category", icon: "folder", where: "Right-click a category in the channel list", open: ["org"], owner: (x) => chanRow(x.catId, "cat"),
+menuKind("category", { at: 40, name: "Category", icon: "folder", where: `${isTouch ? "Hold" : "Right-click"} a category in the channel list`, open: ["org"], owner: (x) => chanRow(x.catId, "cat"),
   head: ({ c, chs }) => ({ title: c.name, sub: `${chs.length} channel${chs.length === 1 ? "" : "s"}`, icon: "folder" }) });
 menuAdd("category", "main", [
   { id: "fold", name: "Collapse category", short: "Collapse", icon: "chevup", at: 10, make: ({ s, catId }) => { const shut = closedCats(s).has(catId); return { label: shut ? "Expand category" : "Collapse category", icon: shut ? "chevdown" : "chevup", run: () => toggleCat(s, catId) }; } },
@@ -108,17 +106,8 @@ menuAdd("category", "edit", { id: "rename", name: "Rename category", short: "Ren
 menuAdd("category", "danger", { id: "delete", name: "Delete category", short: "Delete", icon: "trash", at: 90, make: ({ s, catId, mc }) => mc && { danger: true, hint: "Its channels stay", run: () => deleteCategory(s, catId) } });
 
 // ---- a new channel: the + in the channel list, a right-click on its empty part, New channel ▸
-const VOICE_HINT = { voice: "Talk, with camera and screen sharing", stage: "A few speak, the rest listen" };
 export function newKinds(s, catId = null) {
-  const own = !!(s.g && s.g.secured), add = (...a) => () => { if (S.current !== s.id) openServer(s.id); addChannelFlow(s, ...a); };
-  return [
-    { label: "Text", icon: "hash", hint: "Messages, files and threads", run: add(false, catId) },
-    own && { label: "Announcements", icon: "megaphone", hint: "Only moderators post, everyone reads", run: add(false, catId, true) },
-    own && { label: "Forum", icon: "chat", hint: "Every post is a thread with a title", run: add(false, catId, false, "forum") },
-    own && { label: "Media", icon: "image", hint: "A gallery of pictures and videos", run: add(false, catId, false, "media") },
-    ...["voice", "stage"].map((t) => own && callsUrl() && { label: CH_TYPES[t].label, icon: CH_TYPES[t].icon, hint: VOICE_HINT[t], run: add(false, catId, false, t) }),
-    allowPlain() && { label: "Open to Claude", icon: "unlock", hint: "Not encrypted", run: add(true, catId) }, // hidden: localStorage["hive-allow-plain"] = "1" (encrypting an open channel)
-  ];
+  return chanKinds(s).map((k) => ({ label: k.label, icon: k.icon, hint: k.hint, run: () => { if (S.current !== s.id) openServer(s.id); addChannelFlow(s, k.id === "open", catId, k.id === "ann", k.id); } }));
 }
 export function newChannelMenu(s, at, catId = null) {
   if (!iCan(s, P.MANAGE_CHANNELS)) return null;
@@ -126,5 +115,3 @@ export function newChannelMenu(s, at, catId = null) {
   return openMenu(at, [...newKinds(s, catId), !catId && "-", !catId && { label: "Category", icon: "folder", hint: "Groups channels in the list", run: () => addCategoryFlow(s) }],
     { kind: "newchannel", label: "New channel", head: { title: cat ? `New channel in ${cat.name}` : "New channel", sub: s.name, icon: "plus" } });
 }
-// a dot of a channel's emoji or icon, for lists of channels (quick switcher, pickers)
-const chanPic = (s, c) => mkEl("span", { class: "mn-emo", ico: chanIcon(s, c) });

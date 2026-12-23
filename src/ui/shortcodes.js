@@ -1,9 +1,11 @@
-import { $ } from "../core/constants.js";
-import { store } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojiGlyph } from "./emoji-packs.js";
-import { loadEmojiData, quickRow, recentEmoji } from "./emoji-picker.js";
+import { mkEl } from "../kit/el.js";
+import { hitText } from "../kit/list.js";
+import { loadEmojiData, recentEmoji, withTone } from "./emoji-data.js";
+import { quickRow } from "./quick-reactions.js";
 import { prefs } from "../settings/prefs.js";
+import { putText } from "../composer/suggest.js";
 import { cemoImg, cemoSug, cemoTyped } from "../server/emoji.js";
 
 // ---------- :shortcode: emoji ----------
@@ -40,8 +42,6 @@ export function loadShortcodes() {
   return shortcodeLoading;
 }
 export const shortcodesWanted = () => !shortcodes && !shortcodeLoading && Date.now() - shortcodeFailedAt > 30000;
-const skinTone = () => Math.min(5, Math.max(0, parseInt(store.get("hive-skin"), 10) || 0));
-const withTone = (it) => { const t = skinTone(); return (t && it.skins && it.skins[t]) || it.u; };
 function codeEmoji(name) { const it = shortcodes && shortcodes.get(name.toLowerCase()); return it ? withTone(it) : null; }
 // is position pos of text inside `inline code` or a ``` block (an unclosed one counts too: it's still being typed)
 export function inCode(text, pos) {
@@ -52,6 +52,7 @@ export function inCode(text, pos) {
 // A code needs no word character, ':' or '/' right before it, so times (12:30:45) and URLs stay as they are.
 const SC_DONE = /(^|[^\w:/]):([a-z0-9_+-]{1,40}):$/i;   // just typed the closing colon
 const SC_TYPING = /(^|[^\w:/]):([a-z0-9_+-]{2,40})$/i;  // still typing, for the suggestions
+const SC_FACE = /^([+-](?!1)|([A-Z])\2+$)/;            // ":-D", ":DD": a face, no name starts like that
 export function replaceShortcodes(text) {
   if (!shortcodes || !text.includes(":")) return text;
   const re = /(^|[^\w:/<]):([a-z0-9_+-]{1,40}):/gi; // (not after "<": a custom emoji's <:name:id> token)
@@ -65,42 +66,30 @@ export function replaceShortcodes(text) {
   }
   return text;
 }
-// on input: turn ":name:" just before the caret into its emoji
-export function shortcodeTyped(ev) {
-  const ta = $("text");
-  if (!prefs.chat.emojiType || !ev || !String(ev.inputType || "").startsWith("insert") || ta.selectionStart !== ta.selectionEnd) return;
+// the names are on their way, or can be asked for: this comes when they are here
+const codesThen = (fn) => { if (shortcodeLoading || shortcodesWanted()) loadShortcodes().then(fn).catch(() => {}); };
+// on input: turn ":name:" just before the caret into its emoji, the server's own first (b: the message box,
+// composer/suggest.js). Ctrl+Z gives the name back; while something is being composed the text box can't take it that way
+export function shortcodeTyped(b, ev) {
+  const { ta } = b;
+  if (!prefs.chat.emojiType || !String(ev.inputType || "").startsWith("insert") || ta.selectionStart !== ta.selectionEnd) return;
   const pos = ta.selectionStart;
   const m = ta.value.slice(0, pos).match(SC_DONE);
   if (!m) return;
-  if (cemoTyped(ta, pos, m)) return; // the open server's own emoji first (custom server emoji)
-  if (!shortcodes) { if (shortcodesWanted()) loadShortcodes().then(() => shortcodeTyped(ev)).catch(() => {}); return; }
-  const start = pos - m[0].length + m[1].length;
-  const e = codeEmoji(m[2]);
-  if (!e || inCode(ta.value, start) || ta.selectionStart !== pos) return;
-  ta.setRangeText(e, start, pos, "end");
-  emojiSug.list = [];
-  $("emojiPop").hidden = true;
+  const start = pos - m[0].length + m[1].length, own = cemoTyped(m[2], b.at().s);
+  if (!own && !shortcodes) return codesThen(() => shortcodeTyped(b, ev));
+  const e = own || codeEmoji(m[2]);
+  if (!e || inCode(ta.value, start)) return;
+  if (ev.isComposing) ta.setRangeText(e, start, pos, "end"); else putText(ta, e, start, pos);
 }
-// suggestions popup for ":so", next to the @mention one
-export const emojiSug = { list: [], sel: 0, start: -1, q: "", dismissed: -1 };
-export function updateEmojiSug() {
-  const ta = $("text"), pop = $("emojiPop");
-  if (!prefs.chat.emojiSug) { emojiSug.list = []; pop.hidden = true; return; } // (chat box settings)
-  const pos = ta.selectionStart;
-  const m = pos === ta.selectionEnd ? ta.value.slice(0, pos).match(SC_TYPING) : null;
-  const start = m ? pos - m[2].length - 1 : -1;
-  if (!m || start === emojiSug.dismissed || inCode(ta.value, start)) {
-    if (!m) emojiSug.dismissed = -1;
-    emojiSug.list = []; pop.hidden = true; return;
-  }
-  if (!shortcodes && !cemoSug(m[2].toLowerCase()).length) { // (custom server emoji don't wait for the shortcode data)
-    pop.hidden = true;
-    if (shortcodesWanted()) loadShortcodes().then(() => { if (document.activeElement === ta) updateEmojiSug(); }).catch(() => {});
-    return;
-  }
-  const q = m[2].toLowerCase();
-  if (q !== emojiSug.q || start !== emojiSug.start) emojiSug.sel = 0;
-  emojiSug.q = q; emojiSug.start = start;
+// ":so" in the message box: the emoji whose name fits (the list is composer/suggest.js). again(): the names have arrived
+const SUG = 8;
+export function emojiView(c, again) {
+  if (!prefs.chat.emojiSug) return null; // (chat box settings)
+  const m = SC_TYPING.exec(c.text.slice(0, c.caret)), start = m ? c.caret - m[2].length - 1 : -1;
+  if (!m || SC_FACE.test(m[2]) || inCode(c.text, start)) return null;
+  const q = m[2].toLowerCase(), own = cemoSug(q, c.s); // (these don't wait for the names of the others)
+  if (!shortcodes) codesThen(again);
   // exact name first, then names starting with q, then containing it; the quick reactions and your
   // recently used emoji go first within each, then shorter names, then Unicode order
   const fav = new Set([...quickRow(), ...recentEmoji()]); // (quick reactions: the row I chose)
@@ -111,31 +100,11 @@ export function updateEmojiSug() {
     if (rank >= 0) hits.push({ name, it, rank: rank && !isFav(it) ? rank + 1 : rank });
   }
   hits.sort((a, b) => a.rank - b.rank || a.name.length - b.name.length || a.it.order - b.it.order);
-  const seen = new Set();
-  emojiSug.list = cemoSug(q); // the open server's own emoji first (custom server emoji)
-  for (const h of hits) { if (seen.has(h.it)) continue; seen.add(h.it); emojiSug.list.push(h); if (emojiSug.list.length >= 8) break; }
-  if (!emojiSug.list.length) { pop.hidden = true; return; }
-  emojiSug.sel = Math.min(emojiSug.sel, emojiSug.list.length - 1);
-  pop.textContent = "";
-  emojiSug.list.forEach((h, i) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = i === emojiSug.sel ? "sel" : "";
-    const g = document.createElement("span"); g.className = "sug-emoji"; g.append(h.c ? cemoImg(h.cs, h.c, false) : emojiGlyph(withTone(h.it), S.emoji));
-    b.append(g, ":" + h.name + ":");
-    b.onmousedown = (e) => { e.preventDefault(); emojiSug.sel = i; acceptEmojiSug(); };
-    pop.append(b);
-  });
-  pop.hidden = false;
+  const seen = new Set(), list = own;
+  for (const h of hits) { if (list.length >= SUG) break; if (!seen.has(h.it)) { seen.add(h.it); list.push(h); } }
+  if (!list.length) return null;
+  const time = /^\d+$/.test(q) && (q.length < 3 || list[0].name !== q); // ("see you at :30" and Enter: it goes out like that. ":100" is a name)
+  return { key: ":|" + start, q, label: "Emoji", many: (n) => `${n} emoji`, slim: true, enter: time ? "moved" : true,
+    rows: list.map((h) => ({ id: h.name, put: h.c ? h.it.u : withTone(h.it), title: [":", ...hitText(h.name, q, true), ":"], side: h.c ? h.cs.name : "", name: h.name.replace(/_/g, " "), pic: () => mkEl("span", { class: "sg-e" }, h.c ? cemoImg(h.cs, h.c, false, true) : emojiGlyph(withTone(h.it), S.emoji)) })),
+    pick: (r, b) => putText(b.ta, r.put + " ", start, c.caret + (/^\s/.test(c.text.slice(c.caret)) ? 1 : 0)) };
 }
-export function acceptEmojiSug() {
-  const ta = $("text");
-  const h = emojiSug.list[emojiSug.sel];
-  if (!h) return;
-  const e = withTone(h.it);
-  ta.setRangeText(e + " ", emojiSug.start, ta.selectionStart, "end");
-  $("emojiPop").hidden = true;
-  emojiSug.list = [];
-  ta.dispatchEvent(new Event("input"));
-}
-export function closeEmojiSug() { emojiSug.dismissed = emojiSug.start; emojiSug.list = []; $("emojiPop").hidden = true; }

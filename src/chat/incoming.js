@@ -10,12 +10,12 @@ import { enqueue } from "../server/lifecycle.js";
 import { authAt, handleRow, metaArrived } from "../server/governance.js";
 import { govChanged } from "../server/rekey.js";
 import { gateEvent, govMsg, mentionsMyRole } from "../server/row-gate.js";
-import { openRow, rowAllowed } from "../protected/keys.js";
+import { locked, openRow, rowAllowed } from "../protected/keys.js";
 import { holdRow, unlockRows } from "../protected/wraps.js";
 import { lobbyRow } from "../protected/invite-dialog.js";
 import { canSee } from "../channels/private.js";
 import { slowDrop } from "../channels/slowmode.js";
-import { absorbChanKeys, ckHold, walkChanPrev } from "../channels/keys.js";
+import { absorbChanKeys, ckHold, ckMissing, walkChanPrev } from "../channels/keys.js";
 import { panicDrop } from "../server/panic.js";
 import { botMsgMark } from "../bots/settings.js";
 import { nickOf } from "../people/nicknames.js";
@@ -27,9 +27,11 @@ import { renderHead, renderLog, scheduleRender } from "../render/log.js";
 import { dropMessage, patchMessage, refDrawn, renderMessage } from "../render/message.js";
 import { renderTyping } from "../render/members.js";
 import { openChannel, pickChannel } from "../ui/navigation.js";
+import { rowLost } from "./actions.js";
 import { shouldNotify } from "../channels/notify-types.js";
 import { threadEvent, threadRow } from "../threads/rules.js";
-import { adoptLocal, dropLocal } from "./delivery.js";
+import { adoptLocal, refuseLocal } from "./delivery.js";
+import { obFlush } from "./outbox.js";
 import { ackLoaded, fxNote, queueAck } from "./acks.js";
 import { countMention, keywordHit } from "../settings/notify-levels.js";
 import { expGoneOnArrival, expTrack, rowExp } from "../features/disappearing.js";
@@ -41,6 +43,7 @@ import { onVote } from "../features/polls.js";
 import { onCheck } from "../features/checklists.js";
 import { isVideo } from "../features/embeds.js";
 import { msgExtras } from "./extras-wiring.js";
+import { blockedMsg } from "../dm/friends.js";
 import { dmGateRow, dmRowOk } from "../dm/direct.js";
 import { clearedId } from "../channels/clear.js";
 import { encHold } from "../channels/encrypt.js";
@@ -67,7 +70,7 @@ export function insertSorted(arr, msg) {
   return i;
 }
 export function applyFx(msg, f) {
-  if (f.rid && (msg.fxRows ||= []).length < 400) msg.fxRows.push(f.rid); // its edit/reaction rows: a real delete takes them too
+  if (f.rid && (msg.fxRows ||= []).length < 400) msg.fxRows.push(f.rid); // its edit, reaction and pin rows: a real delete takes them too
   if (f.k === "edit") {
     if (f.t == null || !mayEdit(msg, f)) return;
     ehKeep(msg, f); // (edit history)
@@ -78,11 +81,40 @@ export function applyFx(msg, f) {
     if (!f.e) return;
     // a signed reaction: they've seen this message (kept after they take it back; receipts and seen heads)
     if (f.v && f.on && f.s) { const at = Date.parse(f.at) || 0, o = (msg.rxBy ||= new Map()).get(f.s); if (!o || o.at < at) msg.rxBy.set(f.s, { at, n: f.n }); }
+    const rx = f.e + "|" + f.s, last = (msg.rxLast ||= new Map()); // (one taken back stays so when the page with "on" comes later)
+    if (Number(f.rid) < (last.get(rx) || 0)) return;
+    if (Number(f.rid)) last.set(rx, Number(f.rid));
     if (!msg.reacts) msg.reacts = new Map();
     const who = msg.reacts.get(f.e) || new Map();
     if (f.on) who.set(f.s, f.n); else { who.delete(f.s); if (f.lme && !f.sec) who.delete(f.lme); }
     if (who.size) msg.reacts.set(f.e, who); else msg.reacts.delete(f.e);
   }
+}
+
+// what is about a message that isn't loaded yet (pages come newest first) waits for it and is judged then, by its author. So nobody's may
+// push out anybody else's: a hundred reactions kept the author's own delete from counting. Of each person's, the newest `max` of a kind stay
+export function waitIn(list, x, max) {
+  const own = list.filter((y) => y.s === x.s && y.k === x.k);
+  if (own.length >= max) {
+    const old = own.reduce((a, b) => (Number(b.rid) < Number(a.rid) ? b : a));
+    if (Number(old.rid) > Number(x.rid)) return false;
+    list.splice(list.indexOf(old), 1);
+  }
+  return list.push(x) > 0;
+}
+export function fxWait(box, ref, f) {
+  const list = box.pendingFx.get(ref) || [];
+  waitIn(list, f, 100);
+  box.pendingFx.set(ref, list);
+}
+// the message is here now: what waited for it counts. true when there was something
+export function fxCame(box, msg) {
+  const fx = box.pendingFx.get(msg.id);
+  if (!fx) return false;
+  box.pendingFx.delete(msg.id);
+  for (const f of fx) applyFx(msg, f);
+  if (msg.deleted) box.pins.delete(msg.id); // (nor among the pins)
+  return true;
 }
 
 export async function handleRowInner(s, row, live) {
@@ -105,6 +137,7 @@ export async function handleRowInner(s, row, live) {
     if (s.keyGot) { got = true; s.keyGot = false; }
     if (ck && await walkChanPrev(s)) got = true;
     if (got) await unlockRows(s);
+    if (got && ck) { obFlush(s); scheduleRender(); } // what I wrote before this channel's key was here, and "you don't have it yet" goes
     if (s.ready) {
       renderRail();
       if (S.current === s.id) {
@@ -157,7 +190,7 @@ export async function handleRowInner(s, row, live) {
   if (!p || typeof p !== "object") return;
   if (!rowAllowed(s, row, L, chId, cv)) return; // protected: not through the gate, or sealed with an old key
   const gate = await gateEvent(s, row, p, chId); // signature + permission as of this row; null: ignore it
-  if (!gate) return;
+  if (!gate) return rowLost(s, id);
   const kind = p.k || "msg";
   if (s.dm && !dmRowOk(s, p, live, kind)) return; // DMs: blocked people, only the two of us
   const viewing = S.current === s.id && s.current === chId;
@@ -187,15 +220,14 @@ export async function handleRowInner(s, row, live) {
     expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
     botMsgMark(s, box, row, msg, gate); // a bot's message its settings don't allow: folded (bot settings)
-    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, chId, false) || panicDrop(s, row, msg.s, chId, p))) { if (box.local && box.local.has(p.cn)) dropLocal(s, box.local.get(p.cn)); return; } // too soon for the slowmode
+    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, chId, false) || panicDrop(s, row, msg.s, chId, p))) return refuseLocal(s, box, p.cn); // too soon for the slowmode
     msgExtras(s, msg, p, live); // poll, forwarded-from
     if (laterHold(s, box, chId, null, msg, row, p)) return; // send later: not due yet, hidden until its time (or placed at it)
     if (live) pluginMsgLive(s, chId, msg); // (plugins)
     if (adoptLocal(s, box, msg, p.cn)) { voArrived(s, box, id, null, viewing && !box.batch); return; } // my own message that was already showing as "sending"
     insertSorted(box.rows, msg);
     box.byId.set(id, msg);
-    const fx = box.pendingFx.get(id);
-    if (fx) { box.pendingFx.delete(id); for (const f of fx) applyFx(msg, f); }
+    fxCame(box, msg);
     voArrived(s, box, id, null, false); // view-once: seen rows that came first (an older page loaded later)
 
     const mine = msg.s === s.me;
@@ -209,7 +241,7 @@ export async function handleRowInner(s, row, live) {
         s.unread.set(chId, (s.unread.get(chId) || 0) + 1);
         unreadDrawn(s, chId); // the server's button and the channel's row, not the whole rail and list
         updateTitle();
-        if (mentionsMe(msg.t, msg.ev, s) || keywordHit(msg.t)) countMention(s, chId); // for the quick switcher's @ marker
+        if (!blockedMsg(s, msg) && (mentionsMe(msg.t, msg.ev, s) || keywordHit(msg.t))) countMention(s, chId); // for the quick switcher's @ marker
         // /silent or a silent channel: never; /important or an important channel: always; else unless muted
         if (shouldNotify(s, chId, msg)) alertFor(s, chId, msg);
       } else markSeen(s, chId);
@@ -235,10 +267,13 @@ export async function handleRowInner(s, row, live) {
   if (kind === "issue" || kind === "issue-archive") { if (issueRow(s, box, chId, row, p, gate)) { if (!box.batch) issueChanged(s, chId, viewing); taskRow(s, chId, null, box, row, p, live); } return; } // (issue mode)
 
   if (kind === "pin") {
-    const ref = String(p.ref || "");
+    const ref = String(p.ref || ""), m = box.byId.get(ref), last = (box.pinLast ||= new Map()), f = { k: "pin", s: String(p.s || ""), rid: id };
     if (!ref) return;
-    if (p.on === false) box.pins.delete(ref);
-    else { box.pins.set(ref, { id: ref, n: clean(p.pn, 30) || "someone", t: typeof p.pt === "string" ? p.pt.slice(0, 300) : "", at: typeof p.pat === "string" ? p.pat : row.created_at, by: clean(p.n, 30), exp, rid: id }); expTrack(exp); }
+    if (m) applyFx(m, f); else fxWait(box, ref, f); // (its row has a copy of the words: a real delete takes it too)
+    if (Number(id) < (last.get(ref) || 0)) return; // (an older page: it was unpinned, or pinned again, since)
+    last.set(ref, Number(id));
+    if (p.on === false || (m && m.deleted)) box.pins.delete(ref);
+    else { box.pins.set(ref, { id: ref, n: clean(p.pn, 30) || "someone", t: typeof p.pt === "string" ? p.pt.slice(0, 300) : "", at: typeof p.pat === "string" ? p.pat : row.created_at, s: f.s, by: clean(p.n, 30), exp, rid: id }); expTrack(exp); }
     if (viewing && !box.batch) { refDrawn(s, chId, box, ref, kind); renderHead(); }
     return;
   }
@@ -256,12 +291,9 @@ export async function handleRowInner(s, row, live) {
     const target = box.byId.get(ref);
     if (target) {
       applyFx(target, f);
+      if (target.deleted && box.pins.delete(ref) && viewing && !box.batch) renderHead(); // (its words were still to be read among the pins)
       if (viewing && !box.batch && !(kind === "del" ? target.deleted && dropMessage(s, chId, target.id) : patchMessage(s, chId, target, kind))) scheduleRender(); // (only its row, when that is enough)
-    } else {
-      const list = box.pendingFx.get(ref) || [];
-      if (list.length < 100) list.push(f);
-      box.pendingFx.set(ref, list);
-    }
+    } else fxWait(box, ref, f);
   }
 }
 
@@ -295,6 +327,11 @@ export async function loadChannel(s, chId) {
   } catch (e) { console.error(e); box.loaded = false; box.batch = false; toast("Couldn't load messages"); }
 }
 
+// A whole page of rows that show nothing by themselves (votes, reactions to something older) isn't an empty channel or thread:
+// on to the messages before them, a few pages at most. older: loads one more page (false: nobody is looking any more)
+export async function pastSilent(s, chId, box, older) {
+  for (let i = 0, n = 0; i < 5 && box.more && !box.rows.length && box.seen.size > n && !ckMissing(s, chId) && !locked(s); i++) { n = box.seen.size; if (await older() === false) return; } // (nothing new came: no connection)
+}
 export async function loadOlder(s, chId) {
   const box = boxFor(s, chId);
   const c = s.channels.get(chId);

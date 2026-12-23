@@ -18,64 +18,22 @@ dialog :is(input:not([type="checkbox"], [type="radio"]), select, textarea):disab
 /* one tick box and radio button */
 dialog input:is([type="checkbox"]:not(.us-switch), [type="radio"]) { width: 16px; height: 16px; flex: none; accent-color: var(--accent); cursor: pointer; }
 /* the buttons of a dialog, a row or a save bar: one size */
-dialog :is(.row, .save-bar, .us-btns, .us-row-ctl, .us-copy, .setup-foot .row, .pl-ask-btns) > button:not(.icon-btn, .link-btn, .x) { min-height: 34px; padding: 5px 14px; font-size: var(--fs-row); }
+dialog :is(.row, .save-bar, .pl-ask-btns) > button:not(.icon-btn, .link-btn, .x) { min-height: 34px; padding: 5px 14px; font-size: var(--fs-row); }
 dialog button:disabled:not(.busy, .fb-busy, .fb-done, .us-tab) { opacity: .5; cursor: not-allowed; }
-.check { display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-row); margin: -4px 0 14px; cursor: pointer; }
-.check input { margin-top: 3px; }
 
 /* server settings (full screen), roles, members, audit log, profile */
 dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--bg); }
 /* (the frame around them, nav and page: settings.css, settings/frame.js) */
-.srv-content { gap: var(--sp-5); }
-.srv-sec { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
-.srv-sec > h3 { margin: 0; }
 .srv-content input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"]), .srv-content textarea, .srv-content select {
   width: 100%; border: 1px solid var(--ctl-line); border-radius: var(--r-md); padding: 7px 10px; background-color: var(--field); color: var(--text); margin: 0;
 }
-.srv-content .row select { width: auto; flex: 1; min-width: 0; }
 .srv-content textarea { resize: vertical; }
-.srv-card { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
-.srv-card :is(h3, h4) { margin: 0; }
-.srv-card > .us-row, .iss-settings > .us-row, .role-edit > .us-row { padding: 2px 0; border: 0; }
-.srv-card p { margin: 0; font-size: var(--fs-row); line-height: 1.45; }
-.srv-card p.muted { font-size: var(--fs-help); }
-.srv-card summary { cursor: pointer; font-size: var(--fs-row); }
-.srv-field { display: flex; flex-direction: column; gap: 4px; }
-.srv-field > span { font-size: var(--fs-help); font-weight: 600; color: var(--text); }
 .srv-content .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: flex-start; }
 .srv-content .row.end { justify-content: flex-end; }
-.srv-content .check { margin: 0; }
-.srv-owner { display: flex; align-items: center; gap: 8px; }
-.uid { font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--muted); }
+.uid { font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--muted); unicode-bidi: isolate; } /* (a name in Arabic before it would turn it round) */
 .small { font-size: var(--fs-cap); }
-.danger-text { color: var(--bad) !important; }
-.roles-grid { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; align-items: start; }
-.role-col { display: flex; flex-direction: column; gap: 8px; position: sticky; top: 0; }
-.role-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
-.role-list li { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: var(--r-sm); cursor: pointer; border: 2px solid transparent; }
-.role-list li:hover { background: var(--hover); }
-.role-list li.on { background: var(--active); font-weight: 600; }
-.role-list li.dragging { opacity: .4; }
-.role-list li.drop-above { border-top-color: var(--accent); }
-.role-list li.drop-below { border-bottom-color: var(--accent); }
-.role-list .grip-dots { color: var(--muted); font-size: 11px; letter-spacing: -2px; cursor: grab; width: 10px; }
-.role-list li:not(.movable) .nm { margin-left: 18px; }
-.role-list .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.role-list .n { color: var(--muted); font-size: var(--fs-cap); }
-.role-list .dot, .role-chip i { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
-.role-edit { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.role-edit h3, .role-edit h4 { margin: 4px 0 0; }
-.role-edit p { margin: 0; font-size: var(--fs-row); }
-.role-edit input[type="color"] { width: 44px; height: var(--ctl-h); padding: 3px; border: 1px solid var(--ctl-line); border-radius: var(--r-md); background: var(--field); }
-/* the action bar of a long form (Save, Reset, Delete...): stays in view at the very bottom of the settings
-   page while scrolling, and sits
-   after the last field once scrolled to the end */
-.srv-content .sticky { position: sticky; bottom: 0; z-index: 3; background: var(--bg); margin: 0 -8px; padding: 10px 8px;
-  border-top: 1px solid var(--line); transition: box-shadow .15s; }
-.srv-content .sticky.floating { box-shadow: 0 -8px 12px -10px rgba(0, 0, 0, .3); } /* only while more is below (stickyWatch) */
-.role-edit .sticky, .srv-card .sticky { background: var(--panel); }
-.srv-card .sticky { margin: 0 -16px; padding: 10px 16px; }
-/* the save bar (saveBar in app.js): Save / Apply / Create and their Cancel, Discard... at the bottom of whatever scrolls
+.role-chip i { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
+/* the save bar (ui/save-bar.js): Save / Apply / Create and their Cancel, Discard... at the bottom of whatever scrolls
    (a settings page, a dialog), the content passing under it; after the last field once scrolled to the end. While
    something is unsaved: "Unsaved changes" on the left and the save button highlighted. Theme colours only. */
 .save-bar { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px;
@@ -88,7 +46,7 @@ dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none
 .save-bar.dirty .save-note::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--warn); vertical-align: 1px; }
 button.primary.save-hl:not(:disabled) { box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 1px var(--accent); }
 /* the scroller leaves room for it: a field reached with Tab or the phone keyboard isn't left under the bar */
-.us-scroll, dialog:not(.srv-dlg):has(.save-bar), dialog.welcome-dlg form { scroll-padding-bottom: 72px; }
+.us-scroll, dialog:not(.srv-dlg):has(.save-bar) { scroll-padding-bottom: 72px; }
 /* a settings page: a bar of its own over the page, there only while something isn't saved */
 .us-content .save-bar { bottom: 14px; min-height: 54px; margin: var(--sp-5) 0 0; padding: 9px 9px 9px 16px; border: 1px solid var(--btn-line); border-radius: var(--r-pop); background: var(--panel); box-shadow: var(--menu-shadow); }
 .us-content .save-bar:not(.dirty, .keep, :has(.fb-busy, .fb-done)) { visibility: hidden; opacity: 0; translate: 0 12px; }
@@ -97,38 +55,11 @@ html.m-ready .us-content .save-bar.dirty { transition-duration: var(--m-in); }
 .us-content .save-bar.keep:not(.dirty) { box-shadow: none; }
 /* dialogs (not the full-screen settings ones): flush with the dialog's bottom and sides (its padding), on its panel colour */
 dialog:not(.srv-dlg) .save-bar { bottom: -20px; margin: 10px -20px -20px; padding: 12px 20px; background: var(--panel); border-radius: 0 0 var(--r-lg) var(--r-lg); }
-dialog.welcome-dlg .save-bar { bottom: -18px; margin: 0 -18px -18px; padding: 12px 18px; }
-dialog.pe-dlg .save-bar { margin-right: 0; padding-right: 0; border-radius: 0 0 0 var(--r-lg); }
-@media (max-width: 680px) { dialog.pe-dlg .save-bar { margin-right: -20px; padding-right: 20px; border-radius: 0 0 var(--r-lg) var(--r-lg); } }
-@media (max-width: 520px) { dialog.inv-dlg .save-bar { bottom: -16px; margin: 10px -16px -16px; padding: 12px 16px; } }
 /* a phone on its side, or a short window: the bar would take too much of the height, so it scrolls with the page */
-@media (max-height: 420px) { .save-bar, .srv-content .sticky { position: static; } }
-.perm-list { display: flex; flex-direction: column; }
-.perm { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
-.perm > span { display: flex; flex-direction: column; min-width: 0; }
-.perm small { font-size: var(--fs-cap); }
-.perm:last-child { border-bottom: 0; }
-.perm b { font-weight: 500; }
-.perm.admin b { color: var(--bad); }
-/* Manage nicknames' two drop-downs (nickScopeEditor), indented under that permission */
-.perm-sub { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 10px 12px; border-bottom: 1px solid var(--line); border-left: 2px solid var(--line); margin-left: 4px; }
-.perm-sub .perm-scope { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin: 0; }
-.perm-sub .perm-scope > span { font-size: var(--fs-help); }
-.perm-sub select { min-width: 140px; max-width: 100%; }
-.role-members, .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+@media (max-height: 420px) { .save-bar { position: static; } }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .role-chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: var(--fs-cap); background: var(--bg); max-width: 100%; }
-.role-chip .x { border: 0; background: none; padding: 0 0 0 2px; color: var(--muted); font-size: 11px; }
-.role-chip .x:hover { color: var(--bad); }
-.mem-table { display: flex; flex-direction: column; }
-.mem-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 10px; align-items: center; padding: 8px 6px; border-bottom: 1px solid var(--line); }
-.mem-row.focus { background: var(--active); border-radius: var(--r-md); }
-.mem-row .nm { font-weight: 600; }
-.mem-row .avatar { position: relative; }
-.mem-row.online .avatar::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); border: 2px solid var(--bg); }
 .crown { margin-left: 4px; font-size: var(--fs-cap); flex: none; }
-.audit { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.audit li { display: flex; gap: 10px; align-items: flex-start; padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: var(--fs-row); }
-.audit li > div { min-width: 0; overflow-wrap: anywhere; }
 .tag.unverified { background: transparent; color: var(--muted); border: 1px solid var(--line); font-weight: 600; cursor: help; }
 .member-list li.mgroup { font-size: var(--fs-cap); font-weight: 600; color: var(--muted); padding: 14px 8px 4px; min-height: 0; cursor: default; } /* (sentence case, like the channel categories) */
 .member-list li.mgroup:hover { background: none; }
@@ -141,159 +72,87 @@ dialog.pe-dlg .save-bar { margin-right: 0; padding-right: 0; border-radius: 0 0 
 /* member list tabs: "In #channel" / "Others" (renderMembers) */
 /* the tabs (In #channel / Others / All): 32 px targets, a little room between them, the open one in the text colour
    with the accent underline (the only accent here: what is selected) */
-.mem-tabs { display: flex; gap: 2px; margin: 2px 8px 4px; border-bottom: 1px solid var(--line); flex: none; min-width: 0; }
+.mem-tabs { container-type: inline-size; display: flex; gap: 2px; margin: 2px 8px 4px; border-bottom: 1px solid var(--line); flex: none; min-width: 0; }
 .mem-tab { display: flex; align-items: center; gap: 5px; min-width: 0; min-height: 32px; padding: 6px 7px 5px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; border-radius: var(--r-sm) 6px 0 0; background: none; color: var(--muted); font-size: var(--fs-help); font-weight: 600; }
 .mem-tab:first-child { flex: 0 1 auto; } /* the channel name gives way first */
 .mem-tab:not(:first-child) { flex: none; }
 .mem-tab:hover { background: var(--hover); color: var(--text); }
-.mem-tab.on { color: var(--text); border-bottom-color: var(--accent); }
+.mem-tab.on { color: var(--text); border-bottom-color: var(--link); }
 .mem-tab:focus-visible { outline-offset: -2px; }
 .mem-tab .mt-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .mem-tab .mt-n { flex: none; min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--active); font-size: 11px; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
 .mem-tab.on .mt-n { background: var(--accent-soft); }
+@container (max-width: 238px) { .mem-tab:not(.on) > .mt-n { display: none; } } @media (hover: none) { .mem-tab { min-height: 44px; } }
 .member-list li.mempty { justify-content: center; text-align: center; color: var(--muted); font-size: var(--fs-help); padding: 18px 8px; cursor: default; }
 .member-list li.mempty:hover { background: none; }
 @media (forced-colors: active) { .mem-tab.on { border-bottom-color: Highlight; } .mem-tab .mt-n { border: 1px solid CanvasText; } }
 /* Add to / Remove from #channel on a member row (chanAccBtn): on hover / focus, always on touch screens */
 .member-list li .mem-acc { margin-left: auto; padding: 3px 6px; opacity: 0; }
 .member-list li:hover .mem-acc, .member-list li:focus-within .mem-acc, .member-list li .mem-acc:focus-visible { opacity: 1; }
-.member-list li .mem-acc:hover { color: var(--accent); }
+.member-list li .mem-acc:hover { color: var(--link); }
 .member-list li .mem-acc.rm:hover { color: var(--bad); }
 .member-list li .mem-acc.off { opacity: 0; color: var(--muted); }
 .member-list li:hover .mem-acc.off, .member-list li:focus-within .mem-acc.off { opacity: .5; }
 .member-list li .mem-acc[aria-disabled=true] { cursor: not-allowed; }
 .member-list li .mem-acc.off:hover { color: var(--muted); background: var(--hover); }
 @media (hover: none) { .member-list li .mem-acc { opacity: 1; } .member-list li .mem-acc.off { opacity: .5; } }
-.chan-acc-opts { display: grid; gap: 6px; margin: 4px 0 8px; }
-dialog.profile-dlg { width: min(360px, calc(100vw - 24px)); }
-.profile-top { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
-.profile-top h3 { margin: 0; }
 .avatar.lg { width: 56px; height: 56px; font-size: 20px; }
-.profile-dlg h4 { margin: 14px 0 4px; }
-.profile-dlg p { margin: 6px 0; }
-.profile-dlg .chips { margin: 4px 0; }
 .safety { font: 600 15px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .04em; background: var(--code); border-radius: var(--r-md); padding: 8px 10px; text-align: center; }
 .banner.claim { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--text); background: var(--accent-soft); }
 .banner.claim span { flex: 1; min-width: 200px; }
 .banner.claim button { padding: 4px 12px; font-size: var(--fs-help); }
-/* protected servers: no key banner, pending joins on the rail, the Invites tab, the waiting dialog */
+/* protected servers: no key banner, pending joins on the rail */
 .banner.prot { color: var(--text); background: var(--accent-soft); }
-#dlgConfirmText { white-space: pre-line; }
 .rail-btn.pending-join { opacity: .6; border: 2px dashed var(--muted); }
 .rail-btn .badge.wait { background: var(--panel); color: var(--text); font-size: 10px; padding: 0 3px; }
-.inv-opts { display: flex; gap: 12px; flex-wrap: wrap; }
-.inv-opts .srv-field { flex: 1 1 140px; min-width: 0; }
-.inv-out { display: flex; gap: 8px; align-items: center; }
-.inv-out[hidden] { display: none; }
-.inv-out input { flex: 1; min-width: 0; font: 13px ui-monospace, SFMono-Regular, Consolas, monospace; }
-/* a choice of one in a panel: the same outlined group as User settings' (.us-radios) */
-.inv-appr { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
-.inv-appr > .check { margin: 0; padding: 10px 12px; gap: 12px; }
-.inv-appr > .check + .check { border-top: 1px solid var(--line); }
-.inv-appr > .check:hover { background: var(--hover); }
-.inv-appr > .check:has(input:checked) { background: var(--accent-soft); }
-dialog .inv-appr input[type="radio"] { width: 16px; height: 16px; margin: 2px 0 0; padding: 0; }
-.mem-row.inv-row, .mem-row.inv-req { grid-template-columns: auto minmax(0, 1fr) 0 auto; }
-.mem-row.inv-row.dead { opacity: .55; }
-.mem-row .row { flex-wrap: wrap; justify-content: flex-end; }
-.join-wait { max-width: 420px; }
-.join-wait h3 { margin-top: 0; }
-/* "Join a server?" for an invite link from outside (inviteAsk) */
-.inv-ask .inv-ask-srv { padding: 4px 0 14px; }
-/* invite QR codes: plain #000 on #fff whatever the theme (the white is inside the svg), since
-   scanners want dark on light; small enough to leave the buttons on screen on a short phone */
-dialog.qr-dlg { width: min(400px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
-.qr-box { width: min(100%, 340px, max(180px, calc(100dvh - 250px))); margin: 6px auto 12px; border-radius: var(--r-md); overflow: hidden; }
-.qr-box svg { display: block; width: 100%; height: auto; aspect-ratio: 1; }
-/* the invite dialog (openInviteDialog): preset chips (radios), Custom opens a number box, then the link */
-dialog.inv-dlg { width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
-dialog.inv-dlg h3 { display: flex; align-items: center; gap: 6px; }
-.inv-pick { border: 0; padding: 0; margin: 0 0 14px; min-width: 0; }
-.inv-pick legend, .inv-ch > label { padding: 0; margin-bottom: 6px; font-size: var(--fs-help); font-weight: 600; color: var(--text); }
-.inv-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.inv-chip { position: relative; display: inline-flex; cursor: pointer; }
-dialog.inv-dlg .inv-chip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
-.inv-chip span { padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px; font-size: var(--fs-help); background: var(--bg); white-space: nowrap; }
-.inv-chip:hover span { border-color: var(--muted); }
-.inv-chip input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
-.inv-chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
-.inv-custom { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: var(--fs-row); color: var(--muted); }
-.inv-custom[hidden] { display: none; }
-dialog.inv-dlg .inv-custom input { width: 96px; margin: 0; padding: 6px 9px; }
-.inv-ch { margin-bottom: 14px; }
-.inv-ch select { width: 100%; }
-dialog.inv-dlg p.small { margin-bottom: 10px; }
-.inv-sum { margin: 0 0 14px; padding: 8px 11px; border-radius: var(--r-md); background: var(--accent-soft); font-size: var(--fs-row); font-weight: 600; }
-.inv-sum.err { background: transparent; border: 1px solid var(--bad); color: var(--bad); font-weight: 400; }
-dialog.inv-dlg .inv-out input { margin-bottom: 6px; }
-dialog.inv-dlg p.inv-copied { min-height: 1em; margin-bottom: 8px; }
-dialog.inv-dlg .row.end button .ui-ico { vertical-align: -2px; }
-@media (max-width: 520px) {
-  dialog.inv-dlg { padding: 16px; }
-  dialog.inv-dlg .row.end { justify-content: stretch; }
-  dialog.inv-dlg .row.end > button { flex: 1 1 auto; }
-}
-@media (max-width: 520px) {
-  .mem-row.inv-row, .mem-row.inv-req { grid-template-columns: auto minmax(0, 1fr); }
-  .mem-row.inv-row > .row, .mem-row.inv-req > .row { grid-column: 1 / -1; justify-content: flex-start; }
-  .mem-row.inv-row > div:nth-child(3), .mem-row.inv-req > div:nth-child(3) { display: none; }
-}
+/* an invite as a QR code: plain #000 on #fff whatever the theme (the white is inside the svg), since scanners want dark on
+   light; small enough to leave the buttons on screen on a short phone */
+.qr-card { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: 0; }
+.qr-card svg { display: block; width: min(100%, 320px, max(180px, calc(100dvh - 300px))); height: auto; aspect-ratio: 1; border-radius: var(--r-md); }
+/* beside what a new link allows: the same code, small. A click shows it big */
+.inv-ticket { display: flex; align-items: center; gap: 16px; } .inv-ticket > .fm-facts { flex: 1; min-width: 0; }
+dialog button.inv-qr { flex: none; width: 108px; height: 108px; min-height: 0; padding: 0; border: 0; border-radius: var(--r-md); overflow: hidden; background: none; cursor: zoom-in; } dialog button.inv-qr > svg { display: block; width: 100%; height: 100%; }
+.qr-card figcaption { color: var(--muted); font-size: var(--fs-help); line-height: 1.45; text-align: center; text-wrap: balance; }
 textarea:disabled { cursor: not-allowed; }
 @media (max-width: 680px) {
-  .roles-grid { grid-template-columns: 1fr; }
-  .role-col { position: static; }
-  .mem-row { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .mem-row .chips { grid-column: 2 / 4; grid-row: 2; }
 }
 
-/* account dialog (sign in, create account, recovery code, change password) */
-.acc-dlg p.muted { color: var(--muted); }
-.acc-field { display: block; }
-.acc-field > span { display: block; font-size: var(--fs-help); font-weight: 600; margin: 0 0 4px; }
-.acc-field input { margin-bottom: 12px !important; }
-.acc-pw { position: relative; }
-.acc-dlg .acc-pw input { padding-right: 42px; }
-.acc-eye {
-  position: absolute; top: 1px; right: 1px; bottom: 13px; width: 38px; padding: 0;
-  display: grid; place-items: center; border: 0; border-radius: 0 7px 7px 0; background: none; color: var(--muted);
-}
-.acc-eye:hover, .acc-eye[aria-pressed="true"] { color: var(--text); }
-.acc-eye:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.acc-err { color: var(--bad); font-weight: 600; margin: -2px 0 12px !important; }
-.acc-wait { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-help); margin: -2px 0 12px !important; }
-.acc-wait[hidden] { display: none; }
-.acc-wait::before { content: ""; width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: acc-spin .8s linear infinite; }
+/* the account window (account/server-list.js accountDialog): sign in, create an account, a new password, the recovery code */
+.hive-mark { display: block; width: 40px; height: 40px; }
+dialog.dlg.acc-dlg .dlg-head + .dlg-body { padding-left: 20px; gap: 16px; }
+.acc-tabs.ls-tabs.seg { align-self: stretch; } dialog .acc-tabs.ls-tabs > .ls-tab { flex: 1 1 0; justify-content: center; }
+:is(.acc-pw, .acc-new) { display: flex; flex-direction: column; gap: 8px; } .acc-pw { gap: 2px; }
+dialog button.fm-btn.acc-forgot { align-self: flex-start; margin-left: -12px; } .acc-forgot:hover { color: var(--text); }
+.acc-new .fm-bar { height: 4px; }
+dialog input.acc-who.acc-who { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.acc-code { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 20px 14px 16px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: var(--r-lg); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.acc-code > code { font: 700 22px/1.3 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .04em; text-align: center; overflow-wrap: anywhere; user-select: all; }
+.acc-code > .fm-btns { justify-content: center; }
+@media (max-width: 680px) { dialog.dlg.acc-dlg .dlg-head + .dlg-body { padding-left: 18px; } }
+/* a field and an error of windows that aren't made of kit/form.js yet */
 @keyframes acc-spin { to { transform: rotate(360deg); } }
-.acc-note { font-weight: 600; }
-.acc-links { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 0 0 14px; }
 .link-btn {
   border: 0; background: none; padding: 2px 0; color: var(--link); font: inherit; font-size: var(--fs-help);
   text-decoration: underline; text-underline-offset: 2px; cursor: pointer; text-align: left;
 }
 .link-btn:hover { text-decoration-thickness: 2px; }
-.acc-code-row { display: flex; gap: 8px; align-items: stretch; margin: 0 0 14px; }
-.acc-code {
-  flex: 1; min-width: 0; padding: 10px 12px; border: 1px dashed var(--accent); border-radius: var(--r-md); background: var(--accent-soft);
-  font: 700 17px/1.3 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .06em; text-align: center;
-  overflow-wrap: anywhere; user-select: all;
-}
-.acc-dlg button:disabled:not(.busy) { opacity: .45; cursor: not-allowed; }
-/* Trusted accounts dialog (Hive managers, trustDialog in app.js) */
-.trust-dlg { width: min(460px, calc(100vw - 32px)); }
-.trust-dlg input[type="search"] { width: 100%; margin-bottom: 10px; }
-.trust-list { max-height: min(50vh, 380px); overflow-y: auto; margin: 0 0 12px; display: flex; flex-direction: column; gap: 6px; }
-.trust-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); }
-.trust-who { display: flex; flex-direction: column; min-width: 0; }
-.trust-who b { overflow-wrap: anywhere; }
-.trust-who .muted { color: var(--muted); font-size: var(--fs-cap); }
-.trust-row button { flex: none; }
+/* installing (ui/install-app.js): the steps, each with what to look for */
+.in-steps { margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; list-style: none; counter-reset: step; }
+.in-steps li { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; font-size: var(--fs-row); line-height: 1.45; } .in-steps li::before { position: absolute; left: 0; border-radius: 50%; }
+ol.in-steps li { min-height: 26px; padding-left: 38px; counter-increment: step; } ol.in-steps li > span:first-child { padding-top: 3px; }
+ol.in-steps li::before { content: counter(step); top: 0; display: grid; place-items: center; width: 26px; height: 26px; font-size: var(--fs-help); font-weight: 700; color: var(--link); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+ul.in-steps { gap: 8px; } ul.in-steps li { padding-left: 18px; } ul.in-steps li::before { content: ""; top: calc(.725em - 3px); left: 2px; width: 6px; height: 6px; background: var(--muted); } /* (no steps: one or the other) */
+.in-path { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--muted); font-size: var(--fs-cap); }
+.in-key { display: grid; place-items: center; min-width: 32px; min-height: 30px; padding: 3px 11px; border: 1px solid var(--btn-line); border-bottom-width: 2px; border-radius: var(--r-md); background: var(--btn); color: var(--text); font-size: var(--fs-help); font-weight: 550; } .in-key .ui-ico { font-size: 16px; }
+.in-bar { display: flex; align-items: center; gap: 8px; width: min(300px, 100%); padding: 4px 4px 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--muted); font-size: var(--fs-help); } .in-bar > span:nth-child(2) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.in-bar b { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: 16px; }
+.in-other { padding: 4px 16px 18px; } .in-other > .fm-pick { margin: 0 0 18px; } .in-steps + .fm-note { margin-top: 14px; }
 button.busy { opacity: .7; cursor: progress; }
 button.busy::after { content: "…"; }
-.gif-status .link-btn { display: block; margin: 6px auto 0; font-size: inherit; text-align: center; }
 /* feedback on save buttons (withFeedback in app.js): busy → "✓ Saved" or a red reason next to the button */
 button.fb-busy { opacity: .75; cursor: progress; }
 button.fb-done, button.fb-done:disabled { color: var(--ok); border-color: var(--ok); opacity: 1; }
-button.primary.fb-done { background: var(--ok); border-color: var(--ok); color: #fff; }
+button.primary.fb-done { background: var(--ok); border-color: var(--ok); color: var(--on-ok); }
 html.m-ready button.fb-done { transition: background-color var(--m-in) var(--m-ease), color var(--m-in) var(--m-ease), border-color var(--m-in) var(--m-ease); }
 .fb-status { display: block; font-size: var(--fs-help); line-height: 1.35; margin: 4px 0; }
 .fb-status[hidden] { display: none; }
@@ -303,7 +162,7 @@ html.m-ready button.fb-done { transition: background-color var(--m-in) var(--m-e
 .toast {
   position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 150;
   background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: var(--r-md); font-size: var(--fs-help);
-  opacity: 0; transition: opacity .2s; pointer-events: none; max-width: calc(100vw - 24px); text-align: center;
+  opacity: 0; transition: opacity .2s; pointer-events: none; width: max-content; max-width: max(50vw, min(420px, calc(100vw - 24px))); text-align: center; /* (else half the page at most, also on a phone) */
 }
 .toast.show { opacity: 1; }
 .scrim { display: none; }
@@ -312,7 +171,7 @@ html.m-ready button.fb-done { transition: background-color var(--m-in) var(--m-e
 @media (max-width: 1000px) {
   .app, .app.no-members { grid-template-columns: 72px var(--side-w) minmax(0,1fr); }
   .members {
-    position: fixed; right: 0; top: 0; bottom: 0; width: min(240px, 85vw); z-index: 30;
+    position: fixed; right: 0; top: 0; bottom: 0; width: min(300px, 85vw); z-index: 30;
     transform: translateX(100%); transition: transform .2s; display: flex; border-left: 1px solid var(--line);
   }
   .app.show-members .members { transform: none; }
@@ -329,7 +188,6 @@ html.m-ready button.fb-done { transition: background-color var(--m-in) var(--m-e
   .app.show-side .scrim { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 20; }
   .only-sm { display: inline-block; }
   .hide-sm { display: none; }
-  .chan-head { padding-left: 4px; }
   .side-grip { display: none; }
   .msg { padding: 2px 12px; gap: 10px; }
   .composer { padding-left: 12px; padding-right: 12px; }
@@ -363,19 +221,5 @@ html.m-ready button.fb-done { transition: background-color var(--m-in) var(--m-e
 @media (max-width: 260px) {
   .gutter { display: none; }
   .msg .gutter { display: none; }
-  .chan-head .hash { display: none; }
-  #toggleMembers span { display: none; }
   #emojiBtn { display: none; }
 }
-/* "your Hive was exported": as loud as Hive gets */
-.banner.exported { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--bad); color: var(--on-bad); }
-.banner.exported span { flex: 1; min-width: 200px; }
-.banner.exported button { padding: 4px 12px; font-size: var(--fs-help); background: transparent; color: var(--on-bad); border-color: currentColor; }
-.exported-box { background: var(--bad); color: var(--on-bad); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); margin: 0 0 var(--sp-3); font-size: var(--fs-row); }
-.exported-box p { margin: 4px 0 0; color: inherit; }
-.exported-box.big { font-size: var(--fs-body); }
-.exported-box.big b { font-size: var(--fs-sec); }
-.bk-log { height: min(420px, 55dvh); overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); margin: var(--sp-3) 0; }
-.bk-msg { margin: 0 0 var(--sp-3); }
-.bk-msg b { margin-right: 8px; }
-.bk-msg p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }

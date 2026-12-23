@@ -1,17 +1,16 @@
 import { $, DEMO } from "../core/constants.js";
-import { clearHash, colorFor, initials, isTouch, store, toast } from "../core/helpers.js";
-import { withFeedback } from "../ui/feedback.js";
+import { clearHash, colorFor, initials, isTouch, store } from "../core/helpers.js";
 import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { setIcon, setIconText } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
+import { lsRows } from "../kit/list.js";
 import { account } from "../account/accounts.js";
-import { accountDialog } from "../account/server-list.js";
 import { muted } from "../features/gifs.js";
 import { createServer, sendMeta } from "../server/lifecycle.js";
 import { rotateKey } from "../protected/wraps.js";
-import { memberAvatar, renderServerBanner, uidTag } from "../server/settings-dialog.js";
+import { memberAvatar, renderServerBanner } from "../server/settings-dialog.js";
 import { avatarRef, dispName } from "../people/profiles.js";
 import { myNick, myNickSet, myNickSync } from "../people/nicknames.js";
 import { paintImg } from "../people/pictures.js";
@@ -22,34 +21,29 @@ import { cur, renderAll, renderSide, unreadOf } from "../render/render.js";
 import { sideDrag } from "../render/sidebar.js";
 import { applyPaneWidths } from "../render/panes.js";
 import { markRead, navNote, openServer } from "../ui/navigation.js";
-import { dmMenu, dmViewOnce, friendMenu, homeMenu } from "../menus/dm.js";
+import { dmMenu, dmViewOnce, homeMenu } from "../menus/dm.js";
 import { setCompose } from "../chat/actions.js";
 import { submitComposer } from "../chat/sending.js";
 import { curThread } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
-import { prefs, savePrefs } from "../settings/prefs.js";
-import { customLine } from "../settings/status.js";
 import { mentionsOf } from "../settings/notify-levels.js";
 import { quickResults } from "../ui/quick-switcher.js";
-import { closeUserSettings, openUserSettings, usBtn, usH, usHr, usP, usRadios, usRow } from "../settings/page.js";
 import { stashDraft } from "../composer/drafts.js";
-import {
-  DM, DM_FROM, FR_FROM, friendsList, normSocial, peerOf, pendingIn, SOCIAL_KEY, socialApply, socialSync,
-} from "./friends.js";
+import { DM, friendsList, normSocial, peerOf, pendingIn, SOCIAL_KEY, socialApply, socialSync } from "./friends.js";
 import {
   blockedBy, dmBlockNote, dmChan, dmClose, dmDbBlock, dmOpenFrom, dmOpenWith, dmServerOf, dmTokens,
 } from "./direct.js";
 import { dmkState, dmkSync, dmkTest } from "./turns.js";
 import {
-  dmLast, dmList, dmShown, dmTitle, groupAvatarEl, groupMembers, peerAvatarEl, peerName, peerStatus, serverWith,
-  ST_LABEL,
+  dmLast, dmList, dmShown, dmTitle, groupAvatarEl, groupSize, peerAvatarEl, peerName, peerStatus, serverWith, ST_LABEL,
 } from "./names.js";
 import { inboxSend, inboxStart } from "./inbox.js";
 import {
-  dirPublish, friendAccept, friendAdd, friendBlock, friendByName, friendDrop, friendUnblock, socialDo,
+  dirPublish, friendAccept, friendAdd, friendBlock, friendByName, friendDrop, friendUnblock,
 } from "./friend-actions.js";
-import { groupCreate, groupCreateFlow, groupInvite, groupLeave, groupRemove, groupRename } from "./groups.js";
+import { groupCreate, groupInvite, groupLeave, groupRemove, groupRename } from "./groups.js";
 import { notesDraw, notesLeave, openNotes } from "../notes/view.js";
+import { homeDraw, homeFresh } from "./friends-page.js";
 
 // --- Home: the button on the rail, the DM list, the friends page, the DM header
 export function openHome() {
@@ -61,6 +55,13 @@ export function openHome() {
   clearHash();
   navNote();
   renderAll();
+}
+// the friends page, whatever Home showed last (it may have been Notes to self). tab: the part of it that shows ("online", "all",
+// "pending", "blocked", "add"), else the one from before. On a phone the list beside it gives way
+export function openFriends(tab = DM.tab) {
+  DM.view = "friends"; DM.tab = tab;
+  openHome();
+  $("app").classList.remove("show-side");
 }
 export function homeSoon() {
   clearTimeout(DM.timer);
@@ -146,7 +147,7 @@ function dmBubbles() {
     let b = old.get("+");
     old.delete("+");
     if (!b) {
-      b = mkEl("button", { type: "button", class: "rail-btn dm-bubble dmb-more dmb-in", onclick: () => { openHome(); $("app").classList.remove("show-side"); } });
+      b = mkEl("button", { type: "button", class: "rail-btn dm-bubble dmb-more dmb-in", onclick: () => openHome() }); // (the list of them is beside it: on a phone it stays open)
       b.addEventListener("animationend", () => b.classList.remove("dmb-in"), { once: true });
     }
     b.textContent = "+" + more;
@@ -190,25 +191,27 @@ export function homeSide() {
   renderServerBanner(null);
   if (lbl) lbl.textContent = "Direct messages";
   const add = $("addChannel");
-  add.hidden = false; add.title = "New group DM"; add.setAttribute("aria-label", "New group DM");
+  add.hidden = false; add.title = "New group"; add.setAttribute("aria-label", "New group");
   const ul = $("channelList");
   if (sideDrag) return true;
+  const keys = lsRows(ul, "li[data-home], li[data-dm]", (li) => li.dataset.home || li.dataset.dm);
   ul.textContent = "";
   const inN = pendingIn().length;
-  ul.append(mkEl("li", { class: "home-fr" + (!S.current && DM.view !== "notes" ? " active" : ""), "data-home": "friends", onclick: () => { DM.view = "friends"; openHome(); $("app").classList.remove("show-side"); } },
+  ul.append(mkEl("li", { class: "home-fr" + (!S.current && DM.view !== "notes" ? " active" : ""), "data-home": "friends", onclick: () => openFriends() },
     mkEl("span", { class: "hash", ico: "users" }), mkEl("span", { class: "name", text: "Friends" }), inN ? mkEl("span", { class: "badge", text: String(inN), title: `${inN} friend request${inN === 1 ? "" : "s"}` }) : null));
   ul.append(mkEl("li", { class: "home-fr home-notes" + (!S.current && DM.view === "notes" ? " active" : ""), "data-home": "notes", title: "Notes only you can read", onclick: openNotes },
     mkEl("span", { class: "hash", ico: "file-text" }), mkEl("span", { class: "name", text: "Notes to self" })));
   const list = dmList();
   for (const s of list) ul.append(dmRow(s));
-  if (!list.length) ul.append(mkEl("li", { class: "dm-empty", text: "No conversations yet. Message a friend, or anyone in your servers: click their name." }));
+  if (!list.length) ul.append(mkEl("li", { class: "dm-empty", text: `No conversations yet. Message a friend, or anyone in your servers: ${isTouch ? "tap" : "click"} their name.` }));
   emojify(ul);
+  keys();
   return true;
 }
 function dmRow(s) {
   const unread = unreadOf(s), last = dmLast(s);
   const li = mkEl("li", { class: ["dm-row", S.current === s.id ? "active" : "", unread ? "unread" : "", muted.server(s.id) ? "muted-ch" : ""].join(" ").trim(), "data-dm": s.id });
-  const prev = last ? (last.s === s.me ? "You: " : s.dm.kind === "group" ? dispName(s, last.s, last.n) + ": " : "") + snippet(last, 60) : s.dm.kind === "group" ? `${groupMembers(s).length} members` : "";
+  const prev = last ? (last.s === s.me ? "You: " : s.dm.kind === "group" ? dispName(s, last.s, last.n) + ": " : "") + snippet(last, 60) : s.dm.kind === "group" ? groupSize(s) : "";
   li.append(s.dm.kind === "dm" ? peerAvatarEl(s.dm.uid) : groupAvatarEl(s),
     mkEl("div", { class: "dm-text" }, mkEl("div", { class: "dm-name", text: dmTitle(s) }), prev ? mkEl("div", { class: "dm-prev", text: prev }) : null));
   if (unread) li.append(mkEl("span", { class: "badge", text: unread > 99 ? "99+" : String(unread) }));
@@ -225,21 +228,20 @@ export function homeContextAt(target, at) {
 }
 // renderHead's hook: Home's header, the friends page or a DM's name; restores the server look outside Home
 export function homeHead(s, c) {
-  const page = $("homePage"), app = $("app"), btn = $("dmMenuBtn");
+  const page = $("homePage"), app = $("app");
   if ($("dmBlockBanner") && !(s && s.dm)) $("dmBlockBanner").hidden = true;
   const friends = !!S.home && !s;
+  if (page && page.hidden && friends) homeFresh();
   if (page) page.hidden = !friends;
   if (!(friends && DM.view === "notes")) notesLeave(); // (hidden notes lock)
   const one = !!(s && s.dm && s.dm.kind === "dm"); // a 1-on-1 DM: no member list (the ⋯ menu has the profile)
   const noMem = friends || one || store.get("hive-members") === "0";
   if (app.classList.contains("no-members") !== noMem) { app.classList.toggle("no-members", noMem); applyPaneWidths(); }
-  if (btn) btn.hidden = !(s && s.dm);
   if (!S.home) return;
-  $("invite").hidden = true;
   if (friends) {
     setIcon($("chanIcon"), "users"); $("chanName").textContent = "Friends";
     $("chanTopic").textContent = ""; $("chanTopic").title = "";
-    for (const id of ["welcome", "log", "composer", "toggleMembers", "threadsBtn", "searchBtn", "pinsBtn", "plainBanner", "aiBanner", "claimBanner", "jump"]) { const el = $(id); if (el) el.hidden = true; }
+    for (const id of ["welcome", "log", "composer", "plainBanner", "aiBanner", "claimBanner", "jump", "laterChip"]) { const el = $(id); if (el) el.hidden = true; }
     if (DM.view === "notes") notesDraw(); else homeDraw();
     return;
   }
@@ -249,8 +251,6 @@ export function homeHead(s, c) {
   let nb = $("dmBlockBanner");
   if (!nb) { nb = mkEl("div", { id: "dmBlockBanner", class: "banner prot", hidden: true, role: "status" }); $("claimBanner").after(nb); }
   nb.hidden = !note; setIconText(nb, note ? "⛔ " + note : "");
-  $("toggleMembers").hidden = one;
-  if (one) $("threadsBtn").hidden = true; // room for the name on phones (threads still open from a message)
   const ta = $("text");
   if (c && !ta.disabled) ta.placeholder = s.dm.kind === "dm" ? `Message @${dmTitle(s)}` : `Message ${s.name}`;
 }
@@ -258,122 +258,23 @@ function dmHeadText(s) {
   setIcon($("chanIcon"), s.dm.kind === "dm" ? "at" : "users");
   $("chanName").textContent = dmTitle(s);
   const st = s.dm.kind === "dm" ? peerStatus(s.dm.uid) : null;
-  $("chanTopic").textContent = st ? ST_LABEL[st] : `${groupMembers(s).length} members`;
+  $("chanTopic").textContent = st ? ST_LABEL[st] : groupSize(s);
   $("chanTopic").title = "";
 }
-// the friends page: Online / All / Pending / Blocked / Add friend
-export function homeDraw() {
-  const page = $("homePage");
-  if (DM.view === "notes" || !page || page.hidden || !DM.social) return; // (Notes to self draws itself: notesDraw)
-  const a = document.activeElement, typing = a && page.contains(a) && a.tagName === "INPUT";
-  if (typing && DM.tab === "add") return; // not under someone's fingers
-  page.textContent = "";
-  const all = Object.values(DM.social.p);
-  const friends = all.filter((r) => r.st === "friend" && !r.blk).sort((x, y) => peerName(x.uid).localeCompare(peerName(y.uid)));
-  const online = friends.filter((r) => peerStatus(r.uid) !== "offline");
-  const pend = all.filter((r) => (r.st === "in" || r.st === "out") && !r.blk).sort((x, y) => y.at - x.at);
-  const blocked = all.filter((r) => r.blk).sort((x, y) => y.bat - x.bat);
-  const inN = pend.filter((r) => r.st === "in").length;
-  const tab = (id, label, extra = null, cls = "") => mkEl("button", { type: "button", class: "home-tab" + (DM.tab === id ? " on" : "") + (cls ? " " + cls : ""), role: "tab", "aria-selected": String(DM.tab === id), onclick: () => { DM.tab = id; DM.addMsg = null; homeDraw(); } }, label, extra);
-  page.append(mkEl("div", { class: "home-tabs", role: "tablist", "aria-label": "Friends" },
-    tab("online", "Online"), tab("all", "All"), tab("pending", "Pending", inN ? mkEl("span", { class: "badge", text: String(inN) }) : null), tab("blocked", "Blocked"),
-    tab("add", "Add friend", null, "add"), mkEl("span", { class: "spacer" }),
-    mkEl("button", { type: "button", class: "icon-btn", ico: "user-plus", title: "New group DM", "aria-label": "New group DM", onclick: groupCreateFlow })));
-  const body = mkEl("div", { class: "home-body" });
-  page.append(body);
-  if (DM.tab === "add") { homeAdd(body); emojify(page); return; }
-  const sets = { online: [online, "Online"], all: [friends, "All friends"], pending: [pend, "Pending"], blocked: [blocked, "Blocked"] };
-  const [list, title] = sets[DM.tab] || sets.online;
-  if (!list.length) {
-    body.append(mkEl("p", { class: "fr-empty", text: DM.tab === "online" ? (friends.length ? "No friends are online right now." : "No friends yet. Add someone by their username, or click a name in a server → Add friend.")
-      : DM.tab === "pending" ? "No pending friend requests." : DM.tab === "blocked" ? "You haven't blocked anyone." : "No friends yet." }));
-    if (!friends.length && DM.tab !== "blocked" && DM.tab !== "pending") body.append(mkEl("div", { class: "fr-empty" }, mkEl("button", { type: "button", class: "primary", text: "Add friend", onclick: () => { DM.tab = "add"; homeDraw(); } })));
-  } else {
-    body.append(mkEl("div", { class: "fr-title", text: `${title} — ${list.length}` }));
-    const ul = mkEl("ul", { class: "fr-list" });
-    for (const r of list) ul.append(friendRow(r));
-    body.append(ul);
-  }
-  emojify(page);
-}
-function friendRow(r) {
-  const uid = r.uid, name = peerName(uid);
-  const st = r.blk ? (r.bt ? "Blocked" : "Blocked (only hidden: this Hive's database can't lock your DM)") : blockedBy(r) ? "Blocked you" : r.st === "in" ? "Incoming friend request" + (r.note ? `: ${r.note}` : "") : r.st === "out" ? "Outgoing friend request" : ST_LABEL[peerStatus(uid)];
-  const s = dmServerOf(uid), pres = s && s.members.find((x) => x.s === uid);
-  const act = (icon, title, fn, cls = "") => mkEl("button", { type: "button", class: "fr-act" + (cls ? " " + cls : ""), ico: icon, title, "aria-label": title, onclick: (e) => { e.stopPropagation(); fn(e); } });
-  const acts = mkEl("div", { class: "fr-acts" });
-  if (r.blk) acts.append(act("↺", "Unblock", () => socialDo(null, () => friendUnblock(uid))));
-  else if (r.st === "in") acts.append(act("✓", "Accept", () => socialDo(null, () => friendAccept(uid), { fail: "Not accepted" }), "ok"), act("✕", "Ignore", () => socialDo(null, () => friendDrop(uid, "decline")), "no"));
-  else if (r.st === "out") acts.append(act("✕", "Cancel request", () => socialDo(null, () => friendDrop(uid, "cancel"), { fail: "Not cancelled" }), "no"));
-  else acts.append(act("💬", "Message", () => dmOpenWith(uid)), act("⋯", "More", (e) => friendMenu(uid, e.currentTarget)));
-  const text = mkEl("div", { class: "fr-text" }, mkEl("div", { class: "fr-name" }, name, mkEl("span", { class: "fr-tag", text: uidTag(uid) })), mkEl("div", { class: "fr-sub", text: st }));
-  if (pres && pres.cs && !r.blk && r.st === "friend") text.append(customLine(pres.cs));
-  const li = mkEl("li", { class: "fr-row", "data-uid": uid }, peerAvatarEl(uid, "avatar"), text, acts);
-  if (r.st === "friend" && !r.blk) { li.onclick = () => dmOpenWith(uid); li.tabIndex = 0; li.onkeydown = (e) => { if (e.key === "Enter") dmOpenWith(uid); }; }
-  li.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); friendMenu(uid, { x: e.clientX, y: e.clientY }); };
-  return li;
-}
-function homeAdd(body) {
-  const input = mkEl("input", { class: "fr-input", placeholder: "Their Hive username", autocomplete: "off", spellcheck: "false", maxlength: "25", "aria-label": "Username" });
-  const go = mkEl("button", { type: "submit", class: "primary", text: "Send friend request", disabled: true });
-  const msg = mkEl("p", { class: "fr-msg" + (DM.addMsg ? " " + DM.addMsg.cls : ""), text: DM.addMsg ? DM.addMsg.text : "", role: "status" });
-  input.oninput = () => { go.disabled = !input.value.trim(); };
-  const form = mkEl("form", { class: "fr-form" }, input, go);
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    DM.addMsg = null; msg.textContent = ""; msg.className = "fr-msg";
-    const name = input.value.trim().replace(/^@/, "");
-    await withFeedback(go, async () => {
-      let r;
-      try { r = await friendByName(name); } catch (err) { if (err.code === "signin") setTimeout(() => accountDialog("signin"), 400); throw err; }
-      DM.addMsg = { cls: "ok", text: r && r.st === "friend" ? `You and ${peerName(r.uid)} are friends now.` : `Friend request sent to ${name}. They see it under Pending.` };
-      msg.className = "fr-msg ok"; msg.textContent = DM.addMsg.text;
-      input.value = "";
-      return "Sent";
-    }, { busy: "Sending…", fail: "Not sent" });
-    go.disabled = !input.value.trim();
-  };
-  body.append(mkEl("div", { class: "fr-add" },
-    mkEl("h2", { text: "Add friend" }),
-    mkEl("p", { class: "muted", text: "Add someone by their Hive account username (not their display name). You need a Hive account for this, and so do they." }),
-    form, msg,
-    mkEl("p", { class: "muted small", text: "Or add anyone you share a server with: click their name → Add friend. That works without an account." }),
-    mkEl("p", { class: "muted small", text: `Who can add you: ${FR_FROM[prefs.frFrom]}. Who can message you: ${DM_FROM[prefs.dmFrom]}. ` }, mkEl("button", { type: "button", class: "link-btn", text: "Change", onclick: () => openUserSettings("privacy") }))));
-  setTimeout(() => { if (DM.tab === "add" && !isTouch) input.focus(); }, 0);
-}
-// the quick switcher's DMs (and Friends)
+// the quick switcher's Friends, conversations, and friends without one yet
 export function dmQuickItems() {
   if (!DM.social) return [];
-  const out = [{ kind: "dm", key: "home", name: "Friends", sub: "Home", icon: "👥", unread: pendingIn().length, ment: 0, here: S.home && !S.current, go: openHome }];
+  const out = [{ kind: "dm", key: "home", name: "Friends", sub: "Your friends and their requests", icon: "users", unread: pendingIn().length, ment: 0, here: S.home && !S.current && DM.view !== "notes", go: () => openFriends() }];
   const seen = new Set();
   for (const s of dmList()) {
-    if (s.dm.uid) seen.add(s.dm.uid);
-    out.push({ kind: "dm", key: "d:" + s.id, name: dmTitle(s), sub: s.dm.kind === "dm" ? "Direct message" : "Group DM", icon: s.dm.kind === "dm" ? "@" : "👥", unread: unreadOf(s), ment: 0, here: S.current === s.id, at: { s, ch: dmChan(s) }, go: () => openServer(s.id) });
+    const one = s.dm.kind === "dm";
+    if (one) seen.add(s.dm.uid);
+    out.push({ kind: "dm", key: "d:" + s.id, uid: one ? s.dm.uid : "", name: dmTitle(s), sub: one ? "Direct message" : "Group", pic: () => (one ? peerAvatarEl(s.dm.uid) : groupAvatarEl(s)), unread: unreadOf(s), ment: 0, here: S.current === s.id, at: { s, ch: dmChan(s) }, go: () => openServer(s.id) });
   }
-  for (const r of friendsList()) if (!seen.has(r.uid)) out.push({ kind: "dm", key: "f:" + r.uid, name: peerName(r.uid), sub: "Friend", icon: "@", unread: 0, ment: 0, go: () => dmOpenWith(r.uid) });
+  for (const r of friendsList()) if (!seen.has(r.uid)) out.push({ kind: "dm", key: "f:" + r.uid, uid: r.uid, name: peerName(r.uid), sub: "Friend", pic: () => peerAvatarEl(r.uid), unread: 0, ment: 0, go: () => dmOpenWith(r.uid) });
   return out;
 }
 
-// --- User settings → Privacy & Safety: who can message me, who can add me
-export function usSocialPrivacy(el) {
-  const blocked = DM.social ? Object.values(DM.social.p).filter((r) => r.blk).length : 0;
-  el.append(usH("Direct messages and friends"),
-    usRadios("Who can send you direct messages", [
-      ["servers", DM_FROM.servers, "Anyone you share a server or group with, and your friends."],
-      ["friends", DM_FROM.friends, "Conversations you already have stay open."],
-      ["none", DM_FROM.none, "New conversations from anyone but your friends are ignored. Friends can still message you."],
-    ], prefs.dmFrom, (v) => { prefs.dmFrom = v; savePrefs(); toast("Saved: " + DM_FROM[v]); }),
-    usRadios("Who can send you friend requests", [
-      ["everyone", FR_FROM.everyone, "Also anyone who knows your Hive username (it's findable in the friend directory)."],
-      ["fof", FR_FROM.fof, "Only people who are friends with one of your friends. Your username stays findable."],
-      ["servers", FR_FROM.servers, "Only people you share a server with. Your username isn't findable."],
-      ["none", FR_FROM.none, "Your username isn't findable, and requests are ignored."],
-    ], prefs.frFrom, (v) => { prefs.frFrom = v; savePrefs(); withFeedback(null, async () => { await dirPublish(); return "Saved: " + FR_FROM[v]; }, { fail: "Saved on this device, but the friend directory wasn't updated" }); }),
-    usP("Your own Hive checks these: what's refused is ignored without telling the sender. The friend directory (with a Hive account) only gives out your public keys, never your name or servers, and only while your username is findable."),
-    usRow({ title: "Blocked people", desc: blocked ? `${blocked} blocked. Their messages, direct messages and friend requests are hidden.` : "Nobody. Block someone from their profile, a message or Home → Friends.",
-      ctl: usBtn("Show", () => { closeUserSettings(); openHome(); DM.tab = "blocked"; homeDraw(); }) }),
-    usHr());
-}
 
 // --- boot: after the saved servers. My DM list as this device has it, and the account's read markers (readFirst: main
 // pulls them right after the sign-in check, so they mostly come in while the servers load). True: socialLoad next

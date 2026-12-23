@@ -6,12 +6,13 @@ import { iconsRefresh } from "./ui/icons.js";
 import { wireMenuEngine } from "./kit/menu.js";
 import { account } from "./account/accounts.js";
 import { accountAfterServers, accountBoot, accountDialog } from "./account/server-list.js";
-import { closeGifs, openGifs, saveServers } from "./features/gifs.js";
+import { saveServers } from "./features/gifs.js";
+import { openGifs } from "./features/gif-picker.js";
 import { addServer } from "./server/lifecycle.js";
 import { myMaxLen, tooLongText } from "./server/row-gate.js";
 import { claimFlow } from "./server/legacy-claim.js";
-import { openInviteDialog } from "./protected/invite-dialog.js";
 import { inviteAsk, inviteHold, inviteNorm, inviteTake, pendingJoins, startJoin } from "./protected/joins.js";
+import { welcomeDraw } from "./server/new-server.js";
 import { wireProfiles } from "./people/profile-card.js";
 import { pnoteSync } from "./people/private-notes.js";
 import { myNickSync } from "./people/nicknames.js";
@@ -22,26 +23,24 @@ import { askNotify, away, updateTitle } from "./chat/notifications.js";
 import { pushStart } from "./chat/push.js";
 import { closeViewer } from "./chat/files.js";
 import { addFiles, clearAttach } from "./composer/attachments.js";
-import { jumpState, markSeen, pinsMenu, readSync, searchFlow } from "./chat/read-markers.js";
+import { jumpState, markSeen, readSync } from "./chat/read-markers.js";
 import { applyTheme, unlockAudio } from "./settings/sound-theme.js";
-import { acceptMention, insertAtCaret, mention, updateMention } from "./composer/mentions.js";
+import { insertAtCaret } from "./composer/mentions.js";
 import { cur, curChannel, renderAll, unreadDrawn } from "./render/render.js";
 import { wireSideDrag } from "./render/sidebar.js";
-import { applyPaneWidths, toggleSide, updateSideBtn, wireSideLayout } from "./render/panes.js";
+import { shutDrawers, toggleSide, wireSideLayout } from "./render/panes.js";
 import { renderHead } from "./render/log.js";
 import { renderMe } from "./render/members.js";
 import { navBootPlace, navStart, openServer, wireNav } from "./ui/navigation.js";
 import { openEmojiPicker } from "./ui/emoji-picker.js";
-import {
-  acceptEmojiSug, closeEmojiSug, emojiSug, loadShortcodes, shortcodes, shortcodesWanted, shortcodeTyped, updateEmojiSug,
-} from "./ui/shortcodes.js";
+import { loadShortcodes, shortcodes, shortcodesWanted } from "./ui/shortcodes.js";
 import { newChannelMenu } from "./menus/channel.js";
 import { addMenu, serverMenuAt } from "./menus/server.js";
-import { dmMenu, homeMenu } from "./menus/dm.js";
+import { homeMenu } from "./menus/dm.js";
 import { wireMe } from "./menus/me.js";
 import { wireContext } from "./menus/context.js";
 import { cancelCompose, deleteMessage, startEdit } from "./chat/actions.js";
-import { createFlow, ensureName, joinFlow } from "./chat/flows.js";
+import { ensureName } from "./chat/flows.js";
 import { submitComposer } from "./chat/sending.js";
 import { curThread } from "./threads/rules.js";
 import { openThreadIn } from "./threads/panel.js";
@@ -54,6 +53,8 @@ import { openUserSettings } from "./settings/page.js";
 import { cbOut, sendKey, wireChatbox } from "./settings/chatbox.js";
 import { cbAnchor } from "./composer/drawer.js";
 import { growTa } from "./composer/box.js";
+import { boxOff, boxShut } from "./chat/extras.js";
+import { sgWire } from "./composer/suggest.js";
 import { jumpToLink, msgLinkFromHash } from "./chat/message-links.js";
 import { wireMsgExtras } from "./chat/extras-wiring.js";
 import { DM, friendsList } from "./dm/friends.js";
@@ -70,16 +71,17 @@ import { resetBoot, resetRecheck } from "./account/resets.js";
 import { devicesStart } from "./account/devices.js";
 import { exportsStart } from "./account/backup.js";
 import { splitBoot, splitSeen, wireSplit } from "./features/split.js";
+import { topBarDraw, wireTopBar } from "./ui/top-bar.js";
 import { wireInstall } from "./ui/install-app.js";
 
 // ---------- boot ----------
 export async function main() {
+  wireTopBar(); // (the buttons beside a channel's name, before anything says something about one)
   iconsRefresh(); // the icons in index.html (UI icons)
   renderMe();
   if (!window.crypto || !crypto.subtle) {
+    welcomeDraw("This browser can't do the encryption. Open the page over https in a recent browser.");
     $("welcome").hidden = false;
-    $("welcome").querySelector("p").textContent = "This browser can't do the encryption. Open the page over https in a recent browser.";
-    $("welcome").querySelector(".row").hidden = true;
     return;
   }
   // was this Hive reset since the last visit? wipes the old account and servers here, tells the person
@@ -120,13 +122,9 @@ export async function main() {
   wireMe();
   wireComfort();
   $("addServer").onclick = () => addMenu($("addServer"));
-  $("welcomeCreate").onclick = createFlow;
-  $("welcomeJoin").onclick = joinFlow;
   $("serverMenu").onclick = () => { const s = cur(); if (S.home) homeMenu($("serverMenu")); else if (s) serverMenuAt(s, $("serverMenu")); };
   $("addChannel").onclick = () => { if (S.home) return groupCreateFlow(); const s = cur(); if (s) newChannelMenu(s, $("addChannel")); };
-  $("dmMenuBtn").onclick = () => { const s = cur(); if (s && s.dm) dmMenu(s, $("dmMenuBtn")); };
   wireSideDrag();
-  $("invite").onclick = () => { const s = cur(); if (s) openInviteDialog(s); }; // the invite dialog
   $("bell").onclick = askNotify;
   // ⚙ and your name open Settings; your picture opens your menu, and so does a right-click anywhere there (menus/me.js)
   $("editMe").onclick = () => openUserSettings();
@@ -136,18 +134,14 @@ export async function main() {
   $("meText").setAttribute("aria-label", "User settings");
   $("meText").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openUserSettings(); } };
   $("composeBarCancel").onclick = () => { cancelCompose(); $("text").focus(); };
-  $("searchBtn").onclick = searchFlow;
-  $("pinsBtn").onclick = pinsMenu;
   $("claimBtn").onclick = () => { const s = cur(); if (s) claimFlow(s); };
   $("claimLater").onclick = () => { const s = cur(); if (s) { store.set("hive-claim-later-" + s.id, "1"); renderHead(); toast("You can still claim it in Server settings"); } };
   $("jump").onclick = () => { const log = $("log"); log.scrollTop = log.scrollHeight; S.jumpNew = 0; jumpState(); };
   $("log").addEventListener("scroll", () => jumpState(), { passive: true });
-  $("attachBtn").onclick = () => $("fileInput").click();
+  $("attachBtn").onclick = () => boxOff($("text")) || $("fileInput").click();
   $("fileInput").onchange = () => { addFiles([...$("fileInput").files]); $("fileInput").value = ""; };
-  $("gifBtn").onclick = () => { S.gifThread = false; openGifs(); };
-  // clicks outside close the GIF panel, but not clicks in a dialog it opened (sign in)
-  document.addEventListener("pointerdown", (e) => { const p = $("gifPanel"); if (p && !p.contains(e.target) && e.target !== $("gifBtn") && e.target !== $("tGifBtn") && !(e.target.closest && e.target.closest("dialog"))) closeGifs(); }, true);
-  $("emojiBtn").onclick = () => openEmojiPicker(cbAnchor($("emojiBtn")), { title: "Emoji", keep: true, side: "top", pick: (e) => insertAtCaret(e) }); // (cbAnchor: composer drawer)
+  $("gifBtn").onclick = () => boxOff($("text")) || openGifs();
+  $("emojiBtn").onclick = () => boxOff($("text")) || openEmojiPicker(cbAnchor($("emojiBtn")), { keep: true, ta: $("text"), side: "top", align: "end", pick: (e) => insertAtCaret(e) }); // (cbAnchor: composer drawer)
   applyTheme();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
   document.addEventListener("pointerdown", unlockAudio, { once: true, capture: true });
@@ -169,7 +163,7 @@ export async function main() {
   const main = $("main");
   let dragDepth = 0;
   const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
-  main.addEventListener("dragenter", (e) => { if (!hasFiles(e) || !curChannel()) return; e.preventDefault(); dragDepth++; $("drop").hidden = false; });
+  main.addEventListener("dragenter", (e) => { if (!hasFiles(e) || !curChannel()) return; e.preventDefault(); if (boxShut($("text"))) return; dragDepth++; $("drop").hidden = false; });
   main.addEventListener("dragover", (e) => { if (hasFiles(e) && curChannel()) e.preventDefault(); });
   main.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").hidden = true; } });
   main.addEventListener("drop", (e) => {
@@ -177,6 +171,8 @@ export async function main() {
     e.preventDefault(); dragDepth = 0; $("drop").hidden = true;
     addFiles([...e.dataTransfer.files]);
   });
+  // anywhere else (Home, the lists beside the chat) nothing takes them: the browser would open the file instead of Hive
+  window.addEventListener("dragover", (e) => { if (hasFiles(e) && !e.defaultPrevented && !e.target.closest("input[type=file]")) { e.preventDefault(); e.dataTransfer.dropEffect = "none"; } });
   const app = $("app");
   if (store.get("hive-members") === "0") app.classList.add("no-members");
   wireSideLayout();
@@ -185,36 +181,15 @@ export async function main() {
   wireReceipts();
   wireCalls();
   wireProfiles();
-  $("toggleMembers").onclick = () => {
-    if (matchMedia("(max-width: 1000px)").matches) app.classList.toggle("show-members");
-    else { app.classList.toggle("no-members"); store.set("hive-members", app.classList.contains("no-members") ? "0" : "1"); applyPaneWidths(); }
-  };
   $("openSide").onclick = toggleSide; // desktop: collapse/expand the channel list; phone: the drawer
-  $("scrim").onclick = () => { app.classList.remove("show-side", "show-members"); updateSideBtn(); };
+  $("scrim").onclick = shutDrawers;
 
   const ta = $("text");
   const grow = () => growTa(ta);
-  ta.addEventListener("input", (ev) => { shortcodeTyped(ev); grow(); updateMention(); updateEmojiSug(); ta.closest(".input-box").classList.toggle("silent", SILENT_RE.test(ta.value)); ta.closest(".input-box").classList.toggle("important", IMPORTANT_RE.test(ta.value)); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); plActDraft(ta.value); /* (plugins) */ });
-  ta.addEventListener("click", () => { updateMention(); updateEmojiSug(); });
-  ta.addEventListener("blur", () => setTimeout(() => { $("mentionPop").hidden = true; $("emojiPop").hidden = true; }, 150));
-  ta.addEventListener("keydown", (e) => {
-    const pop = !$("mentionPop").hidden && mention.list.length;
-    const epop = !pop && !$("emojiPop").hidden && emojiSug.list.length;
-    if (pop && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-      e.preventDefault();
-      mention.sel = (mention.sel + (e.key === "ArrowDown" ? 1 : -1) + mention.list.length) % mention.list.length;
-      updateMention();
-    }
-    else if (pop && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) { e.preventDefault(); acceptMention(); }
-    else if (pop && e.key === "Escape") { e.preventDefault(); $("mentionPop").hidden = true; mention.list = []; }
-    else if (epop && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-      e.preventDefault();
-      emojiSug.sel = (emojiSug.sel + (e.key === "ArrowDown" ? 1 : -1) + emojiSug.list.length) % emojiSug.list.length;
-      updateEmojiSug();
-    }
-    else if (epop && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) { e.preventDefault(); acceptEmojiSug(); }
-    else if (epop && e.key === "Escape") { e.preventDefault(); closeEmojiSug(); }
-    else if (e.key === "Enter" && !e.isComposing && sendKey(e)) { e.preventDefault(); $("composer").requestSubmit(); }
+  sgWire("main", { ta, form: $("composer"), edit: () => !!S.compose && S.compose.mode === "edit", at: () => { const s = cur(), chId = s && s.current; return { s, chId, rows: chId ? boxFor(s, chId).rows : [] }; } });
+  ta.addEventListener("input", () => { grow(); ta.closest(".input-box").classList.toggle("silent", SILENT_RE.test(ta.value)); ta.closest(".input-box").classList.toggle("important", IMPORTANT_RE.test(ta.value)); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); plActDraft(ta.value); /* (plugins) */ });
+  ta.addEventListener("keydown", (e) => { // (what the open list takes never gets here: composer/suggest.js)
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && sendKey(e)) { e.preventDefault(); $("composer").requestSubmit(); }
     else if (e.key === "Escape") { if (cancelCompose()) e.preventDefault(); else if (S.attach.length) { e.preventDefault(); clearAttach(); } }
     else if (e.key === "ArrowUp" && !ta.value) {
       const s = cur();
@@ -286,7 +261,7 @@ export async function main() {
     else inviteAsk(t).catch((e) => console.error(e));
   });
 
-  account.booted = accountBoot(); // checks the saved sign-in and loads GIF favorites, in the background
+  account.booted = accountBoot(); // checks the saved sign-in and loads GIF favourites, in the background
   account.booted.then(() => { myNickSync.sync(); pnoteSync.sync(); }); // private nicknames and notes from my other devices
   // the account's read markers right after that, while the servers load (socialBoot waits for them, and reports a failure)
   const readFirst = account.booted.then(() => readSync.pull());
@@ -323,6 +298,7 @@ export async function main() {
   else if (last === "home" || (!S.order.length && DM.social && (dmList().length || friendsList().length))) openHome();
   else if (S.order.length) await openServer(S.order[0]);
   else renderAll();
+  topBarDraw(true); // (its buttons came with the chat, or come now)
   if (dms) dms.then(splitBoot); else splitBoot(); // the chat beside, as it was
   await dms; // (the server opened early) before a message link, an invite or the account's servers come in
   if (askBoot) inviteAsk(bootLink).catch((e) => console.error(e));

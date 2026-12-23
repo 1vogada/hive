@@ -1,19 +1,31 @@
+import { P } from "../shared/governance.js";
+import { anyFiles } from "../shared/messages.js";
 import { $ } from "../core/constants.js";
-import { store } from "../core/helpers.js";
+import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
+import { asNow, iCan } from "../server/governance.js";
 import { myMaxLen, tooLongText } from "../server/row-gate.js";
+import { composerBlock, composerExtras, fmtUntilShort, lastSent, myTimeout, slowLeft } from "../server/legacy-claim.js";
+import { fmtLeft, quietError } from "../server/role-picker.js";
+import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
+import { isPostChan } from "../channels/forums.js";
+import { nsfwBlocked } from "../channels/options.js";
+import { panicNo } from "../server/panic.js";
 import { IMPORTANT_RE, SILENT_RE } from "./incoming.js";
-import { cur } from "../render/render.js";
+import { cur, curChannel } from "../render/render.js";
 import { fillText } from "../render/highlight.js";
-import { curThread, T } from "../threads/rules.js";
+import { canPostInThread, curThread, T } from "../threads/rules.js";
+import { sendOptimistic } from "./delivery.js";
 import { prefs } from "../settings/prefs.js";
 import { cbChips, cbOut } from "../settings/chatbox.js";
 import { DISAPPEAR_RE, disDraw } from "../features/disappearing.js";
 import { growTa } from "../composer/box.js";
 import { EFFECT_RE } from "../features/message-effects.js";
-import { hideSlash, slashCommand, slashStarts } from "../composer/slash.js";
+import { slashCommand, slashStarts } from "../composer/slash.js";
+import { sgClose } from "../composer/suggest.js";
+import { inSplit, SP } from "../features/split.js";
 
 // ---------- messaging extras ----------
 // Composer extras (formatting preview, slash commands, drafts), message links, forwarding, polls,
@@ -24,19 +36,59 @@ import { hideSlash, slashCommand, slashStarts } from "../composer/slash.js";
 //   fillInline                   msgChip(...) for message links
 //   openServer/openChannel/openThread/closeThread   stashDraft / restoreDraft
 //   main                         wireMsgExtras() after the composers are wired, msgLinkFromHash() at boot
-export const mfEl = (tag, props = {}, ...kids) => {
-  const n = Object.assign(document.createElement(tag), props);
-  for (const k of kids) if (k != null && k !== false) n.append(k);
-  return n;
-};
 // the two composers: the channel's and the thread panel's
 export const CMP = {
-  main: { ta: "text", form: "composer", pop: "slashPop", prev: "mdPreview", btn: "previewBtn", poll: "pollBtn", evt: "eventBtn", cl: "checklistBtn" },
-  thread: { ta: "tText", form: "tComposer", pop: "tSlashPop", prev: "tMdPreview", btn: "tPreviewBtn", poll: "tPollBtn", evt: "tEventBtn", cl: "tChecklistBtn" },
+  main: { ta: "text", form: "composer", prev: "mdPreview", btn: "previewBtn", poll: "pollBtn", evt: "eventBtn", cl: "checklistBtn" },
+  thread: { ta: "tText", form: "tComposer", prev: "tMdPreview", btn: "tPreviewBtn", poll: "tPollBtn", evt: "tEventBtn", cl: "tChecklistBtn" },
 };
 export const composeOf = (k) => (k === "thread" ? T.compose : S.compose);
 export const editingIn = (k) => { const c = composeOf(k); return !!(c && c.mode === "edit"); };
-// after the text changed without an input event (draft restored, sent): height, tags, preview, popups
+// the message box that m is answered in: the thread's, the one of the chat beside, or the main one
+export const answerBox = (m) => $(m.th ? "tText" : inSplit(S.servers.get(SP.sid), m) ? "splitText" : "text");
+// I can't write in it: it is locked, or not there at all. boxOff says so too, for what would put something in it
+const POSTS_ONLY = "Only posts show in this channel"; // (a forum: it has no message box)
+export const boxShut = (ta) => ta.disabled || ta.closest("form").hidden;
+export const boxOff = (ta) => { const off = boxShut(ta), c = curChannel(); if (off) toast(ta.id === "text" && c && isPostChan(cur(), c.id) ? POSTS_ONLY : "You can't write here"); return off; };
+
+// ---- what else is posted from a message box: a poll, a checklist, an event
+// why nothing of mine (a tick in a checklist, a move in a game) would arrive in channel chId, or in its thread t, right now; ""
+// when it would. Every app drops what comes in past a lock, so it would stay "sending" for good
+export function lockNo(s, t, chId) {
+  const c = s.channels.get(chId), lock = c ? composerBlock(s, c) : "That channel is gone";
+  if (lock) return lock.replace(/^[^\p{L}]+/u, ""); // (without its icon)
+  return !t ? "" : t.gone || !(s.thr && s.thr.byId.get(t.id) === t) ? "That thread is gone" : asNow(s, () => canPostInThread(s, t, s.me)) ? "" : "This thread is closed";
+}
+// the same for a message, also when it would be seen nowhere (in a forum only posts show)
+export const postNo = (s, t, chId) => lockNo(s, t, chId) || (t ? "" : isPostChan(s, chId) ? POSTS_ONLY : nsfwBlocked(s, s.channels.get(chId)) ? "This channel is age-restricted: open it first" : "");
+// why I can't attach files there, or ""
+export const attachNo = (s, chId) => (s.g && s.g.secured && !iCan(s, P.ATTACH, chId) ? "You don't have permission to attach files in this channel" : "");
+// the same for a whole message with its files and links, right before it goes to where ({chId} or {t: thread}): it may have waited
+// (outbox.js), have failed and be tried again, or been written in a window that was open for a while
+export function sendNo(s, { t = null, chId }, payload, attach = []) {
+  const ch = t ? t.chId : chId;
+  return postNo(s, t, ch) || (attach.length || anyFiles(payload) ? attachNo(s, ch) : "") || panicNo(s, ch, payload);
+}
+// why I can't react to message m, or vote in it, or ""
+export function reactNo(s, m, what = "add reactions") {
+  const to = myTimeout(s), chId = m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : m.vch || s.current;
+  return to ? `You're timed out until ${fmtUntilShort(to.until)}` : s.g && s.g.secured && !iCan(s, P.REACT, chId) ? `You can't ${what} in this channel` : "";
+}
+// the chat of box k as it is now, for a window that posts into it: {s, post(payload)}, or null (why not is said then). post asks
+// all of it again, for the window may have been open for a while, and throws what is wrong
+export function postTarget(k) {
+  const thread = k === "thread", s = thread ? T.s : cur(), t = thread ? curThread() : null, chId = t ? t.chId : s && s.current;
+  if (!s || !chId || (thread && !t)) return null;
+  const no = postNo(s, t, chId);
+  if (no) { toast(no); return null; }
+  return { s, post: (payload) => {
+    const away = t ? curThread() !== t && (curThread() ? "another thread is open now" : "the thread isn't open any more") : (cur() !== s || s.current !== chId) && "another channel is open now";
+    const why = away || postNo(s, t, chId), wait = why ? 0 : t ? threadSlowLeft(s, t) : slowLeft(s, chId);
+    if (why || wait) throw Object.assign(quietError(why || `you can post again in ${fmtLeft(wait)} (slowmode)`), { plain: true }); // (plain: "you're timed out" is about me, not about the network)
+    sendOptimistic(s, t ? { t } : { chId }, payload);
+    if (t) lastSentThread.set(t.id, Date.now()); else { lastSent.set(chId, Date.now()); composerExtras(s, curChannel()); }
+  } };
+}
+// after the text changed without an input event (draft restored, sent): height, tags, preview, the open list
 export function refreshComposer(k) {
   const ta = $(CMP[k].ta);
   growTa(ta);
@@ -45,7 +97,7 @@ export function refreshComposer(k) {
   box.classList.toggle("important", IMPORTANT_RE.test(ta.value));
   disDraw(k); // the ⏱ button and the input's disappearing look
   updatePreview(k);
-  hideSlash(k);
+  sgClose(k);
   lenCount(k);
 }
 // the length counter (long messages): from 90% of my limit "1,834 / 2,000", red when over. The textarea
@@ -88,12 +140,12 @@ export function updatePreview(k) {
   const gt = prefs.chat.gt && /^>/m.test(text); // greentext: always a live preview, so you see how it goes out (chat box settings)
   cbChips();
   if (!(mdPreview.on || gt) || !text || $(c.form).hidden) { box.hidden = true; box.textContent = ""; return; }
-  const t = mfEl("div", { className: "text" });
+  const t = mkEl("div", { class: "text" });
   fillText(t, cbOut(text), { gt: prefs.chat.gt, md: prefs.chat.md });
   t.dataset.es = S.emoji;
   emojify(t);
   box.textContent = "";
-  box.append(mfEl("div", { className: "md-preview-label", textContent: mdPreview.on ? "Preview" : "Greentext preview" }), t);
+  box.append(mkEl("div", { class: "md-preview-label", text: mdPreview.on ? "Preview" : "Greentext preview" }), t);
   box.hidden = false;
 }
 export function togglePreview() {

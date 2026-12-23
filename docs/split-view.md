@@ -3,10 +3,15 @@
 One channel, direct message or group stays open on the right while you go around in the rest of Hive. It can be from another
 server. On a computer; a phone has no room for it.
 
-- The button with two halves at the top of the chat (next to the member button): **Keep #channel open beside**, then open
-  another chat, or **Open another chat beside…** and pick one. Or right-click a channel or DM → **Open beside this chat**.
-- In it you can read, scroll back, reply, react, edit, attach files and use a message's whole menu. Commands, polls, GIFs, voice
-  and video messages work in the main chat: **⇄** swaps the two. Opening the side's chat in the main chat swaps them too.
+- The button with two halves at the top of the chat (next to the member button, in the
+  [⋯ there](menus.md#the-buttons-on-top-of-a-channel) when the window is narrow): **Keep #channel open beside**, then open
+  another chat, or **Open another chat beside…** and pick one. Or right-click a channel or DM → **Open beside this chat**,
+  or Alt+Enter on one in the [quick switcher](shortcuts.md#the-quick-switcher).
+- In it you can read, scroll back, reply, react, edit, attach files and use a message's whole menu. Names and emoji
+  [come up while you type](emoji-and-gifs.md), and `/silent` and `/important` work. The other commands, polls, GIFs, voice and
+  video messages work in the main chat: **⇄** swaps the two. Opening the side's chat in the main chat swaps them too.
+- **⋯** on top of it is the menu of its channel or conversation. The buttons on top of the main chat (Search, Pinned messages,
+  Saved messages...) are about the main chat.
 - What you see there counts as read. Unsent text stays with its chat.
 - Drag the line between them for the width, double-click it for half and half. Both together need 600 px: in a narrower window
   the side hides and comes back when there is room. It is there again after a reload; **✕** closes it.

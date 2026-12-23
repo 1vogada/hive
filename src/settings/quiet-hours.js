@@ -1,3 +1,5 @@
+import { fmtTime } from "../render/message.js";
+
 // ---------- quiet hours: Do not disturb by itself, every day between two times ----------
 // prefs.quiet {on, from: "22:00", to: "08:00", skip}: this device's clock, off by default. While they run, myStatus() is
 // "dnd" (unless I'm invisible) and inDnd() true, so everything Do not disturb does applies. skip: the end of the
@@ -18,3 +20,5 @@ export function quietEnd(q, now = Date.now()) {
   if (end <= d) end.setDate(end.getDate() + 1);
   return q.skip >= end.getTime() ? 0 : end.getTime();
 }
+// "22:00" as this Hive writes times ("10:00 PM" with the 12-hour clock)
+export function clockText(hm) { const [h, m] = hm.split(":").map(Number), d = new Date(); d.setHours(h, m, 0, 0); return fmtTime(d); }

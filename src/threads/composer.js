@@ -1,8 +1,9 @@
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
-import { openGifs } from "../features/gifs.js";
+import { openGifs } from "../features/gif-picker.js";
 import { myMaxLen, tooLongText } from "../server/row-gate.js";
+import { openWelcome } from "../server/welcome.js";
 import { IMPORTANT_RE, SILENT_RE } from "../chat/incoming.js";
 import { catchUpDue } from "../chat/live.js";
 import { away } from "../chat/notifications.js";
@@ -11,20 +12,24 @@ import { insertAtCaret } from "../composer/mentions.js";
 import { cur, renderSide } from "../render/render.js";
 import { openEmojiPicker } from "../ui/emoji-picker.js";
 import { loadShortcodes, shortcodes, shortcodesWanted } from "../ui/shortcodes.js";
+import { threadMenu } from "../menus/thread.js";
 import { deleteMessage, insertMention } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
 import { catchUpThreads, curThread, T, threadMsg } from "./rules.js";
-import { renameThreadFlow, setThreadClosed, submitThread } from "./sending.js";
-import { closeThread, refreshThreadBar, renderThreadsBtn, threadBar, threadsMenu } from "./panel.js";
+import { setThreadClosed, submitThread } from "./sending.js";
+import { closeThread, refreshThreadBar, renderThreadsBtn, threadBar } from "./panel.js";
 import { prefs } from "../settings/prefs.js";
 import { cbOut, sendKey } from "../settings/chatbox.js";
 import { cbAnchor } from "../composer/drawer.js";
+import { laterDraw } from "../features/send-later.js";
 import { EH_EDIT_NOTE } from "../features/edit-history.js";
 import { growTa } from "../composer/box.js";
+import { sgWire } from "../composer/suggest.js";
 
 // ---- the panel's composer
 export function setThreadCompose(state) {
   T.compose = state;
+  laterDraw("thread");
   const bar = $("tComposeBar"), txt = $("tComposeBarText");
   if (!state) { bar.hidden = true; return; }
   bar.hidden = false;
@@ -61,17 +66,16 @@ export function clearThreadAttach() {
 }
 
 export function wireThreads() {
-  $("threadsBtn").onclick = threadsMenu;
   $("threadX").onclick = closeThread;
   $("threadBack").onclick = closeThread;
-  $("threadCloseBtn").onclick = () => { const t = curThread(); if (t) setThreadClosed(T.s, t, !t.closed); };
+  $("threadMore").onclick = () => threadMenu(T.s, curThread(), $("threadMore"), { align: "end", skip: ["open"] }); // (✕ beside it closes the panel)
   $("tReopen").onclick = () => { const t = curThread(); if (t) setThreadClosed(T.s, t, false); };
-  $("threadRename").onclick = () => renameThreadFlow(T.s, curThread());
+  $("tRules").onclick = () => { if (T.s) openWelcome(T.s); };
   $("tComposeBarCancel").onclick = () => { cancelThreadCompose(); $("tText").focus(); };
   $("tAttachBtn").onclick = () => $("tFileInput").click();
   $("tFileInput").onchange = () => { addFiles([...$("tFileInput").files], true); $("tFileInput").value = ""; };
-  $("tGifBtn").onclick = () => { S.gifThread = true; openGifs(); };
-  $("tEmojiBtn").onclick = () => openEmojiPicker(cbAnchor($("tEmojiBtn")), { title: "Emoji", keep: true, side: "top", pick: (e) => insertAtCaret(e, $("tText")) }); // (cbAnchor: composer drawer)
+  $("tGifBtn").onclick = () => openGifs({ thread: true });
+  $("tEmojiBtn").onclick = () => openEmojiPicker(cbAnchor($("tEmojiBtn")), { keep: true, ta: $("tText"), s: T.s || cur(), side: "top", align: "end", pick: (e) => insertAtCaret(e, $("tText")) }); // (cbAnchor: composer drawer)
   // a name clicked in the thread gets mentioned in the thread's composer, not the channel's
   $("threadLog").addEventListener("click", (e) => {
     const w = e.target.closest(".who");
@@ -83,6 +87,7 @@ export function wireThreads() {
 
   const ta = $("tText");
   const grow = () => growTa(ta);
+  sgWire("thread", { ta, form: $("tComposer"), edit: () => !!T.compose && T.compose.mode === "edit", at: () => { const t = curThread(); return { s: T.s, chId: t && t.chId, rows: t ? t.box.rows : [] }; } });
   ta.addEventListener("input", () => {
     grow();
     const box = ta.closest(".input-box");
@@ -90,7 +95,7 @@ export function wireThreads() {
     box.classList.toggle("important", IMPORTANT_RE.test(ta.value));
   });
   ta.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.isComposing && sendKey(e)) { e.preventDefault(); $("tComposer").requestSubmit(); }
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && sendKey(e)) { e.preventDefault(); $("tComposer").requestSubmit(); }
     else if (e.key === "Escape") {
       e.preventDefault();
       if (cancelThreadCompose()) return;
@@ -107,7 +112,7 @@ export function wireThreads() {
     e.preventDefault();
     if (sending) return;
     if (prefs.chat.emojiType && !shortcodes && /:[a-z0-9_+-]+:/i.test(ta.value) && shortcodesWanted()) { sending = true; await loadShortcodes().catch(() => {}); sending = false; }
-    const text = cbOut(ta.value).trim(); // :codes: and :) → emoji (chat box settings)
+    const text = cbOut(ta.value, T.s).trim(); // :codes: and :) → emoji (chat box settings)
     const editing = T.compose && T.compose.mode === "edit";
     if (!text && editing) { // an edit saved empty: delete the message instead (asks first)
       const t = curThread(), prev = T.compose.prev, m = t && t.box.byId.get(T.compose.id);
@@ -129,7 +134,7 @@ export function wireThreads() {
     catch (err) {
       if (err.keep) return; // not sent after the preview (chat box settings)
       if (!err.quiet) console.error(err);
-      toast(err.message === "closed" ? "This thread is closed" : err.quiet || /upload|set up|disappear|too long/i.test(err.message || "") ? err.message : "Couldn't send, check your connection");
+      toast(err.quiet || /upload|set up|disappear|too long/i.test(err.message || "") ? err.message : "Couldn't send, check your connection");
     }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); if (!$("tComposer").hidden) ta.focus(); }
   };

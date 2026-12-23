@@ -3,13 +3,15 @@ import { P, permsIn } from "../shared/governance.js";
 import { setChan } from "../shared/gov-rules.js";
 import { rowPlain } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
-import { copy, rand, toast } from "../core/helpers.js";
+import { toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { signEvent } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { closeMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmBtn, fmBtns, fmCopyBtn, fmField, fmNote, fmPick, fmPoints, fmTick } from "../kit/form.js";
+import { dialogBox } from "../kit/dialog.js";
 import { enqueue } from "../server/lifecycle.js";
 import { iCan } from "../server/governance.js";
 import { sendSealed } from "../protected/keys.js";
@@ -24,7 +26,6 @@ import { confirmBox } from "../ui/dialogs.js";
 import { exportChannelFlow } from "../chat/export.js";
 import { curThread, threadsIn } from "../threads/rules.js";
 import { renderThreadHead, scheduleThreadRender } from "../threads/panel.js";
-import { cfDialog } from "../settings/prefs.js";
 import { clearChannel, CLR, mayClear } from "./clear.js";
 
 // ---------- encrypting an open (Claude) channel ----------
@@ -140,30 +141,24 @@ async function encryptChannelFlow(s, chId) {
   const auth = s.g.prot && (s.ks.m[s.g.epoch] || s.ks.o);
   const delWhy = !mayClear(s, chId) ? "You need Manage messages in #" + c.name + " to delete them." : !auth ? "This device doesn't have the server's moderator key." : CLR.sql === false ? "The database doesn't have setup-clear.sql." : "";
   const n = box.rows.filter((m) => !m.local).length, nt = threadsIn(s, chId).length;
-  const count = box.more ? "Every message" : n === 1 ? "The 1 message" : n + " messages", anyFiles = box.more || encPlainFiles(s, chId).length > 0;
-  const name = "encai" + rand(4);
-  let pick = null, del = null, result = null;
-  const radio = (v, l, d) => mkEl("label", { class: "check" }, mkEl("input", { type: "radio", name, value: v, checked: v === "members" }),
-    mkEl("span", {}, mkEl("b", { itext: l }), mkEl("br"), mkEl("small", { class: "muted", text: d })));
+  const count = box.more ? "Every message" : !n ? "What the database still has of them" : n === 1 ? "The 1 message" : n + " messages", anyFiles = box.more || encPlainFiles(s, chId).length > 0;
+  let ai = "members", del = null, result = null;
   await confirmBox({
-    title: `Encrypt #${c.name}?`,
-    text: `From now on everything new in #${c.name} (messages, files, reactions, threads) is end-to-end encrypted, like any other channel: the app's public key can't read it anymore. This can't be undone.`,
+    title: `Encrypt #${c.name}?`, size: "md",
+    text: "What is written from now on is end-to-end encrypted. This can't be undone.",
     ok: "Encrypt channel",
     extra: () => {
-      pick = mkEl("fieldset", { class: "ai-pick" }, mkEl("legend", { text: "Who can read it" }), mkEl("div", { class: "inv-appr" },
-        radio("members", "🤖 AI + users (recommended)", "Claude and this server's other AI members keep reading and posting here, encrypted. Everyone sees that AI can read it."),
-        radio("none", "🛡 User only", "No AI can read it anymore, Claude included.")));
-      del = mkEl("input", { type: "checkbox", checked: !delWhy, disabled: !!delWhy });
-      const exp = mkEl("button", { type: "button", class: "linkish", text: "Export the messages first…", onclick: () => { $("dlgConfirmCancel").click(); exportChannelFlow(s, chId); } });
-      return mkEl("div", { class: "enc-extra" }, pick,
-        mkEl("label", { class: "check" + (delWhy ? " off" : "") }, del, mkEl("span", {}, mkEl("b", { text: "Delete the old unencrypted messages from the database (can't be undone)" }), mkEl("br"),
-          mkEl("small", { class: "muted", text: delWhy ? delWhy + " They stay: readable here (marked as sent before encryption) and in the database, for anyone with the app's public key."
-            : `${count}${nt ? `, ${nt} thread${nt === 1 ? "" : "s"}` : ""}, their reactions and pins go, for everyone. Untick to keep them: they stay readable here (marked as sent before encryption), and in the database for anyone with the app's public key.` }))),
-        anyFiles && mkEl("p", { class: "muted small", text: "Files posted here while it was open are plain files in the file storage. Hive can't delete those (only the Supabase dashboard can): you get a list of them afterwards." }),
-        mkEl("p", { class: "muted small", text: "Everyone needs this version of Hive (a reload): older versions keep treating the channel as open, can't read the new messages, and what they post here is hidden." }),
-        exp);
+      del = fmTick({ title: "Delete the old messages that aren't encrypted", on: !delWhy, off: delWhy && delWhy + " So they stay: readable here, marked as sent before encryption, and in the database for anyone with the app's public key.",
+        desc: `${count}${nt ? `, ${nt} thread${nt === 1 ? "" : "s"}` : ""}, their reactions and pins go, for everyone and for good. Without this they stay: readable here, marked as sent before encryption, and in the database for anyone with the app's public key.` });
+      return [
+        fmPick({ title: "Who can read it then", look: "cards", value: ai, set: (v) => { ai = v; }, options: [
+          { value: "members", label: "AI + users", icon: "bot", badge: "Recommended", desc: "Claude and the server's other AI members go on reading and writing here. Everyone sees that they can." },
+          { value: "none", label: "User only", icon: "shield", desc: "No AI can read it any more, Claude included." }] }), del,
+        fmPoints([{ icon: "lock", title: "Everything new", text: "Files, reactions and threads too: the app's public key can't read any of it." }, anyFiles && { icon: "file", title: "Files from before stay", text: "They are plain files in the file storage, and Hive can't delete those. You get a list of them afterwards." },
+          { icon: "refresh", title: "Everyone needs this version of Hive", text: "A reload is enough. An older one can't read the new messages, and what it posts here is hidden." }]),
+        fmBtns(fmBtn({ label: "Export the messages first…", icon: "download", run: () => { $("dlgConfirmCancel").click(); exportChannelFlow(s, chId); } }))];
     },
-    run: async () => { result = await encryptChannel(s, chId, { ai: (pick.querySelector("input:checked") || {}).value || "members", del: !!(del && del.checked && !del.disabled) }); return "Encrypted"; },
+    run: async () => { result = await encryptChannel(s, chId, { ai, del: !!del && del.input.checked && !del.input.disabled }); return "Encrypted"; },
     fb: { busy: "Encrypting…", done: "Encrypted", fail: "Not encrypted" },
   });
   if (!result) return;
@@ -194,19 +189,13 @@ async function encryptChannel(s, chId, { ai = "members", del = false } = {}) {
 }
 // the plain files nobody can delete from here
 function encFilesDialog(s, c, files) {
-  const dlg = cfDialog("dlgEncFiles");
   const list = files.map((f) => `hive/${f.p}  (${f.name})`).join("\n");
-  const done = () => { if (dlg.open) dlg.close(); };
-  dlg.oncancel = done;
-  dlg.append(mkEl("form", { method: "dialog", onsubmit: (e) => { e.preventDefault(); done(); } },
-    mkEl("h3", { ico: "unlock", text: `${files.length} unencrypted file${files.length === 1 ? " stays" : "s stay"} in the storage` }),
-    mkEl("p", { text: `These were posted in #${c.name} while it was open. They are plain files: anyone with the app's public key who knows a path can download them. Hive can't delete them (the storage only takes new files from the app). To remove them: Supabase dashboard → Storage → hive → the folder ${s.id.slice(0, 8)}…, select them, Delete.` }),
-    Object.assign(mkEl("textarea", { class: "enc-files", readonly: true, rows: Math.min(10, files.length + 1) }), { value: list }),
-    mkEl("p", { class: "muted small", text: "Files in threads are only listed when the thread was loaded on this device." }),
-    mkEl("div", { class: "row end" },
-      mkEl("button", { type: "button", text: "Copy the list", onclick: () => copy(list, "Copied") }),
-      mkEl("button", { type: "submit", class: "primary", text: "Done" }))));
-  dlg.showModal();
+  dialogBox({ id: "dlgEncFiles", title: files.length === 1 ? "One file stays unencrypted" : `${files.length} files stay unencrypted`, sub: `From when #${c.name} was open`, icon: "unlock", tone: "warn", size: "md", focus: "none",
+    body: [fmPoints([
+      { icon: "globe", title: "Anyone who knows a path can download it", text: "With the app's public key. They are plain files in the file storage, which Hive can only add to." },
+      { icon: "trash", title: "Only Supabase can delete them", text: `In its dashboard: Storage, hive, the folder ${s.id.slice(0, 8)}…, select them, Delete.` }]),
+    fmField({ label: "Files", value: list, rows: Math.min(8, files.length + 1), readonly: true, mono: true, hint: "Files in a thread are only here when this device had loaded the thread." }),
+    fmBtns(fmCopyBtn({ value: list, label: "Copy the list", say: "Copied" }))] });
 }
 // renderHead's part: the open channel's banner gets "Encrypt it" for people who may
 export function encBanner(s, c) {
@@ -221,9 +210,6 @@ export function encBanner(s, c) {
 // Channel settings → AI, for an open channel
 export function encCard(s, c) {
   const why = encWhyNot(s, c.id);
-  return mkEl("div", { class: "enc-card" },
-    mkEl("p", { class: "muted small", text: "This channel isn't encrypted: anyone with the app's public key can read it. Encrypt it to make it an AI + users channel (Claude keeps working) or a user-only one." }),
-    why ? mkEl("p", { class: "muted small", text: why })
-      : mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "primary", ico: "lock", text: "Encrypt this channel…", onclick: () => encryptChannelFlow(s, c.id) })));
+  return fmNote({ icon: "globe", tone: "warn", title: "This channel isn't encrypted", text: "Anyone with the app's public key can read it and write here, Claude included. " + (why ? why.replace("(Channel settings → AI)", "here") : "Encrypt it, and only the server's members can. Claude can keep working in it."), act: !why && { label: "Encrypt it…", icon: "lock", primary: true, run: () => { encryptChannelFlow(s, c.id); } } });
 }
 if (DEMO) window.hiveEnc ={ ENC, rowPlain, encWhy, encWhyNot, mayEncrypt, encryptChannel, encryptChannelFlow, encPlainFiles, allowPlain }; // test handle

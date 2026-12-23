@@ -1,9 +1,11 @@
 import { $, DEMO } from "../core/constants.js";
-import { copy, store, toast } from "../core/helpers.js";
+import { copy, rangeFill, store, toast } from "../core/helpers.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon, setIcon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { menuShift, openMenu } from "../kit/menu.js";
+import { fmBtn, focusBack, focusSpot } from "../kit/form.js";
+import { lsEmpty, lsTabs, lsWait } from "../kit/list.js";
 import { account } from "../account/accounts.js";
 import { maxFile } from "../account/trusted.js";
 import { idVault } from "../account/vault.js";
@@ -56,7 +58,7 @@ function notesBuild() {
   ta.addEventListener("paste", (e) => { if (e.clipboardData && e.clipboardData.files.length && add(e.clipboardData.files)) e.preventDefault(); });
   const form = mkEl("form", { class: "composer notes-composer" }, mkEl("div", { class: "input-box" }, attach, ta, pick),
     mkEl("button", { class: "primary send", type: "submit", "aria-label": "Send" }, mkEl("span", { class: "send-txt", text: "Send" }), mkEl("span", { class: "send-ico" }, icon("send"))));
-  const tabs = mkEl("div", { class: "home-tabs notes-tabs", role: "tablist", "aria-label": "Notes", hidden: true });
+  const tabs = mkEl("div", { class: "home-top notes-top", hidden: true }); // (the hidden notes are open: notesTop)
   const el = mkEl("div", { class: "notes-view" }, tabs, log, bar, tray, form);
   el.addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files") && !form.hidden) e.preventDefault(); });
   el.addEventListener("drop", (e) => { if (e.dataTransfer && e.dataTransfer.files.length && !form.hidden) { e.preventDefault(); e.stopPropagation(); add(e.dataTransfer.files); } });
@@ -147,24 +149,26 @@ function notesRow(r, prev) {
       act("more", "More", (e) => noteMenu(r.id, e.currentTarget))));
   return row;
 }
-function notesTabs(tabs) {
-  tabs.hidden = !NV.hk;
-  tabs.textContent = "";
+// the bar on top while the hidden notes are open: both lists, the flashlight, and locking them again
+function notesTop(bar) {
+  const spot = focusSpot(bar), fp = flashPrefs();
+  bar.hidden = !NV.hk;
+  bar.textContent = "";
   if (!NV.hk) return;
-  const tab = (h, label, ico) => mkEl("button", { type: "button", class: "home-tab" + (NV.hid === h ? " on" : ""), role: "tab", "aria-selected": String(NV.hid === h), ico, onclick: () => { if (NV.hid !== h) hidShow(h); } }, label);
-  tabs.append(tab(false, "Notes", "file-text"), tab(true, "Hidden", "unlock"), mkEl("span", { class: "spacer" }),
-    mkEl("button", { type: "button", class: "icon-btn", ico: "more", title: "Hidden notes options", "aria-label": "Hidden notes options", onclick: (e) => openMenu(e.currentTarget, [
-      { label: "Change password", icon: "key", run: hidChangePw }, { label: "Lock them now", icon: "lock", run: () => hidLock("Hidden notes locked") },
-      "-", { label: "Delete all hidden notes", icon: "trash", danger: true, run: hidReset },
-    ], { kind: "notes", align: "end", head: { title: "Hidden notes", sub: "Behind their own password", icon: "unlock" } }) }),
-    mkEl("button", { type: "button", class: "icon-btn", ico: "lock", text: "Lock", title: "Lock hidden notes (or type /lock)", onclick: () => hidLock("Hidden notes locked") }));
-  if (!NV.hid) return;
-  const fp = flashPrefs();
-  const size = mkEl("input", { type: "range", class: "flash-size", min: FLASH_MIN, max: FLASH_MAX, step: 10, value: fp.r, title: "Flashlight size", "aria-label": "Flashlight size", hidden: !fp.on });
-  size.oninput = () => { store.set(FLASH_KEY, JSON.stringify({ ...flashPrefs(), r: Number(size.value) })); flashPaint(); };
-  tabs.children[2].after(mkEl("button", { type: "button", class: "icon-btn flash-btn" + (fp.on ? " on" : ""), ico: "eye", text: "Flashlight", "aria-pressed": String(fp.on),
-    title: fp.on ? "Flashlight on: only what's under the pointer (or your finger) shows. Click to turn it off" + keyHint("flash") : "Flashlight off. Click to show only what's under the pointer" + keyHint("flash"),
-    onclick: () => flashSet({ on: !flashPrefs().on }) }), size);
+  const lock = () => hidLock("Hidden notes locked");
+  const more = mkEl("button", { type: "button", class: "icon-btn", ico: "more", title: "Hidden notes options", "aria-label": "Hidden notes options", "aria-haspopup": "menu", onclick: (e) => openMenu(e.currentTarget, [
+    { label: "Change password…", icon: "key", run: hidChangePw }, { label: "Lock them now", icon: "lock", run: lock },
+    "-", { label: "Delete all hidden notes…", icon: "trash", danger: true, run: hidReset },
+  ], { kind: "notes", align: "end", head: { title: "Hidden notes", sub: "Behind their own password", icon: "unlock" } }) });
+  const size = NV.hid && fp.on && mkEl("input", { type: "range", class: "flash-size", min: FLASH_MIN, max: FLASH_MAX, step: 10, value: fp.r, title: "Flashlight size", "aria-label": "Flashlight size" });
+  if (size) { rangeFill(size); size.oninput = () => { rangeFill(size); store.set(FLASH_KEY, JSON.stringify({ ...flashPrefs(), r: Number(size.value) })); flashPaint(); }; }
+  bar.append(mkEl("div", { class: "home-top-in" },
+    mkEl("div", { class: "home-tabs" }, lsTabs({ label: "Notes", on: NV.hid ? "hidden" : "notes", tabs: [{ id: "notes", label: "Notes", icon: "file-text" }, { id: "hidden", label: "Hidden", icon: "unlock" }], set: (id) => { if (NV.hid !== (id === "hidden")) hidShow(id === "hidden"); } })),
+    size, NV.hid && mkEl("button", { type: "button", class: "icon-btn flash-btn" + (fp.on ? " on" : ""), ico: "eye", "aria-label": "Flashlight", "aria-pressed": String(fp.on),
+      title: fp.on ? "Flashlight on: only what's under the pointer (or your finger) shows. Click to turn it off" + keyHint("flash") : "Flashlight off. Click to show only what's under the pointer" + keyHint("flash"),
+      onclick: () => flashSet({ on: !flashPrefs().on }) }, mkEl("span", { text: "Flashlight" })),
+    more, fmBtn({ label: "Lock", icon: "lock", small: true, tip: "Lock hidden notes (or type /lock)", run: () => { lock(); } })));
+  if (spot) focusBack(bar, spot);
 }
 // draws Notes to self into #homePage when it's open (keeps the draft and the scroll position); toBottom: scroll down
 export function notesDraw(toBottom = false) {
@@ -176,18 +180,18 @@ export function notesDraw(toBottom = false) {
   if (NV.el.parentNode !== page) { page.textContent = ""; page.append(NV.el); toBottom = true; }
   page.classList.add("notes");
   const [tabs, log, bar, tray, form] = NV.el.children, ta = form.querySelector("textarea");
-  notesTabs(tabs);
+  notesTop(tabs);
   const stick = toBottom || log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   log.textContent = "";
   form.hidden = true;
-  const msg = (text, ...btns) => log.append(mkEl("div", { class: "intro" }, mkEl("h2", { text: "Notes to self" }), mkEl("p", { text }), btns.length ? mkEl("div", { class: "row" }, ...btns) : null));
-  if (!account.token) msg("Write yourself notes, links and reminders that only you can ever read. They're encrypted in your browser and synced to your Hive account, so sign in or make an account first.",
-    mkEl("button", { type: "button", class: "primary", text: "Sign in or create account", onclick: () => accountDialog("signin") }));
-  else if (!idVault.key) msg("Enter your password once on this device: your notes are encrypted with a key that only comes with it.",
-    mkEl("button", { type: "button", class: "primary", text: "Enter password", onclick: () => accountDialog("signin", { reason: "Enter your password once on this device to open your notes and keep your identity and servers in sync." }) }));
-  else if (NV.st === "missing") msg("Server setup needed: this Hive's database doesn't have notes yet. Whoever runs it has to run setup-notes.sql in Supabase (SQL editor).");
-  else if (NV.st === "error") msg("Couldn't load your notes: " + NV.err, mkEl("button", { type: "button", text: "Try again", onclick: () => { NV.st = ""; notesLoad(); } }));
-  else if (NV.st !== "ok") { msg("Loading your notes…"); if (!NV.st) notesLoad(); }
+  const msg = (o) => log.append(lsEmpty({ icon: "file-text", title: "Notes to self", ...o }));
+  if (!account.token) msg({ text: "Notes, links and reminders that only you can ever read. They're encrypted in your browser and kept with your Hive account, so sign in or create an account first.",
+    act: { label: "Sign in or create an account", primary: true, run: () => { accountDialog("signin"); } } });
+  else if (!idVault.key) msg({ icon: "key", text: "Enter your password once on this device: your notes are encrypted with a key that only comes with it.",
+    act: { label: "Enter password", primary: true, run: () => { accountDialog("signin", { reason: "Enter your password once on this device to open your notes and keep your identity and servers in sync." }); } } });
+  else if (NV.st === "missing") msg({ icon: "database", title: "This Hive can't keep notes yet", text: "Its database doesn't have a place for them. Whoever runs it has to run setup-notes.sql in Supabase (SQL editor)." });
+  else if (NV.st === "error") msg({ icon: "alert", title: "Couldn't load your notes", text: NV.err, act: { label: "Try again", icon: "refresh", run: () => { NV.st = ""; notesLoad(); } } });
+  else if (NV.st !== "ok") { log.append(lsWait(3)); if (!NV.st) notesLoad(); }
   else {
     const list = noteList(NV.hid);
     log.append(mkEl("div", { class: "intro" },
@@ -195,7 +199,7 @@ export function notesDraw(toBottom = false) {
       mkEl("p", { text: NV.hid
         ? "Encrypted with your hidden notes password, which never leaves this browser. They lock again after 5 minutes without use, when you leave, or with /lock. Forget the password and they're gone for good." + (flashPrefs().on ? " Flashlight is on: move the pointer over a note (on a phone, hold a finger on it) to read it." : "")
         : "Only you can read these. They're encrypted in your browser before they're saved, with a key only your signed-in devices have: nobody else, not even this Hive's admins, can see them." })));
-    if (!list.length) log.append(mkEl("p", { class: "fr-empty notes-empty", text: NV.hid ? "No hidden notes yet." : "No notes yet. Write something below: a link, a draft, a reminder." }));
+    if (!list.length) log.append(lsEmpty({ small: true, icon: NV.hid ? "lock" : "edit", title: NV.hid ? "No hidden notes yet" : "No notes yet", text: NV.hid ? "What you write below while this is open is hidden too." : "Write something below: a link, a draft, a reminder." }));
     const rows = mkEl("div", { class: "notes-rows" + (NV.hid && flashPrefs().on ? " flash" : "") });
     let prev = null, day = "";
     for (const r of list) {

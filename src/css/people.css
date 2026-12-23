@@ -1,0 +1,65 @@
+/* ===== Server settings → Roles, Members, Bans, Audit log (server/roles.js, role-page.js, members.js) and the profile card (people/profile-card.js): only what no part of the kit has ===== */
+
+/* a role's colour, where a person has a picture */
+.role-pic { --c: var(--muted); display: grid; place-items: center; border-radius: 10px; background: color-mix(in srgb, var(--c) 16%, transparent); }
+.role-pic::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--c); }
+.us-head-p > .role-pic { border-radius: var(--r-lg); }
+.role-lock { display: grid; place-items: center; width: 32px; height: 32px; color: var(--muted); font-size: 16px; }
+
+/* one role: its parts under the tabs, and how a name looks in its colour */
+@container (max-width: 520px) { .role-gist { display: none; } } /* (the page of the role says it) */
+.us-content > .role-tabs { margin-bottom: var(--sp-5); } @media (max-width: 680px) { .role-tabs.ls-tabs > .ls-tab.ls-tab { padding-inline: 8px; } }
+.role-part > :is(.ls-find, .ls-bar) { margin-bottom: var(--sp-4); }
+.role-part > .fm-fold { margin-bottom: var(--sp-8); } .role-part > .fm-fold .fm-group { margin-bottom: var(--sp-5); } .role-part > .fm-fold .fm-group:last-child { margin-bottom: 0; }
+.role-try { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; padding: var(--sp-3) var(--sp-4) var(--sp-4); }
+.role-msg { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); color: var(--text); font-size: var(--fs-row); }
+.role-msg > div:last-child { min-width: 0; } .role-msg b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } dialog .role-msg p { margin: 0; color: var(--text); }
+.role-n { flex: 1 1 auto; color: var(--muted); font-size: var(--fs-help); }
+
+/* people in a list: the status on their picture, and at the end their first roles, or until when they have this one (under the name where there is no room) */
+.ls-pic > .avatar[data-st]::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border: 2.5px solid var(--card, var(--panel)); border-radius: 50%; background: var(--ok); }
+.ls-pic > .avatar[data-st="idle"]::after { background: var(--warn); } .ls-pic > .avatar[data-st="dnd"]::after { background: var(--bad); } .ls-pic > .avatar:is([data-st="invisible"], [data-st="offline"])::after { background: var(--muted); }
+.mem-you { font-weight: 400; color: var(--muted); }
+.mem-roles { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; } .mem-roles > .role-chip { flex: 0 1 auto; min-width: 0; max-width: 150px; } .role-chip > .rc-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mem-list > .ls-row > .ls-v { max-width: 55%; }
+@container (max-width: 560px) { .mem-list > .ls-row { flex-wrap: wrap; } .mem-list > .ls-row > .ls-v { order: 1; flex: 1 1 100%; max-width: none; margin-top: -4px; padding-left: 48px; text-align: left; } .mem-roles { flex-wrap: wrap; justify-content: flex-start; } }
+.ban-why { color: var(--text); }
+@container (max-width: 480px) { .ban-row.ls-row { flex-wrap: wrap; } .ban-row > .ls-text { flex-basis: calc(100% - 60px); } .ban-row > .ls-acts { flex: 1 1 100%; margin: -2px 0 2px; padding-left: 44px; } }
+
+/* the audit log: who, with what kind of change it was on their picture, and one sentence. Long ones are folded */
+.aud.open { align-items: flex-start; } .aud .ls-t { font-weight: 400; } .aud b { font-weight: 650; } .aud > .ls-v { font-size: var(--fs-cap); }
+.aud > .ls-pic { width: 42px; height: 40px; margin-right: -4px; } .aud > .ls-pic > .aud-pic { position: relative; display: block; width: 42px; height: 40px; }
+.aud-k { --c: var(--muted); position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 20px; height: 20px; border: 2px solid var(--card, var(--panel)); border-radius: 50%; background: color-mix(in srgb, var(--c) 24%, var(--panel)); color: var(--c); font-size: var(--fs-cap); }
+.aud-k.ok { --c: var(--ok); } .aud-k.bad { --c: var(--bad); } .aud-k.warn { --c: var(--warn); }
+.aud.long:not(.open) .ls-t > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+
+/* ===== the profile card (people/profile-card.js). Its parts come from people/pictures.js, also for the live card in Settings → Profile ===== */
+@media (min-width: 681px) { dialog.dlg.pcard-dlg { width: min(348px, calc(100vw - 16px)); } }
+.pcard { --card: var(--tile); min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+/* who it is: their colour or picture, their face with a status, what they say, their names */
+.pc-banner { position: relative; height: 96px; overflow: hidden; background: linear-gradient(150deg, color-mix(in srgb, var(--pc) 80%, #fff), var(--pc) 48%, color-mix(in srgb, var(--pc) 74%, #000)); } .pc-banner.has-banner { height: auto; aspect-ratio: 5 / 2; }
+.pc-banner > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pc-head { position: relative; display: flex; align-items: flex-end; gap: 14px; margin-top: -46px; padding: 0 16px 0 10px; }
+.pc-av { flex: none; box-sizing: content-box; width: 84px; height: 84px; border: 6px solid var(--panel); font-size: 30px; } .pc-av.has-img { background: var(--panel) !important; } /* (a see-through picture shows the card, not the banner) */
+.pc-av[data-st]::after { content: ""; position: absolute; right: 0; bottom: 0; width: 17px; height: 17px; border: 5px solid var(--panel); border-radius: 50%; background: var(--ok); } .pc-av[data-st="idle"]::after { background: var(--warn); } .pc-av[data-st="dnd"]::after { background: var(--bad); } .pc-av:is([data-st="invisible"], [data-st="offline"])::after { background: var(--muted); }
+.pc-says { --b: color-mix(in srgb, var(--text) 10%, var(--panel)); position: relative; min-width: 0; margin-bottom: 14px; padding: 7px 13px; border: 0; border-radius: 17px; background: var(--b); color: var(--text); font-size: var(--fs-help); font-weight: 400; line-height: 1.35; text-align: left; filter: drop-shadow(0 1px 2px rgba(0,0,0,.22)); }
+.pc-says::before, .pc-says::after { content: ""; position: absolute; border-radius: 50%; background: var(--b); } .pc-says::before { left: -2px; bottom: 1px; width: 11px; height: 11px; } .pc-says::after { left: -9px; bottom: -4px; width: 5px; height: 5px; }
+.pc-says .cstatus { align-items: flex-start; gap: 6px; font-size: inherit; color: inherit; } .pc-says .cs-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; overflow-wrap: anywhere; } .pc-says .cstatus img.emoji { width: 17px; height: 17px; }
+dialog button.pc-says { min-height: 0; cursor: pointer; } dialog button.pc-says:hover { --b: color-mix(in srgb, var(--text) 16%, var(--panel)); background: var(--b); } button.pc-says.none { color: var(--muted-on, var(--muted)); }
+.pc-names { padding: 4px 16px 0; } .pcard > .pc-names:last-child { padding-bottom: 16px; } .pcard .pc-name, dialog .pc-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; font-size: 21px; font-weight: 700; line-height: 1.25; } .pc-nm { min-width: 0; overflow-wrap: anywhere; } .pc-name > :not(.pc-nm) { flex: none; } .pc-crown { display: grid; color: var(--warn); font-size: var(--fs-sec); } .pc-name > .bot-tag { font-size: 11px; }
+.pcard .pc-sub, dialog .pc-sub { margin: 2px 0 0; font-size: var(--fs-help); line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; } .pc-names > .pc-badges { margin-top: 10px; }
+/* what people come for */
+.pc-acts { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 16px 0; } dialog .pc-acts > button.fm-btn { flex: 1 1 0; min-width: 84px; min-height: 38px; padding: 6px 10px; border-radius: var(--r-lg); white-space: nowrap; }
+dialog .pc-acts:has(> button:nth-of-type(3)) > button.fm-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 58px; padding: 8px 4px; font-size: var(--fs-help); } .pc-acts:has(> button:nth-of-type(3)) .ui-ico { font-size: 18px; }
+.pc-acts > .fb-status { order: 1; text-align: left; }
+/* what there is to know */
+.pcard-dlg .dlg-body, .pc-body { padding: 14px 16px 16px; } .pcard-dlg .dlg-body { gap: 14px; } .pc-more { display: flex; flex-direction: column; gap: 10px; } .pc-more[hidden] { display: none; }
+.pc-line { padding: 10px 14px 12px; } :is(dialog, .pcard) .pc-line > h4 { margin: 0 0 5px; font-size: var(--fs-cap); font-weight: 600; color: var(--muted); } .pc-line > .chips { gap: 5px; }
+.pc-about { max-height: 10.9em; overflow-y: auto; font-size: var(--fs-row); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog .pc-card > .fm-facts > div { min-height: 38px; padding: 7px 14px; gap: 12px; font-size: var(--fs-help); } .pc-card .fm-facts dt { flex: none; } .pc-card .fm-facts dd { flex-wrap: wrap; justify-content: flex-end; gap: 0 6px; } .pc-card .fm-facts small { flex: 1 1 100%; font-size: var(--fs-cap); color: var(--muted); }
+dialog button.pc-add, dialog button.pc-rest { display: inline-grid; place-items: center; min-height: 0; height: 22px; padding: 0 8px; border: 1px dashed var(--btn-line); border-radius: 999px; background: none; color: var(--muted); font-size: var(--fs-cap); } dialog button.pc-add { grid-auto-flow: column; gap: 4px; } dialog button.pc-add:not(:only-child) { width: 26px; padding: 0; } .pc-add:not(:only-child) > :not(.ui-ico) { display: none; } dialog :is(button.pc-add, button.pc-rest):is(:hover, [aria-expanded="true"]) { border-style: solid; color: var(--text); background: var(--row-on); }
+.pc-srvs { display: flex; align-items: center; gap: 4px; } dialog button.pc-srv { min-height: 0; padding: 0; border: 0; border-radius: 9px; background: none; } .pc-srv > .avatar { width: 26px; height: 26px; border-radius: 9px; font-size: 11px; } .pc-srv > .avatar > img { border-radius: inherit; } .pc-srvs > span { color: var(--muted); }
+.pc-safe { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; } .pc-safe > .fm-p { font-size: var(--fs-help); }
+/* little height: all of it scrolls */
+@media (max-height: 700px) { .pcard-dlg > .dlg-form { overflow-y: auto; } .pcard-dlg .dlg-body { flex: none; overflow: visible; } }
+@media (hover: none) { dialog .pc-acts > button.fm-btn { min-height: 46px; } dialog button.pc-add, dialog button.pc-rest { height: 32px; min-width: 40px; } .pc-line .role-chip { min-height: 26px; } dialog button.pc-srv { padding: 3px; } .pc-srv > .avatar { width: 32px; height: 32px; } }

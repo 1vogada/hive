@@ -22,13 +22,12 @@ import { cleanFw, renderFwHead } from "./forwarding.js";
 import { pollTally, renderPoll } from "../features/polls.js";
 import { renderChecklist } from "../features/checklists.js";
 import { renderEmbeds } from "../features/embeds.js";
-import { openSaved, savedMsgs } from "./saved.js";
-import { inboxItems, inboxSoon, openInbox, renderInboxBadge } from "./inbox.js";
+import { savedMsgs } from "./saved.js";
+import { inboxItems, inboxSoon, renderInboxBadge } from "./inbox.js";
 import { parseSearch } from "./search.js";
 import { cleanCr } from "../calls/record.js";
 import { renderGame } from "../plugins/games.js";
-import { openTasks } from "../features/tasks.js";
-import { evtArrived, openCalendar, renderEvent } from "../features/events.js";
+import { evtArrived, renderEvent } from "../features/events.js";
 import { cleanDice, diceArrived } from "../features/dice.js";
 import { wireTableMaths } from "../features/table-maths.js";
 import { wireTimes } from "../features/times.js";
@@ -83,10 +82,6 @@ export function wireMsgExtras() {
   wireLater(); // ⏰ Send later in both composers (send later)
   wireOutbox();
   wireTableMaths(); wireWhiteboard(); wireTimes(); wireMfx(); wireJumpDate(); wireSwipeReply(); // 🕒 and 🎉 in both composers, the day lines, touch
-  $("savedBtn").onclick = openSaved;
-  $("inboxBtn").onclick = openInbox;
-  $("tasksBtn").onclick = openTasks;
-  $("calBtn").onclick = openCalendar;
   // message links: jump inside the app instead of navigating
   document.addEventListener("click", (e) => {
     const a = e.target.closest && e.target.closest("a[href]");
@@ -96,7 +91,7 @@ export function wireMsgExtras() {
     jumpToLink(l);
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !$("mfPanel") || menuEl || document.querySelector("dialog[open]")) return;
+    if (e.key !== "Escape" || e.defaultPrevented || !$("mfPanel") || menuEl || document.querySelector("dialog[open]")) return; // (defaultPrevented: it closed a window over the panel)
     if (e.target.closest && e.target.closest("textarea") && !e.target.closest("#mfPanel")) return;
     e.preventDefault(); closePanel();
   });

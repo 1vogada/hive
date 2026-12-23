@@ -9,6 +9,7 @@ import { seenReack } from "./seen-heads.js";
 import { friendPresence } from "../dm/friend-online.js";
 import { prefs } from "../settings/prefs.js";
 import { myStatus, presenceExtra, presenceOf } from "../settings/status.js";
+import { nowSrv } from "../features/disappearing.js";
 import { homeSoon } from "../dm/home.js";
 import { CALL, callPresence, callsIn } from "../calls/core.js";
 
@@ -59,15 +60,15 @@ export async function onPresence(s, list) {
       const v = await presenceSigOk(s.id, m, now, PRES_CACHE);
       if (!v.ok && v.why !== "unsigned") continue; // forged, someone else's key, or too old
       if (v.ok) s.presSigned.add(m.s);
-      got.push({ m, signed: v.ok });
+      got.push({ m, signed: v.ok, row: { s: m.s, n: clean(m.n, 30) || "someone", ...presenceOf(m) } }); // (one that can't be read is left out here, by itself)
     } catch {}
   }
   got.sort((a, b) => b.signed - a.signed);
-  for (const { m, signed } of got) {
+  for (const { m, signed, row } of got) {
     if (!signed && (s.presSigned.has(m.s) || isBotIn(s.g, m.s))) continue;
     if (seen.has(m.s) || (invisible && m.s === s.me)) continue;
     seen.add(m.s);
-    out.push({ s: m.s, n: clean(m.n, 30) || "someone", ...presenceOf(m) });
+    out.push(row);
   }
   await callsIn(s, got.filter((x) => x.signed && x.m.call).map((x) => x.m), seq); // who is in which call (calls)
   if (seq !== s.presSeq) return;
@@ -85,7 +86,7 @@ export async function onPresence(s, list) {
   if (s.dm) homeSoon(); // friends' online dots
 }
 // a timeout that ended after the member list was last drawn for this server (memberRow shows a timer while it lasts)
-const timeoutEnded = (s) => !!(s.g && s.g.timeouts) && [...s.g.timeouts.values()].some((t) => t.until <= Date.now() && t.until > (s.memAt || 0));
+const timeoutEnded = (s) => !!(s.g && s.g.timeouts) && [...s.g.timeouts.values()].some((t) => t.until <= nowSrv() && t.until > (s.memAt || 0));
 export async function onTyping(s, p) {
   let m;
   try { m = await unsealLive(s, "typing:" + s.id, p.iv, p.ct); } catch { return; }

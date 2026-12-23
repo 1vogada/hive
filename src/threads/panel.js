@@ -3,10 +3,11 @@ import { $ } from "../core/constants.js";
 import { isTouch, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojify, msgPack } from "../ui/emoji-packs.js";
-import { icon, iconGlyph, setIconText } from "../ui/icons.js";
+import { icon, iconGlyph } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
-import { closeGifs } from "../features/gifs.js";
+import { msgSpot } from "../kit/form.js";
+import { closeGifs } from "../features/gif-picker.js";
 import { fmtSlow } from "../server/legacy-claim.js";
 import { chanIcon } from "../channels/settings.js";
 import { slowExemptAt } from "../channels/slowmode.js";
@@ -22,15 +23,15 @@ import { appendMessage, jumpTo } from "../render/message.js";
 import { openChannel, openServer } from "../ui/navigation.js";
 import { threadIcon, threadSub } from "../menus/thread.js";
 import {
-  canCloseThread, canPostInThread, canRenameThread, curThread, fmtAgo, loadOlderThread, loadThread, T, threadCount,
-  threadLastAt, threadsIn, threadUnreadIn,
+  curThread, fmtAgo, loadOlderThread, loadThread, mayEditThread, T, threadCount, threadLastAt, threadsIn,
 } from "./rules.js";
 import { clearThreadAttach, setThreadCompose } from "./composer.js";
 import { readSoon } from "../chat/acks.js";
 import { seenDraw, seenSoon } from "../chat/seen-heads.js";
-import { lenCount } from "../chat/extras.js";
+import { lenCount, postNo } from "../chat/extras.js";
 import { draftCtx, restoreDraft, stashDraft } from "../composer/drafts.js";
 import { voiceSync } from "../features/voice.js";
+import { topBarDraw } from "../ui/top-bar.js";
 
 // ---- panel
 export async function openThread(s, id) {
@@ -54,7 +55,7 @@ export async function openThread(s, id) {
 export async function openThreadIn(serverId, id) { const s = S.servers.get(serverId); if (s) await openThread(s, id); }
 export function closeThread() {
   stashDraft("thread"); draftCtx.thread = null;
-  const g = $("gifPanel"); if (g && g.closest("#threadPane")) closeGifs();
+  closeGifs(true);
   T.s = null; T.id = null;
   setThreadCompose(null);
   clearThreadAttach();
@@ -90,11 +91,8 @@ export function refreshThreadBar(s, t) {
   const old = $("log").querySelector(`.thread-bar[data-thread="${CSS.escape(t.id)}"]`);
   if (old) old.replaceWith(threadBar(s, t));
 }
-export function renderThreadsBtn(s) {
-  const c = cur() === s ? curChannel() : null;
-  $("threadsBtn").classList.toggle("has-new", !!(c && threadUnreadIn(s, c.id)));
-}
-// the 🧵 button in the channel header: the channel's threads, open ones first, then closed
+export function renderThreadsBtn(s) { if (cur() === s) topBarDraw(); } // (its dot)
+// the 🧵 button on top of the channel: the channel's threads, open ones first, then closed
 export function threadsMenu() {
   const s = cur(), c = curChannel();
   if (!s || !c) return null;
@@ -113,7 +111,7 @@ export function threadsMenu() {
   return menu;
 }
 
-let threadRenderTimer = 0;
+let threadRenderTimer = 0, threadShut = ""; // threadShut: why nothing could be written in the open thread when its head was drawn
 export function scheduleThreadRender() {
   clearTimeout(threadRenderTimer);
   threadRenderTimer = setTimeout(() => renderThread({ keep: true }), 16);
@@ -127,26 +125,22 @@ export function renderThreadHead() {
   emojify(nm);
   $("threadChan").replaceChildren(...(c ? [icon(c.plain ? "unlock" : "hash"), c.name] : []));
   $("threadClosedTag").hidden = !t.closed;
-  const mayClose = canCloseThread(s, t, s.me);
-  const cb = $("threadCloseBtn");
-  cb.hidden = !mayClose;
-  setIconText(cb, t.closed ? "↺ Reopen" : "🔒 Close");
-  cb.title = t.closed ? "Reopen this thread" : "Close this thread (people can still read it)";
-  $("threadRename").hidden = !canRenameThread(s, t, s.me);
-  postThreadHead(s, t); // a forum post's tags, archived threads (channel features)
-  const canPost = canPostInThread(s, t, s.me);
+  const canPost = !(threadShut = postNo(s, t, t.chId));
   if (!canPost) setThreadCompose(null);
   $("tComposer").hidden = !canPost;
   voiceSync("thread"); // the 🎤 button (voice messages)
   $("tTray").hidden = !canPost || !T.attach.length;
   $("tClosed").hidden = canPost;
-  $("tReopen").hidden = !(t.closed && mayClose);
+  $("tReopen").hidden = !(t.closed && mayEditThread(s, t));
+  postThreadHead(s, t, threadShut); // archived threads (channel features), what the strip under the messages says
   $("threadPlain").hidden = !(c && c.plain);
   const ts = c && s.g && s.g.secured ? (chanOf(s.g, c.id) || {}).tslow : 0; // the channel's thread slowmode
   $("tText").placeholder = ts ? `Message this thread · ${iconGlyph("slow")}slowmode ${fmtSlow(ts)}${slowExemptAt(s.g, s.me, c.id) ? " (you're exempt)" : ""}` : "Message this thread";
   aiThreadHead(s, c); // threads follow their channel's AI mode and AI helper (AI modes)
   lenCount("thread");
 }
+// renderHead's hook: the thread's box locks and unlocks with the chat's (a timeout begins or runs out, a block, the rules accepted)
+export function threadLock() { const t = curThread(); if (t && postNo(T.s, t, t.chId) !== threadShut) renderThreadHead(); }
 export function renderThread({ keep = false } = {}) {
   const t = curThread();
   if (!t) return;
@@ -154,7 +148,7 @@ export function renderThread({ keep = false } = {}) {
   if (!c) return closeThread();
   renderThreadHead();
   const log = $("threadLog");
-  const atBottom = keep && log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = keep ? log.scrollTop : 0; // (as renderLog)
+  const atBottom = keep && log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = keep ? log.scrollTop : 0, back = msgSpot(log); // (as renderLog)
   log.textContent = "";
   log._last = null;
   log._markerDone = true;
@@ -167,6 +161,7 @@ export function renderThread({ keep = false } = {}) {
   for (const m of t.box.rows) appendMessage(s, t.box, m, log);
   seenDraw(s, t.box, log, false);
   readSoon();
+  back();
   if (!keep || atBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop;
 }
 function threadIntro(s, t, c) {

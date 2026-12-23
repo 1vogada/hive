@@ -13,6 +13,7 @@ import { iconGlyph, setIcon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmtIn } from "../kit/when.js";
 import { authAt, iCan } from "../server/governance.js";
 import { quietError } from "../server/role-picker.js";
 import { openServerSettings } from "../server/settings-dialog.js";
@@ -30,7 +31,7 @@ import { cbAnchor } from "../composer/drawer.js";
 import { laterBase, laterOf } from "./send-later.js";
 import { voAt, voNote } from "./view-once.js";
 import { vofMax } from "./view-once-files.js";
-import { CMP } from "../chat/extras.js";
+import { boxOff, CMP } from "../chat/extras.js";
 import { savedChanged, savedMsgs } from "../chat/saved.js";
 import { renderInboxBadge } from "../chat/inbox.js";
 import { clearCut } from "../channels/clear.js";
@@ -67,16 +68,6 @@ export function fmtTtl(sec) {
     if (sec >= n && sec % n === 0 && !(n === 604800 && sec === 604800)) { const k = sec / n; return k + " " + w + (k === 1 ? "" : "s"); }
   }
   return Math.round(sec) + " seconds";
-}
-export function fmtIn(ms) {
-  const sec = Math.max(0, Math.round(ms / 1000));
-  if (sec < 60) return sec + " s";
-  const min = Math.ceil(sec / 60);
-  if (min < 60) return min + " min";
-  const h = Math.floor(min / 60), mm = min % 60;
-  if (h < 24) return h + " h" + (mm ? " " + mm + " min" : "");
-  const d = Math.floor(h / 24), hh = h % 24;
-  return d + (d === 1 ? " day" : " days") + (hh ? " " + hh + " h" : "");
 }
 function fmtLeftShort(ms) {
   const sec = Math.max(0, Math.ceil(ms / 1000));
@@ -330,7 +321,7 @@ export function renderTtlHead(s, c) {
   let el = $("chanTtl");
   if (!el) {
     el = mkEl("span", { id: "chanTtl", class: "chan-mode chan-ttl", hidden: true, role: "button", tabindex: "0" });
-    el.onclick = () => { const sv = cur(), ch = curChannel(); if (sv && ch) openChannelSettings(sv, ch.id); };
+    el.onclick = () => { const sv = cur(), ch = curChannel(); if (sv && ch) openChannelSettings(sv, ch.id, "options"); }; // (a chat without that page: its first one)
     el.onkeydown = (e) => { if (e.key === "Enter") el.onclick(); };
     $("chanMode").after(el);
   }
@@ -406,7 +397,7 @@ export function wireDisappear() {
     if (disBtn(k)) continue;
     const b = mkEl("button", { type: "button", id: k === "thread" ? "tDisappearBtn" : "disappearBtn", class: "icon-btn disappear-btn", "aria-label": "Disappearing message", "aria-pressed": "false" },
       mkEl("span", { class: "dis-ico", ico: "timer" }), mkEl("span", { class: "dis-left" }));
-    b.onclick = () => disMenu(k, b);
+    b.onclick = () => boxOff($(CMP[k].ta)) || disMenu(k, b);
     $(CMP[k].btn).before(b);
     $(CMP[k].ta).addEventListener("input", () => disDraw(k));
     disDraw(k);

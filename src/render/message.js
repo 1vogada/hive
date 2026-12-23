@@ -7,6 +7,7 @@ import { EMOJI_TEST, emojify, msgPack, ONLY_EMOJI } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { menuOwner } from "../kit/menu.js";
+import { msgSpot } from "../kit/form.js";
 import { renderGifs } from "../features/gifs.js";
 import { rpCard, rpOf } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
@@ -39,8 +40,9 @@ import { expTag, nowSrv, replyGone } from "../features/disappearing.js";
 import { voLine } from "../features/view-once.js";
 import { ehTag } from "../features/edit-history.js";
 import { vofCard } from "../features/view-once-files.js";
+import { jumpToAnswered } from "../chat/message-links.js";
 import { renderMsgExtras } from "../chat/extras-wiring.js";
-import { isBlocked } from "../dm/friends.js";
+import { blockedMsg } from "../dm/friends.js";
 import { crCard, crOf } from "../calls/record.js";
 import { clearedId } from "../channels/clear.js";
 import { encAtOf } from "../channels/encrypt.js";
@@ -108,7 +110,7 @@ export function appendMessage(s, box, m, logEl) {
   const log = logEl || $("log");
   // someone I blocked (not in a 1-on-1 DM: that one is hidden as a whole): folded, like Discord,
   // one line per run of their messages, "Show" opens that run
-  if (m.v && m.s !== s.me && !m.blkShow && !(s.dm && s.dm.kind === "dm") && isBlocked(m.s)) {
+  if (!m.blkShow && blockedMsg(s, m)) {
     const k = log._blk;
     if (k && k.uid === m.s && log.lastElementChild === k.el) { k.list.push(m); k.txt.textContent = `${k.list.length} blocked messages`; return; }
     const txt = mkEl("span", { text: "1 blocked message" });
@@ -164,7 +166,7 @@ export function appendMessage(s, box, m, logEl) {
     sp.textContent = !orig ? (replyGone(s, { id: m.re, x: m.rex }) ? "⏱ message disappeared" : clearedId(s, m.vch, m.re) ? "cleared message" : "an older message") : orig.deleted ? "deleted message" : snippet(orig, 120);
     if (orig && !orig.deleted) { sp.dataset.es = msgPack(orig); emojify(sp, sp.dataset.es); }
     rl.append(b, sp);
-    rl.onclick = () => jumpTo(m.re, log.isConnected ? log : rl.closest(".log") || log); // (drawn aside, then moved into the log: patchMessage)
+    rl.onclick = () => jumpToAnswered(s, m, log.isConnected ? log : rl.closest(".log") || log); // (drawn aside, then moved into the log: patchMessage)
     body.append(rl);
   }
   if (!cont) {
@@ -348,7 +350,7 @@ export function patchMessage(s, chId, m, kind, oldId = m.id) {
   const c = s.channels.get(chId), box = boxFor(s, chId);
   if (!c || box.batch || isPostChan(s, chId) || issueBoardOn(s, chId) || issueMode(s, chId) || nsfwBlocked(s, c)) return false;
   if (m.deleted || m.local || m.th || m.botOff || (m.exp && m.exp <= nowSrv())) return false;
-  if (m.v && m.s !== s.me && !(s.dm && s.dm.kind === "dm") && isBlocked(m.s)) return false;
+  if (blockedMsg(s, m)) return false;
   if ((kind === "edit" || kind === "adopt") && box.rows.some((x) => x.re === m.id)) return false; // their reply lines show its text
   const log = $("log");
   if (logStale(log)) return false;
@@ -371,10 +373,12 @@ export function patchMessage(s, chId, m, kind, oldId = m.id) {
   if (el.classList.contains("mb-nx")) row.classList.add("mb-nx"); // (message style) the row under it continues it
   // where the log was, kept as the full redraw kept it; a pin waiting for this frame (pinLog) scrolls it there instead
   const waits = pinWaits(log), atBottom = !waits && log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = waits ? 0 : log.scrollTop;
+  const back = msgSpot(log);
   el.replaceWith(row);
   if (log._lastRow === el) log._lastRow = row;
   markDelivery(s, box, log);
   seenDraw(s, box, log, false); // a signed reaction can move a seen head
+  back();
   if (!waits) { if (atBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop; }
   pluginsView(); // (plugins: "messages") and readSoon, as renderLog does
   readSoon();
@@ -431,12 +435,14 @@ export function dropMessage(s, chId, id) {
     if (next.classList.contains("mb-nx")) row.classList.add("mb-nx"); // (message style) the row under it continues it
   }
   const waits = pinWaits(log), atBottom = !waits && log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = waits ? 0 : log.scrollTop;
+  const back = msgSpot(log);
   for (const x of [...lead, el, ...nextLead]) x.remove();
   if (prevRow) prevRow.classList.toggle("mb-nx", !!row && row.classList.contains("cont")); // (message style) the row under it continues it
   if (next) { next.replaceWith(...drawn); if (log._lastRow === next) log._lastRow = row; }
   else { log._last = prev; log._lastRow = prevRow; } // it was the last: the next message appended follows the one above
   markDelivery(s, box, log);
   seenDraw(s, box, log, false);
+  back();
   if (!waits) { if (atBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop; }
   pluginsView();
   readSoon();

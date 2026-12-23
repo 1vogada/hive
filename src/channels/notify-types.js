@@ -11,13 +11,15 @@ import { isPostChan } from "./forums.js";
 import { chanHeadExtras, nsfwBlocked } from "./options.js";
 import { mentionsMe } from "../chat/incoming.js";
 import { curThread, T, threadUnreadIn } from "../threads/rules.js";
-import { closeThread, renderThreadHead, renderThreadsBtn } from "../threads/panel.js";
+import { closeThread, renderThreadHead } from "../threads/panel.js";
 import { prefs } from "../settings/prefs.js";
 import { inDnd } from "../settings/status.js";
 import { keywordHit, notifLevel } from "../settings/notify-levels.js";
 import { chanTtl, fmtTtl, renderTtlHead } from "../features/disappearing.js";
 import { ehHead } from "../features/edit-history.js";
+import { blockedMsg } from "../dm/friends.js";
 import { issueHead } from "../features/issues.js";
+import { calHead } from "../features/events.js";
 
 // ---------- channel notification types ----------
 // Meta event {k:"channel-mode", id: channel id, mode: "normal"|"silent"|"important"} (the latest one
@@ -27,9 +29,9 @@ import { issueHead } from "../features/issues.js";
 //   important: every message notifies, even when the server or channel is muted (as if every message
 //              were /important); a /silent message in it still stays silent
 export const MODE_INFO = {
-  normal: { icon: "", label: "Normal", choice: "Normal (mute works as usual)", hint: "" },
-  silent: { icon: "bell-off", label: "Silent", choice: "Silent: never notifies", hint: "Silent channel: messages never notify or play a sound" },
-  important: { icon: "alert", label: "Important", choice: "Important: always notifies, even if muted", hint: "Important channel: every message notifies, even if muted" },
+  normal: { icon: "", label: "Normal", choice: "Normal (mute works as usual)", hint: "", line: "Everyone's own settings count." },
+  silent: { icon: "bell-off", label: "Silent", choice: "Silent: never notifies", hint: "Silent channel: messages never notify or play a sound", line: "Nothing here notifies anyone or makes a sound. Unread counts still show." },
+  important: { icon: "alert", label: "Important", choice: "Important: always notifies, even if muted", hint: "Important channel: every message notifies, even if muted", line: "Every message notifies everyone, also people who muted it. Do not disturb still holds it back." },
 };
 Object.setPrototypeOf(MODE_INFO, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 // Who may change a channel's notification type: Manage channels.
@@ -37,7 +39,7 @@ export function canManageChannel(s, senderId) { return can(s, senderId, P.MANAGE
 export function setChannelMode(c, mode) { if (c) c.mode = CH_MODES.includes(mode) ? mode : "normal"; }
 export function channelMode(s, chId) { const c = s.channels.get(chId); return c && CH_MODES.includes(c.mode) ? c.mode : "normal"; }
 // Does an incoming message from someone else notify me (notification + sound)? The one place for it:
-//   /silent or a silent channel → never;
+//   /silent, a silent channel or someone I blocked → never;
 //   do not disturb → never, except /important or an important channel when "let /important
 //     through DND" is on (off by default, like Discord's DND);
 //   /important or an important channel → always, even when muted / level Nothing;
@@ -47,7 +49,7 @@ export function channelMode(s, chId) { const c = s.channels.get(chId); return c 
 //     All → yes, Only @mentions → when it @mentions me or has one of my keywords, Nothing → no.
 export function shouldNotify(s, chId, msg, { participant = true } = {}) {
   const mode = channelMode(s, chId);
-  if (msg.sl || mode === "silent") return false;
+  if (msg.sl || mode === "silent" || blockedMsg(s, msg)) return false;
   const loud = msg.im || mode === "important";
   if (inDnd() && !(loud && prefs.dndImportant)) return false;
   if (loud) return true;
@@ -81,6 +83,7 @@ export function renderHeadExtras(s, c) {
   if (c && (isPostChan(s, c.id) || nsfwBlocked(s, c))) $("composer").hidden = true; // forum / media: "New post" instead; age gate (channel features)
   chanHeadExtras(s, c); // guidelines, the ℹ button (channel features)
   issueHead(s, c); // the issue filter bar (issue mode)
+  calHead(); // an open calendar: what its + does (events)
   const mode = c ? channelMode(s, c.id) : "normal";
   const el = $("chanMode");
   el.hidden = mode === "normal";
@@ -88,8 +91,6 @@ export function renderHeadExtras(s, c) {
   el.title = MODE_INFO[mode].hint;
   renderTtlHead(s, c); // ⏱ while the channel has disappearing messages
   ehHead(s, c); // "Edit history visible" while it's on
-  $("threadsBtn").hidden = !c;
-  renderThreadsBtn(s);
   const t = curThread();
   if (t && (T.s !== s || !c || t.chId !== c.id || !s.channels.has(t.chId))) closeThread();
   else if (t) renderThreadHead();

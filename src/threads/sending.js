@@ -2,7 +2,8 @@ import { clean } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
-import { signEvent } from "../core/identity.js";
+import { fbText } from "../ui/save-bar.js";
+import { clockMissed, signEvent } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { PACK_KEYS } from "../ui/emoji-packs.js";
 import { GIF_HOST } from "../features/gifs.js";
@@ -17,11 +18,9 @@ import { IMPORTANT_RE, SILENT_RE } from "../chat/incoming.js";
 import { snippet } from "../chat/files.js";
 import { renderTray } from "../composer/attachments.js";
 import { ask } from "../ui/dialogs.js";
-import { sendEvent } from "../chat/actions.js";
+import { rowTaken, sendEvent } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
-import {
-  canCloseThread, canPostInThread, canRenameThread, canStartThread, curThread, T, THREAD_NAME_MAX, threadOf,
-} from "./rules.js";
+import { canStartThread, curThread, mayEditThread, T, THREAD_NAME_MAX, threadOf } from "./rules.js";
 import { openThread } from "./panel.js";
 import { setThreadCompose } from "./composer.js";
 import { sendOptimistic } from "../chat/delivery.js";
@@ -29,7 +28,9 @@ import { gtMark, sendCheck } from "../settings/chatbox.js";
 import { disappearCmd, outExp, replyExp } from "../features/disappearing.js";
 import { laterBase, laterCheck, laterCmd } from "../features/send-later.js";
 import { vofOut } from "../features/view-once-files.js";
+import { attachNo, postNo, postTarget } from "../chat/extras.js";
 import { mfxCmd, mfxSet } from "../features/message-effects.js";
+import { msgGone } from "../chat/message-links.js";
 
 // ---- sending
 export async function sendThreadEvent(s, t, payload) {
@@ -42,6 +43,9 @@ export async function sendThreadEvent(s, t, payload) {
   const signed = await signEvent(s, t.room, body);
   const row = await sendSealed(s, t.room, signed, c.plain ? "plain" : { c: t.chId });
   await enqueue(s, () => handleRow(s, row, false));
+  if (clockMissed(signed, row)) return sendThreadEvent(s, t, payload);
+  rowTaken(s, t, t.chId, row, signed);
+  return row;
 }
 // an event about message m goes where m lives: its thread's room, or the open channel's
 export function sendFor(s, m, payload) {
@@ -52,10 +56,12 @@ export function sendFor(s, m, payload) {
 export async function submitThread(text) {
   const t = curThread(), s = T.s;
   if (!t) return;
-  if (!canPostInThread(s, t, s.me)) throw new Error("closed");
+  const no = postNo(s, t, t.chId);
+  if (no) throw quietError(no);
   const st = T.compose;
   if (st && st.mode === "edit") {
     const m = t.box.byId.get(st.id);
+    if (m && m.deleted) throw quietError("That message was deleted"); // (what was written stays in the box)
     if (m && text !== m.t) {
       const ev = gtMark({ k: "edit", ref: st.id, t: text });
       await sendCheck(s, "thread", { payload: ev, box: t.box, chId: t.chId, t, edit: m }); // (chat box settings)
@@ -77,7 +83,8 @@ export async function submitThread(text) {
   if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
   else if (IMPORTANT_RE.test(text)) { payload.t = text.replace(IMPORTANT_RE, "").trim(); payload.im = true; }
   if (!payload.t && !T.attach.length) return;
-  const wait = threadSlowLeft(s, t); // the channel's thread slowmode
+  const noFiles = T.attach.length && attachNo(s, t.chId), wait = threadSlowLeft(s, t); // the channel's thread slowmode
+  if (noFiles) throw quietError(noFiles);
   if (wait) throw quietError(`Slowmode: you can send again in ${fmtLeft(wait)}`);
   if (st && st.mode === "reply") { payload.re = st.id; replyExp(t.box, payload); }
   gtMark(payload); // (chat box settings)
@@ -93,17 +100,15 @@ export async function submitThread(text) {
   sendOptimistic(s, { t }, payload, files);
 }
 export async function sendThreadGif(url) {
-  const t = curThread(), s = T.s;
-  if (!t || !GIF_HOST.test(url) || !canPostInThread(s, t, s.me)) return;
-  if (!(await ensureName())) return;
+  const t = curThread(), chat = GIF_HOST.test(url) && postTarget("thread"); // (says why, where I may not write)
+  if (!chat || !(await ensureName())) return;
   try {
-    const payload = { k: "msg", t: url };
+    const { s } = chat, payload = { k: "msg", t: url };
     if (T.compose && T.compose.mode === "reply") payload.re = T.compose.id;
     await sendCheck(s, "thread", { payload, box: t.box, chId: t.chId, t, gif: true }); // (chat box settings)
-    if (curThread() !== t) return;
+    chat.post(payload);
     setThreadCompose(null);
-    sendOptimistic(s, { t }, payload);
-  } catch (e) { if (e.keep) return; console.error(e); toast("Couldn't send the GIF"); }
+  } catch (e) { if (e.keep) return; if (!e.quiet) console.error(e); toast(fbText(e, "GIF not sent")); }
 }
 
 // ---- flows
@@ -124,6 +129,8 @@ export async function startThreadFlow(s, m) {
   const name = await ask({ title: "Start a thread", hint: `On ${m.n}'s message. Its replies go in a side panel.`, value: def, placeholder: "Thread name", ok: "Start thread", max: THREAD_NAME_MAX,
     run: async (n) => {
       if (threadOf(s, m.id)) return; // someone was quicker: open theirs
+      const gone = msgGone(s, m);
+      if (gone) throw quietError(gone);
       await sendEvent(s, chId, { k: "thread", id: rand(12), ref: m.id, name: clean(n, THREAD_NAME_MAX) || def });
       if (!threadOf(s, m.id)) throw quietError("you can't start threads here");
     }, fb: { busy: "Starting…", done: "Started", fail: "Thread not started" } });
@@ -132,7 +139,7 @@ export async function startThreadFlow(s, m) {
   if (t) await openThread(s, t.id);
 }
 export async function renameThreadFlow(s, t) {
-  if (!t || !canRenameThread(s, t, s.me)) return;
+  if (!t || !mayEditThread(s, t)) return;
   await ask({ title: "Rename thread", value: t.name, ok: "Save", max: THREAD_NAME_MAX, run: async (n) => {
     const name = clean(n, THREAD_NAME_MAX);
     if (!name || name === t.name) return;
@@ -141,7 +148,7 @@ export async function renameThreadFlow(s, t) {
   }, fb: { done: "Renamed", fail: "Not renamed" } });
 }
 export function setThreadClosed(s, t, closed) {
-  if (!t || !canCloseThread(s, t, s.me) || (t.closed === closed && (closed || !threadArchived(s, t)))) return; // (reopen an archived one: channel features)
+  if (!t || !mayEditThread(s, t) || (t.closed === closed && (closed || !threadArchived(s, t)))) return; // (reopen an archived one: channel features)
   withFeedback(null, async () => {
     await sendEvent(s, t.chId, { k: "thread-state", id: t.id, closed });
     if (t.closed !== closed) throw quietError("you can't " + (closed ? "close" : "reopen") + " this thread");

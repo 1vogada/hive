@@ -12,11 +12,15 @@ import { inRoster } from "../protected/wraps.js";
 import { needsWelcome, openWelcome } from "./welcome.js";
 import { fmtLeft, rpOfferStep } from "./role-picker.js";
 import { slowExemptAt, slowFor } from "../channels/slowmode.js";
+import { isPostChan } from "../channels/forums.js";
+import { fmtEnd } from "./ends.js";
 import { panicLine } from "./panic.js";
 import { cur, curChannel } from "../render/render.js";
 import { renderHead } from "../render/log.js";
+import { fmtTime } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { cbChips } from "../settings/chatbox.js";
+import { nowSrv } from "../features/disappearing.js";
 import { lenCount } from "../chat/extras.js";
 import { voiceSync } from "../features/voice.js";
 import { dmBlockNote } from "../dm/direct.js";
@@ -43,7 +47,7 @@ export function renderGovHead(s, c) {
   if (pb) {
     pb.hidden = !st;
     setIconText(pb, st === "waiting" ? "🔒 This server's key changed while your Hive couldn't get it. Someone in the server lets you back in automatically as soon as they're online."
-      + (isOwner(s) && s.ks.o ? " If nobody does, you can reset the key: Server settings → Overview." : "")
+      + (isOwner(s) && s.ks.o ? " If nobody does, you can reset the key: Server settings → Overview → Reset server key anyway." : "")
       : st ? "🔒 You don't have this protected server's key: you were removed, or you came in with an old link. Ask someone in it for an invite." : "");
   }
   const ta = $("text");
@@ -53,8 +57,8 @@ export function renderGovHead(s, c) {
   composerExtras(s, c);
   lenCount("main"); // the limit depends on my roles in this channel
 }
-export const fmtUntilShort = (ms) => new Date(ms).toLocaleString([], new Date(ms).toDateString() === new Date().toDateString() ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" });
-export function myTimeout(s) { const t = s && s.g && s.g.secured && s.g.timeouts.get(s.me); return t && t.until > Date.now() ? t : null; }
+export const fmtUntilShort = (ms) => (new Date(ms).toDateString() === new Date().toDateString() ? fmtTime(new Date(ms)) : fmtEnd(ms));
+export function myTimeout(s) { const t = s && s.g && s.g.secured && s.g.timeouts.get(s.me); return t && t.until > nowSrv() ? t : null; }
 // why I can't post in channel c right now (the placeholder), or null
 export function composerBlock(s, c) {
   if (s && c && s.dm) { const b = dmBlockNote(s); if (b) return b; } // a DM where one of us blocks the other
@@ -63,7 +67,7 @@ export function composerBlock(s, c) {
   const to = myTimeout(s);
   if (to) {
     clearTimeout(composerBlock.timer); // unlocks by itself when it runs out
-    composerBlock.timer = setTimeout(() => { if (cur() === s) renderHead(); }, Math.min(2 ** 31 - 1, to.until - Date.now() + 300));
+    composerBlock.timer = setTimeout(() => { if (cur() === s) renderHead(); }, Math.min(2 ** 31 - 1, to.until - nowSrv() + 300));
     return `You're timed out until ${fmtUntilShort(to.until)}`;
   }
   if (needsWelcome(s)) return "Accept the server rules to start chatting";
@@ -111,7 +115,7 @@ export function composerExtras(s, c) {
     return;
   }
   const ch = c && s && s.g ? chanOf(s.g, c.id) : null;
-  if (!ch || !ch.slow || !s.g.secured) { el.hidden = true; return; }
+  if (!ch || !ch.slow || !s.g.secured || isPostChan(s, c.id)) { el.hidden = true; return; } // (a forum has no message box here: its New post button counts down)
   const draw = () => {
     if (cur() !== s || !curChannel() || curChannel().id !== c.id) { clearInterval(composerExtras.timer); return; }
     const left = slowLeft(s, c.id);

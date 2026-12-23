@@ -2,6 +2,10 @@ import { MAX_FILE } from "../shared/basics.js";
 import { toast } from "../core/helpers.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
+import { fmBtn } from "../kit/form.js";
+import { lsEmpty } from "../kit/list.js";
+import { dialogBox } from "../kit/dialog.js";
 import { composerExtras, lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft } from "../server/role-picker.js";
 import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
@@ -12,11 +16,12 @@ import { setCompose } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
 import { setThreadCompose } from "../threads/composer.js";
 import { sendOptimistic } from "../chat/delivery.js";
-import { cfDialog } from "../settings/prefs.js";
 import { replyExp } from "./disappearing.js";
 import { composeOf } from "../chat/extras.js";
 import { fileBytes } from "../chat/forwarding.js";
 import { fmtVoice, vNow, voiceTarget, voiceToggle } from "./voice.js";
+import { dmTitle } from "../dm/names.js";
+import { callPrefs } from "../calls/room.js";
 import { cmpButton } from "../composer/extra-buttons.js";
 
 // ---------- video messages ----------
@@ -39,78 +44,116 @@ function cleanVmsg(v, type) {
 export function vmsgKeep(src, dst) { const v = src && dst && cleanVmsg(src.vmsg, dst.type); if (v) dst.vmsg = v; }
 
 // ---- the button and the window
-let vcam = null; // the open window: {k, tgt, stream, mr, chunks, state: asking|live|rec|saving|ready, ...}
-let vcamFace = "user";
+// v, the open window: {k, tgt, win, show, bar, stream, mr, chunks, state: asking|none|live|rec|saving|ready, ...}
+let vcamFace = "user", vcamPick = null, vcamMute = false; // chosen in the window, until Hive is closed: front or back, {cam, mic}, no sound
 export function vmsgSync(k) {
   const b = cmpButton(k, { id: "vmsgBtn", tid: "tVmsgBtn", ico: "camera", title: "Record a video message", run: () => vmsgOpen(k) });
   b.hidden = !voiceTarget(k);
 }
 function camError(e) {
   const n = e && e.name;
-  if (n === "NotAllowedError" || n === "SecurityError") return "Hive may not use your camera and microphone. Allow them for this site in your browser, then try again.";
-  if (n === "NotFoundError" || n === "OverconstrainedError") return "No camera found";
-  if (n === "NotReadableError" || n === "AbortError") return "Your camera is busy: another app or a call may be using it";
-  return "Couldn't start the camera";
+  if (n === "NotAllowedError" || n === "SecurityError") return ["Hive may not use your camera", "Allow the camera and the microphone for this site in your browser, then try again."];
+  if (n === "NotFoundError" || n === "OverconstrainedError") return ["No camera found", "Plug one in, then try again."];
+  if (n === "NotReadableError" || n === "AbortError") return ["Your camera is busy", "Another app or a call may be using it."];
+  return ["Couldn't start the camera", "Try again, or choose another one under ⋯."];
 }
-const camStop = (v) => { if (v.stream) for (const t of v.stream.getTracks()) t.stop(); v.stream = null; };
+const camStop = (v) => { if (v.stream) for (const t of v.stream.getTracks()) t.stop(); v.stream = null; if (v.ears) v.ears.ctx.close().catch(() => {}); v.ears = null; };
 async function vmsgOpen(k) {
   const tgt = voiceTarget(k);
   if (!tgt) return toast("You can't send files here");
   if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return toast("This browser can't record video messages");
-  const v = vcam = { k, tgt, state: "asking", chunks: [], bytes: 0, dlg: cfDialog("dlgVmsg") };
-  v.dlg.classList.add("vm-dlg");
-  v.dlg.onclose = () => { if (vcam === v) vcam = null; vmsgEnd(v); };
-  v.show = mkEl("div", { class: "vm-show" });
-  v.bar = mkEl("div", { class: "row end vm-bar" });
-  v.dlg.append(mkEl("h3", { text: "Video message" }), v.show, v.bar);
-  v.dlg.showModal();
+  const { s, chId, t } = tgt, ch = s.channels.get(chId), comp = composeOf(k), v = { k, tgt, state: "asking", chunks: [], bytes: 0, cams: [] };
+  v.show = mkEl("div", { class: "vm-show" }); v.bar = mkEl("div", { class: "vm-bar" });
+  v.win = dialogBox({ id: "dlgVmsg", title: "Video message", icon: "camera", size: innerWidth <= 680 ? "full" : "lg", cls: "vm-dlg", focus: "none",
+    sub: `${comp && comp.mode === "reply" ? "Your reply in" : "To"} ${t ? t.name : s.dm ? dmTitle(s) : "#" + (ch ? ch.name : "?")}, up to a minute`,
+    tools: [{ icon: "more", label: "Camera and microphone", run: (w, b) => vmsgDevices(v, b) }], body: [v.show, v.bar],
+    guard: () => (["rec", "saving", "ready"].includes(v.state) ? "Your recording isn't sent." : ""),
+    acts: [{ label: "Cancel", close: true }, { label: "Send", primary: true, run: () => vmsgSend(v) }], onclose: () => vmsgEnd(v) });
   await camStart(v);
 }
 function vmsgEnd(v) {
   clearInterval(v.tick);
   v.gone = true;
   try { if (v.mr && v.mr.state !== "inactive") v.mr.stop(); } catch {}
-  camStop(v);
-  if (v.url) { const x = v.show.querySelector("video"); if (x) { x.pause(); x.removeAttribute("src"); } URL.revokeObjectURL(v.url); v.url = null; }
-  v.dlg.textContent = "";
+  camStop(v); vmsgDrop(v);
+}
+// the film that was recorded goes
+function vmsgDrop(v) {
+  if (!v.url) return;
+  const x = v.show.querySelector("video");
+  if (x) { x.pause(); x.removeAttribute("src"); }
+  URL.revokeObjectURL(v.url); v.url = null;
 }
 async function camStart(v) {
+  clearInterval(v.tick);
   v.state = "asking"; vmsgDraw(v);
-  camStop(v);
+  camStop(v); vmsgDrop(v);
+  // (the devices of Settings → Voice & Video, unless others were chosen here; one that isn't there now: the system's choice)
+  const pick = (vcamPick ||= { cam: callPrefs.cam, mic: callPrefs.mic }), turn = v.turn = (v.turn || 0) + 1;
+  const ask = (cam, mic, sound = true) => navigator.mediaDevices.getUserMedia({ audio: sound && { ...(mic ? { deviceId: { exact: mic } } : {}), echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    video: { ...(cam ? { deviceId: { exact: cam } } : { facingMode: vcamFace }), width: { ideal: 854 }, height: { ideal: 480 }, frameRate: { ideal: 30, max: 30 } } });
+  const missing = (then) => (e) => { if (!/^(NotFound|Overconstrained)Error$/.test(e && e.name)) throw e; return then(); };
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      video: { facingMode: vcamFace, width: { ideal: 854 }, height: { ideal: 480 }, frameRate: { ideal: 30, max: 30 } } });
-  } catch (e) { if (!v.gone) { v.dlg.close(); toast(camError(e), { ms: 6000 }); } return; }
-  if (v.gone) { for (const t of stream.getTracks()) t.stop(); return; }
+    stream = await ask(pick.cam, pick.mic).catch(missing(() => ask("", "").catch(missing(() => ask("", "", false))))); // (last: no microphone at all, a film without sound)
+  } catch (e) { if (!v.gone && turn === v.turn) { console.warn("camera:", e && e.name); v.why = camError(e); v.state = "none"; vmsgDraw(v); } return; }
+  if (v.gone || turn !== v.turn) { for (const t of stream.getTracks()) t.stop(); return; }
   v.stream = stream;
-  const face = (stream.getVideoTracks()[0].getSettings() || {}).facingMode;
-  v.mirror = face !== "environment";
-  try { v.cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput").length; } catch { v.cams = 1; }
-  if (v.gone) return;
+  const cam = stream.getVideoTracks()[0];
+  v.mirror = (cam.getSettings() || {}).facingMode !== "environment";
+  cam.onended = () => { if (v.stream !== stream) return; if (v.state === "rec") vmsgStop(v); else if (v.state === "live") { v.why = ["The camera is gone", "Plug it in again, or choose another one under ⋯."]; v.state = "none"; vmsgDraw(v); } };
+  vmsgSound(v);
+  try { v.cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput"); } catch { v.cams = []; }
+  if (v.gone || turn !== v.turn) return;
   v.state = "live"; vmsgDraw(v);
+}
+// the sound: on or off, and how loud it is (into an analyser, never to the speakers)
+function vmsgSound(v) {
+  const mic = v.stream && v.stream.getAudioTracks()[0];
+  v.mic = !!mic;
+  if (!mic) return;
+  mic.enabled = !vcamMute;
+  if (v.ears) return;
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)(), an = ctx.createAnalyser();
+    an.fftSize = 512; ctx.createMediaStreamSource(new MediaStream([mic])).connect(an); ctx.resume().catch(() => {});
+    v.ears = { ctx, an, buf: new Float32Array(an.fftSize) };
+  } catch { v.ears = null; }
+}
+const vmsgLoud = (v) => { if (!v.ears || vcamMute) return 0; v.ears.an.getFloatTimeDomainData(v.ears.buf); let sum = 0; for (const x of v.ears.buf) sum += x * x; return Math.min(1, Math.sqrt(Math.sqrt(sum / v.ears.buf.length)) * 1.6); };
+// ⋯: which camera and microphone
+async function vmsgDevices(v, b) {
+  let all = [];
+  try { all = await navigator.mediaDevices.enumerateDevices(); } catch {}
+  const off = v.state === "rec" ? "Not while it records" : v.state === "ready" ? "This one is recorded: Take it again first" : "", pick = vcamPick || {};
+  const part = (title, icon, kind, key) => {
+    const l = all.filter((d) => d.kind === kind && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications"), set = (id) => { pick[key] = id; if (key === "cam" && !id) vcamFace = "user"; camStart(v); };
+    return [{ title }, { label: "The system's choice", icon, picked: !l.some((d) => d.deviceId === pick[key]), off, run: () => set("") }, ...l.map((d, i) => ({ label: d.label || `${title} ${i + 1}`, icon, picked: d.deviceId === pick[key], off, run: () => set(d.deviceId) }))];
+  };
+  openMenu(b, [...part("Camera", "camera", "videoinput", "cam"), "-", ...part("Microphone", "mic", "audioinput", "mic")], { kind: "vmsg", label: "Camera and microphone", align: "end" });
+}
+// the other camera: front and back on a phone, else the next one
+function vmsgFlip(v) {
+  const now = v.stream ? v.stream.getVideoTracks()[0].getSettings() : {};
+  if (now.facingMode) { vcamFace = now.facingMode === "environment" ? "user" : "environment"; vcamPick.cam = ""; }
+  else { const i = v.cams.findIndex((d) => d.deviceId === now.deviceId); vcamPick.cam = v.cams[(i + 1) % v.cams.length].deviceId; }
+  camStart(v);
 }
 function vmsgRec(v) {
   const want = VMSG_TYPES.find((x) => { try { return MediaRecorder.isTypeSupported(x); } catch { return false; } }) || "";
   const o = { videoBitsPerSecond: 1000000, audioBitsPerSecond: 48000 };
   try { v.mr = new MediaRecorder(v.stream, want ? { mimeType: want, ...o } : o); }
-  catch (e) { console.error(e); return toast("This browser can't record video messages"); }
+  catch (e) { console.error(e); return v.win.say("This browser can't record video messages"); }
   v.type = (v.mr.mimeType || want || "video/webm").split(";")[0].trim().toLowerCase();
   v.chunks = []; v.bytes = 0;
-  v.mr.ondataavailable = (e) => { if (e.data && e.data.size) { v.chunks.push(e.data); v.bytes += e.data.size; if (v.bytes > MAX_FILE - 400000) vmsgStop(v); } };
+  v.mr.ondataavailable = (e) => { if (e.data && e.data.size) { v.chunks.push(e.data); v.bytes += e.data.size; if (v.bytes > MAX_FILE - 400000) vmsgStop(v, true); } };
   v.mr.onstop = () => vmsgStopped(v);
-  v.mr.onerror = (e) => { console.error(e.error || e); if (!v.gone) { v.dlg.close(); toast("Recording stopped: the camera failed"); } };
+  v.mr.onerror = (e) => { console.error(e.error || e); if (!v.gone) { camStart(v); v.win.say("Recording stopped: the camera failed"); } };
   const cam = v.show.querySelector("video");
   v.w = cam.videoWidth; v.h = cam.videoHeight; v.th = frameOf(cam, v.w, v.h);
-  try { v.mr.start(500); } catch (e) { console.error(e); return toast("Couldn't start recording"); }
-  v.t0 = performance.now(); v.state = "rec";
-  v.tick = setInterval(() => {
-    const t = (performance.now() - v.t0) / 1000;
-    if (v.time) v.time.textContent = fmtVoice(Math.floor(t)) + " / " + fmtVoice(VMSG_MAX);
-    if (v.fill) v.fill.style.width = Math.min(100, t / VMSG_MAX * 100) + "%";
-    if (t >= VMSG_MAX) vmsgStop(v);
-  }, 200);
-  vmsgDraw(v);
+  try { v.mr.start(500); } catch (e) { console.error(e); return v.win.say("Couldn't start recording"); }
+  v.win.say("");
+  v.t0 = performance.now(); v.own = true; v.state = "rec"; vmsgDraw(v);
 }
 function frameOf(video, w, h) {
   if (!w || !h) return "";
@@ -122,51 +165,71 @@ function frameOf(video, w, h) {
     return u.length <= VMSG_TH ? u : "";
   } catch { return ""; }
 }
-function vmsgStop(v) {
+// full: it stopped by itself, a minute is over
+function vmsgStop(v, full = false) {
   if (v.state !== "rec") return;
-  v.d = Math.min(VMSG_MAX, (performance.now() - v.t0) / 1000);
-  v.state = "saving"; clearInterval(v.tick);
+  v.own = !full; v.d = vmsgLen(v);
+  v.state = "saving"; vmsgDraw(v);
   try { v.mr.stop(); } catch { vmsgStopped(v); }
-  vmsgDraw(v);
 }
+const vmsgLen = (v) => Math.min(VMSG_MAX, (performance.now() - v.t0) / 1000);
 function vmsgStopped(v) {
-  if (v.gone || v.state === "ready") return;
+  if (v.gone || !["rec", "saving"].includes(v.state)) return;
+  if (v.state === "rec") { v.own = false; v.d = vmsgLen(v); } // (the camera went away)
   camStop(v);
   v.blob = new Blob(v.chunks, { type: v.type }); v.chunks = [];
-  if (!v.blob.size || v.d < 0.5) { toast(v.blob.size ? "That was too short to send" : "Nothing was recorded"); camStart(v); return; }
-  if (v.blob.size > MAX_FILE) { toast("That recording is over 10 MB"); camStart(v); return; }
+  const bad = !v.blob.size ? "Nothing was recorded" : v.d < 0.5 ? "That was too short to send" : v.blob.size > MAX_FILE ? "That recording is over 10 MB" : "";
+  if (bad) { camStart(v); v.win.say(bad, "warn"); return; }
   v.url = URL.createObjectURL(v.blob);
   v.state = "ready"; vmsgDraw(v);
 }
+// the picture and the line under it, as they are now
 function vmsgDraw(v) {
-  const btn = (text, run, cls = "") => mkEl("button", { type: "button", class: cls, text, onclick: run });
-  const close = btn("Cancel", () => v.dlg.close(), "ghost");
-  v.time = v.fill = null;
-  if (v.state === "rec") {
-    v.time = mkEl("span", { class: "vm-time", text: "0:00 / " + fmtVoice(VMSG_MAX) }); v.fill = mkEl("i");
-    v.show.append(mkEl("div", { class: "vm-rec" }, mkEl("span", { class: "voice-dot", "aria-hidden": "true" }), v.time), mkEl("div", { class: "vm-line" }, v.fill));
-    const stop = btn("Stop", () => vmsgStop(v), "primary");
-    v.bar.replaceChildren(close, stop); stop.focus();
+  const st = v.state, round = (cls, ico, label, run) => mkEl("button", { type: "button", class: "icon-btn vm-b " + cls, ico, title: label, "aria-label": label, onclick: run });
+  clearInterval(v.tick);
+  v.win.ready(st === "ready", "Record something first");
+  if (st === "rec") {
+    const time = mkEl("span", { text: "0:00 / " + fmtVoice(VMSG_MAX) }), pill = mkEl("div", { class: "vm-rec", role: "timer" }, mkEl("span", { class: "voice-dot", "aria-hidden": "true" }), time);
+    v.show.append(pill);
+    v.main.classList.add("on"); v.main.title = "Stop"; v.main.setAttribute("aria-label", "Stop recording");
+    if (v.flip) v.flip.hidden = true;
+    v.tick = setInterval(() => {
+      const t = vmsgLen(v);
+      time.textContent = fmtVoice(Math.floor(t)) + " / " + fmtVoice(VMSG_MAX); pill.classList.toggle("late", VMSG_MAX - t <= 10);
+      v.main.style.setProperty("--p", t / VMSG_MAX * 100 + "%"); v.sound.style.setProperty("--lvl", vmsgLoud(v));
+      if (t >= VMSG_MAX) vmsgStop(v, true);
+    }, 100);
     return;
   }
-  if (v.state === "saving") { v.bar.replaceChildren(close); return; }
-  v.show.replaceChildren();
-  if (v.state === "asking") { v.show.append(mkEl("p", { class: "muted", text: "Waiting for the camera…" })); v.bar.replaceChildren(close); return; }
-  if (v.state === "live") {
-    const x = mkEl("video", { class: "vm-video" + (v.mirror ? " mirror" : ""), playsinline: true });
+  if (st === "saving") { v.main.disabled = true; return; }
+  if (st === "asking") {
+    v.show.replaceChildren(mkEl("div", { class: "vm-wait", role: "status" }, lsEmpty({ icon: "camera", title: "Waiting for the camera", text: "Your browser may ask if Hive may use it." }))); // (what is under it stays, so nothing jumps)
+    if (!v.bar.childElementCount) v.bar.append(mkEl("i"), round("vm-main", "", "Record", null), mkEl("i"));
+    for (const b of v.bar.querySelectorAll("button")) b.disabled = true;
+    return;
+  }
+  if (st === "none") { v.show.replaceChildren(lsEmpty({ icon: "camera-off", title: v.why[0], text: v.why[1], act: { label: "Try again", icon: "refresh", run: () => { camStart(v); } } })); v.bar.replaceChildren(); return; }
+  if (st === "live") {
+    const x = mkEl("video", { class: v.mirror ? "mirror" : null, playsinline: true });
     x.muted = true; x.autoplay = true; x.srcObject = v.stream; x.play().catch(() => {});
-    v.show.append(x);
-    const rec = btn("Record", () => vmsgRec(v), "primary"); rec.disabled = true;
-    x.onloadeddata = () => { rec.disabled = false; rec.focus(); };
-    v.bar.replaceChildren(...[v.cams > 1 ? btn("Other camera", () => { vcamFace = vcamFace === "user" ? "environment" : "user"; camStart(v); }) : null, close, rec].filter(Boolean));
+    v.show.replaceChildren(x);
+    v.main = round("vm-main", "", "Record", () => (v.state === "rec" ? vmsgStop(v) : vmsgRec(v)));
+    v.sound = round("vm-mic", "mic", "", () => { vcamMute = !vcamMute; vmsgSound(v); look(); });
+    const look = () => { const on = v.mic && !vcamMute, l = !v.mic ? "No microphone found: this one has no sound" : on ? "Record without sound" : "Record the sound too"; v.sound.replaceChildren(icon(on ? "mic" : "mic-off")); v.sound.title = l; v.sound.setAttribute("aria-label", l); v.sound.classList.toggle("off", !on); v.sound.disabled = !v.mic; v.sound.style.setProperty("--lvl", 0); };
+    look();
+    v.flip = v.cams.length > 1 ? round("vm-flip", "swap", "Other camera", () => vmsgFlip(v)) : null;
+    v.main.disabled = true;
+    x.onloadeddata = () => { v.main.disabled = false; if (!v.win.el.contains(document.activeElement) || document.activeElement === v.win.el) v.main.focus({ preventScroll: true }); };
+    v.bar.replaceChildren(v.sound, v.main, v.flip || mkEl("i"));
+    v.tick = setInterval(() => v.sound.style.setProperty("--lvl", vmsgLoud(v)), 100);
     return;
   }
-  const x = mkEl("video", { class: "vm-video", playsinline: true, controls: true, src: v.url });
+  const x = mkEl("video", { playsinline: true, controls: true, src: v.url }), again = fmBtn({ label: "Take it again", icon: "refresh", run: () => { camStart(v); } });
   fixLength(x);
-  v.show.append(x);
-  const send = btn("Send", () => vmsgSend(v), "primary");
-  v.bar.replaceChildren(btn("Record again", () => { x.pause(); URL.revokeObjectURL(v.url); v.url = null; camStart(v); }), close, send);
-  send.focus();
+  v.show.replaceChildren(x);
+  v.bar.replaceChildren(mkEl("i"), again, mkEl("i"));
+  // (Enter sends it, but not when it stopped by itself just as someone was about to press Stop)
+  (v.own ? v.win.el.querySelector("#dlgVmsgOk") : x).focus({ preventScroll: true });
 }
 // a recording that doesn't say how long it is (webm): sent to its end once, the browser then knows
 function fixLength(x) {
@@ -178,26 +241,23 @@ function fixLength(x) {
   }, { once: true });
 }
 async function vmsgSend(v) {
-  if (v.sending || v.state !== "ready") return;
-  const now = voiceTarget(v.k), { s, chId, t } = v.tgt;
-  if (!now || now.s !== s || now.chId !== chId || now.t !== t) return toast("You can't send files here anymore");
-  v.sending = true;
-  const ok = await ensureName();
-  v.sending = false;
-  if (!ok || v.gone) return;
+  if (v.state !== "ready") return false;
+  const no = (why) => { v.win.say(why); return false; }, now = voiceTarget(v.k), { s, chId, t } = v.tgt;
+  if (!now || now.s !== s || now.chId !== chId || now.t !== t) return no("You can't send files here anymore");
+  if (!(await ensureName()) || v.gone) return false;
   const wait = t ? threadSlowLeft(s, t) : slowLeft(s, chId);
-  if (wait) return toast(`Slowmode: you can send again in ${fmtLeft(wait)}`);
+  if (wait) return no(`Slowmode: you can send again in ${fmtLeft(wait)}`);
   const payload = { k: "msg", t: "" }, comp = composeOf(v.k);
   if (comp && comp.mode === "reply") { payload.re = comp.id; replyExp(t ? t.box : boxFor(s, chId), payload); }
   const vmsg = { d: Math.max(0.1, Math.round(v.d * 10) / 10) };
   if (v.th) vmsg.th = v.th;
   const a = { file: v.blob, name: "video-message." + (v.type === "video/mp4" ? "mp4" : "webm"), type: v.type, size: v.blob.size, url: null, w: v.w || 0, h: v.h || 0, vmsg };
   try { sendOptimistic(s, t ? { t } : { chId }, payload, [a]); }
-  catch (e) { if (!e || !e.quiet) console.error(e); return toast(e && e.quiet ? e.message : "Couldn't send the video message"); }
+  catch (e) { if (!e || !e.quiet) console.error(e); return no(e && e.quiet ? e.message : "Couldn't send the video message"); }
   if (t) lastSentThread.set(t.id, Date.now()); else lastSent.set(chId, Date.now());
-  v.dlg.close();
   if (comp && comp.mode === "reply") { if (v.k === "thread") setThreadCompose(null); else setCompose(null); }
   if (!t) { markSeen(s, chId); if (cur() === s && s.current === chId) composerExtras(s, curChannel()); }
+  return true;
 }
 
 // ---- in a message (renderFiles hook): the blurred first moment and ▶; pressing it fetches and plays with sound

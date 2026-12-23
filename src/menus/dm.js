@@ -1,6 +1,6 @@
 import { P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
-import { copy, toast } from "../core/helpers.js";
+import { copy, isTouch, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { ID } from "../core/identity.js";
@@ -19,14 +19,14 @@ import { canManageServer } from "../chat/delivery.js";
 import { openUserSettings } from "../settings/page.js";
 import { VO_DEF } from "../features/view-once.js";
 import { openSearchPanel } from "../chat/search.js";
-import { DM, peerOf } from "../dm/friends.js";
+import { peerOf } from "../dm/friends.js";
 import { dmChan, dmClose, dmOpenWith, dmServerOf } from "../dm/direct.js";
 import { dmkState } from "../dm/turns.js";
 import {
-  dmShown, dmTitle, groupAvatarEl, groupMembers, peerAvatarEl, peerName, peerStatus, serverWith, ST_LABEL,
+  dmShown, dmTitle, groupAvatarEl, groupMembers, groupSize, peerAvatarEl, peerName, peerStatus, serverWith, ST_LABEL,
 } from "../dm/names.js";
 import { groupAddFlow, groupCreateFlow, groupLeave, groupRemove, groupRename } from "../dm/groups.js";
-import { dmMarkRead, homeDraw, openHome } from "../dm/home.js";
+import { dmMarkRead, openFriends } from "../dm/home.js";
 import { CALL, callAllowed, callsUrl } from "../calls/core.js";
 import { canCall, joinCall } from "../calls/room.js";
 import { canJumpDate, jumpDateDialog } from "../chat/jump-date.js";
@@ -36,21 +36,22 @@ import { canJumpDate, jumpDateDialog } from "../chat/jump-date.js";
 // {s, ch: its one channel, one: between two people}, and who the other one is (menus/member.js personCtx), so that what
 // other features add for a person fits here too. A friend's c has no ch, and s is any server we share (or null).
 const dmCtx = (s) => ({ ...(s.dm.kind === "dm" ? { ...personCtx(s, s.dm.uid, peerName(s.dm.uid, true)), shown: peerName(s.dm.uid), said: peerName(s.dm.uid, true) } : {}), s, ch: dmChan(s), one: s.dm.kind === "dm" });
-export const dmMenu = (s, at) => openKind("dm", at, dmCtx(s));
+export const dmMenu = (s, at, o) => openKind("dm", at, dmCtx(s), o); // (o: more entries, from whoever opens it)
 export function friendMenu(uid, at) {
   const r = peerOf(uid);
   return openKind("friend", at, { s: dmServerOf(uid) || serverWith(uid) || null, uid, name: peerName(uid, true), shown: peerName(uid), said: peerName(uid, true), me: uid === ID.uid, signed: true, ek: (r && r.ek) || null });
 }
 const mayRun = ({ s, ch, one }) => !!ch && (one || iCan(s, P.MANAGE_CHANNELS, ch)); // (between two people either may, in a group its owner)
 const inCall = (s, ch) => !!CALL.me && CALL.me.s === s && CALL.me.ch === ch;
-const mayRing = (s, ch) => !!s && !!s.dm && !!ch && !!callsUrl() && canCall() && callAllowed(s, s.me, ch) && dmShown(s) && !inCall(s, ch);
-const open = async ({ s, ch }, run) => { if (cur() !== s || s.current !== ch) await openServer(s.id, ch); if (cur() === s) run(); };
+export const mayRing = (s, ch) => !!s && !!s.dm && !!ch && !!callsUrl() && canCall() && callAllowed(s, s.me, ch) && dmShown(s) && !inCall(s, ch);
+const inThatChat = async ({ s, ch }, run) => { if (cur() !== s || s.current !== ch) await openServer(s.id, ch); if (cur() === s) run(); };
 
-menuKind("dm", { at: 70, name: "Direct message", icon: "send", where: "Right-click a conversation, or its ⋯", quick: ["read", "call", "mute", "profile"], open: ["main"],
-  head: ({ s, one, uid }) => ({ title: dmTitle(s), sub: one ? ST_LABEL[peerStatus(uid)] : `${groupMembers(s).length} members`, pic: () => (one ? peerAvatarEl(uid, "avatar") : groupAvatarEl(s, "avatar")) }),
+menuKind("dm", { at: 70, name: "Direct message", icon: "send", where: `${isTouch ? "Hold" : "Right-click"} a conversation, or its ⋯`, quick: ["read", "call", "mute", "profile"], open: ["main"],
+  head: ({ s, one, uid }) => ({ title: dmTitle(s), sub: one ? ST_LABEL[peerStatus(uid)] : groupSize(s), pic: () => (one ? peerAvatarEl(uid, "avatar") : groupAvatarEl(s, "avatar")) }),
   owner: ({ s }) => document.querySelector(`#channelList [data-dm="${CSS.escape(s.id)}"]`) });
-menuKind("friend", { at: 80, name: "Friend", icon: "users", where: "Right-click someone in your friends list, or their ⋯", quick: ["message", "call", "profile"], open: ["main"],
-  head: ({ uid, shown }) => ({ title: shown, sub: [ST_LABEL[peerStatus(uid)], uidTag(uid)].join(" · "), pic: () => peerAvatarEl(uid, "avatar") }) });
+menuKind("friend", { at: 80, name: "Friend", icon: "users", where: `${isTouch ? "Hold" : "Right-click"} someone in your friends list, or their ⋯`, quick: ["message", "call", "profile"], open: ["main"],
+  head: ({ uid, shown }) => ({ title: shown, sub: [ST_LABEL[peerStatus(uid)], uidTag(uid)].join(" · "), pic: () => peerAvatarEl(uid, "avatar") }),
+  owner: ({ uid }) => document.querySelector(`#homePage .ls-row[data-id="${CSS.escape(uid)}"]`) });
 
 menuAdd("dm", "main", [
   { id: "profile", name: "View profile", short: "Profile", icon: "user", at: 10, make: ({ s, one, uid, shown }) => one && { run: () => openProfile(s, uid, shown) } },
@@ -59,9 +60,9 @@ menuAdd("dm", "main", [
   { id: "people", name: "Members", icon: "users", at: 25, make: ({ s, one }) => !one && { value: String(groupMembers(s).length), search: groupMembers(s).length > 9 && "Search members",
     sub: () => groupMembers(s).map((r) => ({ label: r.uid === s.me ? r.name + " (you)" : peerName(r.uid), pic: () => memberAvatar(r.name, r.uid, "avatar", s), value: r.uid === s.g.owner ? "Owner" : "", run: () => openProfile(s, r.uid, r.name) })) } },
   { id: "add", name: "Add people", short: "Add", icon: "user-plus", at: 26, make: ({ s, one }) => !one && isOwner(s) && { run: () => groupAddFlow(s) } },
-  { id: "search", name: "Search in here", short: "Search", icon: "search", at: 30, make: (c) => c.ch && { run: () => open(c, () => openSearchPanel("")) } },
-  { id: "pins", name: "Pinned messages", short: "Pins", icon: "pin", at: 40, make: (c) => { const n = c.ch ? boxFor(c.s, c.ch).pins.size : 0; return n > 0 && { value: String(n), run: () => open(c, pinsMenu) }; } },
-  { id: "date", name: "Jump to a date", short: "Date", icon: "calendar", at: 50, make: (c) => c.ch && canJumpDate(c.s, c.ch) && { run: () => open(c, () => jumpDateDialog()) } },
+  { id: "search", name: "Search in here", short: "Search", icon: "search", at: 30, make: (c) => c.ch && { run: () => inThatChat(c, () => openSearchPanel("")) } },
+  { id: "pins", name: "Pinned messages", short: "Pins", icon: "pin", at: 40, make: (c) => { const n = c.ch ? boxFor(c.s, c.ch).pins.size : 0; return n > 0 && { value: String(n), run: () => inThatChat(c, pinsMenu) }; } },
+  { id: "date", name: "Jump to a date", short: "Date", icon: "calendar", at: 50, make: (c) => c.ch && canJumpDate(c.s, c.ch) && { run: () => inThatChat(c, () => jumpDateDialog()) } },
 ]);
 menuAdd("friend", "main", [
   { id: "profile", name: "View profile", short: "Profile", icon: "user", at: 10, make: ({ s, uid, shown }) => s && { run: () => openProfile(s, uid, shown) } },
@@ -83,12 +84,12 @@ menuAdd("dm", "edit", [
     return { value: k.on ? "Changed " + fmtDate(k.at) : "First key", run: () => toast(k.on ? "This conversation gets a new key every day you both use it. A stolen key can't open what was sent under the others." : "Both of you need to open the newest Hive once. Until then this conversation keeps its first key.", { ms: 9000 }) };
   } },
 ]);
-menuAdd("dm", "share", { id: "export", name: "Export messages", short: "Export", icon: "download", at: 30, make: ({ s, ch }) => ch && { run: () => exportChannelFlow(s, ch) } });
+menuAdd("dm", "share", { id: "export", name: "Export messages…", short: "Export", icon: "download", at: 30, make: ({ s, ch }) => ch && { run: () => exportChannelFlow(s, ch) } });
 menuAdd(["dm", "friend"], "share", { id: "copy-id", name: "Copy user id", short: "Copy id", icon: "key", at: 20, make: ({ uid }) => uid && { value: uidTag(uid), run: () => copy(uid, "User id copied") } });
 menuAdd("dm", "danger", [
   { id: "remove", name: "Remove someone", short: "Remove", icon: "user-x", at: 80, make: ({ s, one }) => {
     const others = one || !isOwner(s) ? [] : groupMembers(s).filter((r) => r.uid !== s.me);
-    return others.length > 0 && { danger: true, sub: () => others.map((r) => ({ label: peerName(r.uid), value: r.name === peerName(r.uid) ? "" : r.name, pic: () => memberAvatar(r.name, r.uid, "avatar", s), run: () => groupRemove(s, r.uid) })) };
+    return others.length > 0 && { danger: true, sub: () => others.map((r) => ({ label: peerName(r.uid), hint: uidTag(r.uid), value: r.name === peerName(r.uid) ? "" : r.name, pic: () => memberAvatar(r.name, r.uid, "avatar", s), run: () => groupRemove(s, r.uid) })) };
   } },
   { id: "leave", name: "Leave group", short: "Leave", icon: "logout", at: 90, make: ({ s, one }) => !one && { danger: true, run: () => groupLeave(s) } },
 ]);
@@ -99,7 +100,7 @@ export function dmViewOnce(s, on) {
 // ---- Home itself: its name on top, or the empty part of the list
 export function homeMenu(at) {
   return openMenu(at, [
-    { label: "Add a friend", icon: "user-plus", hint: "By their Hive username", run: () => { openHome(); DM.tab = "add"; homeDraw(); } },
+    { label: "Add a friend", icon: "user-plus", hint: "By their Hive username", run: () => openFriends("add") },
     { label: "New group", icon: "users", hint: "A conversation with several people", run: () => groupCreateFlow() },
     "-",
     { label: "Who can message you", icon: "lock", run: () => openUserSettings("privacy", "Who can send you direct messages") },

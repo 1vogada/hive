@@ -2,16 +2,18 @@ import { UID_RE } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
 import { clState } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
-import { toast } from "../core/helpers.js";
+import { isTouch, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
-import { saveBar } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
-import { fmBtn } from "../kit/form.js";
+import { fmBtn, fmLabel, fmPick, fmQuote } from "../kit/form.js";
 import { lsEmpty, lsWait } from "../kit/list.js";
+import { fmChoose } from "../kit/choose.js";
+import { dayStr, dayText, fmDate } from "../kit/when.js";
+import { dialogBox } from "../kit/dialog.js";
 import { panelOf, pnHead, pnItem, sidePanel } from "../kit/panel.js";
-import { rosterAll } from "../server/settings-dialog.js";
+import { quietError } from "../server/role-picker.js";
 import { canSee } from "../channels/private.js";
 import { dispName } from "../people/profiles.js";
 import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
@@ -22,12 +24,14 @@ import { sendEvent } from "../chat/actions.js";
 import { sendFor } from "../threads/sending.js";
 import { inDnd } from "../settings/status.js";
 import { notifLevel } from "../settings/notify-levels.js";
-import { jumpToMessage } from "../chat/message-links.js";
+import { personItems } from "../ui/choosers.js";
+import { jumpToMessage, msgGone } from "../chat/message-links.js";
 import { clCanPost } from "./checklists.js";
 import { isBlocked } from "../dm/friends.js";
 import { dmTitle } from "../dm/names.js";
 import { issueMay, issueMode, issueOf } from "./issues.js";
 import { openCalendar } from "./events.js";
+import { topBarNum } from "../ui/top-bar.js";
 
 // ---------- tasks: a checklist item or an issue given to someone, with a day ----------
 // A field on the events that were there already, so an app from before this ignores it:
@@ -40,56 +44,57 @@ import { openCalendar } from "./events.js";
 // "My tasks" (the header's button, /tasks) lists the ones for me out of every server, DM and group, from the loaded
 // messages: opening it loads every channel's newest page, "Look further back" older ones. Its badge counts the ones
 // due today or late.
-export const dayStr = (add = 0) => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); d.setDate(d.getDate() + add); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-export function taskDay(d) {
-  if (d === dayStr()) return "Today";
-  if (d === dayStr(1)) return "Tomorrow";
-  if (d === dayStr(-1)) return "Yesterday";
-  const [y, m, n] = d.split("-").map(Number);
-  return new Date(y, m - 1, n).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", ...(y === new Date().getFullYear() ? {} : { year: "numeric" }) });
-}
 const taskWho = (s, u) => { const r = s.g && s.g.roster.get(u); return u === s.me ? "You" : dispName(s, u, r ? r.name : "someone who left"); };
 const taskLate = (t, done) => !done && !!t.d && t.d < dayStr();
 // the person and the day on a checklist item, an issue or a board card; edit: what a click does (null: may not change it)
 export function taskChip(s, t, done, edit) {
-  const kids = [t.u ? mkEl("span", { class: "task-who", text: taskWho(s, t.u) }) : null, t.d ? mkEl("span", { class: "task-day" }, icon("calendar"), taskDay(t.d)) : null];
+  const kids = [t.u ? mkEl("span", { class: "task-who", text: taskWho(s, t.u) }) : null, t.d ? mkEl("span", { class: "task-day" }, icon("calendar"), dayText(t.d)) : null];
   const cls = "task-chip" + (t.u === s.me ? " me" : "") + (taskLate(t, done) ? " late" : "") + (done ? " done" : "");
-  const title = (t.u ? "For " + (t.u === s.me ? "you" : taskWho(s, t.u)) : "Due") + (t.d ? (t.u ? ", due " : " ") + taskDay(t.d) + (taskLate(t, done) ? " (late)" : "") : "") + ` · set by ${dispName(s, t.s, t.n)}`;
+  const title = (t.u ? "For " + (t.u === s.me ? "you" : taskWho(s, t.u)) : "Due") + (t.d ? (t.u ? ", due " : " ") + dayText(t.d, true) + (taskLate(t, done) ? " (late)" : "") : "") + ` · set by ${dispName(s, t.s, t.n)}`;
   if (!edit) return mkEl("span", { class: cls, title }, ...kids);
   return mkEl("button", { type: "button", class: cls, title: title + " · click to change", onclick: (e) => { e.stopPropagation(); edit(); } }, ...kids);
 }
 const taskSend = (s, m, ev) => (m.th ? sendFor(s, m, ev) : sendEvent(s, m.vch, ev));
 // give it to someone: key is a checklist item's (null: the message is an issue)
 export function taskDialog(s, { m, key, text, task }) {
-  const dlg = mkEl("dialog", { class: "mf-dlg task-dlg", "aria-label": "Give to someone" });
-  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
-  dlg.oncancel = (e) => { e.preventDefault(); close(); };
-  const now = task || { u: null, d: null }, sees = (u) => !s.g.secured || !!(permsIn(s.g, u, m.vch) & P.VIEW_CHANNEL);
-  const people = rosterAll(s).filter((r) => UID_RE.test(r.uid) && r.uid !== s.me && (r.uid === now.u || (!s.g.bans.has(r.uid) && sees(r.uid)))).map((r) => [r.uid, dispName(s, r.uid, r.name)]);
-  if (now.u && now.u !== s.me && !people.some(([u]) => u === now.u)) people.push([now.u, taskWho(s, now.u)]);
-  const who = mkEl("select", { "aria-label": "Person" }, [["", "Nobody"], [s.me, "Me"], ...people].map(([v, l]) => mkEl("option", { value: v, text: l, selected: v === (now.u || "") })));
-  const day = mkEl("input", { type: "date", value: now.d || "", min: "2000-01-01", max: "2099-12-31", "aria-label": "Day" });
-  const quick = mkEl("div", { class: "task-quick" }, [["Today", dayStr()], ["Tomorrow", dayStr(1)], ["In a week", dayStr(7)], ["No day", ""]]
-    .map(([l, v]) => mkEl("button", { type: "button", text: l, onclick: () => { day.value = v; } })));
-  const cancel = mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: close });
-  const form = mkEl("form", { novalidate: true, onsubmit: async (e) => {
-    e.preventDefault();
-    if (day.validity.badInput) return toast("That day isn't complete");
-    const as = { u: who.value || null, d: day.value || null };
-    close();
-    if (as.u === (now.u || null) && as.d === (now.d || null)) return;
-    await withFeedback(null, () => taskSend(s, m, key === null ? { k: "issue", ref: m.id, as } : { k: "check", ref: m.id, i: key, as }),
-      { done: as.u ? `Given to ${as.u === s.me ? "you" : taskWho(s, as.u)}` : as.d ? "Day set" : "No longer a task", fail: "Not saved" });
-  } },
-    mkEl("h3", { text: "Give to someone" }), mkEl("p", { class: "muted task-text", text }),
-    mkEl("label", { class: "acc-field" }, mkEl("span", { text: "Person" }), who),
-    mkEl("label", { class: "acc-field" }, mkEl("span", { text: "Due" }), day), quick,
-    mkEl("p", { class: "muted cl-hint", text: "They get a notification if Hive is open, and find it under My tasks." }),
-    saveBar(mkEl("button", { type: "submit", class: "primary", text: "Save" }), { before: cancel, track: false }));
-  dlg.append(form);
-  document.body.append(dlg);
-  dlg.showModal();
-  who.focus();
+  const now = task || { u: null, d: null }, sees = (u) => !s.g.secured || !!(permsIn(s.g, u, m.vch) & P.VIEW_CHANNEL), monday = dayStr((8 - new Date().getDay()) % 7 || 7);
+  const people = () => {
+    const l = personItems(s, { only: (r) => UID_RE.test(r.uid) && (r.uid === now.u || r.uid === s.me || (!s.g.bans.has(r.uid) && sees(r.uid))) }), has = (u) => l.some((x) => x.value === u);
+    return [!has(s.me) && { value: s.me, label: "You", icon: "user" }, ...l, now.u && now.u !== s.me && !has(now.u) && { value: now.u, label: taskWho(s, now.u), icon: "user" }].filter(Boolean); // (whoever has it now stays in it, also after leaving)
+  };
+  // a day, not a moment: a few to click, or one of your own
+  const days = [["", "No day"], [dayStr(), "Today"], [dayStr(1), "Tomorrow"], [monday, "Next Monday"]].filter(([v], i, l) => l.findIndex(([x]) => x === v) === i);
+  let on = !now.d ? "" : days.some(([v]) => v === now.d) ? now.d : "own";
+  const own = fmDate({ aria: "Day", value: now.d || dayStr(7), min: "2000-01-01", max: "2099-12-31", input: () => draw() });
+  const who = fmChoose({ label: "Who", items: people, none: "Nobody", value: now.u || "", set: () => draw() }), mine = fmBtn({ label: "Me", icon: "user", tip: "Give it to yourself", run: () => { who.put(s.me); draw(); who.focus(); } });
+  const told = mkEl("span", { class: "fm-hint" }), due = mkEl("p", { class: "fm-say", role: "status" });
+  const picked = () => ({ u: who.value || null, d: (on === "own" ? own.value : on) || null }), same = (as) => as.u === (now.u || null) && as.d === (now.d || null);
+  const draw = () => {
+    const as = picked();
+    told.textContent = !as.u ? "" : as.u === s.me ? "It's under My tasks." : "They get a message if they have Hive open, and find it under My tasks.";
+    mine.hidden = as.u === s.me;
+    own.hidden = on !== "own";
+    due.textContent = as.d ? new Date(as.d + "T12:00").toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }) : ""; due.hidden = !due.textContent;
+    w.ready(!same(as) || on === "own", task ? "Nothing changed yet" : "Pick a person or a day");
+  };
+  const save = async (as) => {
+    if (same(as)) return true;
+    const gone = msgGone(s, m);
+    if (gone) throw quietError(gone);
+    await taskSend(s, m, key === null ? { k: "issue", ref: m.id, as } : { k: "check", ref: m.id, i: key, as });
+    const nm = as.u && (as.u === s.me ? "you" : taskWho(s, as.u));
+    return nm ? `Given to ${nm.length > 20 ? nm.slice(0, 19) + "…" : nm}` : as.d ? "Day set" : "No longer a task";
+  };
+  const w = dialogBox({ id: "dlgTask", title: task ? "Change person or day" : "Give to someone", icon: "user-plus", size: "md", focus: () => who,
+    body: [key === null ? fmQuote({ icon: "issue", text }) : fmQuote({ icon: "checklist", who: m.cl ? m.cl.t : "", text }),
+      fmLabel({ label: "Who" }, mkEl("div", { class: "task-pick" }, who, mine), told),
+      mkEl("div", { class: "fm-when" }, fmPick({ title: "Due", look: "chips", value: on, options: [...days, ["own", "Another day"]], set: (v) => { on = v; draw(); if (v === "own" && !isTouch) own.input.focus(); } }), own, due)],
+    acts: [task && { label: "Take it back", left: true, tip: "Nobody, and no day", fb: { busy: "Saving…", fail: "Not saved" }, run: () => save({ u: null, d: null }) },
+      { label: "Cancel", close: true }, { label: "Save", primary: true, fb: { busy: "Saving…", fail: "Not saved" }, run: () => {
+        if (on === "own" && !own.value) { own.err(own.input.validity.badInput ? "That day isn't complete" : "Pick a day"); own.input.focus(); return false; }
+        return save(picked());
+      } }] });
+  draw();
 }
 
 // ---- my tasks
@@ -116,10 +121,8 @@ export function myTasks() {
 let taskTimer = 0;
 const taskSoon = () => { clearTimeout(taskTimer); taskTimer = setTimeout(renderTasks, 500); };
 function renderTasks() {
-  const today = dayStr(), open = myTasks().filter((x) => !x.done), n = open.filter((x) => x.task.d && x.task.d <= today).length, b = $("tasksBadge");
-  b.hidden = !n;
-  b.textContent = n > 99 ? "99+" : String(n);
-  $("tasksBtn").title = "My tasks" + (n ? `: ${n} due today or late` : "");
+  const today = dayStr(), open = myTasks().filter((x) => !x.done);
+  topBarNum("tasks", open.filter((x) => x.task.d && x.task.d <= today).length);
   const p = panelOf("tasks");
   if (p) p.draw();
 }
@@ -132,7 +135,7 @@ export function taskRow(s, chId, t, box, row, p, live) {
   boxTasks(s, chId, box, t, l);
   const x = l.find((y) => y.task.rid === Number(row.id));
   if (!x || x.done) return;
-  const from = dispName(s, x.task.s, x.task.n), due = x.task.d ? ` (due ${taskDay(x.task.d)})` : "", jump = () => { window.focus(); taskJump(x); };
+  const from = dispName(s, x.task.s, x.task.n), due = x.task.d ? ` (due ${dayText(x.task.d, true)})` : "", jump = () => { window.focus(); taskJump(x); };
   toast(`${from} gave you a task: ${x.text}${due}`, { action: "Show", run: jump, ms: 10000 });
   if (!away() || notifLevel(s, chId) === "none") return;
   ding();
@@ -142,7 +145,7 @@ export function taskRow(s, chId, t, box, row, p, live) {
 }
 export const taskJump = (x) => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null);
 export function openTasks() {
-  const p = sidePanel("tasks", { title: "My tasks", sub: "What people gave you, in every server", icon: "checklist", btn: $("tasksBtn"), tools: [{ icon: "calendar", label: "Calendar", run: () => openCalendar() }], draw: drawTasks });
+  const p = sidePanel("tasks", { title: "My tasks", sub: "Given to you, in every server", icon: "checklist", btn: $("tasksBtn"), tools: [{ icon: "calendar", label: "Calendar", run: () => openCalendar() }], draw: drawTasks });
   if (p) taskScan(p);
 }
 const taskLost = (s, box) => [box.checks, box.ist].some((map) => map && [...map].some(([ref, l]) => !box.byId.has(ref) && l.some((e) => e.as && e.as.u === s.me)));
@@ -175,7 +178,7 @@ const taskWhen = (d) => (!d ? 5 : d < dayStr() ? 0 : d === dayStr() ? 1 : d === 
 function drawTasks(p) {
   const all = myTasks(), open = all.filter((x) => !x.done), done = all.filter((x) => x.done), out = [];
   if (p._scan) out.push(mkEl("p", { class: "pn-say" }, "Checking all your channels…"));
-  if (!open.length) out.push(p._scan ? lsWait(2) : lsEmpty({ icon: "checklist", title: done.length ? "All done" : "Nothing for you yet", text: done.length ? "" : "Point at a checklist item and click the person icon to give it to someone. Issues have it in their status menu." }));
+  if (!open.length) out.push(p._scan ? lsWait(2) : lsEmpty({ icon: "checklist", title: done.length ? "All done" : "Nothing for you yet", text: done.length ? "" : `${isTouch ? "Tap the person icon beside a checklist item" : "Point at a checklist item and click the person icon"} to give it to someone. Issues have it in their status menu.` }));
   TASK_WHEN.forEach((label, i) => {
     const l = open.filter((x) => taskWhen(x.task.d) === i);
     if (l.length) out.push(pnHead(label, String(l.length)), ...l.map(taskItem));
@@ -191,7 +194,7 @@ export const scanMore = (run) => mkEl("div", { class: "srch-more" }, fmBtn({ lab
 function taskItem(x) {
   const { s, m, task: t } = x, c = s.channels.get(x.chId), may = x.key === null ? issueMay(s, m, x.done ? "open" : "done") : clCanPost(s, m);
   return pnItem({ cls: "task-item" + (x.done ? " done" : ""), tick: x.done, fixed: may ? "" : "You can't change this one", text: x.text, note: x.key !== null ? m.cl.t : "", where: s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : "?"}${x.t ? " › " + x.t.name : ""}`,
-    when: t.d ? taskDay(t.d) : "", late: taskLate(t, x.done), run: () => taskJump(x),
+    when: t.d ? dayText(t.d) : "", late: taskLate(t, x.done), run: () => taskJump(x),
     set: async (on, box) => { if (!(await withFeedback(null, () => taskSend(s, m, x.key === null ? { k: "issue", ref: m.id, st: x.done ? "open" : "done" } : { k: "check", ref: m.id, i: x.key, on: !x.done }), { done: x.done ? "Open again" : "Done", fail: "Not saved" }))) box.checked = !on; } });
 }
 if (DEMO) window.hiveTasks = { myTasks, taskDialog, openTasks }; // test handle

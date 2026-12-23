@@ -2,7 +2,7 @@
 .msg { position: relative; display: flex; gap: 12px; padding: 2px 16px; min-width: 0; }
 .msg:hover, .msg.menu-open { background: var(--hover); }
 .msg.first { margin-top: 10px; }
-.msg.mention { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.msg.mention { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--link); }
 .msg.flash { animation: flash 1.2s ease-out; }
 @keyframes flash { from { background: var(--accent-soft); } }
 .gutter { width: 36px; flex: none; }
@@ -58,7 +58,7 @@
   display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 10px; font-size: 13px;
   background: var(--panel); border: 1px solid var(--line);
 }
-.react.on { border-color: var(--accent); background: var(--accent-soft); }
+.react.on { border-color: var(--link); background: var(--accent-soft); }
 .react .n { font-size: 12px; font-weight: 600; }
 
 /* hover actions on a message */
@@ -90,7 +90,7 @@
   border: 1px solid var(--box-line, var(--line)); border-radius: 10px; background: var(--box, var(--panel));
   color: var(--box-text, var(--text)); /* a custom theme may give the message box its own colours */
 }
-.input-box:focus-within { border-color: var(--box-focus, var(--accent)); }
+.input-box:focus-within { border-color: var(--box-focus, var(--link)); }
 .input-box textarea::placeholder { color: var(--box-muted, var(--muted)); opacity: 1; }
 .input-box .icon-btn { color: var(--box-muted, var(--muted)); }
 .input-box .icon-btn:hover { color: var(--box-text, var(--text)); }
@@ -122,24 +122,13 @@
   background: var(--bad); border-color: var(--bad); color: var(--on-bad); font-size: 11px; line-height: 1;
 }
 
-/* @mention suggestions */
-.mention-pop {
-  position: absolute; bottom: calc(100% + 4px); left: 16px; z-index: 40; display: flex; flex-direction: column; min-width: 180px; max-width: calc(100% - 32px);
-  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: var(--menu-shadow);
-}
-.mention-pop button { border: 0; background: transparent; text-align: left; padding: 6px 10px; border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mention-pop button.sel, .mention-pop button:hover { background: var(--accent); color: var(--on-accent); }
-.emoji-pop button { display: flex; align-items: center; gap: 8px; }
-.emoji-pop .sug-emoji { width: 22px; flex: none; text-align: center; font-size: 18px; line-height: 1; }
-.emoji-pop .sug-emoji img.emoji { width: 20px; height: 20px; margin: 0; vertical-align: middle; }
-
 /* drag and drop */
 .main { position: relative; }
 .drop { position: absolute; inset: 0; z-index: 45; background: rgba(0,0,0,.55); display: grid; place-items: center; pointer-events: none; padding: 16px; }
 .drop div { border: 2px dashed var(--accent); border-radius: 14px; padding: 32px 24px; color: #fff; font-weight: 600; text-align: center; }
 
 /* attachments in messages */
-.files { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
+.files { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin: 4px 0 2px; }
 .files .img {
   display: block; padding: 0; border: 0; border-radius: 8px; overflow: hidden; max-width: 100%; width: 240px; aspect-ratio: 4 / 3;
   background: var(--code); cursor: zoom-in;
@@ -157,12 +146,13 @@
 .file-txt small { color: var(--muted); font-size: 12px; }
 .file-dl { font-size: 18px; color: var(--muted); flex: none; }
 
-/* image viewer */
-.viewer { position: fixed; inset: 0; z-index: 120; background: rgba(0,0,0,.85); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; }
+/* what fills the screen: a picture, a view-once attachment (chat/files.js viewerUp) */
+.viewer { position: fixed; inset: 0; z-index: 120; background: rgba(0,0,0,.85); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; outline: none; }
 .viewer img { max-width: 100%; max-height: calc(100% - 56px); object-fit: contain; border-radius: 6px; }
 .viewer-bar { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: #ddd; font-size: 13px; max-width: 100%; }
 .viewer-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .viewer-bar button { background: rgba(255,255,255,.12); border-color: transparent; color: #fff; padding: 6px 12px; flex: none; }
+@media (hover: none) { .viewer-bar button { min-width: 44px; min-height: 44px; } }
 
 /* text bits */
 .spoiler { background: var(--text); color: transparent; border-radius: 4px; padding: 0 2px; cursor: pointer; transition: color .1s; }
@@ -172,8 +162,6 @@
 .new-line { display: flex; align-items: center; gap: 8px; margin: 10px 16px 0; color: var(--bad); font-size: 11px; font-weight: 700; text-transform: uppercase; }
 .new-line::before { content: ""; flex: 1; height: 1px; background: var(--bad); }
 .new-line span { background: var(--bad); color: var(--on-bad); border-radius: 4px; padding: 0 5px; }
-.topic:empty { display: none; }
-.topic { color: var(--muted); font-size: 13px; margin-left: 8px; padding-left: 10px; border-left: 1px solid var(--line); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1000 1 0; /* (what is left after the channel's name, which is never cut for it) */ }
 .member-list li.idle .avatar::after { background: var(--warn); }
 .member-list li.idle .name { color: var(--muted); }
 .me-text { cursor: pointer; border-radius: 6px; }

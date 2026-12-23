@@ -36,7 +36,10 @@ node tools/test.mjs                            # check + Node tests; --all adds 
 - The plugin attack tests run in a `?demo=` tab: `(await import("./plugins/tests/run.js")).run()`.
 - `tools/bench/` (Playwright): demo-mode benches and a base-vs-branch DOM check (see its files' comments). `menus.mjs` uses
   every kind of menu and window with the mouse, the keyboard and touch, and opens every settings page: run it after a change
-  to `src/kit/`, a menu or a window (docs/menu-style.md says how to build one).
+  to `src/kit/`, a menu or a window (docs/menu-style.md says how to build one; a new window gets a line in `windows.mjs`).
+  `flows.mjs <url> [area] ['name']` plays what people do step by step, also several at once: a fault that someone could meet
+  becomes a case in `flows/<area>.mjs`. `pickers.mjs`: the emoji and GIF pickers and the list while you type. `contrast.mjs
+  <url> all`: can every word, icon and edge be seen in every theme.
 - Known in a cloud container: claude-bot.test's "crash: a killed bot process" test and mcp/test's presence timing test
   can fail on unmodified main too; jsDelivr is unreachable, so serve supabase-js from `npm pack` (`HIVE_SB` in
   `tools/bench/env.mjs`).

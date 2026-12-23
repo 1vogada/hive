@@ -5,25 +5,26 @@ import { deriveServer, sha256hex } from "../core/crypto.js";
 import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { fmField } from "../kit/form.js";
-import { lsPick } from "../kit/list.js";
+import { lsPick, nameOrder } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
 import { addServer, leaveServer, sendMeta } from "../server/lifecycle.js";
 import { isOwner } from "../server/governance.js";
-import { joiningNow, nameOf, rosterSync } from "../server/rekey.js";
-import { hasKey, PROT, protAvailable, serverRpc } from "../protected/keys.js";
+import { joiningNow, nameOf, rosterSync, sendLeave } from "../server/rekey.js";
+import { hasKey, PROT, serverRpc } from "../protected/keys.js";
 import { postKeyRows, rotateKey } from "../protected/wraps.js";
 import { grantMember } from "../protected/invite-dialog.js";
 import { protTransfer } from "../protected/deletes.js";
 import { quietError } from "../server/role-picker.js";
+import { uidTag } from "../server/settings-dialog.js";
 import { renderLog } from "../render/log.js";
 import { openServer } from "../ui/navigation.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
 import { ensureName } from "../chat/flows.js";
 import { DM, DM_GROUP_MAX, friendsList, nowMs, peerOf, socialSave } from "./friends.js";
-import { dmChan, dmLoad } from "./direct.js";
+import { dmCanLock, dmChan, dmLoad } from "./direct.js";
 import { groupMembers, peerAvatarEl, peerName } from "./names.js";
 import { inboxSend } from "./inbox.js";
-import { homeSoon } from "./home.js";
+import { homeSoon, openFriends } from "./home.js";
 
 // --- group DMs
 export async function groupCreate(uids, name) {
@@ -31,7 +32,7 @@ export async function groupCreate(uids, name) {
   const people = uids.map((u) => peerOf(u)).filter((r) => r && r.st === "friend" && !r.blk && r.ek).slice(0, DM_GROUP_MAX - 1);
   if (!people.length) throw new Error("pick at least one friend");
   const label = clean(name, 60) || clean([S.name, ...people.map((r) => peerName(r.uid, true))].join(", "), 60); // (everyone in the group sees it: no private nicknames)
-  const secret = rand(32), d = await deriveServer(secret), prot = await protAvailable();
+  const secret = rand(32), d = await deriveServer(secret), prot = await dmCanLock();
   let keys = null, s = null;
   try {
     if (prot) {
@@ -45,12 +46,18 @@ export async function groupCreate(uids, name) {
     }
     DM.social.g[d.id] = { sec: secret, n: label, at: nowMs(), gone: 0 };
     socialSave();
-    s = await addServer(secret, label, Date.now(), { dm: { kind: "group" } });
-    await sendMeta(s, { k: "genesis", name: label });
-    if (prot) await postKeyRows(s, 0, [{ u: s.me, ek: ID.ek, x: { e: 0, m: keys.m[0], o: keys.o } }], { k: "protect", pid: s.pid });
-  } finally { PROT.creating.delete(d.id); if (s) s.preProt = false; }
-  await sendMeta(s, { k: "channel", id: rand(12), name: "chat" });
-  await rosterSync(s);
+    try {
+      s = await addServer(secret, label, Date.now(), { dm: { kind: "group" } });
+      await sendGov(s, { k: "genesis", name: label });
+      if (prot) await postKeyRows(s, 0, [{ u: s.me, ek: ID.ek, x: { e: 0, m: keys.m[0], o: keys.o } }], { k: "protect", pid: s.pid });
+    } finally { PROT.creating.delete(d.id); if (s) s.preProt = false; }
+    await sendMeta(s, { k: "channel", id: rand(12), name: "chat" });
+    await rosterSync(s);
+  } catch (e) { // half a group, with nobody asked into it yet, is of no use: it goes, and a second try starts from the beginning
+    if (s) leaveServer(s); else if (DM.social.g[d.id]) { DM.social.g[d.id].gone = Math.max(nowMs(), DM.social.g[d.id].at); socialSave(); }
+    store.del("hive-keys-" + d.id);
+    throw e;
+  }
   const missed = [];
   for (const r of people) await groupInvite(s, r).catch((e) => { console.error(e); missed.push(peerName(r.uid)); });
   await openServer(s.id);
@@ -99,29 +106,30 @@ export async function groupAddFlow(s) {
 export async function groupRemove(s, uid) {
   const n = nameOf(s, uid);
   await confirmBox({
-    title: `Remove ${n} from ${s.name}?`, ok: "Remove", fb: { busy: "Removing…", done: "Removed", fail: "Not removed" },
+    title: `Remove ${n} from ${s.name}?`, ok: "Remove", icon: "user-minus", fb: { busy: "Removing…", done: "Removed", fail: "Not removed" },
     text: s.g.prot ? "The group gets a new key: they can't read or post anything new." : "setup-servers.sql isn't run here, so they keep the key: only honest apps stop showing them.",
     run: async () => { await sendGov(s, { k: "kick", uid }); if (s.g.prot) await rotateKey(s); },
   });
 }
+// the owner leaves and the group goes on: the member who joined first owns it ("": I'm not its owner, or I'm alone in it)
+const groupHeir = (s) => { const l = isOwner(s) ? groupMembers(s).filter((r) => r.uid !== s.me).sort((a, b) => String(a.joined).localeCompare(String(b.joined))) : []; return l.length ? l[0].uid : ""; };
 export async function groupLeave(s) {
+  const next = groupHeir(s);
   await confirmBox({
-    title: `Leave ${s.name}?`, text: "You only get back in when its owner adds you again.", ok: "Leave group", fb: { busy: "Leaving…", done: "Left", fail: "Not left" },
+    title: `Leave ${s.name}?`, text: next ? `The group goes on, and ${nameOf(s, next)} owns it then. You only get back in when they add you again.` : isOwner(s) ? "You are the last one in it, so nobody can add you again." : "You only get back in when its owner adds you again.", ok: "Leave group", fb: { busy: "Leaving…", done: "Left", fail: "Not left" },
     run: async () => {
-      const others = groupMembers(s).filter((r) => r.uid !== s.me);
-      if (isOwner(s) && others.length) { // the group goes on: the member who joined first owns it
-        const to = others.sort((a, b) => String(a.joined).localeCompare(String(b.joined)))[0].uid;
+      const to = groupHeir(s);
+      if (to) {
         if (s.g.prot) await protTransfer(s, to);
         await sendGov(s, { k: "owner", uid: to });
       }
-      s.rosterBusy = true; // rosterSync must not join me again before I'm gone
-      try { await sendMeta(s, { k: "leave" }); } catch (e) { s.rosterBusy = false; throw e; }
+      await sendLeave(s);
       setTimeout(() => leaveServer(s), 650); // after the dialog showed it worked
     },
   });
 }
 export async function groupRename(s) {
-  await ask({ title: "Rename group", value: s.name, ok: "Save", max: 60, fb: { busy: "Saving…", done: "Renamed", fail: "Not renamed" },
+  await ask({ title: "Rename group", label: "Name", hint: "Everyone in the group sees it.", value: s.name, ok: "Save", max: 60, need: true, fb: { busy: "Saving…", done: "Renamed", fail: "Not renamed" },
     run: async (v) => { const n = clean(v, 60); if (n && n !== s.name) await sendGov(s, { k: "rename-server", name: n }); } });
 }
 // govChanged's hook: the list and the header follow names; the owner changes the key after someone left
@@ -143,13 +151,14 @@ function groupLeftWithKey(s) {
   if (!g || !g.prot || !isOwner(s) || s.rotating || !s.ready || s.gone || !hasKey(s, g.epoch)) return false;
   return [...g.roster.values()].some((r) => r.left && !r.kicked && r.uid !== s.me && !g.moved.has(r.uid) && (g.access.get(r.uid) ?? -1) >= g.epoch);
 }
-// pick friends (at most max, not the excluded); run(res) does the work with the OK button's feedback
-// friends to add to a group, or to start one with. run({uids, name}) does it; what it gives back is on the button
+// friends (at most max) to add to a group, or to start one with; exclude: who is in it already. run({uids, name}) does it;
+// what it gives back is on the button
 function pickFriendsDialog({ title, sub, icon, ok, max, exclude = new Set(), name = false, run, fb = {} }) {
-  const on = new Set(), list = friendsList().filter((r) => !exclude.has(r.uid)).sort((a, b) => peerName(a.uid).localeCompare(peerName(b.uid)));
-  const nameIn = name && fmField({ label: "Group name", optional: true, max: 60, placeholder: "Everyone sees it" });
-  const pick = lsPick({ on, search: "Find a friend", label: "Friends", empty: { icon: "users", title: "No friends to pick yet", text: "Add some first: Home → Friends → Add friend." },
-    items: list.map((r) => ({ value: r.uid, label: peerName(r.uid), pic: () => peerAvatarEl(r.uid) })),
+  const on = new Set(), list = friendsList().filter((r) => !exclude.has(r.uid)).sort((a, b) => nameOrder(peerName(a.uid), peerName(b.uid)));
+  const none = !friendsList().length ? { title: "No friends yet", text: "A group is made of friends, so add someone first." } : { title: "All your friends are in it already", text: "Add someone new as a friend first." };
+  const nameIn = name && list.length > 0 && fmField({ label: "Group name", optional: true, max: 60, placeholder: "Everyone sees it" });
+  const pick = lsPick({ on, search: list.length > 0 && "Find a friend", label: "Friends", empty: { icon: "users", ...none, act: { label: "Add a friend", icon: "user-plus", run: () => { w.close(null); openFriends("add"); } } },
+    items: list.map((r) => ({ value: r.uid, label: peerName(r.uid), sub: uidTag(r.uid), pic: () => peerAvatarEl(r.uid) })),
     pick: (it) => {
       if (on.has(it.value)) on.delete(it.value); else if (on.size >= max) return toast(`At most ${max}`); else on.add(it.value);
       w.set({ sub: count() });

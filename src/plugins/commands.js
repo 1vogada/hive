@@ -3,19 +3,24 @@ import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
 import { iCan } from "../server/governance.js";
+import { nameOf } from "../server/rekey.js";
+import { faceBy } from "../bots/changes.js";
 import { cur } from "../render/render.js";
 import { setCompose } from "../chat/actions.js";
 import { curThread, T } from "../threads/rules.js";
 import { setThreadCompose } from "../threads/composer.js";
 import { CMP, composeOf, updatePreview } from "../chat/extras.js";
-import { SLASH, updateSlash } from "../composer/slash.js";
+import { SLASH } from "../composer/slash.js";
+import { sgUpdate } from "../composer/suggest.js";
 import { dmTitle } from "../dm/names.js";
 import { PL, plGranted, plLine, plReg, plText, PLUGIN_BUILTIN, PLUGIN_BUILTIN_REG } from "./plugins.js";
 import { plName } from "./pictures.js";
 import { plEmit, plGrant, plStart } from "./runtime.js";
 import { plComposerOpen } from "./surfaces.js";
+import { plAsker, plQuestion } from "./parts.js";
 import { plSetOn } from "./install.js";
-import { splAllow, splDialog, splEntry, splKey, splMine, splSetMine, splSync } from "./server-plugins.js";
+import { splAllow, splEntry, splKey, splMine, splSetMine, splSync } from "./server-plugins.js";
+import { splDialog } from "./server-page.js";
 import { plGallery } from "./gallery.js";
 import { diceWhy } from "../features/dice.js";
 
@@ -75,7 +80,7 @@ export function plSlash(k) {
 }
 // A command a plugin hosted with Hive offers (PLUGIN_BUILTIN_REG cmds), in a box where no running plugin has it right
 // now: {id, c, a, d, line: why and how to get it (one line), acts: [{label, run}]}, else null. slashCommand turns it
-// into an error (the text stays, nothing is posted), updateSlash shows it in the list and under the usage line, and
+// into an error (the text stays, nothing is posted), the list (composer/slash-list.js) shows it at its end and under the usage line, and
 // updatePreview shows no preview for it. Order: the server's plugin (turned off for me, not allowed to add commands,
 // stopped, starting), then my own (not allowed, stopped, starting, off or never turned on).
 export function plCmdMissing(name, k) {
@@ -94,7 +99,7 @@ export function plCmdMissing(name, k) {
     if (splMine(where.id, id).off) return out(`${from}: you turned it off for this server`, [{ label: "Turn on", run: () => splSetMine(where.id, id, { off: false }) }]);
     if (!e.perms.includes("ui:command")) return admin
       ? out(`${from}: it's on here, but not allowed to add slash commands yet`, [{ label: "Allow", run: () => splAllow(where, id, ["ui:command"]) }])
-      : out(`${from}: it's on here, but an admin needs to allow "Add slash commands" for it (Server settings → Plugins)`, [{ label: "Details", run: () => splDialog(where) }]);
+      : out(`${from}: it's on here, but an admin needs to allow "Add slash commands" for it (Server settings → Plugins)`, [{ label: "Details", run: () => { splDialog(where, id); } }]);
     if (PL.stopped.has(key)) return out(`${pn} was stopped: ${PL.stopped.get(key)}`, [{ label: "Start again", run: () => { PL.stopped.delete(key); splSync(); } }]);
     if (!r || !r.commands.size) return out(`${pn} is still starting: try again in a moment`);
   }
@@ -107,17 +112,16 @@ export function plCmdMissing(name, k) {
     if (!e) return out(`${pn} is still starting: try again in a moment`);
   }
   if (e) return null; // (both: the server's is starting, said above)
-  // (turned on from here: the point is the command, so an older permission set gets it too; a first install shows the review)
-  const turnOn = { label: "Turn on", run: async () => {
+  // (turned on from here: the point is the command, so an older permission set gets it too; a new one shows the review)
+  const turnOn = { label: rec ? "Turn on" : "Add it", run: async () => {
     const had = !!plReg().list[id];
     await plSetOn(id, true);
     const r2 = plReg().list[id];
     if (had && r2 && r2.on && !r2.granted.includes("ui:command")) plGrant(id, ["ui:command"]);
   } };
-  if (admin) return out(`${from}: turn it on for yourself or for everyone here (Browse plugins)`,
-    [turnOn, { label: "For everyone", run: () => plGallery({ s: where }) }]);
-  if (inSrv) return out(`${from}: turn it on for yourself (Browse plugins), or ask an admin to turn it on for this server`, [turnOn]);
-  return out(`${from}: turn it on in Browse plugins`, [turnOn]);
+  if (admin) return out(`${from}: ${rec ? "yours is off. Turn it on, or add it" : "add it for yourself, or"} for everyone here`, [turnOn, { label: "For everyone", run: () => { plGallery({ s: where, id }); } }]);
+  if (inSrv) return out(`${from}: ${rec ? "yours is off" : "add it for yourself, or ask an admin to add it here"}`, [turnOn]);
+  return out(`${from}: ${rec ? "it is off" : "you don't have it yet"}`, [turnOn]);
 }
 // the plugins' commands changed (registered, removed, a plugin started or stopped): the open list and preview follow
 export function plSlashChanged() {
@@ -126,7 +130,7 @@ export function plSlashChanged() {
     for (const k of ["main", "thread"]) {
       const ta = $(CMP[k].ta);
       if (!ta || !/^\s*\//.test(ta.value)) continue;
-      if (document.activeElement === ta) updateSlash(k);
+      if (document.activeElement === ta) sgUpdate(k);
       updatePreview(k);
     }
   }, 30);
@@ -150,49 +154,20 @@ export function plRunCommand(r, name, k, arg) {
   setTimeout(() => { const v = r.cmdTokens.get(token); if (v && !v.used && PL.run.get(r.key) === r) toast(`🧩 ${r.man.name} didn't answer /${name}`); }, 4000);
 }
 
-// ---- asking before a plugin sends: in the window the request came from (the PiP window, a panel,
-// or a dialog on the page). The text is shown as text; Send can't be clicked for a moment, so a
-// plugin can't time a click of yours onto it.
+// ---- asking before a plugin sends: the message as it is, as whom and where (parts.js plQuestion: in the window the request
+// came from, else in one on the page). It stands there letter by letter, as text, so no formatting or link hides anything.
+// "Don't send" has the focus and Send can't be pressed for a moment, so a plugin can't time a click of yours onto it.
 export function plAskSend(r, fr, s, c, text, re) {
-  const where = s.dm ? dmTitle(s) : `#${c.name} in ${s.name}`;
-  const surf = fr.surface === "pip" ? r.pip : fr.surface === "panel" ? r.panel : null;
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (v) => { if (done) return; done = true; tidy(); resolve(v); };
-    const box = (doc) => {
-      const send = mkElIn(doc, "button", { type: "button", class: "primary", text: "Send", disabled: true });
-      const cancel = mkElIn(doc, "button", { type: "button", class: "ghost", text: "Cancel" });
-      setTimeout(() => { send.disabled = false; }, 700);
-      send.onclick = () => finish(true);
-      cancel.onclick = () => finish(false);
-      const parts = [
-        mkElIn(doc, "div", { class: "pl-ask-head", ico: "puzzle", text: `${r.man.name} wants to send this as you to ${where}` + (re ? " (as a reply)" : "") }),
-        mkElIn(doc, "div", { class: "pl-ask-text", text }),
-        mkElIn(doc, "div", { class: "pl-ask-btns" }, cancel, send),
-      ];
-      return { parts, send, cancel };
-    };
-    let tidy = () => {};
-    if (surf && surf.ask) {
-      const { parts, cancel } = box(surf.ask.ownerDocument);
-      surf.ask.textContent = "";
-      surf.ask.append(...parts);
-      surf.ask.hidden = false;
-      surf.onClose = () => finish(false);
-      cancel.focus();
-      tidy = () => { surf.ask.hidden = true; surf.ask.textContent = ""; surf.onClose = null; };
-    } else {
-      const dlg = mkEl("dialog", { class: "pl-ask-dlg", "aria-label": "A plugin wants to send a message" });
-      const { parts, cancel } = box(document);
-      dlg.append(...parts);
-      dlg.oncancel = (e) => { e.preventDefault(); finish(false); };
-      document.body.append(dlg);
-      dlg.showModal();
-      cancel.focus();
-      tidy = () => { if (dlg.open) dlg.close(); dlg.remove(); };
-    }
-    r.askClose = () => finish(false); // the plugin stops: the question goes
-  });
+  const me = nameOf(s, s.me), where = s.dm ? dmTitle(s) : `#${c.name} in ${s.name}`;
+  const box = mkEl("div", { class: "pl-ask-text", tabindex: "0", role: "group", "aria-label": "The message", text }), more = mkEl("p", { class: "pl-ask-more", "aria-hidden": "true", hidden: true, text: "There is more below: scroll to read all of it." });
+  const see = () => { const left = box.scrollHeight - box.clientHeight; if (left > 4) more.hidden = false; more.classList.toggle("done", box.scrollTop > left - 4); };
+  box.onscroll = see; setTimeout(see, 0);
+  const q = plQuestion(r, fr, {
+    head: `${r.man.name}${r.sid ? " (server plugin)" : ""} wants to send this as you to ${where}`, sub: plAsker(r) + (re ? " · as a reply to a message there" : ""), cls: "pl-send-ask",
+    body: [mkEl("div", { class: "pl-ask-msg" }, faceBy(s, s.me, me), mkEl("div", {}, mkEl("b", { text: me }), box, more))],
+    acts: [{ v: "no", label: "Don't send", focus: true }, { v: "send", label: "Send", wait: true }] });
+  r.askClose = q.close; // (the plugin stops: the question goes)
+  return q.done.then((v) => v === "send");
 }
 // mkEl for another document (the PiP window)
 export function mkElIn(doc, tag, props = {}, ...kids) {

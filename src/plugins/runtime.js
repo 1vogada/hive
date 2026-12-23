@@ -78,7 +78,7 @@ export function plGrant(id, perms) {
 // one running instance: key (PL.run, PL.stopped), sid (a server plugin's server, else null), sig (what it was
 // started with: a change restarts it), dataKey (its storage on this device)
 // ?noplugins in the address: no plugin starts on this visit (a way back in when one makes Hive unusable)
-const PL_OFF = new URLSearchParams(location.search).has("noplugins");
+export const PL_OFF = new URLSearchParams(location.search).has("noplugins");
 export function plLaunch({ key, sid, rec, src, dataKey, sig = "" }) {
   if (PL_OFF) { if (!plLaunch.said) { plLaunch.said = true; setTimeout(() => toast("Plugins are off for this visit (?noplugins in the address)", { ms: 6000 }), 1500); } return; }
   const r = { key, sid, sig, dataKey, rec, man: src.man, code: src.code, frames: new Set(), actions: new Map(), bucket: 80, bucketAt: Date.now(),

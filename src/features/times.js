@@ -1,13 +1,14 @@
 import { $ } from "../core/constants.js";
-import { toast } from "../core/helpers.js";
 import { CLOCK } from "../core/identity.js";
 import { mkEl } from "../kit/el.js";
-import { insertAtCaret } from "../composer/mentions.js";
+import { fmCols, fmLive, fmPick } from "../kit/form.js";
+import { dayValue, fmDate, fmTime } from "../kit/when.js";
+import { dialogBox } from "../kit/dialog.js";
 import { fmtTime } from "../render/message.js";
-import { cfDialog } from "../settings/prefs.js";
 import { laterParse } from "./send-later.js";
-import { CMP } from "../chat/extras.js";
+import { boxOff, CMP } from "../chat/extras.js";
 import { cmpButton } from "../composer/extra-buttons.js";
+import { putIn } from "./table-maths.js";
 
 // ---------- times in everyone's own time zone ----------
 // "<t:1798056000:F>" in a message (seconds since 1970, then how to write it; Discord's format) shows as that moment on
@@ -15,10 +16,9 @@ import { cmpButton } from "../composer/extra-buttons.js";
 //   t 20:00 · T 20:00:30 · d 22/12/2026 · D 22 December 2026 · f (or nothing) date and time · F with the weekday · R in 3 hours
 // Written with the 🕒 button (timeDialog) or "/time tomorrow 20:00 Game night". Hooks: fillInline / fillPlain
 // (timeEl), snippet (timePlain: replies, notifications, search, pins).
-const TIME_TAG = "<t:-?\\d{1,12}(?::[tTdDfFR])?>";
 const TIME_RE = /<t:(-?\d{1,12})(?::([tTdDfFR]))?>/g, TIME_ONE = /^<t:(-?\d{1,12})(?::([tTdDfFR]))?>$/;
 const TIME_MAX = 253402300799; // the year 9999
-const TIME_STYLES = ["F", "f", "D", "d", "t", "R"];
+const TIME_STYLES = [["F", "With the weekday"], ["f", "Day and time"], ["D", "Day"], ["d", "Day, short"], ["t", "Time"], ["R", "Counts down by itself"]];
 const REL = [["year", 31557600e3], ["month", 2629800e3], ["week", 604800e3], ["day", 86400e3], ["hour", 3600e3], ["minute", 60e3]];
 let relFmt = null;
 export function timeRel(ms) {
@@ -62,43 +62,21 @@ export function timeCmd(arg) {
   return (`<t:${sec}:F> ` + arg.slice(w.used).trim()).trim();
 }
 // the 🕒 button: pick a moment and how it is written, it goes into the box where the caret is
-const pad2 = (n) => String(n).padStart(2, "0");
-export const dayValue = (d) => `${String(d.getFullYear()).padStart(4, "0")}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; // an <input type=date>'s value
 function timeDialog(k) {
-  const ta = $(CMP[k].ta), dlg = cfDialog("dlgTime"), d0 = new Date(Date.now() + 3600e3);
-  const day = mkEl("input", { type: "date", value: dayValue(d0), required: true, "aria-label": "Date" });
-  const hm = mkEl("input", { type: "time", value: pad2(d0.getHours()) + ":00", required: true, "aria-label": "Time" });
-  const how = mkEl("select", { class: "mf-select", "aria-label": "How it is written" });
-  const ms = () => { const t = new Date(day.value + "T" + (hm.value || "00:00")).getTime(); return Number.isFinite(t) && Math.abs(t / 1000) <= TIME_MAX ? t : null; };
-  const err = mkEl("p", { class: "acc-err", hidden: true, role: "alert" });
-  const draw = () => {
-    const t = ms(), was = how.value || "F";
-    if (t == null) return;
-    err.hidden = true;
-    how.replaceChildren(...TIME_STYLES.map((f) => mkEl("option", { value: f, text: timeText(t, f) })));
-    how.value = was;
-  };
-  day.oninput = hm.oninput = draw;
-  draw();
+  const d0 = new Date(Date.now() + 36e5);
+  d0.setMinutes(0, 0, 0);
+  let how = "F", last = d0.getTime(), again = () => {};
+  const tag = (f) => `<t:${Math.floor(last / 1000)}:${f}>`, draw = () => { const v = new Date(day.value + "T" + hm.value).getTime(); if (Number.isFinite(v) && Math.abs(v / 1000) <= TIME_MAX) { last = v; again(); return true; } return false; };
+  const day = fmDate({ label: "Day", value: dayValue(d0), input: draw }), hm = fmTime({ label: "Time", value: String(d0.getHours()).padStart(2, "0") + ":00", input: draw });
+  // each way of writing it, as everyone will see it
+  const looks = fmLive((redo) => { again = redo; return fmPick({ title: "Shown as", look: "cards", cls: "t-looks", value: how, options: TIME_STYLES.map(([f, name]) => ({ value: f, label: timeEl(tag(f)), desc: name })), set: (f) => { how = f; } }); });
   let zone = "";
   try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch {}
-  const form = mkEl("form", { novalidate: true, onsubmit: (e) => {
-    e.preventDefault();
-    const t = ms();
-    if (t == null) { err.textContent = "Pick a date and a time."; err.hidden = false; return; }
-    dlg.close();
-    const at = ta.selectionStart ?? ta.value.length, before = ta.value.slice(0, at);
-    insertAtCaret((before && !/\s$/.test(before) ? " " : "") + `<t:${Math.floor(t / 1000)}:${how.value}> `, ta);
-  } },
-  mkEl("h3", { text: "Add a time" }),
-  mkEl("p", { class: "muted", text: "Pick it in your own time" + (zone ? ` (${zone})` : "") + ". Everyone sees it in theirs." }),
-  mkEl("div", { class: "t-pick" }, mkEl("label", { class: "acc-field" }, mkEl("span", { text: "Date" }), day), mkEl("label", { class: "acc-field" }, mkEl("span", { text: "Time" }), hm)),
-  mkEl("label", { class: "acc-field" }, mkEl("span", { text: "Shown as" }), how), err,
-  mkEl("div", { class: "row end t-end" }, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => dlg.close() }), mkEl("button", { type: "submit", class: "primary", text: "Add to message" })));
-  dlg.append(form);
-  dlg.showModal();
-  day.focus();
+  dialogBox({ id: "dlgTime", title: "Add a time", sub: `In your own time${zone ? ` (${zone})` : ""}. Everyone reads it in theirs.`, icon: "clock", size: "md", body: [fmCols(day, hm), looks],
+    acts: [{ label: "Cancel", close: true }, { label: "Add to message", primary: true, run: () => { if (draw()) return tag(how); const f = day.value ? hm : day; f.err(day.value ? "Pick a time" : "Pick a day"); f.input.focus(); return false; } }] }).done.then((x) => {
+    if (x) putIn(k, x + " ");
+  });
 }
 export function wireTimes() {
-  for (const k of ["main", "thread"]) cmpButton(k, { id: "timeBtn", tid: "tTimeBtn", ico: "clock", title: "Add a time everyone sees in their own time zone (or type /time)", run: () => { if ($(CMP[k].ta).disabled) return toast("You can't write here"); timeDialog(k); } });
+  for (const k of ["main", "thread"]) cmpButton(k, { id: "timeBtn", tid: "tTimeBtn", ico: "clock", title: "Add a time everyone sees in their own time zone (or type /time)", run: () => boxOff($(CMP[k].ta)) || timeDialog(k) });
 }

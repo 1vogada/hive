@@ -3,14 +3,22 @@ import { $ } from "../core/constants.js";
 import { copy, GUEST, secretFrom, store, toast } from "../core/helpers.js";
 import { canon, ID } from "../core/identity.js";
 import { S } from "../core/state.js";
-import { account, accountRpc } from "./accounts.js";
+import { mkEl } from "../kit/el.js";
+import { fmBtn, fmBtns, fmCopyBtn, fmField, fmNote, fmPoints, fmProgress, fmTick } from "../kit/form.js";
+import { lsTabs } from "../kit/list.js";
+import { dialogBox } from "../kit/dialog.js";
+import { account, accountRpc, worked } from "./accounts.js";
 import { ACCF, accFlagsLoad, trustDialog } from "./trusted.js";
 import {
   accOwnsDevice, afterSignIn, idVault, newRecoveryCode, normCode, pwKeys, rcKeys, unwrapVault, wrapVault,
 } from "./vault.js";
 import { gifFavs } from "../features/gifs.js";
 import { addServer } from "../server/lifecycle.js";
+import { rosterStart } from "../server/rekey.js";
+import { sleep } from "../protected/keys.js";
+import { quietError } from "../server/role-picker.js";
 import { uidTag } from "../server/settings-dialog.js";
+import { welcomeDraw } from "../server/new-server.js";
 import { pnoteSync } from "../people/private-notes.js";
 import { myNickSync } from "../people/nicknames.js";
 import { readSync } from "../chat/read-markers.js";
@@ -21,6 +29,9 @@ import { nameFromAccount } from "../chat/flows.js";
 import { settingsSync } from "../settings/sync.js";
 import { openUserSettings } from "../settings/page.js";
 import { usLogout } from "../settings/tab-account.js";
+import { savedMsgs } from "../chat/saved.js";
+import { socialSync } from "../dm/friends.js";
+import { dmkFlush, dmkSync } from "../dm/turns.js";
 import { guestKeep, guestLeave } from "./setup.js";
 import { sessionEnded } from "./devices.js";
 
@@ -28,13 +39,14 @@ import { sessionEnded } from "./devices.js";
 // One entry per server {id, secret, name, at: when I joined}, and gone {id: when I left}. Merging is
 // last-writer-wins per server: an entry counts while it is newer than its "gone" time. So joining
 // (anywhere) adds a server, leaving (anywhere) removes it, and two devices never undo each other.
-// A server I left elsewhere stays on a device that still has it, it just isn't re-added to the account.
+// A device that still has a server I left elsewhere leaves it too once it reads that I did (rosterLeft); until then it
+// isn't re-added to the account.
 // Each sync reads the account's list, joins what this device is missing, and writes the union back
 // when it changed. saveServers() calls touch(): writes are 2 s apart at most once.
 const SERVERS_GONE = "hive-servers-gone"; // this device's leaves {server id: ms}
-export function noteLeft(id) {
+export function noteLeft(id, at = Date.now()) {
   const gone = store.json(SERVERS_GONE, {});
-  gone[id] = Date.now();
+  gone[id] = at;
   store.set(SERVERS_GONE, JSON.stringify(Object.fromEntries(Object.entries(gone).sort((a, b) => b[1] - a[1]).slice(0, 500))));
 }
 export const serverSync = {
@@ -49,7 +61,7 @@ export const serverSync = {
   sync(opts) {
     clearTimeout(this.timer); this.timer = 0;
     const g = this.gen;
-    this.busy = this.busy.then(() => (g === this.gen ? this.run(opts) : null)).catch((e) => console.error(e));
+    this.busy = worked(this.busy.then(() => (g === this.gen ? this.run(opts) : null)));
     return this.busy;
   },
   // device: false: this device's servers and leaves aren't merged in (identitySync: they were another account's)
@@ -122,18 +134,33 @@ export async function accountAfterServers() {
   try { switched = sessionStorage.getItem("hive-switched") === "1"; sessionStorage.removeItem("hive-switched"); } catch {}
   if (switched) toast(GUEST ? "This tab now uses the identity of your Hive account" : "This device now uses the identity of your Hive account");
   await afterSignIn();
+  rosterStart(); // every server had its chance to say who I am: my name and profile go where they are missing
 }
-export async function signOut() {
-  const t = account.token;
-  await gifFavs.flush();
-  await settingsSync.flush();
-  await serverSync.flush();
-  await readSync.flush();
-  await myNickSync.flush();
-  await pnoteSync.flush();
-  account.clear(); // keeps this device's identity and servers
-  toast("Signed out");
-  try { await accountRpc("hive_logout", { p_token: t }); } catch (e) { console.error(e); }
+// What is still on its way to my account gets there first, in at most 6 s (a line that hangs). Gives back what didn't, in words
+async function accountSave() {
+  const last = async (x) => (await x.flush()) === true || x.sync(); // (one that failed, or that never ran since Hive started: once more)
+  const all = [["friends", last(socialSync)], ["servers", last(serverSync)], ["settings", settingsSync.flush().then(() => !settingsSync.dirty())], ["direct messages", last({ flush: dmkFlush, sync: dmkSync })],
+    ["private nicknames", last(myNickSync)], ["notes about people", last(pnoteSync)], ["GIF favourites", gifFavs.flush().then(() => !gifFavs.dirty)], ["", readSync.flush()], ["", savedMsgs.flush()]]; // (what I've read is no loss; saved messages that don't get there stay here, and say so)
+  const ok = await Promise.all(all.map(([, job]) => Promise.race([job, sleep(6000).then(() => false)])));
+  return all.map(([what], i) => (ok[i] ? "" : what)).filter(Boolean);
+}
+// What the button of a window runs that signs out. wipe(): everything here goes too, so what didn't get to the account would be
+// lost. The window says so once; pressed again, it goes on
+export function signOutRun(wipe = () => false) {
+  let told = false;
+  return async () => {
+    const left = await accountSave(), lost = left.filter((x) => wipe() || x === "GIF favourites"), t = account.token; // (GIF favourites are only on the account)
+    const changes = (l) => "Your latest changes to " + l.join(", ").replace(/, ([^,]*)$/, " and $1");
+    if (lost.length && !told) {
+      told = true;
+      if (toast.el) toast.el.classList.remove("show"); // (one of them said it for itself, on a phone right over these words)
+      throw Object.assign(quietError(changes(lost) + " aren't in your account yet, and would be lost here. Check your connection, or press the button again to go on anyway."), { plain: true });
+    }
+    account.clear(); // keeps this device's identity and servers
+    const kept = left.filter((x) => !lost.includes(x));
+    toast(kept.length ? `Signed out. ${changes(kept)} aren't in your account yet: they stay on this device until you sign in here again` : "Signed out", kept.length ? { ms: 12000 } : {});
+    if (t) await Promise.race([worked(accountRpc("hive_logout", { p_token: t })), sleep(left.length ? 1000 : 4000)]);
+  };
 }
 // in my own menu (menus/me.js): Account ▸
 const myIdItem = () => !!ID.uid && { label: "Copy my user id", icon: "key", value: uidTag(ID.uid), run: () => copy(ID.uid, "User id copied") };
@@ -177,214 +204,233 @@ export function pwWeak(user, pw) {
   if ([word(p), word(plain(p)), plain(p.replace(/[^a-z]+$/, ""))].some((w) => PW_COMMON.has(w) || (u && w === word(u))) || (u && p.replace(u, "").length < 4)) return "That password is easy to guess. A few random words work well.";
   return "";
 }
-// Sign in / create account / recovery code / change password, all in one dialog.
-// Resolves true once signed in (after the recovery code has been saved, for new codes).
+// how good a new password is, under its box: a bar and a few words. What isn't allowed: pwWeak
+function pwMeter() {
+  const el = fmProgress({ label: "How good the password is" });
+  el.tell = (user, pw, bare = false) => {
+    const n = [...pw].length, weak = pwWeak(user, pw), real = pw.toLowerCase().replace(/(.{2,})\1+/g, "$1"), mix = new Set(real).size; // (the same piece again adds nothing)
+    const [part, say, tone] = !n ? [0, `At least ${PW_MIN} characters. A few random words work well.`, ""] : n < PW_MIN ? [n / PW_MIN * .3, `${PW_MIN - n} more to go. A few random words work well.`, "bad"] : weak ? [.3, weak, "bad"]
+      : real.length >= 16 && mix > 8 ? [1, "Strong", "ok"] : real.length >= 13 && mix > 7 ? [.75, "Good", "ok"] : [.5, "Fine. Longer is better", "warn"];
+    el.set(part, bare ? "" : say, tone);
+  };
+  return el;
+}
+export const hiveMark = () => mkEl("img", { class: "hive-mark", src: "icon.svg", alt: "", width: "40", height: "40", draggable: "false" });
+
+// The account window: sign in, create an account, forgot the password (the recovery code), change it. One window, its
+// steps drawn in place. Resolves true once signed in (after the recovery code has been saved, for new codes).
+// What is typed here goes nowhere but accountKeys: never into a toast, a message or a log.
+const ACC_WORDS = {
+  signin: { title: "Sign in to Hive", ok: "Sign in", busy: "Signing in…", done: "Signed in" },
+  signup: { title: "Create an account", sub: "Just a username and a password, no email. Your password never leaves this device.", ok: "Create account", busy: "Creating it…" },
+  recover: { title: "Forgot the password?", sub: "The recovery code you saved sets a new one. You'll get a new code afterwards.", ok: "Reset password", busy: "Resetting it…" },
+  change: { title: "Change password", ok: "Change password", busy: "Changing it…", done: "Changed", toast: "Password changed" },
+};
+const ACC_UPGRADED = "Hive accounts got safer: your password and recovery code now never leave your devices. So your account has a NEW recovery code, and the old one no longer works.";
 export function accountDialog(mode = "signin", { reason = "" } = {}) {
-  let dlg = $("dlgAccount");
-  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "dlgAccount"; dlg.className = "acc-dlg"; document.body.append(dlg); }
-  if (dlg.open) dlg.close();
-  return new Promise((resolve) => {
-    let done = false, lockClose = false, sync = false; // sync: signed in with a vault key, sync the identity when done
-    const finish = (v) => {
-      if (done) return; done = true; if (dlg.open) dlg.close(); resolve(v);
-      if (v && sync) afterSignIn();
+  let m = mode === "change" && !account.token ? "signin" : mode, from = "", name = account.user || "", f = {}; // from: the step "Forgot the password?" was clicked in; f: the boxes on screen
+  let inside = false, sync = false, code = null; // signed in; with a vault key: sync the identity when done; a new recovery code nobody has saved yet
+  const again = () => !!account.token && !!reason; // (signed in, only the password is missing on this device: no new account now)
+
+  // ---- a step: its boxes and buttons
+  const box = (o) => { const el = fmField({ spellcheck: false, ...o }); el.input.setAttribute("autocapitalize", "none"); return el; };
+  const secret = (o) => box({ type: "password", icon: "lock", max: 200, name: "password", autocomplete: "current-password", enter: "go", ...o });
+  const boxes = () => {
+    f = {};
+    if (m !== "change") f.user = box({ label: "Username", name: "username", icon: "user", autocomplete: "username", max: 24, value: name, enter: "next", hint: m === "signup" ? "Friends find you by it. Letters, numbers, . - and _" : "", input: (v) => { name = v; if (f.meter) f.meter.tell(name, f.next.value); } });
+    if (m === "signin" || m === "change") f.pw = secret({ label: m === "change" ? "Current password" : "Password", enter: m === "change" ? "next" : "go" });
+    if (m === "recover") f.code = box({ label: "Recovery code", icon: "key", mono: true, max: 40, placeholder: "XXXX-XXXX-XXXX-XXXX", enter: "next", set: (v) => { const c = normCode(v); if (c.length === 16) f.code.value = c.match(/.{4}/g).join("-"); } });
+    if (m !== "signin") {
+      const words = m === "signup" ? "Password" : "New password", fresh = { name: "new-password", autocomplete: "new-password" };
+      f.meter = pwMeter();
+      f.next = secret({ ...fresh, label: words, enter: "next", input: (v) => f.meter.tell(m === "change" ? account.user : name, v) });
+      f.twice = secret({ ...fresh, label: words + " again", set: (v) => { if (v && f.next.value && v !== f.next.value) f.twice.err("The two passwords don't match."); } });
+      f.meter.tell("", "");
+    }
+    const forgot = fmBtn({ label: "Forgot the password?", ghost: true, small: true, cls: "acc-forgot", run: () => { from = m; show("recover", 1); } });
+    const tabs = (m === "signin" || m === "signup") && !again() && lsTabs({ look: "seg", cls: "acc-tabs", label: "Sign in or create an account", on: m, tabs: [{ id: "signin", label: "Sign in" }, { id: "signup", label: "Create an account" }], set: (id) => {
+      const keys = !!w.body.querySelector(".ls-tab:focus-visible");
+      if (id !== m) show(id);
+      if (keys) w.body.querySelector(".ls-tab.on").focus(); // (← → along the tabs: the focus stays there)
+    } });
+    return [
+      tabs,
+      GUEST && m === "signup" && fmNote({ icon: "user", text: "Your guest identity, servers and settings move into it, so they outlive this tab." }),
+      GUEST && m === "signin" && fmNote({ text: "Only in this tab: whatever Hive this browser has stays as it is." }),
+      m === "change" && mkEl("input", { type: "text", class: "acc-who", name: "username", autocomplete: "username", value: account.user, readOnly: true, tabindex: "-1", "aria-hidden": "true" }), // (so a password manager knows whose password changes)
+      f.user, f.code, f.pw && mkEl("div", { class: "acc-pw" }, f.pw, forgot), f.next && mkEl("div", { class: "acc-new" }, f.next, f.meter), f.twice,
+    ];
+  };
+  const look = () => {
+    const t = ACC_WORDS[m];
+    return {
+      title: again() && m === "signin" ? "Enter your password" : t.title, pic: hiveMark(),
+      sub: m === "signin" ? reason || "Your identity, servers, GIF favourites and settings on all your devices." : m === "change" ? `Signed in as ${account.user}. Your other devices will be signed out.` : t.sub,
+      back: m === "recover" && (from || !account.token) ? () => show(from || "signin", -1) : null, body: boxes(),
+      acts: [{ label: "Cancel", close: true }, { label: t.ok, primary: true, fb: { busy: t.busy, done: t.done, doneToast: t.toast, fail: "" }, run: go }],
     };
-    dlg.oncancel = (e) => { if (lockClose) e.preventDefault(); else finish(false); };
-    const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-    const field = (label, props) => {
-      const input = el("input", { spellcheck: false, ...props });
-      input.setAttribute("autocapitalize", "none");
-      if (props.type !== "password") return { row: el("label", { className: "acc-field" }, el("span", { textContent: label }), input), input };
-      // password fields get an eye button that shows or hides what was typed
-      const eye = el("button", { type: "button", className: "acc-eye" });
-      const eyeSet = (shown) => {
-        input.type = shown ? "text" : "password";
-        eye.title = shown ? "Hide password" : "Show password";
-        eye.setAttribute("aria-label", eye.title);
-        eye.setAttribute("aria-pressed", String(shown));
-        eye.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>' + (shown ? '<path d="M4 4l16 16"/>' : "") + "</svg>";
-      };
-      eyeSet(false);
-      eye.onclick = () => {
-        const at = [input.selectionStart, input.selectionEnd];
-        eyeSet(input.type === "password");
-        input.focus();
-        try { input.setSelectionRange(at[0], at[1]); } catch {}
-      };
-      return { row: el("label", { className: "acc-field" }, el("span", { textContent: label }), el("div", { className: "acc-pw" }, input, eye)), input };
+  };
+  const first = () => (f.copy ? { input: f.copy } : m === "change" || (m === "signin" && name) ? f.pw : m === "recover" && name ? f.code : f.user).input;
+  const show = (to, dir = 0) => { m = to; const l = look(); w.set({ ...l, dir }); first().focus(); };
+
+  // ---- its button. What isn't right shows at its box, and the first of them gets the cursor
+  const go = () => {
+    const u = m === "change" ? account.user : name.trim().toLowerCase(), wrong = [], no = (b, text) => { b.err(text); wrong.push(b); };
+    if (f.user && !/^[a-z0-9_.-]{3,24}$/.test(u)) no(f.user, m === "signup" ? "Usernames are 3 to 24 characters: letters, numbers, dot, dash or underscore." : "Enter your username.");
+    if (f.code && normCode(f.code.value).length !== 16) no(f.code, "The recovery code has 16 letters and numbers, like ABCD-EFGH-JKLM-NPQR.");
+    if (f.pw && !f.pw.value) no(f.pw, m === "change" ? "Enter your current password." : "Enter your password.");
+    if (f.next) {
+      const weak = pwWeak(u, f.next.value);
+      if (weak) { no(f.next, weak); f.meter.tell(u, f.next.value, true); } else if (f.next.value !== f.twice.value) no(f.twice, "The two passwords don't match.");
+    }
+    if (wrong.length) { wrong[0].input.focus(); return false; }
+    return WORK[m](u).finally(() => w.say("")).catch((e) => {
+      if (!account.token && m === "change") { w.close(); return false; } // (the session ended meanwhile: accountRpc says so)
+      const b = /username is taken|^usernames are/i.test(e.message) ? f.user : /recovery code/i.test(e.message) ? f.code : /password is wrong|username or password|wrong tries/i.test(e.message) ? f.pw || f.code : /password (needs|is too long)/i.test(e.message) ? f.next : null;
+      if (!b) throw e;
+      b.err(e.message); setTimeout(() => b.input.focus(), 0); // (once the button is back)
+      return false;
+    });
+  };
+
+  // (said once it is sure: an account from before November 2026 sends its password one last time)
+  const securing = () => w.say("Securing your password on this device…", "note");
+  // Downgrade guard: hive_kdf = 1 makes this window send the plain password (and, in recovery, the code) to the
+  // database, the old accounts' way. The database's answer isn't proof, so a database that lies could collect it.
+  // Once this device has used an account the v2 way it refuses the old way for that name (kdfPin), and for any
+  // other name it asks first.
+  const kdfPinned = () => { const l = store.json("hive-kdf2", []); return Array.isArray(l) ? l : []; };
+  const kdfPin = (user) => {
+    const k = String(user || "").toLowerCase();
+    if (!k) return;
+    const l = kdfPinned();
+    if (!l.includes(k)) store.set("hive-kdf2", JSON.stringify([...l, k].slice(-50)));
+  };
+  const kdfV1Check = async (user) => {
+    if (kdfPinned().includes(String(user || "").toLowerCase()))
+      throw new Error("The database asked for this account's password the old, unsafe way, but this device knows the account already uses the safe way. Not sending it. Try again later, and tell the server's admin if it keeps happening.");
+    if (!(await confirmBox({ title: "Old account", text: "This account was made before passwords stayed in the browser. Signing in sends your password (and recovery code, if you use one) to the database one last time, then the account moves to the safe way. Only go on if you made this account before November 2026.", ok: "Go on", icon: "history" })))
+      throw new Error("Not signed in.");
+  };
+  // signed in: the session, and the vault key when there is one
+  const signedIn = async (token, user, raw, v2 = true) => { // v2: the account uses the safe way now (an old one whose upgrade failed doesn't)
+    const old = account.token;
+    account.set(token, user);
+    nameFromAccount();
+    if (old && old !== token) accountRpc("hive_logout", { p_token: old }).catch(() => {});
+    if (raw) { await idVault.open(raw); sync = true; } else idVault.close();
+    if (v2) kdfPin(user); // from now on this device never sends this account's password (kdfV1Check)
+    inside = true;
+  };
+  // A guest tab may sign in: the account's identity replaces the throwaway guest one inside this
+  // tab (sessionStorage), and this browser's own Hive is never touched. Sending the guest back to
+  // the device's Hive to sign in would merge whoever's Hive that is into the account (identitySync
+  // makes it a previous identity, rekeySync hands its roles over), on a shared computer someone else's.
+  const WORK = {
+    signin: async (u) => {
+      const password = f.pw.value, kdf = await accountRpc("hive_kdf", { p_username: u });
+      if (kdf === 1) { // an old account: this sign-in sends the password one last time, then it moves to v2
+        await kdfV1Check(u);
+        const r = await accountRpc("hive_login", { p_username: u, p_password: password });
+        const up = await upgradeAccount(r.token, r.username, password);
+        await signedIn(r.token, r.username, up && up.raw, !!up);
+        return up ? newCode(up.code, "Signed in. One thing first.", ACC_UPGRADED) : true;
+      }
+      securing();
+      const pk = await pwKeys(u, password);
+      const r = await accountRpc("hive_login", { p_username: u, p_password: pk.auth });
+      const v = await accountRpc("hive_get", { p_token: r.token, p_key: "vault" });
+      const raw = await unwrapVault(v, pk.vault, "pw");
+      await signedIn(r.token, r.username, raw);
+      if (!raw) toast("Signed in, but your identity vault couldn't be opened");
+      return true;
+    },
+    signup: async (u) => {
+      securing();
+      const rc = newRecoveryCode();
+      const [pk, rk] = await Promise.all([pwKeys(u, f.next.value), rcKeys(u, rc)]);
+      const raw = crypto.getRandomValues(new Uint8Array(32));
+      const r = await accountRpc("hive_signup_v2", { p_username: u, p_auth: pk.auth, p_rc_auth: rk.auth, p_vault: await wrapVault(raw, pk.vault, rk.vault) });
+      await signedIn(r.token, r.username, raw);
+      return newCode(rc, "Your account is ready. One thing is left.");
+    },
+    recover: async (u) => {
+      const next = f.next.value, typed = f.code.value, kdf = await accountRpc("hive_kdf", { p_username: u });
+      if (kdf === 1) { // an old account: recover the old way (code and password go to the database one last time), then v2
+        await kdfV1Check(u);
+        const r = await accountRpc("hive_recover", { p_username: u, p_code: typed, p_new_password: next });
+        const up = await upgradeAccount(r.token, r.username, next);
+        await signedIn(r.token, r.username, up && up.raw, !!up);
+        return newCode(up ? up.code : r.recovery_code, "Your password is changed.", up ? ACC_UPGRADED : "");
+      }
+      securing();
+      const old = await rcKeys(u, typed);
+      const { vault: v } = await accountRpc("hive_recover_vault", { p_username: u, p_rc_auth: old.auth });
+      // no readable vault: a new, empty one (this device's identity and servers fill it)
+      const raw = (await unwrapVault(v, old.vault, "rc")) || crypto.getRandomValues(new Uint8Array(32));
+      const rc = newRecoveryCode();
+      const [pk, rk] = await Promise.all([pwKeys(u, next), rcKeys(u, rc)]);
+      const r = await accountRpc("hive_recover_v2", { p_username: u, p_rc_auth: old.auth, p_new_auth: pk.auth, p_new_rc_auth: rk.auth, p_vault: await wrapVault(raw, pk.vault, rk.vault) });
+      await signedIn(r.token, r.username, raw);
+      return newCode(rc, "Your password is changed. Your old recovery code no longer works.");
+    },
+    change: async (u) => {
+      const token = account.token, now = f.pw.value, next = f.next.value, kdf = await accountRpc("hive_kdf", { p_username: u });
+      if (kdf === 1) { // an old account: the new password moves it to v2 at the same time
+        await kdfV1Check(u);
+        const rc = newRecoveryCode();
+        const [pk, rk] = await Promise.all([pwKeys(u, next), rcKeys(u, rc)]);
+        const raw = crypto.getRandomValues(new Uint8Array(32));
+        await accountRpc("hive_upgrade_kdf", { p_token: token, p_old_password: now, p_auth: pk.auth, p_rc_auth: rk.auth, p_vault: await wrapVault(raw, pk.vault, rk.vault) });
+        kdfPin(u);
+        await idVault.open(raw); sync = inside = true;
+        return newCode(rc, "Your password is changed.", ACC_UPGRADED);
+      }
+      securing();
+      const [ok0, nk] = await Promise.all([pwKeys(u, now), pwKeys(u, next)]);
+      const v = await accountRpc("hive_get", { p_token: token, p_key: "vault" });
+      let raw = await unwrapVault(v, ok0.vault, "pw");
+      if (!raw && v && idVault.raw && v.id === idVault.id) raw = idVault.raw;
+      const nv = raw && v && v.rc ? await wrapVault(raw, nk.vault, null, v.rc) : null; // the code's wrap stays
+      await accountRpc("hive_change_auth", { p_token: token, p_old_auth: ok0.auth, p_new_auth: nk.auth, p_vault: nv });
+      kdfPin(u);
+      if (raw && !idVault.key) { await idVault.open(raw); sync = true; }
+      return (inside = true);
+    },
+  };
+
+  // ---- the new recovery code: no way around it until "I saved it" is ticked
+  const codeLook = () => {
+    const { text, sub, note } = code, user = account.user;
+    f = { copy: fmCopyBtn({ value: text, say: "Recovery code copied" }) };
+    const file = () => {
+      const a = mkEl("a", { href: URL.createObjectURL(new Blob([`Hive recovery code\n\nAccount: ${user}\nCode: ${text}\nWhere: ${location.origin}${location.pathname}\nMade: ${new Date().toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" })}\n\nForgot your password? Open Hive, "Sign in", "Forgot the password?", and type this code.\nWhoever has it can get into the account, so keep this file where only you can open it.\n`], { type: "text/plain" })), download: `hive-recovery-code-${user}.txt` });
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      toast("Recovery code saved as a file");
     };
-    const link = (text, to) => { const b = el("button", { type: "button", className: "link-btn", textContent: text }); b.onclick = () => show(to); return b; };
-    // Downgrade guard: hive_kdf = 1 makes this dialog send the plain password (and, in recovery, the code) to the
-    // database, the old accounts' way. The database's answer isn't proof, so a database that lies could collect it.
-    // Once this device has used an account the v2 way it refuses the old way for that name (kdfPin), and for any
-    // other name it asks first.
-    const kdfPinned = () => { const l = store.json("hive-kdf2", []); return Array.isArray(l) ? l : []; };
-    const kdfPin = (user) => {
-      const k = String(user || "").toLowerCase();
-      if (!k) return;
-      const l = kdfPinned();
-      if (!l.includes(k)) store.set("hive-kdf2", JSON.stringify([...l, k].slice(-50)));
+    const tick = fmTick({ id: "accSaved", title: "I saved my recovery code", set: (on) => { for (const x of [w, late]) if (x) x.ready(on, "Save the code, then tick the box"); } });
+    return {
+      id: "dlgAccount", cls: "acc-dlg", title: "Save your recovery code", sub, pic: hiveMark(), back: null, shut: false, focus: f.copy,
+      body: [
+        note && fmNote({ text: note, tone: "warn" }),
+        mkEl("div", { class: "acc-code" }, mkEl("code", { text, "aria-label": "Your recovery code: " + text.split("").join(" ") }), fmBtns(f.copy, fmBtn({ label: "Save as a file", icon: "download", run: file }))),
+        fmPoints([
+          { icon: "key", title: "The only way back in", text: "Forget the password and this code sets a new one. Nobody can reset it for you: without it your identity and synced server list are gone." },
+          { icon: "lock", title: "Keep it somewhere safe", text: "A password manager, or on paper. You won't see it again." },
+        ]), tick,
+      ],
+      acts: [{ label: "Done", primary: true, off: "Save the code, then tick the box", run: () => { code = null; toast("Signed in as " + account.user); return true; } }],
     };
-    const kdfV1Check = async (user) => {
-      if (kdfPinned().includes(String(user || "").toLowerCase()))
-        throw new Error("The database asked for this account's password the old, unsafe way, but this device knows the account already uses the safe way. Not sending it. Try again later, and tell the server's admin if it keeps happening.");
-      if (!(await confirmBox({ title: "Old account", text: "This account was made before passwords stayed in the browser. Signing in sends your password (and recovery code, if you use one) to the database one last time, then the account moves to the safe way. Only go on if you made this account before November 2026.", ok: "Go on" })))
-        throw new Error("Not signed in.");
-    };
-    // signed in: the session, and the vault key when there is one
-    const signedIn = async (token, user, raw, v2 = true) => { // v2: the account uses the safe way now (an old one whose upgrade failed doesn't)
-      const old = account.token;
-      account.set(token, user);
-      nameFromAccount();
-      if (old && old !== token) accountRpc("hive_logout", { p_token: old }).catch(() => {});
-      if (raw) { await idVault.open(raw); sync = true; } else idVault.close();
-      if (v2) kdfPin(user); // from now on this device never sends this account's password (kdfV1Check)
-    };
-    // A guest tab may sign in: the account's identity replaces the throwaway guest one inside this
-    // tab (sessionStorage), and this browser's own Hive is never touched. Sending the guest back to
-    // the device's Hive to sign in would merge whoever's Hive that is into the account (identitySync
-    // makes it a previous identity, rekeySync hands its roles over), on a shared computer someone else's.
-    const show = (m) => {
-      mode = m;
-      dlg.textContent = "";
-      const form = el("form", { noValidate: true });
-      const err = el("p", { className: "acc-err" }); err.setAttribute("role", "alert"); err.hidden = true;
-      const wait = el("p", { className: "acc-wait", textContent: "Securing your password on this device…" }); wait.hidden = true;
-      const user = field("Username", { autocomplete: "username", maxLength: 24, value: account.user || "" });
-      const pw = field(m === "change" ? "Current password" : "Password", { type: "password", autocomplete: m === "signin" || m === "change" ? "current-password" : "new-password", maxLength: 200 });
-      const pwNew = field(m === "signup" ? "Password" : "New password", { type: "password", autocomplete: "new-password", maxLength: 200 });
-      const pw2 = field(m === "signup" ? "Password again" : "New password again", { type: "password", autocomplete: "new-password", maxLength: 200 });
-      const code = field("Recovery code", { autocomplete: "off", maxLength: 40, placeholder: "XXXX-XXXX-XXXX-XXXX" });
-      const ok = el("button", { className: "primary", type: "submit" });
-      const cancel = el("button", { type: "button", className: "ghost", textContent: "Cancel" }); cancel.onclick = () => finish(false);
-      const T = {
-        signin: ["Sign in", reason || "Your Hive account keeps your identity, servers, GIF favorites and settings on all your devices.", [user, pw], "Sign in"],
-        signup: ["Create an account", (GUEST ? "Your guest identity, servers and settings move into it, so they outlive this tab. " : "") + "Just a username and a password, no email. You'll get a recovery code to keep. Your password never leaves this device.", [user, pwNew, pw2], "Create account"],
-        recover: ["Reset your password", "Use the recovery code you saved when you made the account. You'll get a new code afterwards.", [user, code, pwNew, pw2], "Reset password"],
-        change: ["Change password", "Signed in as " + account.user + ". Your other devices will be signed out.", [pw, pwNew, pw2], "Change password"],
-      }[m];
-      ok.textContent = T[3];
-      form.append(el("h3", { textContent: T[0] }), el("p", { className: "muted", textContent: T[1] }), ...T[2].map((f) => f.row), err, wait);
-      const links = el("div", { className: "acc-links" });
-      if (m === "signin") links.append(link("Create an account", "signup"), link("Forgot password? Use your recovery code", "recover"));
-      if (m === "signup" || m === "recover") links.append(link("I have an account, sign in", "signin"));
-      if (links.childElementCount) form.append(links);
-      form.append(el("div", { className: "row end" }, cancel, ok));
-      const say = (msg) => { err.textContent = msg; err.hidden = !msg; };
-      const upgraded = "Hive accounts got safer: your password and recovery code now never leave your devices. So your account has a NEW recovery code, and the old one no longer works.";
-      form.onsubmit = async (e) => {
-        e.preventDefault();
-        say("");
-        const u = m === "change" ? account.user : user.input.value.trim().toLowerCase();
-        if (m !== "change" && !/^[a-z0-9_.-]{3,24}$/.test(u)) return say(m === "signup" ? "Usernames are 3 to 24 characters: letters, numbers, dot, dash or underscore." : "Enter your username.");
-        if (m === "signin" && !pw.input.value) return say("Enter your password.");
-        if (m === "change" && !pw.input.value) return say("Enter your current password.");
-        if (m === "recover" && normCode(code.input.value).length !== 16) return say("The recovery code has 16 letters and numbers, like ABCD-EFGH-JKLM-NPQR.");
-        if (m !== "signin") {
-          const weak = pwWeak(u, pwNew.input.value);
-          if (weak) return say(weak);
-          if (pwNew.input.value !== pw2.input.value) return say("The two passwords don't match.");
-        }
-        ok.disabled = true; ok.classList.add("busy"); wait.hidden = false;
-        try {
-          if (m === "signin") {
-            const password = pw.input.value;
-            const kdf = await accountRpc("hive_kdf", { p_username: u });
-            if (kdf === 1) { // an old account: this sign-in sends the password one last time, then it moves to v2
-              await kdfV1Check(u);
-              const r = await accountRpc("hive_login", { p_username: u, p_password: password });
-              const up = await upgradeAccount(r.token, r.username, password);
-              await signedIn(r.token, r.username, up && up.raw, !!up);
-              if (up) showCode(up.code, "Signed in", upgraded); else { toast("Signed in as " + r.username); finish(true); }
-            } else {
-              const pk = await pwKeys(u, password);
-              const r = await accountRpc("hive_login", { p_username: u, p_password: pk.auth });
-              const v = await accountRpc("hive_get", { p_token: r.token, p_key: "vault" });
-              const raw = await unwrapVault(v, pk.vault, "pw");
-              await signedIn(r.token, r.username, raw);
-              if (!raw) toast("Signed in, but your identity vault couldn't be opened"); else toast("Signed in as " + r.username);
-              finish(true);
-            }
-          } else if (m === "signup") {
-            const rc = newRecoveryCode();
-            const [pk, rk] = await Promise.all([pwKeys(u, pwNew.input.value), rcKeys(u, rc)]);
-            const raw = crypto.getRandomValues(new Uint8Array(32));
-            const r = await accountRpc("hive_signup_v2", { p_username: u, p_auth: pk.auth, p_rc_auth: rk.auth, p_vault: await wrapVault(raw, pk.vault, rk.vault) });
-            await signedIn(r.token, r.username, raw);
-            showCode(rc, "Account created");
-          } else if (m === "recover") {
-            const kdf = await accountRpc("hive_kdf", { p_username: u });
-            if (kdf === 1) { // an old account: recover the old way (code and password go to the database one last time), then v2
-              await kdfV1Check(u);
-              const r = await accountRpc("hive_recover", { p_username: u, p_code: code.input.value, p_new_password: pwNew.input.value });
-              const up = await upgradeAccount(r.token, r.username, pwNew.input.value);
-              await signedIn(r.token, r.username, up && up.raw, !!up);
-              showCode(up ? up.code : r.recovery_code, "Password changed", up ? upgraded : "");
-            } else {
-              const old = await rcKeys(u, code.input.value);
-              const { vault: v } = await accountRpc("hive_recover_vault", { p_username: u, p_rc_auth: old.auth });
-              // no readable vault: a new, empty one (this device's identity and servers fill it)
-              const raw = (await unwrapVault(v, old.vault, "rc")) || crypto.getRandomValues(new Uint8Array(32));
-              const rc = newRecoveryCode();
-              const [pk, rk] = await Promise.all([pwKeys(u, pwNew.input.value), rcKeys(u, rc)]);
-              const r = await accountRpc("hive_recover_v2", { p_username: u, p_rc_auth: old.auth, p_new_auth: pk.auth, p_new_rc_auth: rk.auth, p_vault: await wrapVault(raw, pk.vault, rk.vault) });
-              await signedIn(r.token, r.username, raw);
-              showCode(rc, "Password changed", "Your old recovery code no longer works.");
-            }
-          } else {
-            const token = account.token;
-            const kdf = await accountRpc("hive_kdf", { p_username: u });
-            if (kdf === 1) { // an old account: the new password moves it to v2 at the same time
-              await kdfV1Check(u);
-              const rc = newRecoveryCode();
-              const [pk, rk] = await Promise.all([pwKeys(u, pwNew.input.value), rcKeys(u, rc)]);
-              const raw = crypto.getRandomValues(new Uint8Array(32));
-              await accountRpc("hive_upgrade_kdf", { p_token: token, p_old_password: pw.input.value, p_auth: pk.auth, p_rc_auth: rk.auth, p_vault: await wrapVault(raw, pk.vault, rk.vault) });
-              kdfPin(u);
-              await idVault.open(raw); sync = true;
-              showCode(rc, "Password changed", upgraded);
-            } else {
-              const [ok0, nk] = await Promise.all([pwKeys(u, pw.input.value), pwKeys(u, pwNew.input.value)]);
-              const v = await accountRpc("hive_get", { p_token: token, p_key: "vault" });
-              let raw = await unwrapVault(v, ok0.vault, "pw");
-              if (!raw && v && idVault.raw && v.id === idVault.id) raw = idVault.raw;
-              const nv = raw && v && v.rc ? await wrapVault(raw, nk.vault, null, v.rc) : null; // the code's wrap stays
-              await accountRpc("hive_change_auth", { p_token: token, p_old_auth: ok0.auth, p_new_auth: nk.auth, p_vault: nv });
-              kdfPin(u);
-              if (raw && !idVault.key) { await idVault.open(raw); sync = true; }
-              toast("Password changed"); finish(true);
-            }
-          }
-        } catch (e2) {
-          say(e2.message);
-          if (!account.token && m === "change") { finish(false); toast(e2.message); }
-        } finally { ok.disabled = false; ok.classList.remove("busy"); wait.hidden = true; }
-      };
-      dlg.append(form);
-      if (!dlg.open) dlg.showModal();
-      (m === "change" ? pw.input : m === "signin" && user.input.value ? pw.input : user.input).focus();
-    };
-    // the new recovery code; can't be closed until "I saved it" is ticked
-    const showCode = (codeText, title, note = "") => {
-      lockClose = true;
-      dlg.textContent = "";
-      const box = el("div", { className: "acc-code", textContent: codeText });
-      const copyBtn = el("button", { type: "button", textContent: "Copy" }); copyBtn.onclick = () => copy(codeText, "Recovery code copied");
-      const cb = el("input", { type: "checkbox", id: "accSaved" });
-      const doneBtn = el("button", { type: "button", className: "primary", textContent: "Done", disabled: true });
-      cb.onchange = () => { doneBtn.disabled = !cb.checked; };
-      doneBtn.onclick = () => { if (!cb.checked) return; lockClose = false; toast("Signed in as " + account.user); finish(true); };
-      dlg.append(
-        el("h3", { textContent: title + ": save your recovery code" }),
-        ...(note ? [el("p", { className: "acc-note", textContent: note })] : []),
-        el("p", { textContent: "This code is the ONLY way back into your account if you forget your password. Nobody can reset it for you, and without it your identity and synced server list are gone. Keep it somewhere safe, like a password manager. You won't see it again." }),
-        el("div", { className: "acc-code-row" }, box, copyBtn),
-        el("label", { className: "check" }, cb, el("span", { textContent: "I saved my recovery code" })),
-        el("div", { className: "row end" }, doneBtn),
-      );
-      if (!dlg.open) dlg.showModal();
-      copyBtn.focus();
-    };
-    show(mode === "change" && !account.token ? "signin" : mode);
+  };
+  const newCode = (text, sub, note = "") => { code = { text, sub, note }; if (w.el.isConnected) { w.set({ ...codeLook(), dir: 1 }); f.copy.focus(); } return false; };
+
+  let late = null;
+  const w = dialogBox({ id: "dlgAccount", cls: "acc-dlg", focus: () => first(), ...look() });
+  w.form.setAttribute("autocomplete", "on"); // (for password managers)
+  return w.done.then(async () => {
+    if (code) { late = dialogBox(codeLook()); await late.done; } // closed while the account was being made: its code still has to be seen
+    if (inside && sync) queueMicrotask(afterSignIn);
+    if (!$("welcome").hidden) welcomeDraw(); // (it offers to sign in)
+    return inside;
   });
 }

@@ -3,10 +3,11 @@ import { EK_RE } from "../shared/keys.js";
 import { DEMO, MAX_PAGES, PAGE } from "../core/constants.js";
 import { b64u, rand, secretFrom, store, toast, unb64u } from "../core/helpers.js";
 import { deriveServer, hkdfHex, seal, unseal } from "../core/crypto.js";
-import { ECDH, ID, signEvent, verifyEvent } from "../core/identity.js";
+import { CLOCK_WRONG, clockMissed, clockWrong, ECDH, ID, noteClock, signEvent, verifyEvent } from "../core/identity.js";
 import { demoConn, demoInsert, getSb, supabaseConn } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { wrapKeyFor } from "../protected/wraps.js";
+import { quietError } from "../server/role-picker.js";
 import { away } from "../chat/notifications.js";
 import { ding } from "../settings/sound-theme.js";
 import { openServer } from "../ui/navigation.js";
@@ -21,22 +22,23 @@ import {
 } from "./direct.js";
 import { peerName } from "./names.js";
 import { groupEnsure } from "./groups.js";
-import { homeDraw, openHome } from "./home.js";
+import { openFriends } from "./home.js";
 
 // --- the inbox
 async function inboxIds(ek) {
   const raw = unb64u(ek);
   return { id: await hkdfHex(raw, "hive/inbox/server/v1"), room: await hkdfHex(raw, "hive/inbox/room/v1") };
 }
-// a row straight into public.messages (inboxes are never protected servers), expiring when the database can
+// a row straight into public.messages (inboxes are never protected servers), expiring when the database can; gives back when it came
 async function inboxInsert(server, room, iv, ct) {
   const exp = nowMs() + INBOX_TTL;
   if (DEMO) return withExpiry(exp, async (x) => demoInsert(server, room, iv, ct, true, x));
   return withExpiry(exp, async (x) => {
     const row = { server, room, iv, ct };
     if (x != null) row.expires_at = new Date(x).toISOString();
-    const { error } = await getSb().from("messages").insert(row);
+    const { data, error } = await getSb().from("messages").insert(row).select("created_at").single();
     if (error) throw error;
+    return data;
   });
 }
 // one signed event to uid's inbox, sealed to their ECDH key ek
@@ -49,7 +51,14 @@ export async function inboxSend(uid, ek, body) {
   const key = await wrapKeyFor(eph.privateKey, ek, uid, "inbox/" + ids.id);
   let sl = await seal(key, ids.room, ev, false, true);
   if (epk.length + 1 + sl.ct.length > CT_MAX) sl = await seal(key, ids.room, ev); // (the last padding step leaves no room for epk)
-  await inboxInsert(ids.id, ids.room, sl.iv, epk + "." + sl.ct);
+  const t0 = Date.now(), row = await inboxInsert(ids.id, ids.room, sl.iv, epk + "." + sl.ct);
+  noteClock(row, t0); // (their Hive takes nothing from a wrong clock: once more, or say so)
+  if (clockMissed(ev, row)) {
+    const r = peerOf(uid);
+    if (r && Math.abs(r.at - ev.ts) < 1e4) { r.at = nowMs(); socialSave(); } // (what I noted about us just before: their answer would look older than it)
+    return inboxSend(uid, ek, body);
+  }
+  if (clockWrong(ev, row)) throw quietError(CLOCK_WRONG);
 }
 export async function inboxStart() {
   if (DM.inbox || !ID.ek) return;
@@ -148,7 +157,7 @@ async function socialEvent(from, p, live) {
       r.at = at;
       if (was === "out" || was === "friend") { r.st = "friend"; inboxSend(from, r.ek, { k: "facc", n: S.name, ek: ID.ek }).catch((e) => console.error(e)); }
       else { r.st = "in"; r.note = clean(p.note, 200); r.via = p.via === "name" ? "name" : "server"; }
-      if (live && r.st === "in") socialNotify(`${peerName(from)} sent you a friend request`, r.note || "Home → Friends → Pending", () => { openHome(); DM.tab = "pending"; homeDraw(); });
+      if (live && r.st === "in") socialNotify(`${peerName(from)} sent you a friend request`, r.note || "Home → Friends → Requests", () => openFriends("pending"));
       if (live && r.st === "friend" && was !== "friend") toast(`You and ${peerName(from)} are friends now`);
       break;
     }

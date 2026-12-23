@@ -76,8 +76,8 @@ export function plAsset(e, path, { max = PLUGIN_MAX_ICON, src = PL.regx.src } = 
   return p;
 }
 // a plugin's icon: Hive's puzzle icon at once, replaced by the checked picture when there is one
-export function plIconEl(e, cls = "") {
-  const box = mkEl("span", { class: "pl-gicon" + (cls ? " " + cls : ""), "aria-hidden": "true" }, icon("puzzle"));
+export function plIconEl(e) {
+  const box = mkEl("span", { class: "pl-gicon", "aria-hidden": "true" }, icon("puzzle"));
   if (e && e.icon) plAsset(e, e.icon).then((url) => {
     const img = mkEl("img", { alt: "", src: url, draggable: "false", decoding: "async", referrerpolicy: "no-referrer" });
     box.textContent = "";
@@ -108,7 +108,7 @@ export function plLoadBuiltin(id) {
     const cached = await plCodeCached(id);
     try {
       const x = await plRegistryReady(), e = x.list && hasOwn(x.list, id) ? x.list[id] : null;
-      if (!e) throw new Error(x.ok ? "it isn't on the plugin site's list" : `the plugin site couldn't be reached (${x.err})`);
+      if (!e) throw new Error(x.ok ? "it isn't on the plugin site's list" : x.err);
       let out = cached && cached.version === e.version && plSameFiles(cached.files, e.files) && cached.src === x.src ? cached : null;
       if (!out) {
         out = await plFetchEntry(e, x.src);
@@ -129,6 +129,18 @@ export function plLoadBuiltin(id) {
 }
 // forget what was loaded for id (a check found a new list): the next use loads it again
 export function plForgetBuilt(id) { PL.built.delete(id); PL.loading.delete(id); }
+// a page shows plugins that aren't on this device yet: they are loaded (their name, icon and "is there an update" come with
+// it), then draw() draws it again. Only when one did come in: a page asks for them each time it is drawn, so one that never
+// comes (it left the plugin list) would have it load and draw for ever
+export function plLoadMissing(ids, draw) {
+  const missing = [...new Set(ids)].filter((id) => hasOwn(PLUGIN_BUILTIN_REG, id) && !PL.built.has(id));
+  if (missing.length) Promise.all(missing.map(plLoadBuiltin)).then(() => { if (missing.some((id) => PL.built.has(id))) draw(); });
+}
+// one of mine that was on the plugin list once and isn't any more: what I have stays, nothing new comes
+export const plGone = (rec) => rec.src === "builtin" && !!PL.regx.list && !hasOwn(PL.regx.list, rec.id);
+// loaded because someone asked for it: what failed before (no connection then) is tried again
+export function plLoadAsked(id) { const b = PL.built.get(id); if (b && !b.man) plForgetBuilt(id); return b && b.man ? Promise.resolve(b) : plLoadBuiltin(id); }
+export const plLoadWhy = (id) => { const b = PL.built.get(id); return `${plName(id)} couldn't be loaded${b && b.err ? ": " + b.err : ""}`; };
 // the sandbox page, fetched once when the first plugin starts
 export function plSandbox() {
   if (!PL.sandboxP) PL.sandboxP = plFetchText(new URL(PLUGIN_SANDBOX, location.href).href, 64 * 1024, true)

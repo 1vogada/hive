@@ -1,11 +1,15 @@
+import { isTouch } from "../core/helpers.js";
+
 // ---------- things that float ----------
 // placeFloat(el, at, o): puts el (position: fixed, already in the page) next to at, all of it on screen.
 //   at    {x, y} (a click), an element, or its box (getBoundingClientRect)
 //   side  "bottom" | "top" | "right" | "left": where it goes; the other side when there is no room and more over there
 //   align "start" | "end" | "center": along that side
 //   gap   px between the two; pad: px kept free along the window's edges
-// It never covers the button it belongs to: a long menu gets the height that is left, and scrolls. At a click it opens
-// towards the side with room, like the system's own menus. Returns the side it ended up on.
+//   min   px of height it needs to be of use (160)
+// It doesn't cover the button it belongs to: a long menu gets the height that is left, and scrolls. Only in a window so low
+// that neither side has min it does. At a click it opens towards the side with room, like the system's own menus. Returns
+// the side it ended up on.
 const FLOAT_PAD = 8;
 const boxOf = (at) => {
   if (at && at.getBoundingClientRect) return at.getBoundingClientRect();
@@ -34,7 +38,7 @@ export function placeFloat(el, at, { side = "bottom", align = "start", gap = nul
       top = h <= room ? (side === "bottom" ? r.bottom : r.top - h) : into(r.top, h, H);
       left = r.left + w > W - pad && r.left - w >= pad ? r.left - w : into(r.left, w, W);
     } else {
-      const fit = Math.min(h, Math.max(min, room));
+      const fit = Math.min(h, Math.max(Math.min(min, H - pad * 2), room));
       if (fit < h) el.style.maxHeight = fit + "px";
       top = into(side === "bottom" ? r.bottom + g : r.top - g - fit, fit, H);
       left = into(align === "end" ? r.right - w : align === "center" ? r.left + r.width / 2 - w / 2 : r.left, w, W);
@@ -44,6 +48,9 @@ export function placeFloat(el, at, { side = "bottom", align = "start", gap = nul
   el.style.top = Math.round(top) + "px";
   return side;
 }
+// what stands on the screen for a button: itself, or the ⋯ of its bar while there is no room for it there (el._at: ui/top-bar.js), or
+// the row that took its place when its list was drawn again (kit/list.js lsRows)
+export const spotOf = (el) => (el && el._at && el._at()) || el;
 // where something new has to go to be seen and used: inside the open dialog on top (what is behind it takes no input), else the page
 export const floatHost = () => topDialog() || document.body;
 // the open windows in the order they were opened (settings/shortcuts.js keeps it), whatever their place in the page
@@ -58,6 +65,15 @@ export function topDialog() {
   }
   const a = document.activeElement;
   return (a && a.closest && a.closest("dialog[open]:not([data-m-ghost])")) || null;
+}
+// said by a screen reader, seen by nobody ("Moved to 2 of 5", "Nothing found"): in the window on top, what is behind it isn't heard
+let heardT = 0;
+export function heard(text, after = 60) {
+  const host = floatHost();
+  let el = host.querySelector(":scope > .fm-heard.all");
+  if (!el) { el = document.createElement("span"); el.className = "fm-heard all"; el.setAttribute("role", "status"); host.append(el); }
+  clearTimeout(heardT); el.textContent = ""; // (the same words twice are said twice)
+  heardT = setTimeout(() => { el.textContent = text; }, after);
 }
 // is a mouse on its way from a to box r? (p inside the triangle from a to r's near side: a submenu stays open meanwhile)
 export function headingTo(p, a, r) {
@@ -116,6 +132,28 @@ export function dragDown(box, close) {
   box.addEventListener("touchend", end);
   box.addEventListener("touchcancel", end);
 }
+// the back button or gesture of a phone: what covers the chat there and is no <dialog> asks for it here, and close() is called before
+// back goes to the place before. Returns what to call when it closed some other way. all: it covers everything on a computer too
+// Android asks what is open first (a CloseWatcher; a <dialog> has it by itself). An iPhone's swipe and a mouse's side button only go to
+// the place before: ui/navigation.js calls closeTop() then, and comes back when there was something to close
+const covers = [];
+export function backCloses(close, all = false) {
+  if (!isTouch && !all) return () => {};
+  if (isTouch && window.CloseWatcher) { const w = new CloseWatcher(); w.onclose = close; return () => w.destroy(); }
+  const c = { close }; covers.push(c);
+  return () => { const i = covers.indexOf(c); if (i >= 0) covers.splice(i, 1); };
+}
+// the window on top is asked to close, as Escape asks it (it may say no: something typed, a page that goes back to the list)
+export function askClose(d) {
+  const ev = new Event("cancel", { cancelable: true });
+  d.dispatchEvent(ev);
+  if (!ev.defaultPrevented && d.open) d.close();
+}
+export function closeTop() { // → was there anything?
+  const d = topDialog(), c = !d && covers.pop();
+  if (d) askClose(d); else if (c) c.close();
+  return !!(d || c);
+}
 // a list or a window's middle that scrolls: .up and .down say whether there is more above and below (a fade, a line)
 export function moreMarks(el) {
   el.classList.toggle("up", el.scrollTop > 2);
@@ -130,7 +168,7 @@ export function aboveKeys(el) {
     el.style.setProperty("--kb", Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) + "px");
     el.style.setProperty("--vh", Math.round(vv.height) + "px");
   };
-  fit();
+  fit(); requestAnimationFrame(fit); // (what was on the page for a moment only can have made it higher: nothing tells when that is over)
   vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit);
   return () => { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); };
 }

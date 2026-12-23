@@ -1,10 +1,12 @@
 import { $, DEMO } from "../core/constants.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
+import { msgSpot } from "../kit/form.js";
 import { renderGovHead } from "../server/legacy-claim.js";
 import { chanIcon, chanIconEl } from "../channels/settings.js";
 import { isPostChan, renderPosts } from "../channels/forums.js";
 import { nsfwBlocked, renderNsfwGate } from "../channels/options.js";
+import { welcomeDraw } from "../server/new-server.js";
 import { aiHead, aiIntro } from "../server/ai-modes.js";
 import { boxFor, loadOlder } from "../chat/incoming.js";
 import { updateTitle } from "../chat/notifications.js";
@@ -12,6 +14,7 @@ import { cur, curChannel } from "./render.js";
 import { appendMessage, pinDrop, pinWaits } from "./message.js";
 import { setCompose } from "../chat/actions.js";
 import { renderHeadExtras } from "../channels/notify-types.js";
+import { threadLock } from "../threads/panel.js";
 import { readSoon } from "../chat/acks.js";
 import { seenDraw } from "../chat/seen-heads.js";
 import { fxNewSeen, fxNewStart } from "../ui/channel-cards.js";
@@ -24,6 +27,7 @@ import { pluginsView } from "../plugins/rpc.js";
 import { issueHead } from "../features/issues.js";
 import { boardHold, issueBoardOn, renderIssueBoard } from "../features/issue-board.js";
 import { splitDirty, splitHead } from "../features/split.js";
+import { topBarDraw } from "../ui/top-bar.js";
 
 export function renderHead() {
   const s = cur();
@@ -32,16 +36,11 @@ export function renderHead() {
   $("chanIcon").replaceChildren(c ? chanIconEl(s, c) : icon("hash"));
   $("chanTopic").textContent = c && c.topic ? c.topic : "";
   $("chanTopic").title = c && c.topic ? c.topic : "";
-  $("searchBtn").hidden = !c;
-  $("pinsBtn").hidden = !c;
-  const pinCount = c ? boxFor(s, s.current).pins.size : 0;
-  $("pinsBtn").title = pinCount ? `${pinCount} pinned` : "Pinned messages";
-  $("invite").hidden = !s;
-  $("toggleMembers").hidden = !s;
   $("demo").hidden = !DEMO;
   $("plainBanner").hidden = !(c && c.plain);
   encBanner(s, c); // "Encrypt it" for those who may (encrypting an open channel)
   $("welcome").hidden = !!s;
+  if (!s) welcomeDraw();
   $("log").hidden = !s;
   $("composer").hidden = !c;
   if (!c) setCompose(null);
@@ -50,8 +49,10 @@ export function renderHead() {
   renderHeadExtras(s, c);
   renderGovHead(s, c);
   homeHead(s, c); // Home: the friends page, a DM's name (friends and direct messages)
-  callHead(s, c); // the call panel, a DM's call buttons (calls)
+  callHead(); // the call panel (calls)
   splitHead(); // (two chats side by side)
+  threadLock(); // (the thread beside)
+  topBarDraw(); // the buttons beside the name
   updateTitle();
   pluginsView(); // (plugins)
 }
@@ -71,6 +72,7 @@ export function renderLog({ keep = false } = {}) {
   const atBottom = keep && (pinWaits(log) || log.scrollHeight - log.scrollTop - log.clientHeight < 150);
   const prevTop = keep ? log.scrollTop : 0;
   pinDrop(log);
+  const back = msgSpot(log);
   log.textContent = "";
   log._last = null;
   log._markerDone = false;
@@ -116,6 +118,7 @@ export function renderLog({ keep = false } = {}) {
   seenDraw(s, box, log, false); // who has read how far
   readSoon(); // and what I can see now counts as read
   issueHead(s, c); // the filter's counts, the archived list (issue mode)
+  back();
   if (!keep || atBottom) log.scrollTop = log.scrollHeight;
   else log.scrollTop = prevTop;
 }

@@ -286,7 +286,7 @@ export function demoConn(serverId, me, h, pid = null) {
     track(iv, ct) { tracked = { iv, ct }; announce(); emitPresence(); },
     untrack() { if (!tracked) return; tracked = null; bc.postMessage({ type: "bye", key: me }); emitPresence(); },
     typing(iv, ct) { bc.postMessage({ type: "typing", payload: { iv, ct } }); },
-    ack(iv, ct) { bc.postMessage({ type: "ack", payload: { iv, ct } }); return true; },
+    ack(iv, ct) { try { bc.postMessage({ type: "ack", payload: { iv, ct } }); return true; } catch { return false; } }, // (closed meanwhile: not sent, like the live one)
     call(iv, ct) { bc.postMessage({ type: "call", payload: { iv, ct } }); return true; },
     board(topic, onMsg, onLive) {
       const c = new BroadcastChannel("hive-demo-wb-" + topic);

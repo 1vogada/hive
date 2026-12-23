@@ -2,32 +2,39 @@ import { isTouch } from "../core/helpers.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "./el.js";
-import { aboveKeys, byKeys, cameUp, dragDown, floatHost, headingTo, moreMarks, placeFloat } from "./float.js";
+import { aboveKeys, byKeys, cameUp, dragDown, floatHost, headingTo, moreMarks, placeFloat, spotOf } from "./float.js";
 import { drawRows, menuHead } from "./menu-rows.js";
 import { motion } from "../ui/motion.js";
 
 // ---------- menus ----------
 // openMenu(at, items, o) opens a menu and returns it ({el, redraw(), close()}). Every menu in Hive is one of these.
-//   at     {x, y} for a right-click, or the button it belongs to (a second click on that button closes it)
+//   at     {x, y} for a right-click, or the button it belongs to (a second click on that button closes it). One that its bar
+//          has put into its ⋯ has no place of its own: the menu opens at the ⋯ (spotOf)
 //   items  what is in it (menu-rows.js), or a function that says it: a menu with switches in it asks again after each
 //   o      head    what the menu is about, on top (menuHead), or a function
 //          kind    its name ("message", "channel"...): data-kind, for the tests and for prefs.menus (menu-parts.js)
 //          label   what a screen reader calls it (else the head's title)
 //          owner   the row it is about: marked (.menu-open) while the menu is open
-//          side, align, gap   where it goes (placeFloat); wide: more room for long lines
+//          side, align, gap, min   where it goes (placeFloat); wide: more room for long lines
 //          search  true or a placeholder: a box on top that narrows the list
+//          btn     the button that says it is open, when at is something bigger (a box of chips): a second click on it closes it
+//          back    the element that has the focus once it closes (else what had it before): the text box an emoji went into
+//          stay    something is being typed in it: it stays when the window changes its size (and finds its place again), when
+//                  another window comes to the front, and when what is scrolled doesn't take its button along
+//          fill    (openPop) its element fills it and scrolls by itself: a search box that stays on top, a list, a line at the bottom
 //          onclose()   it closed, whatever way
+// openPop(at, make, o) is the same for anything that isn't a list of entries
 // On a phone the same menu is a sheet at the bottom of the screen: bigger rows, a submenu slides over it with a way
 // back, and it closes with a drag down, a tap beside it or the back gesture. Nothing to do for that where it is opened.
 // Keys: ↑ ↓ (and ← → in a row of tiles or emoji), Home, End, letters jump to an entry, → or Enter opens a submenu,
 // ← or Esc goes back. A mouse on its way to a submenu may cross other entries without closing it.
-// One menu is open at a time. Other things that float and close the same way (the emoji picker) say so with popOpened.
+// One menu is open at a time.
 export let menuEl = null; // the open menu or pop-up, or null
 export let menuOwner = null; // the row it is about
 export let menuShift = false; // the last entry was Shift+clicked (Delete message: no "are you sure?")
 let levels = []; // the open menu and its submenus: {el, list, items, o, up, row, ...}
 let sheet = null; // the <dialog> of a phone's sheet
-let opener = null, shutBy = null, clickBtn = null; // the button that opened it; that closed it just now; whose click is being handled
+let openBtn = null, shutBy = null, clickBtn = null; // the button that opened it; that closed it just now; whose click is being handled
 let backTo = null, onclose = null, openedAt = 0;
 export const menuJustOpened = () => !!menuEl && Date.now() - openedAt < 600; // (a long press already opened one: its contextmenu event is late)
 // a menu becomes a sheet on a phone: a touch screen that is narrow
@@ -35,19 +42,17 @@ export const menuAsSheet = () => isTouch && innerWidth <= 680;
 
 function opened(el, at, o) {
   menuEl = el; openedAt = Date.now(); onclose = o.onclose || null;
-  opener = at && at.nodeType === 1 ? at : clickBtn;
-  if (opener) opener.setAttribute("aria-expanded", "true");
+  openBtn = o.btn || (at && at.nodeType === 1 ? at : clickBtn);
+  if (openBtn) openBtn.setAttribute("aria-expanded", "true");
   if (o.owner) { menuOwner = o.owner; menuOwner.classList.add("menu-open"); }
 }
-// something else that floats like a menu: it closes the same way (a click beside it, Esc, another menu)
-export function popOpened(el, o = {}) { const back = document.activeElement; opened(el, null, o); backTo = back; }
 
 export function closeMenu() {
   if (!menuEl) return;
-  const el = menuEl, all = levels, dlg = sheet, to = backTo, cb = onclose, a = document.activeElement;
+  const el = menuEl, all = levels, dlg = sheet, to = spotOf(backTo), cb = onclose, a = document.activeElement;
   if (menuOwner) menuOwner.classList.remove("menu-open");
-  if (opener) opener.setAttribute("aria-expanded", "false");
-  menuEl = null; menuOwner = null; opener = null; onclose = null; backTo = null; levels = []; sheet = null;
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  menuEl = null; menuOwner = null; openBtn = null; onclose = null; backTo = null; levels = []; sheet = null;
   clearTimeout(hoverT);
   const inside = dlg ? !a || a === document.body || dlg.contains(a) : all.length ? all.some((lv) => lv.el.contains(a)) : el.contains(a);
   if (dlg) { dlg._off(); if (dlg.open) dlg.close(); dlg.remove(); } else for (const x of all.length ? all.map((lv) => lv.el).reverse() : [el]) motion.out(x);
@@ -56,8 +61,9 @@ export function closeMenu() {
   if (cb) cb();
 }
 const inMenu = (node) => !!menuEl && (menuEl.contains(node) || levels.some((lv) => lv.el.contains(node)));
-// the open menu again, from its items: something it shows has changed (a role was given, someone else moved a channel)
-export function redrawMenu() { for (const lv of levels) lv.redraw(); }
+// the open menu again, from its items: something it shows has changed (a role was given, someone else moved a channel).
+// Not what openPop shows: the words typed in it and the focus would be gone
+export function redrawMenu() { for (const lv of levels) if (!lv.o.pop) lv.redraw(); }
 
 export function openMenu(at, items, o = {}) {
   closeMenu();
@@ -83,25 +89,33 @@ export function openMenu(at, items, o = {}) {
     sheet.showModal();
     sheet._off = aboveKeys(sheet); cameUp();
     levels = [lv];
-    opened(sheet, at, o);
-    backTo = back;
-    lv.el.focus({ preventScroll: true });
+    opened(sheet, spotOf(at), o);
+    backTo = o.back || back;
+    if (o.pop) land(lv); else lv.el.focus({ preventScroll: true });
   } else {
     floatHost().append(lv.el);
     lv.at = at;
-    placeFloat(lv.el, at, o);
+    placeFloat(lv.el, spotOf(at), o);
     levels = [lv];
-    opened(lv.el, at, o);
-    backTo = back;
+    opened(lv.el, spotOf(at), o);
+    backTo = o.back || back;
     land(lv, keys);
   }
-  fade(lv);
+  showPicked(lv); fade(lv);
   return lv;
 }
+// a long list opens where its chosen entry is (a time, a language), or the one nearest to it; the keys start there too
+const pickedOf = (lv) => (lv.list.scrollHeight > lv.list.clientHeight + 4 && (lv.list.querySelector(".mn-i.on") || lv.list.querySelector(".mn-i.near"))) || null;
+const showPicked = (lv) => { const on = pickedOf(lv); if (on) lv.list.scrollTop = on.offsetTop - lv.list.offsetTop - lv.list.clientHeight / 2 + on.offsetHeight / 2; };
+// anything else that floats by a button and closes like a menu (a sheet on a phone): a month to pick a day from, a list
+// with a search box. make(lv) gives back the element; lv.close() closes it; focus: (lv) => where the focus goes (else its
+// first text box): look for it in lv.el, one that just closed may still be fading out. The keys are its own: only Esc closes it.
+export const openPop = (at, make, o = {}) => openMenu(at, [{ el: make }], { ...o, pop: true });
 // where the focus starts: the search box, the first entry when the keyboard opened it, else the menu itself (nothing marked)
 function land(lv, keys) {
+  if (lv.o.pop) { const f = (lv.o.focus && lv.o.focus(lv)) || (!isTouch && lv.list.querySelector("input:not(:disabled), textarea")); return (f || lv.el).focus({ preventScroll: true }); }
   if (lv.find && !isTouch) return lv.find.focus({ preventScroll: true });
-  const first = keys && stops(lv.list)[0];
+  const first = keys && (pickedOf(lv) || stops(lv.list)[0]);
   if (first) mark(lv, first); else lv.el.focus({ preventScroll: true });
   return null;
 }
@@ -109,7 +123,7 @@ function land(lv, keys) {
 // ---- one list: the menu itself or a submenu
 function level(items, o, up, row) {
   const head = () => (typeof o.head === "function" ? o.head() : o.head) || null, h0 = head();
-  const el = mkEl("div", { class: "mn ctx" + (up ? " ctx-sub" : "") + (o.wide ? " wide" : ""), role: "menu", tabindex: "-1", "aria-label": o.label || (h0 && h0.title) || "Menu" });
+  const el = mkEl("div", { class: "mn ctx" + (up ? " ctx-sub" : "") + (o.wide ? " wide" : "") + (o.pop ? " mn-pop" : "") + (o.fill ? " mn-fill" : "") + (o.cls ? " " + o.cls : ""), role: o.pop ? "dialog" : "menu", tabindex: "-1", "aria-label": o.label || (h0 && h0.title) || "Menu" });
   if (o.kind) el.dataset.kind = o.kind;
   const lv = { el, items, o, up, row, at: null, data: [], q: "", hot: null, find: null, list: mkEl("div", { class: "mn-list" }), depth: up ? up.depth + 1 : 0 };
   lv.close = (shift = false) => { menuShift = shift; closeMenu(); };
@@ -198,7 +212,6 @@ function closeFrom(depth) {
     if (sheet) { cameUp(); lv.el.remove(); lv.up.el.hidden = false; motion.in(lv.up.el, "from-left"); if (had) lv.up.el.focus({ preventScroll: true }); } else { if (had && lv.row && lv.row.isConnected) lv.row.focus({ preventScroll: true }); motion.out(lv.el); }
   }
 }
-const closeSub = () => closeFrom(1);
 function openSub(up, b, it, focus) {
   clearTimeout(hoverT);
   const now = levels[up.depth + 1];
@@ -213,12 +226,17 @@ function openSub(up, b, it, focus) {
   } else floatHost().append(lv.el);
   levels.push(lv);
   b.setAttribute("aria-expanded", "true");
-  place(lv);
+  place(lv); showPicked(lv);
   if (sheet) lv.el.focus({ preventScroll: true }); else if (focus) land(lv, true);
 }
 function place(lv) {
   if (sheet) return fade(lv);
-  if (!lv.up) { placeFloat(lv.el, lv.at, lv.o); return fade(lv); }
+  if (!lv.up) {
+    let at = spotOf(lv.at);
+    if (at && at.getClientRects && !at.getClientRects().length) { const r = lv.el.getBoundingClientRect(); at = { x: r.left, y: r.top }; } // (its button is gone: where it was)
+    placeFloat(lv.el, at, lv.o);
+    return fade(lv);
+  }
   const p = lv.up.el.getBoundingClientRect(), r = lv.row.getBoundingClientRect();
   placeFloat(lv.el, { left: p.left, right: p.right, top: r.top - 7, bottom: r.bottom + 7, width: p.width, height: r.height + 14 }, { side: "right", gap: 2 });
   return fade(lv);
@@ -267,6 +285,12 @@ function nextStop(lv, from, key) {
   if (best || side) return best;
   return down ? all[0] : all[all.length - 1]; // round again
 }
+// Tab goes round in a pop-up (what is behind it is not what comes next)
+export function tabRound(e, el) {
+  const all = [...el.querySelectorAll("button, input, select, textarea, a[href], video, [tabindex]")].filter((b) => !b.disabled && b.tabIndex >= 0 && b.offsetParent !== null), a = document.activeElement;
+  const to = e.shiftKey ? (a === all[0] || !all.includes(a)) && all[all.length - 1] : a === all[all.length - 1] && all[0];
+  if (to) { e.preventDefault(); to.focus({ preventScroll: true }); }
+}
 let typed = "", typedAt = 0;
 function typeTo(lv, ch) {
   const t = Date.now(); typed = t - typedAt > 800 ? ch : typed + ch; typedAt = t;
@@ -280,6 +304,7 @@ function menuKey(e, lv) {
   if (e.defaultPrevented) return;
   e.stopPropagation(); // the menu's keys are its own, not the page's shortcuts
   if (e.isComposing || e.keyCode === 229) return; // (the key belongs to what is being written)
+  if (lv.o.pop) { if (e.key === "Escape") { e.preventDefault(); closeMenu(); } else if (e.key === "Tab" && !e.ctrlKey && !e.altKey) tabRound(e, lv.el); return; }
   if (e.key === "Enter" && e.repeat) return e.preventDefault(); // (still held from opening it)
   const a = document.activeElement, here = stops(lv.el).includes(a) && a !== lv.find ? a : null, typing = a === lv.find;
   const k = e.key === "Tab" ? (e.shiftKey ? "ArrowUp" : "ArrowDown") : e.key;
@@ -297,7 +322,7 @@ function menuKey(e, lv) {
     closeFrom(lv.depth + 1); // (a submenu the mouse had opened)
     const all = stops(lv.list), from = here || (lv.hot && lv.hot.isConnected && !typing ? lv.hot : null);
     if (k === "ArrowUp" && lv.find && from && from === all[0]) return lv.find.focus();
-    const to = k === "Home" || (!from && k === "ArrowDown") ? all[0] : k === "End" || !from ? all[all.length - 1] : nextStop(lv, from, k);
+    const to = !from && !typing && k.startsWith("Arrow") && pickedOf(lv) ? pickedOf(lv) : k === "Home" || (!from && k === "ArrowDown") ? all[0] : k === "End" || !from ? all[all.length - 1] : nextStop(lv, from, k);
     if (to) { lv.hot = null; mark(lv, to); }
     return;
   }
@@ -328,19 +353,37 @@ export function wireMenuEngine() {
   document.addEventListener("pointerdown", (e) => {
     shutBy = null;
     if (!menuEl || inMenu(e.target)) return;
-    if (opener && opener.contains(e.target)) shutBy = opener;
+    if (openBtn && openBtn.contains(e.target)) shutBy = openBtn;
     closeMenu();
   }, true);
   document.addEventListener("click", (e) => {
-    const b = e.target.closest ? e.target.closest("button, [role=button]") : null, shut = b && (b === shutBy || (menuEl && b === opener));
+    const b = e.target.closest ? e.target.closest("button, [role=button]") : null, shut = b && (b === shutBy || (menuEl && b === openBtn));
     shutBy = null;
     if (shut) { e.preventDefault(); e.stopPropagation(); closeMenu(); return; }
     clickBtn = b;
     setTimeout(() => { if (clickBtn === b) clickBtn = null; }); // only menus opened by this click itself
   }, true);
   document.addEventListener("keydown", (e) => { shutBy = null; if (e.key === "Escape" && menuEl && !sheet) { e.preventDefault(); closeMenu(); } });
-  addEventListener("resize", () => { if (menuEl && menuEl._place) menuEl._place(); else if (!sheet) closeMenu(); }); // the picker survives the phone's keyboard
-  addEventListener("blur", () => { if (!sheet) closeMenu(); });
+  let placeT = 0;
+  addEventListener("resize", () => {
+    const lv = levels[0], again = () => { if (levels.includes(lv)) place(lv); };
+    if (sheet || !lv) return;
+    if (!lv.o.stay) return closeMenu();
+    closeFrom(1); requestAnimationFrame(again); clearTimeout(placeT); placeT = setTimeout(again, 150); // (what it belongs to finds its own new place a little later)
+  });
+  // another window came to the front, or a click went into a frame (a plugin, a video): that one closes every menu
+  addEventListener("blur", () => {
+    const lv = levels[0];
+    if (sheet || !lv) return;
+    if (!lv.o.stay) return closeMenu();
+    setTimeout(() => { if (levels.includes(lv) && document.activeElement && document.activeElement.tagName === "IFRAME") closeMenu(); });
+  });
   // scrolling what is behind it closes it; a chat that moves by itself (a new message) doesn't
-  document.addEventListener("wheel", (e) => { if (menuEl && !sheet && !inMenu(e.target)) closeMenu(); }, { capture: true, passive: true });
+  document.addEventListener("wheel", (e) => { const lv = levels[0]; if (lv && !sheet && !inMenu(e.target) && !(lv.o.stay && !takesAlong(e.target, lv.at))) closeMenu(); }, { capture: true, passive: true });
+}
+// does the wheel over node move at, what a menu belongs to? (of a point nobody knows)
+function takesAlong(node, at) {
+  if (!at || !at.getBoundingClientRect) return true;
+  for (let n = node; n && n !== document.body && at.nodeType; n = n.parentElement) if (n.contains(at) && n.scrollHeight > n.clientHeight && /auto|scroll/.test(getComputedStyle(n).overflowY)) return true;
+  return false;
 }

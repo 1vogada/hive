@@ -3,8 +3,11 @@ import { toast } from "../core/helpers.js";
 import { saveHolds } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
-import { DLG_STACK, topDialog } from "../kit/float.js";
+import { askClose, DLG_STACK, topDialog } from "../kit/float.js";
 import { closeMenu, menuEl } from "../kit/menu.js";
+import { fmBtn, fmGroup, fmKeys, fmRow } from "../kit/form.js";
+import { lsEmpty, lsFind } from "../kit/list.js";
+import { dialogBox } from "../kit/dialog.js";
 import { sideGroups } from "../server/lifecycle.js";
 import { markSeen } from "../chat/read-markers.js";
 import { cur } from "../render/render.js";
@@ -12,11 +15,14 @@ import { sideDrag } from "../render/sidebar.js";
 import { toggleSide, updateSideBtn } from "../render/panes.js";
 import { renderLog } from "../render/log.js";
 import { markRead, openChannel, openServer } from "../ui/navigation.js";
-import { KEY_ACTS, keyCombo, keyParts, keyRefused, normKeys } from "./keys.js";
-import { cfDialog, elt, prefs, savePrefs } from "./prefs.js";
+import { confirmBox } from "../ui/dialogs.js";
+import { KEY_ACTS, KEY_HIDDEN, keyCombo, keyParts, keyRefused, normKeys } from "./keys.js";
+import { prefs, savePrefs } from "./prefs.js";
 import { railOrder } from "../ui/server-folders.js";
 import { quickSwitcher } from "../ui/quick-switcher.js";
-import { closeUserSettings, openUserSettings, usBtn, usGo, usH, usHr, usP, usRenderSection, usRow } from "./page.js";
+import { closeUserSettings, openUserSettings, usGo, usRenderSection } from "./page.js";
+import { sgOpen } from "../composer/suggest.js";
+import { NV } from "../notes/notes.js";
 
 // ---------- keyboard shortcuts ----------
 function stepChannel(dir) {
@@ -48,10 +54,10 @@ function stepUnread(dir) {
 // Esc in the chat with nothing else to close: mark the channel read
 function escMarkRead(e) {
   const s = cur();
-  if (!s || !s.current || menuEl || $("viewer") || $("gifPanel") || sideDrag) return;
+  if (!s || !s.current || menuEl || $("viewer") || sideDrag) return;
   const t = e.target;
   if (t && t.closest && t.closest("input, select, [contenteditable], textarea:not(#text)")) return;
-  if ($("text").value.trim() || S.compose || S.attach.length || !$("mentionPop").hidden || !$("emojiPop").hidden) return;
+  if ($("text").value.trim() || S.compose || S.attach.length || sgOpen()) return;
   const marker = !!(S.marker && S.marker.chId === s.current && $("log").querySelector(".new-line"));
   if (!s.unread.get(s.current) && !marker) return;
   markRead(s, s.current);
@@ -60,39 +66,44 @@ function escMarkRead(e) {
 }
 // ---- which keys do what: the defaults and what may be one are in settings/keys.js, my changes in prefs.keys
 const KEY_MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
-const keyOf = (id) => prefs.keys[id] ?? KEY_ACTS.find((a) => a[0] === id)[1];
+export const MOD_KEY = KEY_MAC ? "⌘" : "Ctrl"; // as it is called on this device
+const keyAct = (id) => (id === KEY_HIDDEN[0] ? KEY_HIDDEN : KEY_ACTS.find((a) => a[0] === id)), keyOf = (id) => prefs.keys[id] ?? keyAct(id)[1];
+const keyActs = () => (NV.hk ? [...KEY_ACTS, KEY_HIDDEN] : KEY_ACTS); // those to show right now
+const keysMine = () => keyActs().filter(([id]) => id in prefs.keys).map(([id]) => id); // which of them I changed
 // is this key press the shortcut for id?
 export function keyHit(e, id) { const k = keyOf(id); return !!k && keyCombo(e) === k; }
 // " (Ctrl+K)" for a menu or a tooltip, "" when it's off
 export function keyHint(id) { const k = keyText(id); return k ? " (" + k + ")" : ""; }
 // "Ctrl+K" on its own, for the right side of a menu
 export function keyText(id) { const k = keyOf(id); return k ? keyParts(k, KEY_MAC).join("+") : ""; }
-const keyEls = (k) => keyParts(k, KEY_MAC).flatMap((t, i) => (i ? [" + ", elt("kbd", { textContent: t })] : [elt("kbd", { textContent: t })]));
-// what can't be changed: [keys, note, what]
-const KEYS_FIXED = [
-  [["Esc"], "", "Mark the channel as read (empty message box), or cancel a reply, edit or popup"],
-  [["Enter"], "", "Send (or make a new line: Settings → Chat box)"],
-  [["Shift", "Enter"], "", "New line"],
-  [["↑"], "(empty message box)", "Edit your last message"],
-  [["Tab"], "", "Pick the highlighted @mention or :emoji:"],
-];
-function fixedRows(tbl) {
-  for (const [keys, note, what] of KEYS_FIXED) {
-    const td = elt("td", { className: "k" });
-    keys.forEach((k, i) => td.append(i ? " + " : "", elt("kbd", { textContent: k })));
-    if (note) td.append(" ", elt("span", { className: "k-note", textContent: note }));
-    tbl.append(elt("tr", {}, td, elt("td", { textContent: what })));
-  }
-  return tbl;
+// its key caps ["Ctrl", "K"], [] when it's off
+export const keyCaps = (id) => keyParts(keyOf(id), KEY_MAC);
+const keyTitle = (id) => keyAct(id)[2].split(": ")[0];
+// the page and the sheet show them in the same groups
+const KEY_GROUPS = [["Moving around", ["quick", "chUp", "chDown", "unUp", "unDown", "srvUp", "srvDown"]], ["Windows and lists", ["side", "settings", "list", "flash"]]];
+// what is always the same: [group, [[keys, what, when]]]. What Enter does is a setting (Chat box)
+export function keysFixed() {
+  const mod = MOD_KEY, ctrl = prefs.chat.enter === "ctrl";
+  return [["In the message box", [
+    [ctrl ? [mod, "Enter"] : ["Enter"], "Send"],
+    [ctrl ? ["Enter"] : ["Shift", "Enter"], "New line"],
+    [["↑"], "Edit your last message", "While the box is empty"],
+    [["Tab"], "Take the marked command, name or emoji from the list", "Enter does it too, except for what follows a command: there it sends"],
+    [["Esc"], "Cancel a reply, an edit or a popup", "Nothing to cancel: it marks the channel as read"],
+  ]], ["Everywhere", [
+    [["Esc"], "Close what is on top", "A menu, a window, a picture"],
+    [[mod, "Enter"], "Press a window's main button", "Also from a box with several lines"],
+    ...(KEY_MAC ? [] : [[["Shift", "F10"], "Open the menu of what has the focus", "The same as a right-click"]]),
+  ]]];
 }
-function shortcutTable() {
-  const tbl = elt("table", { className: "keys" });
-  for (const [id, , what] of KEY_ACTS) {
-    const k = keyOf(id);
-    if (k) tbl.append(elt("tr", {}, elt("td", { className: "k" }, ...keyEls(k)), elt("td", { textContent: what })));
-  }
-  return fixedRows(tbl);
-}
+// does this shortcut match what was typed in the search box: its words, or its keys ("ctrl k", "ctrl+k"; on a Mac also "⌘K"
+// and what people call that one: "cmd k", "command k")
+const KEY_SAID = KEY_MAC ? [[/\b(ctrl|control|cmd|command)\b/g, "⌘"], [/\b(alt|option)\b/g, "⌥"]] : [[/\bcontrol\b/g, "ctrl"]];
+const keyFits = (q, keys, ...words) => {
+  const w = q.trim().toLowerCase(), k = keys.join(" ").toLowerCase(), said = KEY_SAID.reduce((t, [re, is]) => t.replace(re, is), w).replace(/\s*\+\s*/g, "+");
+  return !w || words.join(" ").toLowerCase().includes(w) || [k, k.replace(/ /g, "+"), k.replace(/ /g, "")].some((x) => x.includes(said));
+};
+const keyNone = () => { const k = keyCaps("quick"); return lsEmpty({ small: true, icon: "search", title: "Nothing found", text: `Try another word, or the keys: “${(k.length ? k : [MOD_KEY, "K"]).join(" ").toLowerCase()}”.` }); };
 function setKey(id, k) {
   const keys = { ...prefs.keys };
   if (k === null) delete keys[id]; else keys[id] = k;
@@ -101,51 +112,76 @@ function setKey(id, k) {
   updateSideBtn();
 }
 // Settings → Keybinds: click a shortcut, press the new one
-export function usKeybinds(el) {
-  const redraw = (id) => { usRenderSection({ keepScroll: true }); const b = id && $("us-key-" + id); if (b) b.focus(); };
-  el.append(usP("Click a shortcut, then press the new keys. Your shortcuts are the same on every device you're signed in on."));
-  for (const [id, d, what] of KEY_ACTS) {
-    const k = keyOf(id), bid = "us-key-" + id;
-    const say = mkEl("p", { class: "us-desc us-key-say", role: "status", hidden: true });
-    const btn = mkEl("button", { type: "button", id: bid, class: "us-key", "aria-label": `${what}: ${k ? keyParts(k, KEY_MAC).join(" + ") : "off"}. Press to change it` });
-    const show = () => { btn.classList.remove("on"); btn.textContent = ""; btn.append(...(k ? keyEls(k) : ["Off"])); };
-    show();
-    btn.onclick = () => { btn.classList.add("on"); btn.textContent = "Press the new keys…"; say.hidden = false; say.textContent = "Esc keeps it as it was. Backspace turns it off."; };
-    btn.onblur = () => { if (btn.classList.contains("on")) { show(); say.hidden = true; } };
-    btn.onkeydown = (e) => {
-      if (!btn.classList.contains("on") || e.isComposing) return;
-      if (e.key === "Tab") return; // moves on: onblur puts it back
-      e.preventDefault(); e.stopPropagation();
-      if (e.key === "Escape") { show(); say.hidden = true; return; }
-      if (e.key === "Backspace" && !e.ctrlKey && !e.altKey && !e.metaKey) { setKey(id, ""); redraw(id); return; }
-      if (["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock"].includes(e.key) || e.repeat) return;
-      const c = keyCombo(e), other = KEY_ACTS.find((a) => a[0] !== id && c && keyOf(a[0]) === c);
-      const no = keyRefused(c) || (other ? `Already used for “${other[2]}”. Change that one first.` : "");
-      if (no) { say.textContent = no; return; }
-      setKey(id, c === d ? null : c);
-      redraw(id);
-    };
-    const reset = id in prefs.keys && usBtn("Reset", () => {
-      const other = KEY_ACTS.find((a) => a[0] !== id && keyOf(a[0]) === d);
-      if (other) { say.hidden = false; say.textContent = `${keyParts(d, KEY_MAC).join(" + ")} is now used for “${other[2]}”. Change that one first.`; return; }
-      setKey(id, null); redraw(id);
-    }, "ghost");
-    const row = usRow({ title: what, id: bid, ctl: mkEl("div", { class: "us-key-ctl" }, reset, btn), cls: "us-key-row" });
-    row.querySelector(".us-row-text").append(say);
-    el.append(row);
-  }
-  if (Object.keys(prefs.keys).length) el.append(usBtn("Reset all shortcuts", () => { prefs.keys = {}; savePrefs(); updateSideBtn(); redraw(); toast("Shortcuts are back to how they were"); }));
-  el.append(usHr(), usH("Always the same"), fixedRows(elt("table", { className: "keys" })));
+let keysReset = null; // "Reset all" beside the page's title
+export function usKeybindsTools() {
+  keysReset = fmBtn({ label: "Reset all…", icon: "undo", off: !keysMine().length, tip: "Every shortcut back to how it was", run: async () => {
+    if (!(await confirmBox({ title: "Put every shortcut back?", text: "The ones you changed or turned off are as they were at first again.", ok: "Reset all", icon: "undo" }))) return false;
+    const mine = keysMine(); prefs.keys = Object.fromEntries(Object.entries(prefs.keys).filter(([id]) => !mine.includes(id))); savePrefs(); updateSideBtn(); usRenderSection({ keepScroll: true });
+    const b = document.querySelector("#dlgUser .kb-key"); if (b) b.focus({ preventScroll: true }); // (there is nothing to reset now, so this button can't keep the focus)
+    return "Shortcuts are back to how they were";
+  } });
+  return [keysReset];
 }
+export function usKeybinds(el) {
+  let q = "", found = null; // found: what matched when something was typed last. One that has other keys since stays where it is
+  const box = mkEl("div", { class: "kb-list" });
+  const draw = (id) => {
+    if (!id) found = keyActs().filter((a) => keyFits(q, keyCaps(a[0]), a[2]));
+    box.replaceChildren(...KEY_GROUPS.map(([title, ids]) => [title, found.filter((a) => ids.includes(a[0]))]).filter((g) => g[1].length).map(([title, acts]) => fmGroup({ title }, acts.map((a) => keyRow(a, draw)))),
+      ...keysFixed().map(([title, rows]) => [title, rows.filter(([k, what, when]) => keyFits(q, k, what, when || ""))]).filter((g) => g[1].length).map(([title, rows]) => fmGroup({ title, badge: "Can't be changed" }, rows.map(([k, what, when]) => fmRow({ title: what, desc: when, ctl: fmKeys(k) })))));
+    if (!box.children.length) box.append(keyNone());
+    if (keysReset) keysReset.disabled = !keysMine().length;
+    const b = id && $("us-key-" + id);
+    if (b) b.focus({ preventScroll: true });
+  };
+  draw();
+  el.append(lsFind({ label: "Search shortcuts", input: (v) => { q = v; draw(); } }), box);
+}
+// one shortcut. done(id): it changed, draw them again
+function keyRow([id, d, what], done) {
+  const caps = keyCaps(id), [name, more] = what.split(": "), hint = "Esc keeps it as it was. Backspace turns it off.";
+  let offer = null; // [the keys, whose they are now]: Enter takes them over
+  const say = mkEl("p", { class: "fm-d kb-say", role: "status", hidden: true });
+  const btn = mkEl("button", { type: "button", id: "us-key-" + id, class: "kb-key", title: "Change it" });
+  const waiting = () => btn.classList.contains("on"), tell = (text) => { say.hidden = !text; say.textContent = text; };
+  const show = () => { offer = null; btn.classList.remove("on"); btn.replaceChildren(caps.length ? fmKeys(caps) : "Off"); btn.setAttribute("aria-label", `${name}: ${caps.length ? caps.join(" + ") : "off"}. Press to change it`); tell(""); };
+  const wait = (text = hint) => { btn.classList.add("on"); btn.replaceChildren("Press the keys…"); btn.setAttribute("aria-label", `${name}: press the new keys`); tell(text); };
+  const taken = (k) => { const other = keyActs().find((a) => a[0] !== id && k && keyOf(a[0]) === k); offer = other ? [k, other[0]] : null; return other ? `${keyParts(k, KEY_MAC).join(" + ")} is used for “${keyTitle(other[0])}”. Press Enter to use it here instead, or press other keys.` : ""; };
+  show();
+  btn.onclick = () => { if (!waiting()) wait(); };
+  btn.onblur = () => { if (waiting()) show(); };
+  btn.onkeydown = (e) => {
+    if (!waiting() || e.isComposing || e.key === "Tab") return; // (Tab moves on: onblur puts it back)
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === "Escape") return show();
+    if (e.key === "Backspace" && !e.ctrlKey && !e.altKey && !e.metaKey) { setKey(id, ""); return done(id); }
+    if (e.key === "Enter" && offer) { setKey(offer[1], ""); setKey(id, offer[0] === d ? null : offer[0]); toast(`“${keyTitle(offer[1])}” has no shortcut now`); return done(id); }
+    if (["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock"].includes(e.key) || e.repeat) { const held = [(e.ctrlKey || e.metaKey) && MOD_KEY, e.altKey && (KEY_MAC ? "⌥" : "Alt"), e.shiftKey && "Shift"].filter(Boolean); if (held.length && !e.repeat) btn.replaceChildren(fmKeys([...held, "…"])); return; }
+    const c = keyCombo(e), no = keyRefused(c) || taken(c);
+    if (no) { if (keyRefused(c)) offer = null; btn.replaceChildren(c && !keyRefused(c) ? fmKeys(keyParts(c, KEY_MAC)) : "Press the keys…"); return tell(no); }
+    setKey(id, c === d ? null : c);
+    done(id);
+  };
+  btn.onkeyup = (e) => { if (waiting() && !offer && ["Control", "Shift", "Alt", "Meta"].includes(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) btn.replaceChildren("Press the keys…"); };
+  const small = (icon, label, run) => mkEl("button", { type: "button", class: "icon-btn kb-act", ico: icon, title: label, "aria-label": `${name}: ${label}`, onclick: run });
+  const row = fmRow({ title: name, desc: more && more[0].toUpperCase() + more.slice(1), cls: "kb-row", ctl: [
+    id in prefs.keys && small("undo", `Back to ${keyParts(d, KEY_MAC).join(" + ")}`, () => { const no = taken(d); if (no) { btn.focus(); const o = offer; wait(no); offer = o; return; } setKey(id, null); done(id); }),
+    caps.length > 0 && small("x", "Turn it off", () => { setKey(id, ""); done(id); }), btn] });
+  row.querySelector(".fm-text").append(say);
+  return row;
+}
+// all of them to look at (Ctrl+/), in columns
 export function shortcutSheet() {
   closeMenu();
-  const dlg = cfDialog("dlgKeys");
-  const tbl = shortcutTable();
-  const ok = elt("button", { className: "primary", type: "button", textContent: "Close" });
-  ok.onclick = () => dlg.close();
-  dlg.append(elt("h3", { textContent: "Keyboard shortcuts" }), tbl, elt("div", { className: "row end" }, ok));
-  dlg.showModal();
-  ok.focus();
+  const box = mkEl("div", { class: "kb-sheet" });
+  const draw = (q) => {
+    const groups = [...KEY_GROUPS.map(([title, ids]) => [title, keyActs().filter((a) => ids.includes(a[0])).map(([id, , what]) => [keyCaps(id), ...what.split(": ")]).filter((x) => x[0].length)]), ...keysFixed()]
+      .map(([title, rows]) => [title, rows.filter(([k, what, when]) => keyFits(q, k, what, when || ""))]).filter((g) => g[1].length);
+    box.replaceChildren(...(groups.length ? groups.map(([title, rows]) => fmGroup({ title }, rows.map(([k, what, when]) => fmRow({ title: what, desc: when && when[0].toUpperCase() + when.slice(1), ctl: fmKeys(k) })))) : [keyNone()]));
+  };
+  draw("");
+  const w = dialogBox({ id: "dlgKeys", title: "Keyboard shortcuts", icon: "keyboard", size: "xl", tools: [{ icon: "edit", label: "Change the shortcuts", run: () => { w.close(); openUserSettings("keybinds"); } }],
+    body: [lsFind({ label: "Search shortcuts", input: draw }), box] });
 }
 // Escape closes only the TOPMOST modal dialog. The browser's own Escape (close watchers) closes every dialog of one
 // "group", and dialogs opened without a click or key press in between (after an await, from a timer) share a group,
@@ -170,21 +206,19 @@ export function wireDialogEsc() {
     const d = topDialog();
     if (!d) return;
     e.preventDefault(); // no native close request: it could close more than this one
-    const ev = new Event("cancel", { cancelable: true });
-    d.dispatchEvent(ev);
-    if (!ev.defaultPrevented && d.open) d.close();
+    askClose(d);
   });
 }
 export function wireShortcuts() {
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.isComposing) return;
-    const open = document.querySelector("dialog[open]");
+    const open = topDialog(); // (the window on top: one that lies under it isn't what the keys are for)
     if (e.key === "Escape") { if (!open && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) escMarkRead(e); return; }
     const c = keyCombo(e), act = c && KEY_ACTS.find((a) => keyOf(a[0]) === c);
     if (!act) return;
     const run = {
       quick: () => { if (!open) return () => quickSwitcher(); return open.id === "dlgQuick" ? () => open.close() : null; },
-      list: () => { if (!open) return shortcutSheet; return open.id === "dlgUser" ? () => { if (!saveHolds(open)) usGo("keybinds"); } : null; }, // the list is a section there
+      list: () => { if (!open) return shortcutSheet; return open.id === "dlgKeys" ? () => open._w.close() : open.id === "dlgUser" ? () => usGo("keybinds") : null; }, // the list is a section there
       settings: () => { if (!open) return () => openUserSettings(); return open.id === "dlgUser" ? () => { if (!saveHolds(open)) closeUserSettings(); } : null; },
       side: () => !open && toggleSide,
       chUp: () => !open && (() => stepChannel(-1)), chDown: () => !open && (() => stepChannel(1)),

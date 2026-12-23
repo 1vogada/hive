@@ -1,22 +1,25 @@
 import { P } from "../shared/governance.js";
 import { $, DEMO } from "../core/constants.js";
-import { copy, rand, store, toast } from "../core/helpers.js";
+import { copy, isTouch, rand, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
-import { sendGov } from "../ui/save-bar.js";
+import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { PACK_KEYS } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmGroup, fmMore, fmNote, fmPick, fmPoints, fmPreview, fmRow } from "../kit/form.js";
 import { can } from "../server/governance.js";
-import { openServerSettings, renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
+import { NO_CHAN_KEY } from "../protected/keys.js";
+import { fmtLeft, quietError } from "../server/role-picker.js";
+import { memberAvatar, openServerSettings, rosterAll, srvGo } from "../server/settings-dialog.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { scmdApply } from "../server/commands.js";
 import { badgeApply } from "../server/badges.js";
 import { panicCheck } from "../server/panic.js";
 import { dispName } from "../people/profiles.js";
-import { applyFx, boxFor, insertSorted } from "./incoming.js";
+import { boxFor, fxCame, insertSorted } from "./incoming.js";
 import { pushPing } from "./push.js";
 import { uploadAttachments } from "../composer/attachments.js";
 import { cur } from "../render/render.js";
@@ -26,14 +29,15 @@ import { sendEvent } from "./actions.js";
 import { curThread, T } from "../threads/rules.js";
 import { sendThreadEvent } from "../threads/sending.js";
 import { renderThreadMessage, scheduleThreadRender } from "../threads/panel.js";
-import { obBehind, obBrake, obDone, obNetErr, obNow, obPark, obSeen } from "./outbox.js";
+import { obBehind, obBrake, obDone, obNetErr, obNow, obPark, obSeen, obSlowLeft } from "./outbox.js";
 import { seenCovers, seenDraw } from "./seen-heads.js";
-import { usId } from "../settings/page.js";
+import { openUserSettings } from "../settings/page.js";
 import { DIS, disDraw, expTrack, outExp } from "../features/disappearing.js";
 import { laterBase, laterSend } from "../features/send-later.js";
 import { voSet } from "../features/view-once.js";
 import { ehSet } from "../features/edit-history.js";
 import { vofMove } from "../features/view-once-files.js";
+import { sendNo } from "./extras.js";
 import { plActErr } from "../plugins/activity.js";
 import { issueMode } from "../features/issues.js";
 import { inSplit, logFor, splitAdopted, splitChat, splitView } from "../features/split.js";
@@ -78,33 +82,34 @@ export function applyServerSetting(s, key, value, m = null) {
 export const receiptsMode = (s) => (s.vo || s.receipts === "read" ? "read" : "delivered");
 // in the menu of a server and a direct message
 const RC_HINT = { delivered: "✓✓ when it reached someone", read: "Also who has seen it" };
-menuAdd(["server", "dm"], "edit", { id: "receipts", name: "Message receipts", short: "Receipts", icon: "checks", at: 60, make: ({ s }) => canManageServer(s, s.me) && { value: RECEIPTS[receiptsMode(s)], sub: () => [
+menuAdd(["server", "dm"], "edit", { id: "receipts", name: "Read receipts", short: "Receipts", icon: "checks", at: 60, make: ({ s }) => canManageServer(s, s.me) && { value: RECEIPTS[receiptsMode(s)], sub: () => [
   ...Object.keys(RECEIPTS).map((k) => ({ label: RECEIPTS[k], hint: RC_HINT[k], picked: receiptsMode(s) === k, off: s.vo && k !== "read" ? "Locked while view-once mode is on: everyone's reads are shown" : "",
-    run: () => (k === receiptsMode(s) ? null : withFeedback(null, () => sendGov(s, { k: "server-setting", key: "receipts", value: k }), { done: "Message receipts: " + RECEIPTS[k], fail: "Setting not changed" })) })),
+    run: () => (k === receiptsMode(s) ? null : withFeedback(null, () => sendGov(s, { k: "server-setting", key: "receipts", value: k }), { done: "Read receipts: " + RECEIPTS[k], fail: "Setting not changed" })) })),
   s.vo && (s.dm ? { note: "View-once mode is on, so every member's Hive says what it has seen.", icon: "eye" } : { label: "View-once mode is on", hint: "So every member's Hive says what it has seen", icon: "eye", run: () => openServerSettings(s, "viewonce") }),
 ] } });
 
-// (settings regroup) Server settings → Privacy → Read receipts: the same setting as the server menu's "Message
-// receipts…" (receiptsMenu), as a page next to View-once mode and Edit history. Same event, same rules.
+// a message as the chat shows it, for the pages that explain what others see: who (a member of s), its words, and what
+// stands behind (tag) and under it
+export const msgSample = (s, r, text, { tag = null, under = null } = {}) => mkEl("span", { class: "msg-sample" }, memberAvatar(r.name, r.uid, "avatar sm", s),
+  mkEl("span", { class: "msg-sample-t" }, mkEl("b", {}, dispName(s, r.uid, r.name)), mkEl("span", {}, text, tag), under));
+
+// ---- the page Read receipts (Server settings → Privacy): the same setting as in the menu above, with a
+// picture of what each choice looks like under a message. Same event, same rules
+const RC_SAY = { delivered: "The sender sees when it reached someone. Nobody's Hive says what they have read.", read: "Everyone also sees how far each person has read: their pictures stand under the messages." };
 export function srvReceipts(s, el) {
-  const now = receiptsMode(s), manage = canManageServer(s, s.me);
-  const name = usId();
-  const opt = (k, text) => mkEl("label", { class: "check" },
-    mkEl("input", { type: "radio", name, value: k, checked: now === k, disabled: !manage || !!s.vo, onchange: async () => {
-      if (k === receiptsMode(s)) return;
-      await withFeedback(null, () => sendGov(s, { k: "server-setting", key: "receipts", value: k }), { done: "Message receipts: " + RECEIPTS[k], fail: "Setting not changed" });
-      if (SD.s === s) renderServerSettings(); // a refused one goes back to what it is
-    } }), mkEl("span", {}, mkEl("b", { text: RECEIPTS[k] }), mkEl("br"), mkEl("small", { class: "muted", text })));
-  const p = (text, cls = "muted") => mkEl("p", { class: cls, text });
-  el.append(srvCard(null,
-    p("What the sender of a message sees about who got it. Everyone in the server sees this setting."),
-    mkEl("div", { class: "inv-appr" }, // (the join-approval radios' look)
-      opt("delivered", "✓✓ when the message reached someone. Nobody's Hive reports what they've read."),
-      opt("read", "Also who read it: every member's Hive tells the sender when a message was on their screen.")),
-    s.vo ? mkEl("p", { class: "warn-text" }, "Locked to " + RECEIPTS.read + " while View-once mode is on: that's how messages know when to disappear. ",
-      mkEl("button", { type: "button", class: "link-btn", text: "View-once mode", onclick: () => { SD.tab = "viewonce"; renderServerSettings(); } })) : null,
-    !manage && p("Only people who can manage the server can change this."),
-    p("Also in the server's right-click menu: Message receipts. Your own overview of every server: Settings → Privacy & Safety → Read receipts.")));
+  const now = receiptsMode(s), may = canManageServer(s, s.me) && !s.vo, others = rosterAll(s).filter((r) => r.uid !== s.me).slice(0, 3);
+  const pic = (read) => msgSample(s, { uid: s.me, name: S.name || "You" }, "The boat leaves at nine", { under: read && others.length
+    ? mkEl("span", { class: "msg-sample-heads" }, others.map((r) => memberAvatar(r.name, r.uid, "avatar seen-head", s))) : mkEl("span", { class: "dstat", text: "✓✓ Delivered" }) });
+  if (s.vo) el.append(fmNote({ icon: "hourglass", title: "View-once mode is on", text: "So everyone's Hive says what it has seen: that is how messages know when to go.", act: { label: "View-once mode", run: () => srvGo("viewonce") } }));
+  // who can't change it sees what it is set to
+  const all = Object.keys(RECEIPTS).filter((k) => may || k === now).map((k) => ({ value: k, label: RECEIPTS[k], desc: RC_SAY[k], pic: pic(k === "read") }));
+  el.append(may ? fmPick({ look: "pics", size: [280, 84, 1], label: "Read receipts", value: now, options: all, set: (k) => sendGov(s, { k: "server-setting", key: "receipts", value: k }) })
+    : fmGroup({ foot: s.vo ? "" : "Only people who can manage the server can change this." }, fmRow({ icon: "checks", title: RECEIPTS[now], desc: RC_SAY[now] }), fmPreview(pic(now === "read"))));
+  el.append(fmMore({ label: "What is told to whom", icon: "eye" }, fmPoints([
+    { icon: "checks", title: "Delivered", text: "Someone's Hive has your message. It stands under the last message you sent." },
+    { icon: "eye", title: "Read", text: "The message was on someone's screen, in a Hive window they were looking at. " + (isTouch ? "Tap a picture to see who read it, and when." : "Point at a picture for the time, click it for everyone.") },
+    !s.vo && { icon: "lock", title: "Nothing is stored", text: "These reports go, encrypted, to whoever is online. They are not kept in the database." }])),
+  fmGroup({}, fmRow({ icon: "list", title: "All your servers", desc: "Your settings list what each of them tells about you.", go: () => openUserSettings("privacy", "Read receipts") })));
 }
 
 // ---- optimistic sending
@@ -143,31 +148,44 @@ export function localMsg(s, where, payload, attach) {
   return m;
 }
 export async function deliverLocal(s, m) {
-  const { where, payload, attach } = m.send, cn = m.cn;
-  if (obBehind(s, m)) return obPark(s, m); // after the ones that are waiting for the internet (outbox.js)
+  const { where, payload, attach } = m.send, cn = m.cn, first = obBehind(s, m), no = first ? "" : sendNo(s, where, payload, attach);
+  if (first) return obPark(s, m, first.obFor); // after the ones that are waiting already (outbox.js)
+  if (no) return failLocal(s, m, no, true); // (it would reach nobody)
   try {
     if (DEMO && store.get("hive-demo-fail-once")) { store.del("hive-demo-fail-once"); throw new Error("Simulated failure (hive-demo-fail-once)"); }
     if (attach.length && !payload.f && !payload.vf) {
       await ckBeforeSend(s, where.t ? where.t.chId : where.chId); // files go under the channel's newest key
       try { payload.f = await uploadAttachments(s, s.channels.get(where.t ? where.t.chId : where.chId) || {}, attach); vofMove(payload); } // (view-once attachments: f → vf)
       catch (e) {
+        if (e && e.noKey) throw e;
         const msg = String(e && (e.message || e.error) || e);
         throw new Error(/bucket/i.test(msg) ? "Image uploads aren't set up yet: run setup-storage.sql in Supabase" : "Upload failed: " + msg);
       }
     }
     if (where.t) await sendThreadEvent(s, where.t, payload); else await sendEvent(s, where.chId, payload);
+    // my own app left it out (what I may do, or the channel's key, changed while it was on its way), so every app does
+    if (m.local) return m.state === "sending" ? failLocal(s, m, "Something changed here while it was on its way. Try again", true) : undefined;
     obDone(cn);
     pushPing(s, where.t ? where.t.chId : where.chId, where.t || null, payload);
   } catch (e) {
     if (!m.local) return; // the row got in after all
-    if (obNetErr(e) || (m.obGo && obBrake(e))) return obPark(s, m); // goes out by itself later
+    if (obNetErr(e) || (m.obGo && obBrake(e)) || (e && e.noKey)) return obPark(s, m, e && e.noKey ? "key" : ""); // goes out by itself later
     if (!e || !e.quiet) console.error(e);
-    m.state = "failed";
     plActErr(); // (plugins)
-    m.error = String(e && (e.message || e.error) || e || "error").slice(0, 300);
-    drawLocal(s, m, false);
+    failLocal(s, m, String(e && (e.message || e.error) || e || "error").slice(0, 300), !!(e && e.quiet));
     if (/upload|set up|too long/i.test(m.error)) toast(m.error);
   }
+}
+// it stays in the log, red, with Retry. own: why is in the app's own words, so it stands there too (else only in the menu and the tooltip)
+export function failLocal(s, m, error, own = false) {
+  obDone(m.cn);
+  Object.assign(m, { state: "failed", error, own });
+  drawLocal(s, m, false);
+}
+// handleRow's hook: every app leaves this message of mine out (too soon for slowmode, or a link while the panic button is on)
+export function refuseLocal(s, box, cn) {
+  const m = box.local && box.local.get(cn);
+  if (m) failLocal(s, m, sendNo(s, m.send.where, m.send.payload) || "It came too soon for slowmode", true);
 }
 function localBox(s, m) {
   if (m.th) { const t = s.thr && s.thr.byId.get(m.th); return t ? t.box : null; }
@@ -184,6 +202,8 @@ export function drawLocal(s, m, fresh) {
 }
 function retryLocal(s, m) {
   if (!m.local || m.state !== "failed") return;
+  const wait = obSlowLeft(s, m);
+  if (wait) return toast(`Slowmode: you can send again in ${fmtLeft(wait)}`);
   m.state = "sending"; m.error = "";
   drawLocal(s, m, false);
   deliverLocal(s, m);
@@ -212,8 +232,7 @@ export function adoptLocal(s, box, msg, cn) {
   Object.assign(m, msg, { local: false, state: "", error: "", upNames: null, send: null });
   insertSorted(box.rows, m);
   box.byId.set(m.id, m);
-  const fx = box.pendingFx.get(m.id);
-  if (fx) { box.pendingFx.delete(m.id); for (const f of fx) applyFx(m, f); }
+  const fx = fxCame(box, m);
   const beside = inSplit(s, m), log = logFor(s, m); // beside: in the second pane
   const el = log.querySelector(`.msg[data-id="${CSS.escape(oldId)}"]`);
   if (!el) return true;
@@ -247,22 +266,24 @@ export function localDecorate(s, m, row, body, acts) {
   if (m.state === "sending") return;
   const wait = m.state === "queued";
   const st = document.createElement("div"); st.className = "local-status" + (wait ? " wait" : "");
-  const why = document.createElement("span"); why.textContent = wait ? "Waiting for the internet, then it sends itself" + (m.obFiles ? ". Keep this tab open, its files aren't saved" : "") : "Couldn't send"; why.title = m.error || "";
+  const why = document.createElement("span"); why.textContent = wait ? `${OB_FOR[m.obFor]}, then it sends itself` + (m.obFiles ? ". Keep this tab open, its files aren't saved" : "") : m.own ? fbText(quietError(m.error), "Couldn't send") : "Couldn't send"; why.title = wait && m.obFor === "key" ? NO_CHAN_KEY : m.own ? "" : m.error || "";
   if (wait) st.append(icon("hourglass"));
   const btn = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "link-btn"; b.textContent = label; b.onclick = (e) => { e.stopPropagation(); fn(); }; return b; };
-  st.append(why, " · ", btn(wait ? "Try now" : "Retry", () => (wait ? obNow(s, m) : retryLocal(s, m))), " · ", btn("Delete", () => dropLocal(s, m)));
+  st.append(why, " · ", ...(wait && m.obFor === "slow" ? [] : [btn(wait ? "Try now" : "Retry", () => (wait ? obNow(s, m) : retryLocal(s, m))), " · "]), btn("Delete", () => dropLocal(s, m))); // (slowmode: trying now changes nothing)
   body.append(st);
 }
+// what a waiting one waits for (m.obFor, outbox.js)
+const OB_FOR = { "": "Waiting for the internet", key: "Waiting for this channel's key", slow: "Waiting its turn (slowmode)" };
 // its menu instead of a message's
 export function localMenu(s, m, at) {
   const wait = m.state === "queued", bad = m.state === "failed";
   return openMenu(at, [
-    wait && { label: "Try now", icon: "refresh", run: () => obNow(s, m) },
+    wait && m.obFor !== "slow" && { label: "Try now", icon: "refresh", run: () => obNow(s, m) },
     bad && { label: "Send again", icon: "refresh", run: () => retryLocal(s, m) },
     m.t && { label: "Copy text", icon: "copy", run: () => copy(m.t, "Message copied") },
     m.state !== "sending" && "-",
     m.state !== "sending" && { label: "Delete", icon: "trash", danger: true, run: () => dropLocal(s, m) },
-  ], { kind: "local", label: "Message", head: { title: bad ? "Couldn't send" : wait ? "Waiting for the internet" : "Sending…", sub: bad ? m.error || "" : wait ? "It sends itself when you're back" : "", icon: bad ? "warn" : "hourglass" } });
+  ], { kind: "local", label: "Message", head: { title: bad ? "Couldn't send" : wait ? OB_FOR[m.obFor] : "Sending…", sub: bad ? m.error || "" : wait ? "It sends itself when " + (m.obFor === "key" ? "someone who has it opens Hive" : m.obFor === "slow" ? "it may" : "you're back") : "", icon: bad ? "warn" : "hourglass" } });
 }
 
 // ---- the status line on my own last message

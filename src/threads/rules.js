@@ -7,7 +7,7 @@ import { plainUnzip } from "../core/crypto.js";
 import { S } from "../core/state.js";
 import { oneEmoji, PACK_KEYS } from "../ui/emoji-packs.js";
 import { enqueue } from "../server/lifecycle.js";
-import { can, handleRow, securedAt } from "../server/governance.js";
+import { asNow, can, handleRow, securedAt } from "../server/governance.js";
 import { gateEvent, govMsg } from "../server/row-gate.js";
 import { openRow, rowAllowed } from "../protected/keys.js";
 import { canSee } from "../channels/private.js";
@@ -17,16 +17,19 @@ import { postTags } from "../channels/forums.js";
 import { threadArchived } from "../channels/options.js";
 import { panicDrop } from "../server/panic.js";
 import { botMsgMark } from "../bots/settings.js";
-import { applyFx, boxFor, insertSorted, mentionsMe, readForward } from "../chat/incoming.js";
+import {
+  applyFx, boxFor, fxCame, fxWait, insertSorted, mentionsMe, pastSilent, readForward, waitIn,
+} from "../chat/incoming.js";
 import { alertFor, away } from "../chat/notifications.js";
 import { cleanFiles } from "../chat/files.js";
 import { renderSide } from "../render/render.js";
 import { refDrawn } from "../render/message.js";
+import { rowLost } from "../chat/actions.js";
 import { shouldNotify } from "../channels/notify-types.js";
 import {
   refreshThreadBar, renderThread, renderThreadHead, renderThreadMessage, renderThreadsBtn, scheduleThreadRender,
 } from "./panel.js";
-import { adoptLocal, dropLocal } from "../chat/delivery.js";
+import { adoptLocal, refuseLocal } from "../chat/delivery.js";
 import { ackLoaded, fxNote, queueAck } from "../chat/acks.js";
 import { expGoneOnArrival, expTrack, rowExp } from "../features/disappearing.js";
 import { laterHold } from "../features/send-later.js";
@@ -65,6 +68,7 @@ const THREADS_OPEN_TO_ALL = false;
 export function canStartThread(s, chId, senderId) { return can(s, senderId, P.SEND, chId); }
 export function canRenameThread(s, t, senderId) { return THREADS_OPEN_TO_ALL || (!!t && !!senderId && (t.starter === senderId || (securedAt(s) && can(s, senderId, P.MANAGE_THREADS)))); }
 export function canCloseThread(s, t, senderId) { return canRenameThread(s, t, senderId); }
+export const mayEditThread = (s, t) => asNow(s, () => canRenameThread(s, t, s.me)); // me, now: rename, close, reopen it, set its tags
 // closed threads: only for Manage threads (blocked in the UI; not enforced on receive, a later close
 // would hide messages written while it was open)
 export function canPostInThread(s, t, senderId) { return !!t && ((!t.closed && !threadArchived(s, t)) || (securedAt(s) && can(s, senderId, P.MANAGE_THREADS))) && can(s, senderId, P.SEND, t.chId); } // (archived: closed too, channel features)
@@ -90,7 +94,7 @@ export const threadOf = (s, msgId) => { const t = s.thr && s.thr.byRef.get(msgId
 export const curThread = () => (T.s && T.id && T.s.thr ? T.s.thr.byId.get(T.id) || null : null);
 export const threadMsg = (id) => { const t = curThread(); return t ? t.box.byId.get(id) : null; };
 export function threadsIn(s, chId) { return s.thr ? [...s.thr.byId.values()].filter((t) => !t.stub && !t.lost && !t.gone && t.chId === chId) : []; }
-export function threadUnreadIn(s, chId) { if (s.thr) for (const t of s.thr.byId.values()) if (t.unread && !t.lost && !t.gone && t.chId === chId) return true; return false; }
+export function threadUnreadIn(s, chId) { let n = 0; if (s.thr) for (const t of s.thr.byId.values()) if (t.unread && !t.lost && !t.gone && t.chId === chId) n += t.unread; return n; }
 export function threadCount(t) { let n = 0; for (const m of t.box.rows) if (!m.deleted) n++; return n; }
 export function threadLastAt(t) { const r = t.box.rows; for (let i = r.length - 1; i >= 0; i--) if (!r[i].deleted) return r[i].at; return t.at; }
 export function fmtAgo(at) {
@@ -164,7 +168,7 @@ async function handleThreadRow(s, t, row, live) {
   if (!p || typeof p !== "object") return;
   if (!rowAllowed(s, row, L, t.chId, cv)) return;
   const gate = await gateEvent(s, row, p, t.chId);
-  if (!gate) return;
+  if (!gate) return rowLost(s, id);
   const kind = p.k || "msg";
   const open = curThread() === t;
   const draw = open && !box.batch;
@@ -188,7 +192,7 @@ async function handleThreadRow(s, t, row, live) {
     expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
     botMsgMark(s, box, row, msg, gate); // (bot settings)
-    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, t.chId, true) || panicDrop(s, row, msg.s, t.chId, p))) { if (box.local && box.local.has(p.cn)) dropLocal(s, box.local.get(p.cn)); return; } // too soon for the thread slowmode
+    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, t.chId, true) || panicDrop(s, row, msg.s, t.chId, p))) return refuseLocal(s, box, p.cn); // too soon for the thread slowmode
     msgExtras(s, msg, p, live); // poll, forwarded-from
     if (laterHold(s, box, t.chId, t, msg, row, p)) return; // send later (see the channel's)
     if (msg.s === s.me) joinThread(s, t); // posting makes me a participant
@@ -196,8 +200,7 @@ async function handleThreadRow(s, t, row, live) {
     if (adoptLocal(s, box, msg, p.cn)) { voArrived(s, box, id, t, draw); if (!box.batch) refreshThreadBar(s, t); return; }
     insertSorted(box.rows, msg);
     box.byId.set(id, msg);
-    const fx = box.pendingFx.get(id);
-    if (fx) { box.pendingFx.delete(id); for (const f of fx) applyFx(msg, f); }
+    fxCame(box, msg);
     voArrived(s, box, id, t, false);
     const mine = msg.s === s.me;
     if (mine) joinThread(s, t);
@@ -232,11 +235,7 @@ async function handleThreadRow(s, t, row, live) {
       applyFx(target, f);
       if (draw) scheduleThreadRender();
       if (!box.batch && kind === "del") refreshThreadBar(s, t);
-    } else {
-      const list = box.pendingFx.get(ref) || [];
-      if (list.length < 100) list.push(f);
-      box.pendingFx.set(ref, list);
-    }
+    } else fxWait(box, ref, f);
   }
 }
 
@@ -275,11 +274,11 @@ export async function threadEvent(s, chId, p, row, draw) {
     if (curThread() === t) renderThread({ keep: true });
     return;
   }
-  const f = { k: p.k, s: sender, at: row.created_at, chId, name: clean(p.name, THREAD_NAME_MAX), closed: p.closed === true, tags: postTags(p.tags) };
+  const f = { k: p.k, s: sender, at: row.created_at, rid: row.id, chId, name: clean(p.name, THREAD_NAME_MAX), closed: p.closed === true, tags: postTags(p.tags) };
   const t = st.byId.get(id);
   if (!t || t.stub) {
     const list = st.early.get(id) || [];
-    if (list.length < 50) list.push(f);
+    waitIn(list, f, 50);
     st.early.set(id, list);
     return;
   }
@@ -315,6 +314,7 @@ export function loadThread(s, t) {
       trackThreadIds(box, rows);
       await enqueue(s, async () => { box.batch = true; try { for (const r of rows) await handleRow(s, r, false); } finally { box.batch = false; } });
       ackLoaded(s, box, t.chId); // receipts, like loadChannel
+      await pastSilent(s, t.chId, box, () => loadOlderThread(s, t));
     } catch (e) { console.error(e); box.loaded = false; if (curThread() === t) toast("Couldn't load the thread"); }
     refreshThreadBar(s, t);
     if (curThread() === t) renderThread();

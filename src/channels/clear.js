@@ -7,6 +7,7 @@ import { dbRpc, demoRows } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { closeMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmPoints } from "../kit/form.js";
 import { createServer } from "../server/lifecycle.js";
 import { iCan } from "../server/governance.js";
 import { quietError } from "../server/role-picker.js";
@@ -146,17 +147,21 @@ export async function clearChannelFlow(s, chId) {
   const n = box.rows.filter((m) => !m.local).length, nt = threadsIn(s, chId).length;
   if (!n && !nt && !box.more) return toast(`#${c.name} has no messages to clear.`);
   const where = s.name, auth = s.g.prot && (s.ks.m[s.g.epoch] || s.ks.o);
-  const db = !s.g.prot ? "In a server that isn't protected they are hidden in every Hive, but their encrypted rows stay in the database."
-    : !auth ? "They are hidden in every Hive; this device doesn't have the moderator key, so their encrypted rows stay in the database."
-    : CLR.sql === false ? "They are hidden in every Hive; their rows are only deleted from the database once setup-clear.sql is run."
-    : "They are also deleted from the database.";
-  const text = `This removes every message in #${c.name} for everyone in ${where}: ${box.more ? "all of them" : n === 1 ? "1 message" : n + " messages"}${nt ? `, ${nt} thread${nt === 1 ? "" : "s"}` : ""}, pins, reactions and files. It can't be undone. ${db}`;
+  const stay = `They stay there, ${c.plain ? "readable with the app's public key" : "encrypted"}`;
+  const db = !s.g.prot ? stay + ": this server isn't protected. Every Hive hides them."
+    : !auth ? stay + ": this device doesn't have the moderator key. Every Hive hides them."
+    : CLR.sql === false ? stay + ", until setup-clear.sql is run. Every Hive hides them."
+    : "They are deleted there too.";
+  const files = c.plain ? "They weren't encrypted: they stay in the file storage, for whoever has their address." : "Nothing leads to them any more. What stays of them in the file storage is encrypted."; // (the app may only add to it)
+  const many = [box.more ? "All of its messages" : n && (n === 1 ? "1 message" : n + " messages"), nt && (nt === 1 ? "1 thread" : nt + " threads")].filter(Boolean).join(" and ");
+  const text = `Everything in it goes, for everyone in ${where}. This can't be undone.`, points = () => fmPoints([
+    { icon: "trash", tone: "bad", title: "What goes", text: many + ", with pins, reactions and files." }, { icon: "database", title: "In the database", text: db }, { icon: "file", title: "Files", text: files }]);
   const fb = { busy: "Clearing…", done: "Cleared", fail: "Not cleared" };
   const run = () => clearChannel(s, chId);
   if (box.more || n >= CLEAR_TYPE_AT) {
-    await ask({ title: `Clear #${c.name}?`, hint: text + ` Type ${c.name} to confirm.`, placeholder: c.name, ok: "Clear channel", max: 40, danger: true, fb,
+    await ask({ title: `Clear #${c.name}?`, hint: text, label: `Type ${c.name} to confirm`, extra: points(), placeholder: c.name, ok: "Clear channel", max: 40, danger: true, fb,
       run: async (v) => { if (channelSlug(String(v || "").replace(/^#/, "")) !== c.name) throw quietError(`type ${c.name} to confirm`); return run(); } });
-  } else await confirmBox({ title: `Clear #${c.name}?`, text, ok: "Clear channel", run, fb });
+  } else await confirmBox({ title: `Clear #${c.name}?`, text, extra: points, ok: "Clear channel", run, fb });
 }
 // the event, then the real delete where the database can do it
 // upto: the cut to ask for (encrypting an open channel: the switch's row id); else the newest row I know of

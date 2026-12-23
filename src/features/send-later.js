@@ -1,39 +1,50 @@
 import { $, DEMO } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
-import { withFeedback } from "../ui/feedback.js";
+import { fbText } from "../ui/save-bar.js";
 import { CLOCK, TS_SKEW } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
+import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
-import { openMenu } from "../kit/menu.js";
+import { menuEl, openMenu } from "../kit/menu.js";
+import { fmGroup, fmQuote, focusBack, focusSpot } from "../kit/form.js";
+import { lsEmpty, lsRow, lsTabs, lsWait } from "../kit/list.js";
+import { dayText, dayValue, fmtIn, fmWhen, whenText } from "../kit/when.js";
+import { dialogBox } from "../kit/dialog.js";
+import { myMaxLen } from "../server/row-gate.js";
+import { slowLeft } from "../server/legacy-claim.js";
 import { realDelete } from "../protected/deletes.js";
-import { quietError } from "../server/role-picker.js";
+import { fmtLeft, quietError } from "../server/role-picker.js";
 import { canSee } from "../channels/private.js";
+import { threadSlowLeft } from "../channels/slowmode.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { isPostChan } from "../channels/forums.js";
-import { applyFx, insertSorted, mentionsMe } from "../chat/incoming.js";
+import { boxFor, fxCame, insertSorted, mentionsMe } from "../chat/incoming.js";
 import { alertFor, away, updateTitle } from "../chat/notifications.js";
 import { snippet } from "../chat/files.js";
 import { uploadAttachments } from "../composer/attachments.js";
 import { bumpJump, markSeen, readSeen } from "../chat/read-markers.js";
 import { cur, renderSide, unreadDrawn } from "../render/render.js";
 import { fmtTime, renderMessage } from "../render/message.js";
+import { openServer } from "../ui/navigation.js";
+import { ask } from "../ui/dialogs.js";
 import { sendEvent } from "../chat/actions.js";
 import { shouldNotify } from "../channels/notify-types.js";
 import { curThread, T } from "../threads/rules.js";
 import { sendThreadEvent } from "../threads/sending.js";
 import { refreshThreadBar, renderThreadMessage, renderThreadsBtn } from "../threads/panel.js";
 import { queueAck } from "../chat/acks.js";
-import { cfDialog } from "../settings/prefs.js";
 import { countMention, keywordHit } from "../settings/notify-levels.js";
 import { cbAnchor } from "../composer/drawer.js";
-import { DIS, fmtIn, goneSet, nowSrv, outExp } from "./disappearing.js";
+import { DIS, goneSet, nowSrv, outExp } from "./disappearing.js";
 import { voArrived } from "./view-once.js";
-import { CMP } from "../chat/extras.js";
+import { boxShut, CMP, editingIn, sendNo } from "../chat/extras.js";
 import { inboxSoon } from "../chat/inbox.js";
+import { blockedMsg } from "../dm/friends.js";
 import { dmTitle } from "../dm/names.js";
 import { clearedId } from "../channels/clear.js";
 import { pluginMsgLive } from "../plugins/rpc.js";
+import { boxScan, moreToScan, scanMore } from "./tasks.js";
 import { splitChat, splitSees } from "./split.js";
 
 // ---------- send later (scheduled messages) ----------
@@ -47,9 +58,9 @@ import { splitChat, splitSees } from "./split.js";
 // or acks it; it waits in box.later (and box.byId, so the sender's edits and deletes still land on it). At at: it goes
 // into the log at its time (msg.at = at, msg.lat = at), with the unread count, notification, delivered ack and plugin
 // event a live message gets (laterTick → laterLand). Loaded after at: an ordinary message placed at its time.
-// The sender's own scheduled messages: the "⏰ N messages scheduled here" line above the composer → list with Edit time (repost with
-// the new time, then delete the old one), Send now (the same without at), Cancel (the normal delete; a moderator
-// in a protected server also removes the row, like Delete).
+// The sender's own scheduled messages: the "⏰ N messages scheduled here" line above the composer → the list, each with ⋯: Change the
+// time (repost with the new time, then delete the old one), Edit the text (the same), Send now (the same without at),
+// Delete (the normal delete; a moderator in a protected server also removes the row, like Delete message).
 // Disappearing: exp counts from at (outExp, rowExp: base = at), so a 1 h timer means 1 h after it shows. The row's
 // expires_at is still at most 30 days ahead (the database), so at + timer must fit in 30 days (laterCheck).
 // View-once servers: scheduling is refused (its "gone after seen" clock would run while nobody can see it).
@@ -60,7 +71,8 @@ import { splitChat, splitSees } from "./split.js";
 // Only the last 200 rows of a channel load at first: a message scheduled more than 200 rows back shows only once
 // "load older" reaches it (placed at its time).
 // Demo: the shortest is 10 s instead of 1 min, and the ⏰ menu has "In 20 seconds". Handle window.hiveLater.
-const LATER_MIN = 60e3, LATER_MAX = 30 * 86400e3, LATER_DEMO_MIN = 10e3;
+const LATER_MIN = 60e3, LATER_DEMO_MIN = 10e3;
+export const LATER_MAX = 30 * 86400e3;
 const laterMin = () => (DEMO ? LATER_DEMO_MIN : LATER_MIN);
 const LATER = { next: { main: 0, thread: 0 }, timer: 0, at: Infinity };
 // a message row's deliver-at time (0: none, or not a usable one)
@@ -73,13 +85,7 @@ export function laterOf(row, p) {
 export const laterBase = (body) => (body && body.at > nowSrv() ? body.at : nowSrv());
 // local time of a database-clock moment
 const laterLocal = (at) => new Date(at - CLOCK.off);
-function laterFmt(at) {
-  const d = laterLocal(at), now = new Date(), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const dd = Math.round((day(d) - day(now)) / 86400e3);
-  const when = dd === 0 ? "today" : dd === 1 ? "tomorrow" : dd > 1 && dd < 7 ? d.toLocaleDateString([], { weekday: "long" })
-    : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
-  return when + " " + fmtTime(d);
-}
+const laterFmt = (at) => whenText(laterLocal(at).getTime());
 const laterTz = () => {
   const off = -new Date().getTimezoneOffset(), a = Math.abs(off);
   let zone = "";
@@ -189,12 +195,11 @@ export function laterHold(s, box, chId, t, msg, row, p) {
   msg.at = new Date(at).toISOString();
   if (laterGone(s, msg)) return true; // (dropped: nothing shows, nothing notifies)
   if (at <= nowSrv()) { if (!box.last || msg.at > box.last) box.last = msg.at; return false; } // "read up to" covers it
-  if (msg.s === s.me) msg.lp = p; // mine: what Edit time / Send now post again
+  if (msg.s === s.me) msg.lp = p; // mine: what Change the time, Edit the text and Send now post again
   msg.lch = chId;
   (box.later ||= new Map()).set(msg.id, msg);
   box.byId.set(msg.id, msg); // the sender's edit / delete find it
-  const fx = box.pendingFx.get(msg.id);
-  if (fx) { box.pendingFx.delete(msg.id); for (const f of fx) applyFx(msg, f); }
+  fxCame(box, msg);
   laterTrack(at);
   if (msg.s === s.me) laterChips();
   return true;
@@ -249,7 +254,7 @@ function laterLand(s, box, chId, t, m) {
       s.unread.set(chId, (s.unread.get(chId) || 0) + 1);
       unreadDrawn(s, chId);
       updateTitle();
-      if (mentionsMe(m.t, m.ev, s) || keywordHit(m.t)) countMention(s, chId);
+      if (!blockedMsg(s, m) && (mentionsMe(m.t, m.ev, s) || keywordHit(m.t))) countMention(s, chId);
       if (shouldNotify(s, chId, m)) alertFor(s, chId, m);
     } else markSeen(s, chId);
     if (viewing) bumpJump();
@@ -273,6 +278,8 @@ export async function laterSend(s, where, payload, attach) {
   const k = where.t ? "thread" : "main", chId = where.t ? where.t.chId : where.chId;
   LATER.next[k] = 0; laterDraw(k);
   try {
+    const no = sendNo(s, where, payload, attach);
+    if (no) throw quietError(no);
     if (attach.length && !payload.f) {
       await ckBeforeSend(s, chId);
       payload.f = await uploadAttachments(s, s.channels.get(chId) || {}, attach);
@@ -287,17 +294,20 @@ export async function laterSend(s, where, payload, attach) {
     toast("Couldn't schedule the message: " + String((e && (e.message || e.error)) || e || "error").slice(0, 200));
   }
 }
-// my messages that are still waiting, in a box (and, for a channel, its loaded threads)
+// my messages that are still waiting: in a box (and, for a channel, its loaded threads), or everywhere this app has loaded
+const laterIn = (box, s) => (box && box.later ? [...box.later.values()].filter((m) => m.s === s.me && !m.deleted) : []);
 function laterMine(s, k) {
   if (!s) return [];
-  const out = [], add = (box) => { if (box && box.later) for (const m of box.later.values()) if (m.s === s.me && !m.deleted) out.push(m); };
-  if (k === "thread") { const t = curThread(); if (t && T.s === s) add(t.box); }
+  const out = [];
+  if (k === "thread") { const t = curThread(); if (t && T.s === s) out.push(...laterIn(t.box, s)); }
   else if (s.current) {
-    add(s.msgs.get(s.current));
-    if (s.thr) for (const t of s.thr.byId.values()) if (t.chId === s.current && !t.gone) add(t.box);
+    out.push(...laterIn(s.msgs.get(s.current), s));
+    if (s.thr) for (const t of s.thr.byId.values()) if (t.chId === s.current && !t.gone) out.push(...laterIn(t.box, s));
   }
   return out.sort((a, b) => a.lat - b.lat);
 }
+const laterAll = () => [...S.servers.values()].flatMap((s) => [...[...s.msgs].filter(([ch]) => s.channels.has(ch)).map(([, box]) => box), ...(s.thr ? [...s.thr.byId.values()].filter((t) => !t.gone && s.channels.has(t.chId)).map((t) => t.box) : [])]
+  .flatMap((box) => laterIn(box, s)).map((m) => ({ s, m }))).sort((a, b) => a.m.lat - b.m.lat);
 const laterSrv = (k) => (k === "thread" ? T.s : cur());
 // where m lives: post an event about it there
 function laterPost(s, m, payload) {
@@ -305,138 +315,135 @@ function laterPost(s, m, payload) {
   const t = s.thr && s.thr.byId.get(m.th);
   return t ? sendThreadEvent(s, t, payload) : Promise.reject(new Error("no thread"));
 }
+// its window may have been open while it went out, or was called off on another device
+function laterStill(m) {
+  if (m.deleted) throw quietError("it was deleted meanwhile");
+  if (m.lat <= nowSrv()) throw quietError("it has gone out already");
+}
 async function laterCancel(s, m) {
   await laterPost(s, m, { k: "del", ref: m.id });
+  if (!m.deleted) throw quietError("you can't see that channel any more"); // (then my delete doesn't count, and it will show there)
   if (s.g && s.g.prot) realDelete(s, m).catch((e) => console.warn("send later: the row stays in the database:", e.message || e)); // a moderator: the row goes too
   laterChips();
 }
-// Edit time (at) / Send now (at = 0): the same message again, then the old one deleted (a failed delete leaves two, a
-// failed repost changes nothing)
-async function laterRepost(s, m, at) {
-  const p = m.lp || {};
-  const body = { k: "msg", t: m.t };
+// another time (at), another text, or right now (at = 0): the same message again, then the old one deleted (a failed delete
+// leaves two, a failed repost changes nothing). Where I may not write any more every app would leave the new one out, and the
+// old one would be gone: so that is asked first, and the old one goes only once the new one is there
+async function laterRepost(s, m, at, text = m.t) {
+  laterStill(m);
+  const p = m.lp || {}, t = m.th && s.thr ? s.thr.byId.get(m.th) : null;
+  const body = { k: "msg", t: text };
   if (Array.isArray(p.f) && p.f.length) body.f = p.f;
-  for (const key of ["re", "rex", "poll", "fw"]) if (p[key] != null) body[key] = p[key];
+  for (const key of ["re", "rex", "ef", "poll", "fw"]) if (p[key] != null) body[key] = p[key]; // (all a composer puts in one: also f, sl, im, gt, exp and at)
   if (m.sl) body.sl = true;
   if (m.im) body.im = true;
   if (m.gt) body.gt = true;
   if (at) body.at = at;
   if (p.exp && p.at) body.exp = laterBase(body) + Math.max(60e3, p.exp - p.at); // its own timer, from the new time (the channel's is added again)
-  if (at) {
-    const t = m.th && s.thr ? s.thr.byId.get(m.th) : null;
-    laterCheck(s, null, m.lch, t, body); // (null: not the composer, its ⏱ pick doesn't count)
-  }
-  await laterPost(s, m, body);
+  const wait = t ? threadSlowLeft(s, t) : slowLeft(s, m.lch), no = sendNo(s, t ? { t } : { chId: m.lch }, body) || (wait ? `Slowmode: you can send again in ${fmtLeft(wait)}` : "");
+  if (no) throw quietError(no);
+  if (at) laterCheck(s, null, m.lch, t, body); // (null: not the composer, its ⏱ pick doesn't count)
+  const row = await laterPost(s, m, body);
+  if (!(t ? t.box : boxFor(s, m.lch)).byId.has(String(row.id))) throw quietError("something changed here while it was on its way. Try again");
   await laterCancel(s, m);
 }
 
 // ---- the ⏰ button in both composers: the next message goes out later
 const laterBtn = (k) => $(k === "thread" ? "tLaterBtn" : "laterBtn");
-function laterDraw(k) {
+export function laterDraw(k) {
   const b = laterBtn(k), at = LATER.next[k];
-  const ta = $(CMP[k].ta), box = ta && ta.closest(".input-box");
-  if (box) box.classList.toggle("later", !!at || LATER_RE.test(ta.value));
+  const ta = $(CMP[k].ta), box = ta && ta.closest(".input-box"), on = !!ta && !editingIn(k) && (!!at || LATER_RE.test(ta.value));
+  if (box) box.classList.toggle("later", on);
+  // the button beside the box says that it doesn't go out now (the ⏰ is often behind the ^, where nobody sees its time)
+  const go = ta && ta.form && ta.form.querySelector(".send"), word = on ? "Schedule" : "Send";
+  if (go && go.getAttribute("aria-label") !== word) { go.setAttribute("aria-label", word); go.querySelector(".send-txt").textContent = word; go.querySelector(".send-ico").replaceChildren(icon(on ? "alarm" : "send")); }
+  if (go) go.title = on && at ? "Goes out " + laterFmt(at) : "";
   if (!b) return;
   b.classList.toggle("on", !!at);
   b.setAttribute("aria-pressed", String(!!at));
   b.querySelector(".later-at").textContent = at ? fmtTime(laterLocal(at)) : "";
   b.title = at ? `Your next message is scheduled for ${laterFmt(at)}. Click to change` : "Send later (or type /later 3h …)";
 }
-// the quick picks; pick(at) gets a database-clock time
+// the quick picks: [label, () => the time on the database's clock]
 function laterPicks() {
-  const now = new Date(), y = now.getFullYear(), mo = now.getMonth(), d = now.getDate(), off = CLOCK.off;
-  const out = [];
-  if (DEMO) out.push(["In 20 seconds (demo)", nowSrv() + 20e3]);
-  out.push(["In 1 hour", nowSrv() + 3600e3]);
-  const tonight = new Date(y, mo, d, 20, 0);
-  if (tonight - now > LATER_MIN) out.push(["Tonight", tonight.getTime() + off]);
-  out.push(["Tomorrow morning", new Date(y, mo, d + 1, 9, 0).getTime() + off]);
-  const mon = laterDay("monday", now);
-  if (mon.getTime() !== new Date(y, mo, d + 1).getTime()) out.push([(now.getDay() === 1 ? "Next Monday" : "Monday") + " morning", new Date(mon.getFullYear(), mon.getMonth(), mon.getDate(), 9, 0).getTime() + off]);
-  return out;
+  const now = new Date(), y = now.getFullYear(), mo = now.getMonth(), d = now.getDate(), local = (day, h) => () => new Date(y, mo, day, h, 0).getTime() + CLOCK.off;
+  const monday = (8 - now.getDay()) % 7 || 7;
+  return [DEMO && ["In 20 seconds (demo)", () => nowSrv() + 20e3], ["In 1 hour", () => nowSrv() + 3600e3],
+    new Date(y, mo, d, 20, 0) - now > LATER_MIN && ["Tonight", local(d, 20)],
+    ["Tomorrow morning", local(d + 1, 9)], monday > 1 && ["Monday morning", local(d + monday, 9)]].filter(Boolean);
 }
-const laterPickItems = (title, pick, now = 0) => [
-  ...laterPicks().map(([label, at]) => ({ label, value: laterFmt(at), icon: "clock", run: () => pick(at) })),
-  { label: "Pick a date and time", icon: "calendar", value: now ? laterFmt(now) : "", run: async () => { const at = await laterCustom(title); if (at) pick(at); } },
+// as menu entries (beside each its time alone: the name says the day); pick(at) gets the time, at: what it is set to now,
+// quote: the message it is about
+const laterPickItems = (title, pick, { at = 0, quote, ok } = {}) => [
+  ...laterPicks().map(([label, when]) => ({ label, value: fmtTime(laterLocal(when())), icon: "clock", run: () => pick(when()) })),
+  { label: "Pick a day and time…", icon: "calendar", run: async () => { const v = await laterCustom(title, { at, quote, ok }); if (v) pick(v); } },
 ];
-const laterPickMenu = (at, title, pick) => openMenu(at, laterPickItems(title, pick), { kind: "later", label: title, head: { title, icon: "clock" } });
+const laterSet = (k, at) => { LATER.next[k] = at; laterDraw(k); $(CMP[k].ta).focus(); }; // the next message from box k goes out then (0: right away)
+const laterWords = (k) => { const text = $(CMP[k].ta).value.trim(); return text && fmQuote({ icon: "chat", text }); }; // what is in the box already
 function laterMenu(k, b) {
+  if (boxShut($(CMP[k].ta))) return laterList(k); // (where I may not write there is no next message, only what I scheduled before)
   const now = LATER.next[k], s = laterSrv(k), n = laterMine(s, k).length;
-  const set = (at) => { LATER.next[k] = at; laterDraw(k); $(CMP[k].ta).focus(); };
   openMenu(cbAnchor(b), [ // (composer drawer: from ^ when it's in there)
-    ...laterPickItems("Send the next message later", set, now),
-    now > 0 && { label: "Send right away", icon: "x", hint: "Not scheduled any more", run: () => set(0) },
-    n > 0 && "-",
-    n > 0 && { label: "Your scheduled messages here", icon: "calendar", value: String(n), run: () => laterList(k) },
+    ...laterPickItems("Send the next message later", (at) => laterSet(k, at), { at: now, quote: () => laterWords(k) }),
+    now > 0 && { label: "Send right away", icon: "x", hint: "Not scheduled any more", run: () => laterSet(k, 0) },
+    "-", { label: "Scheduled messages…", icon: "list", value: n ? String(n) : "", run: () => laterList(k) },
   ], { kind: "later", side: "top", head: { title: "Send the next message later", sub: now ? "Set for " + laterFmt(now) : "Hive sends it by itself", icon: "clock" } });
 }
-// a date and time in this device's time zone → database-clock ms, or 0
-function laterCustom(title) {
-  return new Promise((resolve) => {
-    const dlg = cfDialog("dlgLater");
-    const pad = (n) => String(n).padStart(2, "0");
-    const loc = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    const start = new Date(Date.now() + 3600e3); start.setMinutes(0, 0, 0); start.setHours(start.getHours() + 1);
-    const input = mkEl("input", { type: "datetime-local", class: "later-input", value: loc(start), min: loc(new Date(Date.now() + laterMin())), max: loc(new Date(Date.now() + LATER_MAX - 60e3)), required: true, "aria-label": "Date and time" });
-    const err = mkEl("p", { class: "later-err", role: "alert" });
-    const preview = mkEl("p", { class: "muted later-when" });
-    const val = () => { const t = Date.parse(input.value); return Number.isFinite(t) ? t + CLOCK.off : 0; };
-    const why = () => { const at = val(), left = at - nowSrv(); return !at ? "Pick a date and a time" : left < laterMin() ? "That's too soon: at least " + (DEMO ? "10 seconds" : "a minute") + " ahead" : left > LATER_MAX ? "At most 30 days ahead" : ""; };
-    const draw = () => { const w = why(); err.textContent = w; err.hidden = !w; preview.textContent = w ? "" : "Shows " + laterFmt(val()) + " (in " + fmtIn(val() - nowSrv()) + ")"; };
-    input.oninput = draw;
-    let done = false;
-    const close = (v) => { if (done) return; done = true; if (dlg.open) dlg.close(); resolve(v); };
-    const form = mkEl("form", { noValidate: true, onsubmit: (e) => { e.preventDefault(); if (why()) return draw(); close(val()); } },
-      mkEl("h3", { text: title }),
-      mkEl("label", { class: "later-label" }, mkEl("span", { text: "Date and time" }), input),
-      mkEl("p", { class: "muted later-tz", text: "Your time zone: " + laterTz() }),
-      preview, err,
-      mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => close(0) }), mkEl("button", { type: "submit", class: "primary", text: "Schedule" })));
-    dlg.oncancel = (e) => { e.preventDefault(); close(0); };
-    dlg.onclose = () => close(0);
-    dlg.append(form);
-    dlg.showModal();
-    draw();
-    input.focus();
-  });
+// a date and time in this device's time zone → database-clock ms, or 0. at: what it is set to now
+function laterCustom(title, { at = 0, quote = null, ok = "Schedule" } = {}) {
+  const hour = new Date(Date.now() + 2 * 36e5);
+  hour.setMinutes(0, 0, 0);
+  // (the quick ones are in the menu this comes from too: it starts on a time of your own)
+  const when = fmWhen({ title: "When", look: "rows", options: laterPicks().map(([label, f]) => ({ label, at: f })), value: at || hour.getTime() + CLOCK.off, now: nowSrv, min: laterMin(), max: LATER_MAX,
+    say: (ms) => `Shows ${whenText(ms)}, in ${fmtIn(ms - Date.now())}`, soon: `At least ${DEMO ? "10 seconds" : "a minute"} ahead`, late: "At most 30 days ahead" });
+  return dialogBox({ id: "dlgLater", title, sub: "It's stored now and shows then, even if you're offline.", icon: "alarm", size: "md",
+    body: [quote && quote(), when, mkEl("span", { class: "fm-hint" }, "Your time zone: " + laterTz())],
+    acts: [{ label: "Cancel", close: true }, { label: ok, primary: true, run: () => when.ok() && when.value }] }).done.then((v) => v || 0);
 }
-// the list: my messages waiting here, with Edit time / Send now / Cancel
-function laterList(k) {
+// my messages that wait: here (this channel with its threads, or this thread), or in every channel
+export function laterList(k) {
   const s = laterSrv(k);
   if (!s) return;
-  const dlg = cfDialog("dlgLaterList");
-  dlg.classList.add("later-dlg");
-  const list = mkEl("ul", { class: "later-list" });
-  const close = () => { clearInterval(timer); if (dlg.open) dlg.close(); };
-  const act = (label, fn, fb) => mkEl("button", { type: "button", class: "ghost", text: label, onclick: (e) => withFeedback(e.currentTarget, fn, fb).then(() => setTimeout(draw, 900)) });
-  const draw = () => {
-    const ms = laterMine(s, k);
-    list.textContent = "";
-    if (!ms.length) list.append(mkEl("li", { class: "muted later-empty", text: "Nothing scheduled here." }));
-    for (const m of ms) {
-      const where = m.th && s.thr && s.thr.byId.get(m.th) ? "🧵 " + s.thr.byId.get(m.th).name + " · " : "";
-      const edit = mkEl("button", { type: "button", class: "ghost", text: "Edit time" });
-      edit.onclick = () => { laterPickMenu(edit, "Deliver it at", (at) => withFeedback(edit, () => laterRepost(s, m, at), { busy: "Moving…", done: "Moved", fail: "Not moved" }).then(() => setTimeout(draw, 900))); };
-      list.append(mkEl("li", { class: "later-item" },
-        mkEl("div", { class: "later-time", text: "⏰ " + laterFmt(m.lat), title: "in " + fmtIn(m.lat - nowSrv()) }),
-        mkEl("div", { class: "later-text", text: where + snippet(m, 200) }),
-        mkEl("div", { class: "row later-acts" }, edit,
-          act("Send now", () => laterRepost(s, m, 0), { busy: "Sending…", done: "Sent", fail: "Not sent" }),
-          act("Cancel", () => laterCancel(s, m), { busy: "Cancelling…", done: "Cancelled", fail: "Not cancelled" }))));
-    }
+  const c = k === "thread" ? null : s.channels.get(s.current), t = k === "thread" ? curThread() : null, state = new Map(); // state: message → what is happening to it, or went wrong
+  const here = s.dm ? dmTitle(s) : t ? t.name : c ? "#" + c.name : "Here", box = mkEl("div", { class: "later-days" });
+  let all = false;
+  const say = (m, text, bad) => { if (text) state.set(m.id, { text, bad }); else state.delete(m.id); draw(); };
+  const act = async (m, [busy, done, fail], fn) => {
+    if (state.has(m.id) && !state.get(m.id).bad) return;
+    say(m, busy);
+    try { await fn(); say(m); toast(done); } catch (e) { if (!e || !e.quiet) console.error(e); say(m, fbText(e, fail), true); }
   };
-  const timer = setInterval(() => { if (!dlg.open) clearInterval(timer); else if (!dlg.querySelector("button.busy")) draw(); }, 15000);
-  const c = k === "thread" ? null : s.channels.get(s.current), t = k === "thread" ? curThread() : null;
-  const where = s.dm ? dmTitle(s) : t ? "🧵 " + t.name : c ? "#" + c.name : "";
-  dlg.append(mkEl("form", { method: "dialog", onsubmit: (e) => { e.preventDefault(); close(); } },
-    mkEl("h3", { text: "Scheduled messages" + (where ? " · " + where : "") }),
-    mkEl("p", { class: "muted", text: "Stored already and shown to everyone at that time, even if you're offline. Times in " + laterTz() + "." }),
-    list,
-    mkEl("div", { class: "row end" }, mkEl("button", { type: "submit", class: "primary", text: "Done" }))));
-  dlg.oncancel = () => clearInterval(timer);
+  const move = (x, m) => (at) => act(m, ["Moving…", "Moved to " + laterFmt(at), "Not moved"], () => laterRepost(x, m, at));
+  const menu = (x, m) => () => [
+    { label: "Change the time", icon: "clock", sub: () => laterPickItems("Change the time", move(x, m), { at: m.lat, quote: () => fmQuote({ icon: "alarm", when: laterFmt(m.lat), text: snippet(m, 240) }), ok: "Move it" }) },
+    { label: "Edit the text…", icon: "edit", run: () => ask({ title: "Edit the message", hint: "Shows " + laterFmt(m.lat), icon: "edit", label: "Message", value: m.t, rows: 3, max: myMaxLen(x, m.lch), emoji: true, ok: "Save", need: !(m.files && m.files.length), fb: { busy: "Saving…", done: "Saved", fail: "Not saved" }, run: (v) => (v === m.t ? true : laterRepost(x, m, m.lat, v)) }).then(draw) },
+    { label: "Send now", icon: "send", run: () => act(m, ["Sending…", "Sent", "Not sent"], () => laterRepost(x, m, 0)) },
+    all && { label: "Go to the channel", icon: "arrow", run: () => { w.close(); openServer(x.id, m.lch); } },
+    "-", { label: "Delete", icon: "trash", danger: true, run: () => act(m, ["Deleting…", "Deleted. Nobody gets it", "Not deleted"], async () => { laterStill(m); await laterCancel(x, m); }) },
+  ];
+  const row = ({ s: x, m }) => {
+    const th = m.th && x.thr && x.thr.byId.get(m.th), ch = x.channels.get(m.lch), st = state.get(m.id);
+    const where = [all && (x.dm ? dmTitle(x) : `${x.name} › #${ch ? ch.name : "?"}`), th && !t && th.name].filter(Boolean).join(" › ");
+    return { id: m.id, cls: "later-row", title: fmtTime(laterLocal(m.lat)), badges: [mkEl("span", { class: "ls-s" }, "in " + fmtIn(m.lat - nowSrv())), st && !st.bad && st.text], menu: menu(x, m),
+      body: [mkEl("p", {}, snippet(m, 300)), where && mkEl("span", { class: "ls-s" }, th && !t && icon("thread"), where), st && st.bad && mkEl("p", { class: "fm-say bad" }, st.text)] };
+  };
+  // the first one: a time for what is written next in this box
+  const first = async () => { const at = await laterCustom("Send the next message later", { at: LATER.next[k], quote: () => laterWords(k) }); if (at) { w.close(); laterSet(k, at); } };
+  const draw = () => {
+    const list = all ? laterAll() : laterMine(s, k).map((m) => ({ s, m })), days = new Map(), spot = focusSpot(box), shut = boxShut($(CMP[k].ta));
+    for (const x of list) { const day = dayValue(laterLocal(x.m.lat)); if (!days.has(day)) days.set(day, []); days.get(day).push(x); }
+    box.replaceChildren(...[...days].map(([day, l]) => fmGroup({ title: dayText(day) }, l.map((x) => lsRow(row(x))))),
+      ...(list.length ? [] : box._scan ? [lsWait(2)] : [lsEmpty({ icon: "alarm", title: all ? "Nothing scheduled" : `Nothing scheduled in ${here}`, text: shut ? "What you send later waits here until it goes out." : "Pick when your next message goes out, or type /later 3h and the message.", act: !shut && { label: "Pick a time…", primary: true, run: first } })]),
+      ...(all && !box._scan && moreToScan() ? [scanMore(() => boxScan(box, 5, () => false, draw, draw))] : []));
+    emojify(box);
+    if (spot) focusBack(box, spot);
+  };
+  // (what is scheduled elsewhere is in messages that may not be loaded yet: the newest ones of every channel are fetched)
+  const tabs = lsTabs({ label: "Where", look: "seg", cls: "later-where", tabs: [{ id: "here", label: here }, { id: "all", label: "Everywhere" }], on: "here", set: (id) => { all = id === "all"; draw(); if (all) boxScan(box, 0, () => false, draw, draw); } });
+  const w = dialogBox({ id: "dlgLaterList", title: "Scheduled messages", sub: "Stored already: they show on time even if you're offline.", icon: "alarm", size: "md", focus: "none", onclose: () => clearInterval(timer),
+    body: [tabs, box, mkEl("span", { class: "fm-hint" }, "Your time zone: " + laterTz())] });
+  const timer = setInterval(() => { if (!menuEl) draw(); }, 15000); // (the time passes, and one of them goes out)
   draw();
-  emojify(dlg);
-  dlg.showModal();
 }
 // the "⏰ N messages scheduled here" lines above both composers
 function laterChips() {

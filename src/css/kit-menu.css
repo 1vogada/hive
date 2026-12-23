@@ -5,14 +5,14 @@
   overflow: hidden; outline: none; font-size: var(--fs-row); line-height: 1.3; user-select: none; -webkit-user-select: none;
 }
 .ctx.wide { max-width: min(460px, calc(100vw - 16px)); }
-.mn { outline: none; }
+.mn { outline: none; transition: none; } /* (it is measured right after it got its size: with less motion everything has a short transition, and that would give the old one) */
 .mn-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; scrollbar-width: thin; }
 /* more above or below: the list fades out there */
 .mn-list.down { mask-image: linear-gradient(#000 calc(100% - 26px), transparent); }
 .mn-list.up { mask-image: linear-gradient(transparent, #000 26px); }
 .mn-list.up.down { mask-image: linear-gradient(transparent, #000 26px, #000 calc(100% - 26px), transparent); }
 .mn-g.line { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
-.mn-g.bare + .mn-g:not(.line), .mn-g:not(.line) + .mn-g.bare { margin-top: 6px; }
+.mn-g.bare + .mn-g:not(.line), .mn-g:not(.line) + .mn-g.bare:not(.line) { margin-top: 6px; } .mn-g.bare > .mn-gb > * + * { margin-top: 6px; }
 .mn-title { display: flex; align-items: baseline; gap: 12px; padding: 6px 10px 4px; font-size: var(--fs-cap); font-weight: 650; color: var(--muted); }
 .mn-title .mn-v { font-weight: 500; }
 
@@ -24,7 +24,6 @@
 .mn-ico { flex: none; width: 20px; height: 20px; display: grid; place-items: center; color: var(--muted); font-size: 16px; }
 .mn-ico.pic { width: 24px; height: 24px; margin: -2px; }
 .mn-emo { display: grid; place-items: center; width: 22px; height: 22px; font-size: 16px; line-height: 1; } .mn-emo img.emoji { width: 20px; height: 20px; margin: 0; }
-.mn-folder { display: grid; color: var(--fc); }
 .mn-ico.pic .avatar { width: 24px; height: 24px; font-size: 10px; }
 .mn-list.plain .mn-ico.none { display: none; }
 .mn-dot { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent); }
@@ -38,13 +37,13 @@
 .mn-kbd { flex: none; margin-left: auto; padding-left: 14px; font: inherit; font-size: var(--fs-cap); color: var(--muted); letter-spacing: .01em; }
 .mn-badge { flex: none; margin-left: auto; min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--badge); color: var(--on-bad); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 /* where the mouse or the keyboard is: one quiet fill, and a ring while the keyboard is used */
-.mn:not([data-keys]) :is(.mn-i, .mn-fold, .mn-hd-main[role]):hover, .mn :is(.mn-i, .mn-fold, .mn-hd-main):focus, .mn .mn-i[aria-expanded="true"] { background: var(--row-on); outline: none; }
+.mn:not([data-keys]) :is(.mn-i, .mn-fold, .mn-hd-main[role]):hover, .mn :is(.mn-i, .mn-fold, .mn-hd-main):focus, .mn .mn-i[aria-expanded="true"] { --muted: var(--muted-on); background: var(--row-on); outline: 1px solid var(--row-line); outline-offset: -1px; }
 .mn:not([data-keys]) .mn-i:hover > .mn-ico, .mn .mn-i:focus > .mn-ico, .mn .mn-i[aria-expanded="true"] > .mn-ico { color: var(--text); }
-.mn[data-keys] :is(.mn-i, .mn-x, .mn-fold, .mn-tile, .mn-segb, .mn-sws, .mn-e, .mn-hd-main, .mn-hd-b):focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mn[data-keys] :is(.mn-i, .mn-x, .mn-fold, .mn-tile, .mn-segb, .mn-sws, .mn-e, .mn-hd-main, .mn-hd-b):focus { outline: 2px solid var(--link); outline-offset: -2px; }
 .mn :is(.mn-i, .mn-tile):active:not(.off) { background: var(--row-press); }
 .mn .mn-i.danger, .mn .mn-i.danger > .mn-ico, .mn .mn-fold.danger { color: var(--bad); }
-.mn:not([data-keys]) .mn-i.danger:hover, .mn .mn-i.danger:focus { background: color-mix(in srgb, var(--bad) 14%, transparent); }
-.mn:not([data-keys]) .mn-i.danger:hover > .mn-ico, .mn .mn-i.danger:focus > .mn-ico { color: var(--bad); }
+.mn:not([data-keys]) .mn-i.danger:hover, .mn .mn-i.danger:focus { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad-on); }
+.mn:not([data-keys]) .mn-i.danger:hover > .mn-ico, .mn .mn-i.danger:focus > .mn-ico { color: inherit; }
 .mn .mn-i.off { opacity: .5; cursor: default; }
 .mn .mn-i.busy { cursor: progress; }
 .mn-two { position: relative; }
@@ -69,10 +68,10 @@
 .mn .mn-tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; min-height: 52px; padding: 7px 3px 6px; border: 0; border-radius: 10px; background: var(--tile); color: var(--text); font: inherit; cursor: pointer; }
 .mn-tile > .mn-ico { color: inherit; font-size: var(--fs-sec); }
 .mn-tt { max-width: 100%; font-size: 11px; line-height: 1.2; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mn:not([data-keys]) .mn-tile:hover, .mn .mn-tile:focus { background: var(--row-press); outline: none; }
+.mn:not([data-keys]) .mn-tile:hover, .mn .mn-tile:focus { background: var(--row-press); outline: 1px solid var(--row-line); outline-offset: -1px; }
 .mn:not([data-keys]) .mn-tile:hover > .mn-tt, .mn .mn-tile:focus > .mn-tt { color: var(--text); }
 .mn .mn-tile.on { background: color-mix(in srgb, var(--accent) 18%, transparent); }
-.mn .mn-tile.on > .mn-ico { color: var(--link); }
+.mn .mn-tile.on > .mn-ico { color: var(--link); } .mn .mn-tile.on > .mn-tt { color: var(--text); }
 .mn .mn-tile.danger { color: var(--bad); }
 .mn .mn-tile.off { opacity: .45; cursor: default; }
 .mn-tile > .mn-badge { position: absolute; top: 4px; right: 4px; margin: 0; }
@@ -82,9 +81,9 @@
 .ctx .emojis.grid, .mn .emojis.grid { grid-auto-flow: row; grid-template-columns: repeat(7, minmax(0, 1fr)); max-width: 300px; }
 .mn .mn-e { display: grid; place-items: center; min-height: 38px; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: inherit; font: inherit; font-size: 21px; line-height: 1; cursor: pointer; }
 .mn .mn-e img.emoji { width: 24px; height: 24px; margin: 0; transition: transform var(--m-quick, .1s); }
-.mn:not([data-keys]) .mn-e:hover, .mn .mn-e:focus { background: var(--row-on); outline: none; }
+.mn:not([data-keys]) .mn-e:hover, .mn .mn-e:focus { background: var(--row-on); outline: 1px solid var(--row-line); outline-offset: -1px; }
 .mn:not([data-keys]) .mn-e:hover img.emoji { transform: scale(1.15); }
-.mn .mn-e.on { background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: inset 0 0 0 1px var(--accent); }
+.mn .mn-e.on { background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: inset 0 0 0 1px var(--link); }
 .mn .mn-e.more { color: var(--muted); font-size: 18px; background: var(--tile); }
 
 /* a slider, a few choices, colours: the name on its own line, the control under it */
@@ -92,15 +91,15 @@
 .mn-rh { display: flex; align-items: center; gap: 10px; min-height: 22px; }
 .mn-choice > .mn-rh { margin-bottom: 6px; }
 .mn input.mn-slide { width: 100%; height: 24px; margin: 2px 0 0; padding: 0; border: 0; background: none; display: block; }
-.mn[data-keys] .mn-slide:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--r-sm); }
-.mn-seg { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--tile); }
+.mn[data-keys] .mn-slide:focus { outline: 2px solid var(--link); outline-offset: 1px; border-radius: var(--r-sm); }
+.mn-seg { --muted: var(--muted-on); display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--tile); }
 .mn .mn-segb { flex: 1 1 0; min-width: 0; min-height: 28px; padding: 3px 8px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: var(--fs-help); white-space: nowrap; cursor: pointer; }
 .mn-segb > span:not(.ui-ico) { overflow: hidden; text-overflow: ellipsis; }
-.mn .mn-segb:hover, .mn .mn-segb:focus { color: var(--text); background: var(--row-on); outline: none; }
-.mn .mn-segb.on { background: var(--seg-on); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.18); }
+.mn .mn-segb:hover, .mn .mn-segb:focus { color: var(--text); background: var(--row-on); outline: 1px solid var(--row-line); outline-offset: -1px; }
+.mn .mn-segb.on { background: var(--seg-on); color: var(--text); font-weight: 600; box-shadow: var(--seg-sh); }
 .mn-swatches { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0; }
 .mn .mn-sws { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 20%, transparent); cursor: pointer; }
-.mn .mn-sws.on { outline: 2px solid var(--text); outline-offset: 2px; }
+.mn .mn-sws.on { outline: 2px solid var(--text); outline-offset: 2px; } .mn[data-keys] .mn-sws:focus { outline-offset: 2px; } .mn[data-keys] .mn-sws.on:focus { outline-offset: 4px; box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--text); } /* (the chosen one under the keyboard: both rings) */
 
 /* a sentence; what is on its way; a part that folds */
 .mn-note { display: flex; gap: 10px; padding: 6px 10px; max-width: 320px; font-size: var(--fs-help); line-height: 1.4; color: var(--muted); white-space: normal; }
@@ -125,15 +124,15 @@ button.mn-hd-main { cursor: pointer; }
 .mn-hd-t { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mn-hd-s { font-size: var(--fs-cap); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mn-head .mn-hd-b { flex: none; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; }
-.mn-find { flex: none; position: relative; padding: 6px 6px 0; }
+.mn-find { --muted: var(--muted-on); flex: none; position: relative; padding: 6px 6px 0; }
 .mn-find > .ui-ico { position: absolute; left: 16px; top: 15px; color: var(--muted); font-size: var(--fs-row); pointer-events: none; }
-.mn .mn-find input.mn-q { width: 100%; height: 34px; margin: 0; padding: 0 10px 0 32px; border: 1px solid transparent; border-radius: var(--r-md); background: var(--tile); color: var(--text); font: inherit; font-size: var(--fs-row); }
-.mn .mn-find input.mn-q:focus { border-color: var(--accent); outline: none; }
+.mn .mn-find input.mn-q { width: 100%; height: 34px; margin: 0; padding: 0 10px 0 32px; border: 1px solid var(--find-line); border-radius: var(--r-md); background: var(--tile); color: var(--text); font: inherit; font-size: var(--fs-row); }
+.mn .mn-find input.mn-q:focus { border-color: var(--link); outline: none; }
 
 /* the way to the menu's own settings: quiet until it is looked for */
 .mn .mn-tune { color: var(--muted); }
 .mn .mn-i.mn-tune { min-height: 30px; font-size: var(--fs-help); }
-.mn-head .mn-hd-b.mn-tune { opacity: .6; } .mn-head .mn-hd-b.mn-tune:is(:hover, :focus) { opacity: 1; }
+.mn-head .mn-hd-b.mn-tune { opacity: .8; } .mn-head .mn-hd-b.mn-tune:is(:hover, :focus) { opacity: 1; }
 /* Settings → Menus → Smaller menus (a mouse only) */
 @media (hover: hover) {
   .small-menus .mn :is(.mn-i, .mn-fold) { min-height: 28px; padding-block: 3px; }
@@ -145,13 +144,14 @@ button.mn-hd-main { cursor: pointer; }
 
 /* a finger needs more room than a mouse */
 @media (hover: none) {
+  .ctx { max-height: min(calc(100dvh - 16px), 1000px); } /* (the same menu is a third higher then: a tablet has the room) */
   .mn :is(.mn-i, .mn-fold) { min-height: 44px; }
   .mn .mn-segb { min-height: 36px; }
   .mn .mn-tile { min-height: 60px; }
 }
 /* a phone: a sheet at the bottom, each part a card of its own */
 dialog.mn-sheet {
-  inset: auto 0 var(--kb, 0px); z-index: 100; width: 100%; min-width: 0; max-width: 100%; max-height: min(86dvh, calc(var(--vh, 100dvh) - 48px)); margin: 0; padding: 0 0 env(safe-area-inset-bottom);
+  --line: var(--hair); inset: auto 0 var(--kb, 0px); z-index: 100; width: 100%; min-width: 0; max-width: 100%; max-height: min(86dvh, calc(var(--vh, 100dvh) - 48px)); margin: 0; padding: 0 0 env(safe-area-inset-bottom);
   border: 0; border-top: 1px solid var(--btn-line); border-radius: 20px 20px 0 0; overflow: hidden;
 }
 dialog.mn-sheet:not([open]) { display: none; }
@@ -182,11 +182,14 @@ dialog.mn-sheet:not([open]) { display: none; }
 .mn-sheet .mn .mn-e { min-height: 46px; font-size: 27px; }
 .mn-sheet .mn .mn-e img.emoji { width: 29px; height: 29px; }
 .mn-sheet .emojis.grid { max-width: none; }
-.mn-sheet .mn-range, .mn-sheet .mn-choice { padding: 10px 14px 12px; }
+.mn-sheet .mn-range, .mn-sheet .mn-choice { padding: 10px 14px 12px; font-size: 16px; } .mn-sheet .mn-rh { gap: 14px; }
 .mn-sheet .mn-note { max-width: none; padding: 10px 14px; font-size: var(--fs-row); }
 .mn-sheet .mn-sw { width: 44px; height: 26px; } .mn-sheet .mn-sw::before { width: 20px; height: 20px; } .mn-sheet .mn-sw.on::before { transform: translateX(18px); }
 .mn-sheet .mn-find { padding: 0 12px 8px; } .mn-sheet .mn-find > .ui-ico { left: 24px; top: 14px; font-size: 16px; }
 .mn-sheet .mn .mn-find input.mn-q { height: 44px; padding-left: 38px; font-size: 16px; }
+
+/* a pop-up whose element fills it and scrolls by itself (openPop's fill) */
+.mn-fill > .mn-list.mn-list, .mn-fill .mn-g.mn-g.mn-g, .mn-fill .mn-gb.mn-gb.mn-gb { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin: 0; padding: 0; border-radius: 0; background: none; mask-image: none; overflow: hidden; }
 
 @media (forced-colors: active) {
   .mn :is(.mn-i, .mn-fold, .mn-tile, .mn-segb, .mn-e):is(:hover, :focus) { outline: 2px solid Highlight; outline-offset: -2px; }

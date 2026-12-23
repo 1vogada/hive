@@ -1,14 +1,18 @@
 import { P } from "../shared/governance.js";
 import { B64K } from "../shared/keys.js";
-import { $ } from "../core/constants.js";
 import { b64u, copy, inviteUrl, toast, unb64u } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { aesKey, hkdfHex, hkdfRaw, seal, sha256hex } from "../core/crypto.js";
-import { CLOCK } from "../core/identity.js";
 import { mkEl } from "../kit/el.js";
+import { whenText } from "../kit/when.js";
+import { dialogBox } from "../kit/dialog.js";
 import { iCan } from "../server/governance.js";
 import { gated, locked, serverRpc, withWrite } from "./keys.js";
 import { tokenHash } from "./wraps.js";
+import { quietError } from "../server/role-picker.js";
+import { serverPic } from "../render/render.js";
+import { ask } from "../ui/dialogs.js";
+import { nowSrv } from "../features/disappearing.js";
 
 // --- invites
 // the invite dialog's choices (setup-servers.sql allows 1 minute to 30 days or never, 1 to 1000 uses or no limit).
@@ -40,7 +44,7 @@ export async function createInvite(s, exp, max, chId = null, out = null, { role 
     p_server: s.pid, p_token: wt, p_id: ik.id, p_iv: blob.iv, p_ct: blob.ct, p_lobby_room: lob.room, p_lobby_hash: await tokenHash(lob.token),
     p_revoke_hash: await tokenHash(ik.revoke), p_expires_in: exp || null, p_max_uses: max || null,
   }));
-  const row = await sendGov(s, { k: "invite", id: ik.id, i: b64u(I), g: b64u(G), exp: exp ? Math.round(Date.now() + CLOCK.off + exp * 1000) : null, max: max || null, ...(role ? { role } : {}), ...(label ? { label } : {}) });
+  const row = await sendGov(s, { k: "invite", id: ik.id, i: b64u(I), g: b64u(G), exp: exp ? Math.round(nowSrv() + exp * 1000) : null, max: max || null, ...(role ? { role } : {}), ...(label ? { label } : {}) });
   if (out) out.row = row;
   return inviteLink(b64u(I));
 }
@@ -57,7 +61,7 @@ export async function banRevokeInvites(s) {
   if (!s.g || !s.g.prot) return 0;
   let n = 0;
   for (const inv of [...s.g.invites.values()].slice(0, 200)) {
-    if (!inv || inv.revoked || !B64K.test(inv.i || "") || (inv.exp && inv.exp < Date.now())) continue;
+    if (!inv || inv.revoked || !B64K.test(inv.i || "") || (inv.exp && inv.exp < nowSrv())) continue;
     try {
       await serverRpc("hive_invite_revoke", { p_id: inv.id, p_auth: (await inviteKeys(unb64u(inv.i))).revoke });
       n++;
@@ -75,53 +79,36 @@ export async function copyInvite(s) {
 }
 // the same, as a QR code to scan
 export async function showInviteQr(s) {
-  if (!gated(s)) return qrDialog(s, inviteUrl(s.secret), "Anyone who scans this can join and read everything in the server. Only show it to people you trust.");
-  try { qrDialog(s, await createInvite(s, INV_DEF.exp, INV_DEF.max), "Anyone who scans this can ask to join. This invite works for 7 days, with no use limit (click Invite for more options)."); }
+  if (!gated(s)) return qrDialog(s, inviteUrl(s.secret), INV_OPEN_QR);
+  try { qrDialog(s, await createInvite(s, INV_DEF.exp, INV_DEF.max), invQrNote({ exp: Date.now() + INV_DEF.exp * 1000, max: INV_DEF.max })); }
   catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "No invite made")); }
 }
-// an invite link as a QR code. qr.js draws it in the page: the link is the key, so no QR service ever sees it
+// an invite link as a QR code to scan. qr.js draws it in the page: the link is the key, so no QR service ever sees it.
+// note: what whoever scans it can do, and for how long
+export const INV_OPEN_QR = "Anyone who scans this can join and read everything in the server. Only show it to people you trust.";
 export function qrDialog(s, link, note) {
   let m;
   try { m = window.HiveQR.matrix(link); } catch (e) { console.error(e); toast("Couldn't make a QR code of that link"); return; }
-  let dlg = $("dlgQr");
-  if (!dlg) { dlg = mkEl("dialog", { id: "dlgQr", class: "qr-dlg", "aria-labelledby": "qrTitle" }); document.body.append(dlg); }
   const name = s.name || "Hive server";
-  dlg.textContent = "";
-  dlg.append(mkEl("h3", { id: "qrTitle", text: name }),
-    mkEl("div", { class: "qr-box" }, window.HiveQR.toSvg(m, { label: "QR code of an invite to " + name })),
-    mkEl("p", { class: "muted", text: note }),
-    mkEl("div", { class: "row end" },
-      mkEl("button", { type: "button", text: "Download PNG", onclick: () => saveQr(m, name) }),
-      mkEl("button", { type: "button", text: "Copy link", onclick: () => copy(link, "Invite link copied") }),
-      mkEl("button", { type: "button", class: "primary", text: "Done", onclick: () => dlg.close() })));
-  if (!dlg.open) dlg.showModal();
+  dialogBox({ id: "dlgQr", title: "Scan to join", sub: name, pic: serverPic(s, "avatar sm"), size: "md", focus: "ok",
+    body: mkEl("figure", { class: "qr-card" }, window.HiveQR.toSvg(m, { label: "QR code of an invite to " + name }), note && mkEl("figcaption", {}, note)),
+    acts: [{ label: "Save picture", icon: "download", left: true, keep: true, fb: { done: "Saved" }, run: () => saveQr(m, name) },
+      { label: "Copy link", primary: true, keep: true, fb: { done: "Copied" }, run: () => copyLink(link) }] });
+}
+// for a window's button: "Copied" on the button itself, and where the browser says no, the link to copy by hand
+async function copyLink(link) {
+  try { await navigator.clipboard.writeText(link); } catch { await ask({ title: "Copy this", value: link, max: 4000 }); return false; }
 }
 // whole pixels per module and about 1000px across: sharp when printed or shown on another screen
-function saveQr(m, name) {
-  const c = window.HiveQR.toCanvas(m, { scale: Math.max(4, Math.floor(1000 / (m.length + 8))) });
-  c.toBlob((b) => {
-    if (!b) { toast("Couldn't make the picture"); return; }
-    const url = URL.createObjectURL(b), a = document.createElement("a");
-    a.href = url; a.download = "hive-invite-" + (name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "server") + ".png";
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-  }, "image/png");
+async function saveQr(m, name) {
+  const c = window.HiveQR.toCanvas(m, { scale: Math.max(4, Math.floor(1000 / (m.length + 8))) }), b = await new Promise((r) => c.toBlob(r, "image/png"));
+  if (!b) throw quietError("the picture couldn't be made");
+  const url = URL.createObjectURL(b), a = document.createElement("a");
+  a.href = url; a.download = "hive-invite-" + (name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "server") + ".png";
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
-// what the QR dialog says about one invite (the invite dialog, Server settings → Invites)
-export function invQrNote(inv) {
-  return `Anyone who scans this can ask to join until the invite is revoked. ${invTerms(inv)}.`;
-}
-// One wording for an invite's terms, in the invite dialog and in Server settings → Invites:
-// "Expires 16 Nov, 14:30 · up to 10 people"; with joined: "… · 3 of 10 joined · 7 left" (dead: no "left").
-function invWhen(t) {
-  const d = new Date(t), o = { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" };
-  if (d.getFullYear() !== new Date().getFullYear()) o.year = "numeric";
-  return d.toLocaleString([], o);
-}
-export function invTerms(inv, joined = null, dead = false) {
-  const exp = !inv.exp ? "Never expires" : (inv.exp <= Date.now() ? "Expired " : "Expires ") + invWhen(inv.exp);
-  const ppl = (n) => `${n} ${n === 1 ? "person" : "people"}`;
-  const uses = joined == null ? (inv.max ? "up to " + ppl(inv.max) : "no limit on people")
-    : inv.max ? `${joined} of ${inv.max} joined` + (dead ? "" : ` · ${Math.max(0, inv.max - joined)} left`) : `${joined} joined` + (dead ? "" : " · no limit");
-  return exp + " · " + uses;
-}
+// what an invite allows, in words (the invite window, its QR code, the page Invites)
+export const invUntil = (exp) => (exp ? "until " + whenText(exp) : "until someone revokes it");
+export const invFor = (n) => (n === 1 ? "one person" : n ? `${n} people` : "any number of people");
+export const invQrNote = (inv) => `Anyone who scans this can ask to join. It works ${invUntil(inv.exp)}, for ${invFor(inv.max)}.`;

@@ -23,13 +23,14 @@ const fill = async (mode, user, pw) => {
   await p.evaluate((m) => { hiveTest.accountDialog(m); }, mode);
   const f = p.locator("#dlgAccount input");
   await f.first().waitFor();
+  await p.waitForTimeout(450); // (a click where the last one was, right after a window came up, is taken for the second half of a double click: kit/float.js)
   await f.nth(0).fill(user);
   for (let i = 1, n = await f.count(); i < n; i++) await f.nth(i).fill(pw);
   await p.locator("#dlgAccount button[type=submit]").click();
 };
 for (const pw of ["short 1", "P@ssw0rd123", "danadana1", "1234567890"]) {
   await fill("signup", "danadana", pw);
-  const err = await p.locator("#dlgAccount .acc-err").textContent();
+  const err = await p.locator("#dlgAccount .fm-field.bad .fm-hint").textContent();
   check(`"${pw}" is refused`, /password/i.test(err), err);
 }
 await fill("signup", "danadana", PW);
@@ -53,7 +54,7 @@ check("a note from before still opens", notes.c === "old one", notes);
 
 const uid = await p.evaluate(() => hiveDm.ID.uid);
 await p.evaluate(() => hiveSettings.openUserSettings("account"));
-await p.getByRole("button", { name: "Sign out", exact: true }).click();
+await p.getByRole("button", { name: "Sign out…", exact: true }).click();
 await p.locator("#logoutAll").check();
 await p.evaluate(() => { window.__before = true; });
 await p.locator("#dlgConfirmOk").click();

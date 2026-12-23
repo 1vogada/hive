@@ -3,10 +3,11 @@ import { EK_RE, HEX64 } from "../shared/keys.js";
 import { secretFrom, store } from "../core/helpers.js";
 import { canon, CLOCK, ID } from "../core/identity.js";
 import { S } from "../core/state.js";
-import { account, accountRpc } from "../account/accounts.js";
+import { account, accountRpc, worked } from "../account/accounts.js";
 import { idVault } from "../account/vault.js";
 import { cur } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
+import { inboxSoon } from "../chat/inbox.js";
 import { dmEnsure, dmUnload, isDmSecret, tokOk } from "./direct.js";
 import { groupEnsure } from "./groups.js";
 import { homeSoon } from "./home.js";
@@ -58,7 +59,7 @@ export const DM_FROM = { servers: "Friends and people in your servers", friends:
 export const FR_FROM = { everyone: "Everyone", fof: "Friends of friends", servers: "People in your servers", none: "Nobody" };
 export const DM = {
   social: null, byUid: new Map(), loading: new Map(), applyQ: Promise.resolve(), ready: false,
-  inbox: null, inboxQ: Promise.resolve(), inboxSeen: new Set(), tab: "online", addMsg: null, dirSql: null, timer: 0,
+  inbox: null, inboxQ: Promise.resolve(), inboxSeen: new Set(), tab: "online", dirSql: null, timer: 0,
   view: "friends", // Home with no DM open: "friends" (the friends page) | "notes" (Notes to self)
   blockSql: null, told: new Map(), // setup-block.sql there? (null: not known yet); whom I told I block them, when
 };
@@ -109,14 +110,33 @@ export function peerOf(uid, make = false) {
   if (!r && make) r = DM.social.p[uid] = normPeer(uid, {});
   return r || null;
 }
+// Another tab of this browser may have saved the list since this one did: what was made there comes in here first, or this save
+// takes it out again (without an account a group's key is nowhere else). In place: whoever has hold of a person goes on with the
+// one that counts
+let socialText = null; // the list as this tab saved it last
+function socialOther() {
+  const text = store.get(SOCIAL_KEY);
+  if (!text || text === socialText) return;
+  const all = mergeSocial(DM.social, normSocial(store.json(SOCIAL_KEY, null)));
+  if (canon(all) === canon(DM.social)) return;
+  for (const part of ["p", "g"]) for (const [id, x] of Object.entries(all[part])) DM.social[part][id] = Object.assign(DM.social[part][id] || {}, x);
+  socialApply();
+}
 export function socialSave() {
   if (!DM.social) return;
+  socialOther();
   store.set(SOCIAL_KEY, JSON.stringify(DM.social));
+  socialText = store.get(SOCIAL_KEY);
   socialSync.touch();
   homeSoon();
 }
 export const isBlocked = (uid) => !!(DM.social && DM.social.p[uid] && DM.social.p[uid].blk);
+// a message of someone I blocked (a 1-on-1 conversation is hidden as a whole): folded in the chat, and it never rings, counts as
+// a mention or comes up in my inbox
+export const blockedMsg = (s, m) => !!m.v && m.s !== s.me && !(s.dm && s.dm.kind === "dm") && isBlocked(m.s);
 export const dmOpen = (r) => !!r && r.dmo > r.dmc;
+// opened or closed now: later than it was the other, also when that was noted before Hive knew that this clock is ahead
+export function dmNoted(r, open) { if (open) r.dmo = Math.max(nowMs(), r.dmc + 1); else r.dmc = Math.max(nowMs(), r.dmo); socialSave(); }
 export const friendsList = () => (DM.social ? Object.values(DM.social.p).filter((r) => r.st === "friend" && !r.blk) : []);
 export const pendingIn = () => (DM.social ? Object.values(DM.social.p).filter((r) => r.st === "in" && !r.blk) : []);
 export const groupOn = (g) => !!g && g.at > g.gone;
@@ -129,9 +149,10 @@ export const socialSync = {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.sync(), 2000);
   },
+  flush() { return this.timer ? this.sync() : this.busy; },
   sync() {
     clearTimeout(this.timer); this.timer = 0;
-    this.busy = this.busy.then(() => this.run()).catch((e) => console.error(e));
+    this.busy = worked(this.busy.then(() => this.run()));
     return this.busy;
   },
   async run() {
@@ -175,6 +196,6 @@ async function socialApply1() {
   homeSoon();
   // who I block changed (here or on another device): the open channel folds or unfolds their messages
   const sig = Object.values(DM.social.p).filter((r) => r.blk).map((r) => r.uid).sort().join(",");
-  if (DM.blkSig !== undefined && DM.blkSig !== sig && cur()) scheduleRender();
+  if (DM.blkSig !== undefined && DM.blkSig !== sig) { inboxSoon(); if (cur()) scheduleRender(); }
   DM.blkSig = sig;
 }
