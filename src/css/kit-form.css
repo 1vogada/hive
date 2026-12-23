@@ -57,6 +57,7 @@ label.fm-row.off, button.fm-row.off { cursor: not-allowed; }
 .fm-sub > * + * { border-top: 1px solid var(--line); }
 .fm-sub > :is(.fm-row, .fm-item > .fm-row) { padding-left: var(--sp-8); }
 .fm-sub > :not(.fm-row, .fm-item) { margin: 0; padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-8); }
+.fm-sub > :is(.fm-preview, .fm-note) { border-width: 1px 0 0; border-radius: 0; } /* (there they fill the part, without a frame of their own) */
 /* a choice there has the title of a line (float: a legend stays inside the padding of its fieldset) */
 :is(.fm-sub, .fm-fold-in) > .fm-pick > legend.fm-h { float: left; width: 100%; margin: 0 0 var(--sp-2); font-size: var(--fs-body); font-weight: 500; } :is(.fm-sub, .fm-fold-in) > .fm-pick > legend ~ * { clear: both; }
 
