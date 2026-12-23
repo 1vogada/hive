@@ -63,6 +63,14 @@ export const cases = {
     for (let i = 0; i < 2; i++) await (await t.page("alice")).locator("#mfPanel .pn-item", { hasText: "I resign" }).locator(".pn-act").click({ timeout: 1000 }).catch(() => {});
     t.ok("one of a message that never was can be taken away", await t.until("alice", `return !/I resign/.test(document.querySelector("#mfPanel").textContent)`, 1500), await list());
   },
+  "a pinned message deleted for good is gone from the database with its pins": async (t) => {
+    await t.server({ protect: true, people: [] });
+    const say = (k) => run(t, "alice", `const box = boxFor(s, s.current); ${k}`), left = () => run(t, "alice", `let n = 0; for (const r of demoRows(s.pid)) { const o = r.room === chan("general").room && await openRow(s, r.room, r, s.current); if (o && o.p && /555 0199/.test(JSON.stringify(o.p))) n++; } return n`);
+    await say(`await sendEvent(s, s.current, { k: "msg", t: "my number is 555 0199", es: "native" }); await togglePin(s, box.rows.at(-1)); await togglePin(s, box.rows.at(-1)); await togglePin(s, box.rows.at(-1))`);
+    const had = await left();
+    await say(`await deleteMessage(s, box.rows.at(-1), true)`); await t.until("alice", `return /removed from the database/.test(document.body.textContent)`, 2500);
+    t.ok("nothing of its words is left", had === 4 && (await left()) === 0, [had, await left()]);
+  },
   "an issue stays done and in the archive, whatever someone sends who may not change it": async (t) => {
     await t.server({ people: ["bob"] });
     await run(t, "alice", `await sendGov(s, { k: "channel-settings", id: s.current, issues: true })`);

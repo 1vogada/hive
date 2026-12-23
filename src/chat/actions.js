@@ -61,7 +61,7 @@ export async function deleteMessage(s, m, now = false) {
     catch (err) { if (!err.quiet) console.error(err); toast(fbText(err, "Not deleted")); return false; }
   } else if (!(await confirmBox({ title: "Delete message?", text: snippet(m, 140), ok: "Delete",
     run, fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } }))) return false;
-  // protected server, moderator: gone from the database too (the message, its edits and reactions)
+  // protected server, moderator: gone from the database too (the message, its edits, reactions and pins)
   if (s.g.prot) realDelete(s, m).then((n) => { if (n) toast("Deleted for good: removed from the database"); }).catch((e) => { console.error(e); toast("Hidden, but not removed from the database: " + e.message); });
   if (S.compose && S.compose.id === m.id) setCompose(null);
   if (T.compose && T.compose.id === m.id) setThreadCompose(null);
