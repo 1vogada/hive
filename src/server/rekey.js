@@ -219,7 +219,7 @@ export function describeMeta(s, m) {
     case "warn": return `warned ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : ""); // (warnings)
     case "unwarn": return m.wid === "*" ? `cleared ${nameOf(s, m.uid)}'s warnings` : `removed a warning from ${nameOf(s, m.uid)}` + (warnFind(g, m.uid, m.wid) ? `: ${warnFind(g, m.uid, m.wid).reason || "no reason"}` : "");
     case "timeout": return typeof m.until === "number" && m.until > (m.ts || 0)
-      ? `timed out ${nameOf(s, m.uid)} until ${new Date(m.until).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` + (modReason(m) ? `: ${modReason(m)}` : "")
+      ? `timed out ${nameOf(s, m.uid)} until ${fmtEnd(m.until)}` + (modReason(m) ? `: ${modReason(m)}` : "")
       : `removed ${nameOf(s, m.uid)}'s timeout`;
     case "nick": { const n = clean(m.nick, NICK_MAX), self = m.uid === m.s; return n ? (self ? `set their nickname to ${n}` : `set ${nameOf(s, m.uid)}'s nickname to ${n}`) : self ? "reset their nickname" : `reset ${nameOf(s, m.uid)}'s nickname`; }
     case "owner": return `transferred ownership to ${nameOf(s, m.uid)}`;
@@ -249,7 +249,7 @@ export function describeMeta(s, m) {
       if (m.admit && UID_RE.test(m.admit.u || "")) return `let ${nameOf(s, m.admit.u)} in with an invite` + (g.invites.get(m.admit.inv) && g.invites.get(m.admit.inv).label ? ` (${g.invites.get(m.admit.inv).label})` : "");
       return `shared the server key with ${n === 1 && Array.isArray(m.w) ? nameOf(s, m.w[0].u) : n + " members"}`;
     }
-    case "invite": return "created an invite" + (m.exp ? ` (expires ${new Date(m.exp).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })})` : "") + (m.max ? `, ${m.max} use${m.max === 1 ? "" : "s"}` : "") + (typeof m.role === "string" ? `, gives ${role(m.role)}` : "") + (clean(m.label, INV_LABEL) ? `: ${clean(m.label, INV_LABEL)}` : "");
+    case "invite": return "created an invite" + (m.exp ? ` (expires ${fmtEnd(m.exp)})` : "") + (m.max ? `, ${m.max} use${m.max === 1 ? "" : "s"}` : "") + (typeof m.role === "string" ? `, gives ${role(m.role)}` : "") + (clean(m.label, INV_LABEL) ? `: ${clean(m.label, INV_LABEL)}` : "");
     case "invite-revoke": return "revoked an invite";
     case "join-deny": return `turned down ${UID_RE.test(m.u || "") ? nameOf(s, m.u) + "'s" : "a"} join request`;
     case "chan-keys": return m.rot ? `changed the key of ${ch(m.id)} (version ${m.cv})` : `shared the key of ${ch(m.id)} with ${Array.isArray(m.w) && m.w.length === 1 ? nameOf(s, m.w[0].u) : (Array.isArray(m.w) ? m.w.length : 0) + " members"}`;
