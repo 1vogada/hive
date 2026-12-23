@@ -18,6 +18,7 @@ export const WINDOWS = {
   // the message box
   "poll": "openPollDialog('main')", "checklist": "openChecklistDialog('main')", "add items": "openChecklistAdd(s, { ...m, cl: { t: 'Shopping', i: ['Milk'] } }, 12)", "event": "openEventDialog('main')", "time": "timeDialog('main')", "table": "tableDialog('main')", "maths": "mathsDialog('main')", "video message": "vmsgOpen('main')",
   "send later": "laterCustom('Send later')", "scheduled messages": "laterList('main')", "check before sending": "sendCheckDialog(s, 'main', { chId: c, box: boxFor(s, c), payload: { k: 'msg', t: 'Hello everyone' } }, true)",
+  "picture editor": "(async () => { const cv = document.createElement('canvas'); cv.width = 800; cv.height = 500; cv.getContext('2d').fillRect(80, 60, 400, 300); const f = new File([await new Promise((r) => cv.toBlob(r))], 'drawing.png', { type: 'image/png' }), a = { file: f, name: f.name, type: f.type, size: f.size, w: 800, h: 500 }; openImageEditor(a, $('tray'), [a]); })()",
   "whiteboard": "wbOpen(s, c, null, { id: b64u(crypto.getRandomValues(new Uint8Array(12))), k: b64u(crypto.getRandomValues(new Uint8Array(32))) })", "task": "taskDialog(s, { m, key: null, text: 'Fix the build', task: null })",
   // people
   "profile": "openProfile(s, me, 'Erin')", "edit profile": "editProfileDialog()", "custom status": "customStatusDialog()",
