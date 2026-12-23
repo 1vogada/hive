@@ -60,6 +60,16 @@ export const cases = {
     t.ok("it is in the list", l.length === 2 && /keep me too/.test(l.join()), l);
     t.ok("and it stays there", (await t.ev("alice", `await savedMsgs.load(); return savedMsgs.items.length`)) === 2);
   },
+  "a message picked in a side panel is what I see then (phone)": async (t) => {
+    await t.server({ people: [] });
+    const id = await post(t, "alice", "the one I look for"), p = await t.page("alice");
+    await t.ev("alice", `const m = boxFor(s, s.current).byId.get("${id}"); await toggleSaved(s, m, false); await togglePin(s, m)`);
+    for (const [n, open] of [["Pinned messages", "pinsMenu()"], ["Saved messages", "openSaved()"]]) {
+      await t.ev("alice", open); await t.click("alice", "#mfPanel .pn-go", "the one I look for"); await t.wait(450);
+      t.ok(n, await t.ev("alice", `const b = document.querySelector('#log .msg[data-id="${id}"] .text').getBoundingClientRect(), x = document.elementFromPoint(b.left + 20, b.top + b.height / 2); return !!x && !!x.closest("#log")`), await t.text("alice", "#mfPanel"));
+      await t.ev("alice", `closePanel()`);
+    }
+  },
   "a scheduled message with an effect is moved, and its text changed": async (t) => {
     await t.server({ people: [] });
     const all = `[...boxFor(s, s.current).later.values()].filter((m) => !m.deleted)`;

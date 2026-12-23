@@ -4,6 +4,7 @@ import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { closePanel } from "../kit/panel.js";
 import { canSee } from "../channels/private.js";
 import { boxFor, loadChannel, loadOlder } from "./incoming.js";
 import { jumpState } from "./read-markers.js";
@@ -63,6 +64,8 @@ export function msgChip(href) {
   a.append(mkEl("span", { class: "msg-chip-ico" }, icon("chat")), mkEl("span", { text: label }));
   return a;
 }
+// a side panel (pins, saved, the inbox, search) covers the whole chat on a phone: the message chosen in it would be behind it
+const panelAway = () => { if (phoneLayout()) closePanel(); };
 // Opens the channel (or thread), loads older history until the message is there, then flashes it.
 export async function jumpToMessage(svId, ch, id, th) {
   const s = S.servers.get(svId) || serverByPrefix(svId);
@@ -85,6 +88,7 @@ export async function jumpToMessage(svId, ch, id, th) {
     const m = t.box.byId.get(id);
     if (!m) return toast("Couldn't find that message");
     if (m.deleted) return toast("That message was deleted");
+    panelAway();
     setTimeout(() => flashTo(id, $("threadLog")), 60);
     return;
   }
@@ -95,6 +99,7 @@ export async function jumpToMessage(svId, ch, id, th) {
   const m = box.byId.get(id);
   if (!m) return toast("Couldn't find that message");
   if (m.deleted) return toast("That message was deleted");
+  panelAway();
   if (phoneLayout() && curThread()) closeThread();
   if (issueBoardOn(s, ch) && boardJumpTo(s, ch, id)) return; // its card on the board, else back to the List (issue board)
   setTimeout(() => flashTo(id, $("log")), 60);
