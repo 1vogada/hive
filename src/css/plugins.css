@@ -14,7 +14,9 @@
 .pl-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; background: var(--rail); border-bottom: 1px solid var(--line); font-size: var(--fs-help); user-select: none; flex: none; }
 .pl-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--warn); white-space: nowrap; }
 .pl-name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pl-x { padding: 4px 8px; }
+.pl-x { padding: 4px 8px; } .pl-gear { padding: 4px 6px; font-size: var(--fs-body); } .pl-gear + .pl-x { margin-left: -6px; }
+@media (hover: none) { .pl-head > .icon-btn { min-width: 40px; min-height: 40px; } .pl-gear + .pl-x { margin-left: 0; } }
+:is(.mn-hd-pic, .mn-ico) > .pl-gicon { width: 100%; height: 100%; } /* (its icon in a menu) */
 .pl-body { flex: 1; min-height: 0; display: flex; }
 .pl-body iframe { flex: 1; width: 100%; height: 100%; border: 0; background: var(--bg); }
 /* Hive's question about what a plugin wants to do now (plugins/parts.js plQuestion): in the slot of its window (it may be a

@@ -15,15 +15,21 @@ import { plCurrent, plViewNow } from "./rpc.js";
 import { mkElIn } from "./commands.js";
 import { plOvOff, plOvSetOff } from "./overlay.js";
 import { plComposerMenu } from "./activity.js";
+import { plFace } from "./parts.js";
 import { plPermsChanged, plPrivacySoon } from "./permissions.js";
+import { splDialog } from "./server-page.js";
+import { plGallery, plgOpenUser } from "./gallery.js";
 
 // ---- surfaces: the floating window and the panel
-// a window frame with Hive's own title bar ("🧩 Plugin · name"), a slot for questions, and the plugin's frame
+// a plugin's page: mine in Settings → Plugins, a server's in "Plugins in this server"
+const plOpenPage = (r) => { const s = r.sid && S.servers.get(r.sid); if (s) splDialog(s, r.man.id); else plgOpenUser(r.key, () => {}); };
+// a window frame with Hive's own title bar ("🧩 Plugin · name", its page, ✕), a slot for questions, and the plugin's frame
 function plChrome(doc, r, surface, onClose) {
   const close = mkElIn(doc, "button", { type: "button", class: "icon-btn pl-x", title: "Close", "aria-label": "Close", text: "✕" });
   close.onclick = onClose;
+  const page = doc === document && mkEl("button", { type: "button", class: "icon-btn pl-gear", ico: "gear", title: "What it may do", "aria-label": `What ${r.man.name} may do`, onclick: () => plOpenPage(r) }); // (a window of its own can't open one here)
   const head = mkElIn(doc, "div", { class: "pl-head" },
-    mkElIn(doc, "span", { class: "pl-badge", ico: "puzzle", text: r.sid ? "Server plugin" : "Plugin" }), mkElIn(doc, "span", { class: "pl-name", text: r.man.name }), close);
+    mkElIn(doc, "span", { class: "pl-badge", ico: "puzzle", text: r.sid ? "Server plugin" : "Plugin" }), mkElIn(doc, "span", { class: "pl-name", text: r.man.name }), ...(page ? [page] : []), close);
   const ask = mkElIn(doc, "div", { class: "pl-ask", role: "alertdialog", "aria-label": "A plugin wants to send a message", hidden: true });
   const body = mkElIn(doc, "div", { class: "pl-body" });
   const wrap = mkElIn(doc, "div", { class: "pl-win pl-win-" + surface }, head, ask, body);
@@ -122,16 +128,15 @@ export function plToolbar() {
   }
   b.hidden = !list.length;
 }
-// one part per plugin: its window, its panel and what it draws on the chat, each on or off
+// a row for each place a plugin has here (its window, its panel, what it draws on the chat): whose it is, where, on or off
 function plToolbarMenu(at) {
   const items = () => [...[...PL.run.values()].flatMap((r) => {
-    const nm = r.man.name + (r.sid ? " (server)" : "");
-    const sw = (label, icon, on, set) => ({ label, icon, on, set, tip: `${nm}: ${label.toLowerCase()}` });
-    const l = [plGranted(r, "ui:pip") && sw("Floating window", "pip", !!r.pip, (on) => (on ? plOpenPip(r) : plCloseSurface(r, "pip"))),
-      plGranted(r, "ui:panel") && sw("Panel beside the chat", "list", !!r.panel, (on) => (on ? plOpenPanel(r, "panel") : plCloseSurface(r, "panel"))),
-      !r.sid && plGranted(r, "ui:overlay") && sw("On the chat", "eye", !plOvOff(r), (on) => plOvSetOff(r.key, !on))].filter(Boolean); // (ui:overlay)
-    return l.length ? [{ title: nm }, ...l] : [];
-  }), "-", { label: "Plugin settings", icon: "gear", run: () => openUserSettings("plugins") }];
+    const name = r.man.name + (r.sid ? " (server)" : ""), pic = () => plFace(r.man.id, !r.sid && r.rec.src !== "builtin");
+    const sw = (hint, on, set) => ({ label: name, hint, pic, on, set });
+    return [plGranted(r, "ui:pip") && sw("Floating window", !!r.pip, (on) => (on ? plOpenPip(r) : plCloseSurface(r, "pip"))),
+      plGranted(r, "ui:panel") && sw("Panel beside the chat", !!r.panel, (on) => (on ? plOpenPanel(r, "panel") : plCloseSurface(r, "panel"))),
+      !r.sid && plGranted(r, "ui:overlay") && sw("On the chat", !plOvOff(r), (on) => plOvSetOff(r.key, !on))].filter(Boolean); // (ui:overlay)
+  }), "-", { label: "Your plugins", icon: "gear", run: () => openUserSettings("plugins") }, { label: "Browse plugins", icon: "search", run: () => { plGallery(); } }];
   openMenu(at, items, { kind: "plugin", label: "Plugins", align: "end", head: { title: "Plugins", icon: "puzzle" } });
 }
 // the 🧩 button in the message box: the plugins' message box entries
@@ -223,7 +228,7 @@ export function plBannersDraw() {
   box.hidden = !list.length;
   box.replaceChildren(...list.map((r) => {
     const b = r.banner, kids = [mkEl("span", { class: "pl-banner-ico", "aria-hidden": "true" }, icon(b.icon || "puzzle")),
-      mkEl("span", { class: "pl-banner-who", text: r.man.name + (r.sid ? " (server plugin)" : "") + ":" }), mkEl("span", { class: "pl-banner-text", text: b.text })];
+      mkEl("span", { class: "pl-banner-say" }, mkEl("span", { class: "pl-banner-who", text: r.man.name + (r.sid ? " (server plugin)" : "") + ":" }), " ", mkEl("span", { class: "pl-banner-text", text: b.text }))];
     if (b.button) kids.push(mkEl("button", { type: "button", class: "pl-banner-btn", text: b.button, onclick: () => {
       if (PL.run.get(r.key) !== r || r.banner !== b) return;
       r.clickUntil = Date.now() + 30000;

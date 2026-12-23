@@ -271,7 +271,7 @@ export function aiMovedNote() {
   if (!Object.keys(c.keys).length) return;
   store.set(AI_MOVED, "1");
   if (hasOwn(plReg().list, "ai-helper")) return;
-  setTimeout(() => toast("The AI helper is now a plugin: Browse plugins to turn it on.", { ms: 15000, action: "Browse plugins", run: () => plGallery() }), 2500);
+  setTimeout(() => toast("The AI helper is now a plugin: add it from Browse plugins.", { ms: 15000, action: "Show it", run: () => { plGallery({ id: "ai-helper" }); } }), 2500);
 }
 
 // ---- Settings → AI keys: whose AI, the key for it, the model, and which plugins may use it. The key is only ever shown as

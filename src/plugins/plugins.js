@@ -127,7 +127,7 @@ export const PL_NEVER = [
   ["Raw data", "Database rows, server and room ids, other plugins' data, Hive's page, storage and cookies."],
   ["The network", "No plugin frame can download or upload anything (its AI requests go through Hive, with your key kept in Hive)."],
   ["Other servers (server plugins)", "A server plugin only ever sees its own server: never your other servers, DMs, Home or your account."],
-  ["Your AI key (server plugins)", "Only plugins you install yourself may use your AI key."],
+  ["Your AI key (server plugins)", "Only plugins you add yourself may use your AI key."],
 ];
 export const PL = {
   reg: null,              // the stored registry

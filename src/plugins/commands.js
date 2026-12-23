@@ -98,7 +98,7 @@ export function plCmdMissing(name, k) {
     if (splMine(where.id, id).off) return out(`${from}: you turned it off for this server`, [{ label: "Turn on", run: () => splSetMine(where.id, id, { off: false }) }]);
     if (!e.perms.includes("ui:command")) return admin
       ? out(`${from}: it's on here, but not allowed to add slash commands yet`, [{ label: "Allow", run: () => splAllow(where, id, ["ui:command"]) }])
-      : out(`${from}: it's on here, but an admin needs to allow "Add slash commands" for it (Server settings → Plugins)`, [{ label: "Details", run: () => splDialog(where) }]);
+      : out(`${from}: it's on here, but an admin needs to allow "Add slash commands" for it (Server settings → Plugins)`, [{ label: "Details", run: () => { splDialog(where, id); } }]);
     if (PL.stopped.has(key)) return out(`${pn} was stopped: ${PL.stopped.get(key)}`, [{ label: "Start again", run: () => { PL.stopped.delete(key); splSync(); } }]);
     if (!r || !r.commands.size) return out(`${pn} is still starting: try again in a moment`);
   }
@@ -111,17 +111,16 @@ export function plCmdMissing(name, k) {
     if (!e) return out(`${pn} is still starting: try again in a moment`);
   }
   if (e) return null; // (both: the server's is starting, said above)
-  // (turned on from here: the point is the command, so an older permission set gets it too; a first install shows the review)
-  const turnOn = { label: "Turn on", run: async () => {
+  // (turned on from here: the point is the command, so an older permission set gets it too; a new one shows the review)
+  const turnOn = { label: rec ? "Turn on" : "Add it", run: async () => {
     const had = !!plReg().list[id];
     await plSetOn(id, true);
     const r2 = plReg().list[id];
     if (had && r2 && r2.on && !r2.granted.includes("ui:command")) plGrant(id, ["ui:command"]);
   } };
-  if (admin) return out(`${from}: turn it on for yourself or for everyone here (Browse plugins)`,
-    [turnOn, { label: "For everyone", run: () => plGallery({ s: where }) }]);
-  if (inSrv) return out(`${from}: turn it on for yourself (Browse plugins), or ask an admin to turn it on for this server`, [turnOn]);
-  return out(`${from}: turn it on in Browse plugins`, [turnOn]);
+  if (admin) return out(`${from}: ${rec ? "yours is off. Turn it on, or add it" : "add it for yourself, or"} for everyone here`, [turnOn, { label: "For everyone", run: () => { plGallery({ s: where, id }); } }]);
+  if (inSrv) return out(`${from}: ${rec ? "yours is off" : "add it for yourself, or ask an admin to add it here"}`, [turnOn]);
+  return out(`${from}: ${rec ? "it is off" : "you don't have it yet"}`, [turnOn]);
 }
 // the plugins' commands changed (registered, removed, a plugin started or stopped): the open list and preview follow
 export function plSlashChanged() {

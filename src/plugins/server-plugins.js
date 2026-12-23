@@ -52,9 +52,9 @@ const SPL_DESC = {
   "notifications": "Short notices with the plugin's name on them.",
   "storage": "Up to 256 KB on each member's device, for this server only (deleted when they leave it).",
   "ui:banner": "A small bar with its name above the messages of this server's channel a member has open, and entries in this server's channel menus.",
-  "ai:generate": "Never given to a server plugin: a member's own AI key is only for plugins they install themselves.",
-  "ui:overlay": "Never given to a server plugin: only plugins a member installs themselves may draw on top of their chat.",
-  "activity:read": "Never given to a server plugin: only plugins a member installs themselves may know what they do in Hive.",
+  "ai:generate": "Never given to a server plugin: a member's own AI key is only for plugins they add themselves.",
+  "ui:overlay": "Never given to a server plugin: only plugins a member adds themselves may draw on top of their chat.",
+  "activity:read": "Never given to a server plugin: only plugins a member adds themselves may know what they do in Hive.",
 };
 Object.setPrototypeOf(SPL_DESC, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 export const splDescOf = (p) => SPL_DESC[p] || PLUGIN_PERMS[p].desc;

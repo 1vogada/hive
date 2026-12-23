@@ -82,7 +82,7 @@ export async function plRequest(r, fr, a) {
 // that keeps the answer: without it a yes lasts until the plugin stops, and after a no it may ask again (PL_DENY_MAX times)
 function plAskPerm(r, fr, p, reason, denied) {
   const d = PLUGIN_PERMS[p], why = (r.man.reasons && hasOwn(r.man.reasons, p) && r.man.reasons[p]) || "", last = denied + 1 >= PL_DENY_MAX, s = r.sid && S.servers.get(r.sid);
-  const keep = fmTick({ title: "Remember my answer", desc: `You can change it at any time in ${r.sid ? "the server's menu → Plugins" : "Settings → Plugins"}.`, cls: "pl-ask-keep", set: (on) => { q.say("deny", on || last ? "Never" : "Not now"); q.say("allow", on ? "Always allow" : "Allow this time"); } });
+  const keep = fmTick({ title: "Remember my answer", desc: `You can change it at any time in ${r.sid ? "the server's menu → Plugins in this server" : "Settings → Plugins"}.`, cls: "pl-ask-keep", set: (on) => { q.say("deny", on || last ? "Never" : "Not now"); q.say("allow", on ? "Always allow" : "Allow this time"); } });
   const q = plQuestion(r, fr, {
     head: `Allow ${r.man.name}${r.sid ? " (server plugin)" : ""} to ${plAskText(r, p)}?`,
     sub: s ? `Turned on for everyone in ${s.name}` : r.rec.src === "builtin" ? "A plugin you added, hosted with Hive" : r.rec.src === "url" ? "A plugin you added from a link" : "A plugin you added from a file",

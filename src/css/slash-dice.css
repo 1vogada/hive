@@ -18,7 +18,6 @@
 .slash-miss .slash-why { flex: 1 1 200px; min-width: 0; }
 .slash-pop .slash-miss button.slash-fix { display: inline-flex; flex: none; width: auto; padding: 3px 10px; font-size: var(--fs-cap); font-weight: 600; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--link); }
 .slash-pop .slash-miss button.slash-fix:hover { background: var(--accent); color: #fff; }
-.spl-new { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; margin: 4px 0; }
 
 /* ---------- dice (/roll): the card, the tumble when it arrives ---------- */
 .dice-card { display: inline-flex; flex-direction: column; gap: 4px; max-width: 100%; padding: 8px 12px 10px; margin: 2px 0;

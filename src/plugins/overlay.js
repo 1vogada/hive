@@ -8,6 +8,7 @@ import { plName } from "./pictures.js";
 import { plPost, plTheme } from "./runtime.js";
 import { plCurrent } from "./rpc.js";
 import { plToolbar } from "./surfaces.js";
+import { plFace } from "./parts.js";
 import { plgOpenUser } from "./gallery.js";
 
 // ---- ui:overlay: a plugin drawn on top of the chat (Pip), since 16 Nov 2026 (PLUGINS.md, "Overlay plugins")
@@ -289,7 +290,7 @@ export function plOvMenu(r, raw) {
   }
   ov.menuAt = 0;
   items.push("-", { label: `Hide ${r.man.name}`, icon: "eye", run: () => plOvSetOff(r.key, true) }, { label: "Plugin settings", icon: "gear", run: () => plgOpenUser(r.key, () => {}) });
-  openMenu({ x: ov.menuXY[0], y: ov.menuXY[1] }, items, { kind: "plugin", owner: ov.hits.values().next().value || null, head: { title: r.man.name, sub: "Plugin", icon: "puzzle" } });
+  openMenu({ x: ov.menuXY[0], y: ov.menuXY[1] }, items, { kind: "plugin", owner: ov.hits.values().next().value || null, head: { title: r.man.name, sub: "Plugin", pic: () => plFace(r.man.id, r.rec.src !== "builtin") } });
   return true;
 }
 // hide / show a user plugin's layer (Settings → Plugins → "Show on the chat", the 🧩 menu, its own menu's "Hide")
