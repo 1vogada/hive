@@ -39,7 +39,7 @@ export function nsPart(d, draw) {
     const paint = () => { const n = mkEl("b", {}, d.name || "Your name"); paintNs(n, d.ns); sample.replaceChildren(n, mkEl("span", {}, "This is how your name looks in a chat")); };
     const now = d.ns;
     if (now) paint();
-    return fmSwitch({ title: "Name style", desc: "Colours and an effect of your own for your name.", on: !!now, set: (on) => { d.ns = on ? normNs(last) : null; again(); draw(); }, sub: now && [
+    return fmSwitch({ title: "Name style", desc: "Colours and an effect for your name.", on: !!now, set: (on) => { d.ns = on ? normNs(last) : null; again(); draw(); }, sub: now && [
       fmColor({ title: "Colour", palette: PF_COLORS, value: now.a, live: (a) => put({ a }) }),
       fmColor({ title: "Second colour", desc: "Together they make a gradient.", palette: PF_COLORS, def: "None", value: now.b, live: (b) => put({ b }) }),
       fmRow({ title: "Effect", ctl: fmPick({ label: "Effect", look: "seg", options: NS_FX, value: now.fx, set: (fx) => { put({ fx }); } }) }),

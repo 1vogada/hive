@@ -41,7 +41,7 @@ dialog.dlg-loud .dlg-head { padding-bottom: 16px; margin-bottom: 16px; backgroun
 @media (max-width: 680px) { dialog.dlg-loud > .mn-grab { position: absolute; inset: 0 0 auto; z-index: 1; background: color-mix(in srgb, var(--on-bad) 45%, transparent); } dialog.dlg-loud .dlg-head { padding-top: 24px; } }
 
 /* the chats in a backup (account/backup.js) */
-.bk-read .dlg-body { display: flex; padding: 0; overflow: hidden; } .bk-cols { flex: 1; display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--line); }
+.bk-read .dlg-head { padding-bottom: 14px; } .bk-read.dlg .dlg-body.dlg-body { padding: 0; overflow: hidden; } .bk-cols { flex: 1; display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--line); }
 .bk-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 12px 8px; border-right: 1px solid var(--line); } .bk-side > .ls-find { flex: none; } .bk-chats { flex: 1; min-height: 0; overflow-y: auto; } .bk-chats > .ls-row { min-height: 42px; padding: 4px 10px; border-radius: var(--r-md); } .bk-chats .ls-pic { width: 24px; height: 24px; background: none; font-size: 16px; }
 .bk-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; } .bk-head { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 16px; border-bottom: 1px solid var(--line); } .bk-head > span { color: var(--muted); font-size: var(--fs-help); }
 .bk-log { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 16px 16px; } .bk-msg { padding: 5px 0; } .bk-msg-h { display: flex; align-items: baseline; gap: 8px; } .bk-msg-h > b { font-size: var(--fs-row); } .bk-msg-h > time { color: var(--muted); font-size: var(--fs-cap); }

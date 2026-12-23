@@ -263,7 +263,7 @@ function backupInside(o) {
 async function backupRestore(o) {
   const has = !!store.get("hive-identity") && (S.servers.size > 0 || !!account.token);
   if (!(await confirmBox({ title: "Restore this backup?", ok: "Restore", danger: has, text: "The page reloads afterwards. If you have a Hive account, sign in again then.",
-    extra: () => has && fmNote({ tone: "bad", title: "The Hive on this device now is replaced", text: account.token && idVault.key ? "You're signed out. Signing in again brings that one back." : "It's gone unless you back it up first." }) }))) return;
+    extra: () => has && fmNote({ tone: "bad", title: "It takes the place of what is here now", text: account.token && idVault.key ? "You're signed out too. Signing in again brings back what you have here now." : "What is here now is gone, unless you back it up first." }) }))) return;
   await pushOff();
   if (account.token) await signOut();
   for (const k of usLocalKeys()) if (!/^hive-(reset-|demo|kdf2)/.test(k)) store.del(k); // (which resets this browser knows of stays: an older backup isn't from before the last one)

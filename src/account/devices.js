@@ -203,7 +203,7 @@ export function deleteAccountFlow() {
     leave,
     fmNote({ icon: "download", text: "Want to keep your messages, or come back one day? Make an encrypted backup first.", act: { label: "Back up…", run: () => { w.close(); backupFlow(); } } })];
   const first = (dir = 0) => ({ title: "Delete your account?", sub: "This can't be undone.", body: what, back: null, step: [1, 2], dir, acts: [{ label: "Cancel", close: true }, { label: "Go on", primary: true, danger: true, keep: true, run: () => { w.set(last()); } }] });
-  const last = () => ({ title: "Enter your password", sub: "This is the last step: your account is gone when you press Delete.", body: pw, back: () => w.set(first(-1)), step: [2, 2], dir: 1,
+  const last = () => ({ title: "Enter your password", sub: "This is the last step: after it, your account is gone.", body: pw, back: () => w.set(first(-1)), step: [2, 2], dir: 1,
     acts: [{ label: "Cancel", close: true }, { label: "Delete my account", primary: true, danger: true, fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" }, run: gone }] });
   const gone = async () => {
     if (!pw.value) throw new Error("Enter your password.");

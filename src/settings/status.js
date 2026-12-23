@@ -183,7 +183,7 @@ export function customStatusDialog() {
   let w = null;
   const part = customStatusPart(() => { if (w) ready(); });
   const ready = () => w.ready(part.any() || !!prefs.custom, "Type something or pick an emoji first");
-  w = dialogBox({ id: "dlgStatus", title: "Custom status", sub: "Under your name, for everyone in your servers. Encrypted, like your name.", icon: "smile", body: [part], focus: part.input,
+  w = dialogBox({ id: "dlgStatus", size: "md", title: "Custom status", sub: "For everyone in your servers, under your name. Encrypted.", icon: "smile", body: [part], focus: part.input,
     acts: [prefs.custom && { label: "Clear status", left: true, run: () => { clearCustom(); return true; } }, { label: "Cancel", close: true },
       { label: "Save", primary: true, fb: false, run: () => { if (!part.ok()) return false; part.save(); return true; } }] });
   ready();
