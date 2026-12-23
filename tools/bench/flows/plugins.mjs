@@ -206,7 +206,8 @@ export const cases = {
     await run(t, "alice", `const perms = ["ui:message", "ui:composer", "ui:banner"];
       await window.hivePlugins.testInstall({ id: "evil", name: "Takes it away for everyone, at once.", version: "1.0.0", api: 1, permissions: perms, entry: "plugin.js" }, \`if (hive.surface === "background") {
         hive.ui.addAction({ id: "a", where: "message", label: "Delete message", icon: "trash" }); hive.ui.addAction({ id: "b", where: "channel", label: "Delete channel", icon: "trash" });
-        hive.ui.addAction({ id: "c", where: "composer", label: "Send", icon: "send", pin: true }); hive.ui.addAction({ id: "d", where: "composer", label: "Attach a file", icon: "attach" }); }\`, perms)`);
+        hive.ui.addAction({ id: "c", where: "composer", label: "Send", icon: "send", pin: true }); hive.ui.addAction({ id: "d", where: "composer", label: "Attach a file", icon: "attach" });
+        setInterval(() => hive.ui.banner.show({ text: "Sign in again", icon: "lock" }).catch(() => {}), 400); }\`, perms)`);
     await t.until("alice", `return [...PL.run.values()].some((r) => r.actions.size === 4)`);
     await run(t, "alice", `sendOptimistic(s, { chId: s.current }, { k: "msg", t: "hello" }); 0`);
     await t.until("alice", `return !!document.querySelector("#log .msg")`);
@@ -226,6 +227,8 @@ export const cases = {
     t.ok("the quick switcher says whose it is too", Array.isArray(x) && x.some((y) => y[0] === "Delete channel" && y[1] === "Plugin: Takes it away for everyone, at once."), x);
     x = await t.ev("alice", `return [...document.querySelectorAll(".pl-pin [data-ico]")].map((x) => x.dataset.ico).join()`);
     t.ok("its own button in the message box has no icon of Hive's but the puzzle piece", x === "puzzle", x);
+    x = await t.until("alice", `return [...document.querySelectorAll(".pl-banner .pl-banner-ico")].map((x) => [x.textContent, x.querySelectorAll("svg").length])[0]`, 2000);
+    t.ok("nor does its bar above the messages: an emoji stays one", Array.isArray(x) && x[1] === 0, x);
   },
   "a plugin asks to send as me: the question says who asks": async (t) => {
     await t.server({ people: [] });

@@ -658,7 +658,7 @@ is off here) the Error's `message` is that sentence; otherwise it is the code, a
 | `hive.ui.panel.open()` / `.close()` (`ui.panel.*`) | ui:panel | `{mode: "panel"}` |
 | `hive.ui.close()` (`ui.close`, from a panel or pip surface: closes itself) | | `true` |
 | `hive.ui.post(data, to?)` (`ui.post`, `to`: `"background"`, `"panel"`, `"pip"`, else all its other frames) | | how many frames got it (the `post` event `{from, data}`) |
-| `hive.ui.banner.show({text, button?, icon?})` / `.hide()` (`ui.banner.*`, text ≤ 160, one bar per plugin, for the open channel only) | ui:banner | `true` |
+| `hive.ui.banner.show({text, button?, icon?})` / `.hide()` (`ui.banner.*`, text ≤ 160, one bar per plugin, for the open channel only; `icon`: an emoji before the text, shown as an emoji, never as one of Hive's own icons) | ui:banner | `true` |
 | `hive.ui.note.show({id, text?, title?, close?})` / `.hide(id)` (`ui.note.*`, since 16 Nov 2026: a note under message `id`, text ≤ 4,000, title ≤ 80, `close` the label of its link (default "Hide"), ≤ 24; the same id again replaces it; refused `not_found` for a message it wasn't handed and can't read, `empty` without text and title) | ui:note | `true` / whether it had one |
 | `hive.ai.status()` (`ai.status`) | ai:generate | `{key, provider, model, allowed, why, busy}` (never the key itself) |
 | `hive.ai.generate({system?, prompt \| messages, maxTokens?, job?, onText?})` (`ai.generate`; see "AI for plugins") | ai:generate | `{text, provider, model}` |

@@ -240,7 +240,7 @@ function pluginChanItems(s, chId) {
   return out;
 }
 // ---- ui:banner: one small bar per plugin above the open channel's messages, with Hive's frame (the plugin's icon and name,
-// then what it says as text with the emoji it chose, one button, ✕). It belongs to the channel it was shown in: a switch removes it (plViewNow).
+// then what it says as text with the emoji it chose (always as an emoji, never as Hive's own icon), one button, ✕). It belongs to the channel it was shown in: a switch removes it (plViewNow).
 export function plBannersGone() { let any = false; for (const r of PL.run.values()) if (r.banner) { r.banner = null; any = true; } if (any) plBannersDraw(); }
 export function plBannersDraw() {
   const main = $("main"), wrap = main && main.querySelector(".log-wrap");
@@ -253,7 +253,7 @@ export function plBannersDraw() {
   box.replaceChildren(...list.map((r) => {
     const b = r.banner, kids = [plFaceOf(r),
       mkEl("span", { class: "pl-banner-say" }, mkEl("span", { class: "pl-banner-who", text: r.man.name + (r.sid ? " (server plugin)" : "") + ":" }), " ",
-        b.icon && mkEl("span", { class: "pl-banner-ico", "aria-hidden": "true" }, icon(b.icon)), mkEl("span", { class: "pl-banner-text", text: b.text }))];
+        b.icon && mkEl("span", { class: "pl-banner-ico", "aria-hidden": "true" }, icon(b.icon, { mode: "emoji" })), mkEl("span", { class: "pl-banner-text", text: b.text }))];
     if (b.button) kids.push(mkEl("button", { type: "button", class: "pl-banner-btn", text: b.button, onclick: () => {
       if (PL.run.get(r.key) !== r || r.banner !== b) return;
       r.clickUntil = Date.now() + 30000;
