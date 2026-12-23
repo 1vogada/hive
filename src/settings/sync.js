@@ -16,7 +16,7 @@ import { applyTheme } from "./sound-theme.js";
 import { cur, curChannel, renderRail, renderSide } from "../render/render.js";
 import { renderLog } from "../render/log.js";
 import { joinSecret } from "../chat/flows.js";
-import { newsBar } from "../features/whats-new.js";
+import { newsBar, normNews } from "../features/whats-new.js";
 import { applyIcons, normPrefs, prefs, PREFS_KEY, savePrefs } from "./prefs.js";
 import { lookAway, wireLookAway } from "./look-away.js";
 import { activity, bumpActivity, myStatus, refreshStatus, renderMyStatus, setCustom, setStatus } from "./status.js";
@@ -101,7 +101,7 @@ export const settingsSync = {
       const edits = this.edits, mine = this.snapshot();
       let value = mine; // (nothing saved yet: this device's settings become the account's)
       if (v && typeof v === "object" && v.v === 1) {
-        const theirs = filledIn(v);
+        const theirs = seenHere(filledIn(v));
         value = mergeSettings(this.base, mine, theirs);
         this.base = asHere(theirs, this.base);
         if (!sameSettings(asHere(value, mine), mine)) applySynced(value);
@@ -203,6 +203,8 @@ function filledIn(v) {
   }
   return v;
 }
+// What's new that was seen here stays seen: an older Hive on another device saves its own list, without what only this one brought
+const seenHere = (v) => (v.prefs && typeof v.prefs === "object" ? { ...v, prefs: { ...v.prefs, news: normNews([...normNews(v.prefs.news), ...prefs.news]) } } : v);
 export function applySynced(v) {
   const was = settingsNow(), n = asHere(filledIn(v), { theme: S.theme, emoji: S.emoji, emojiMine: S.emojiMine, sound: S.sound, prefs: null });
   settingsSync.quiet++;

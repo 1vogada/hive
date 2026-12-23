@@ -121,6 +121,16 @@ export const cases = {
     const v = await kept(t, "alice", `[v.theme, v.prefs.dmFrom, v.prefs.quiet && v.prefs.quiet.on, v.prefs.quiet && v.prefs.quiet.from, (v.prefs.keys || {}).quick, (v.prefs.themes || []).length]`);
     t.ok("and the next change here puts it back on the account", same(v, want), v);
   },
+  "settings: What's new put away here, and then an older Hive saves": async (t) => {
+    await kim(t, ["alice"]);
+    // (the older one's What's new ends with what it brought itself)
+    await t.ev("alice", `prefs.news = ["old-one"]; savePrefs(); newsBar(); await settingsSync.flush();`);
+    const bar = () => t.ev("alice", `return !!$("newsBar")`), before = await bar();
+    await t.click("alice", "#newsBar .icon-btn"); await t.ev("alice", `await settingsSync.flush();`);
+    await t.ev("alice", `const v = await accountRpc("hive_get", { p_token: account.token, p_key: "settings" }); v.prefs.news = ["old-one", "from-elsewhere"]; v.prefs.dmFrom = "none"; await accountRpc("hive_set", { p_token: account.token, p_key: "settings", p_value: { ...v, at: Date.now() } }); await settingsSync.load();`);
+    t.ok("it doesn't come back", before && !(await bar()), [before, await bar()]);
+    t.ok("what the older one changed is here", same(await t.ev("alice", `return [prefs.dmFrom, prefs.news.includes("from-elsewhere")]`), ["none", true]));
+  },
   "settings: signing in, out, and as somebody else": async (t) => {
     await kim(t, ["alice"]);
     await t.ev("alice", `setTheme("forest"); setKeywords(["pizza"]); await settingsSync.flush();`);
