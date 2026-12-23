@@ -161,7 +161,7 @@ export function botSlash(k) {
     const subs = BOT_CMD_INFO.filter((x) => x.slash && !botCmdWhy(s.g, r.uid, x.k, chId));
     if (!subs.length) continue;
     const name = srvName(s, r.uid, r.name);
-    out.push({ c: word, a: "<command> …", d: `Ask ${name}: ${subs.map((x) => x.k).join(", ")}`, bot: name + " (bot)", empty: true,
+    out.push({ c: word, a: "<command> …", d: `Ask ${name}: ${subs.map((x) => x.k).join(", ")}`, bot: name, uid: r.uid, empty: true,
       tf: (x) => "/" + word + (x ? " " + x : ""),
       args: [{ n: "command", o: subs.map((x) => [x.k, x.use(word, name).replace(/^\/\S+\s+\S+\s*/, "") + (x.use(word, name).match(/^\/\S+\s+\S+\s+\S/) ? " · " : "") + x.desc]).concat(botAdminOpts(s)),
         chk: (v) => { const w = v.toLowerCase(); return Object.prototype.hasOwnProperty.call(BOT_CMD, w) && !subs.some((x) => x.k === w) ? `/${word} ${w} is turned off here (the server's bot settings)` : ""; } },
@@ -178,7 +178,7 @@ export function botCmdMissing(name, k) {
   const r = aiBots(s).find((b) => botWordFor(s, b.uid) === String(name).toLowerCase());
   if (!r) return null;
   const who = srvName(s, r.uid, r.name), chId = k === "thread" ? (curThread() || {}).chId : s.current;
-  const out = (line) => ({ id: null, who: who + " (bot)", ico: "bot", c: name.toLowerCase(), a: "<command> …", d: `Commands of ${who}`, line,
+  const out = (line) => ({ id: null, who, uid: r.uid, ico: "bot", c: name.toLowerCase(), a: "<command> …", d: `Commands of ${who}`, line,
     acts: iCan(s, P.MANAGE_SERVER) ? [{ label: "Bot settings", run: () => openServerSettings(s, "bots", r.uid) }] : [] });
   if (k === "thread") return out(`${who} can't answer in threads: use /${name.toLowerCase()} in the channel itself`);
   if (!chId || chanAi(s, chId) === "none") return out(`This channel is user only: no bot reads it`);

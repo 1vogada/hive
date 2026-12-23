@@ -7,7 +7,7 @@ import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmMore, fmText } from "../kit/form.js";
-import { lsList, lsRow } from "../kit/list.js";
+import { lsList, lsRow, nameOrder } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
 import { closePanel, panelOf, pnItem, sidePanel } from "../kit/panel.js";
 import { isOwner } from "./governance.js";
@@ -78,9 +78,9 @@ function warnPeople(s) {
 }
 export function warnOpts() {
   const s = cur();
-  return [...warnPeople(s)].filter(([uid]) => mayWarn(s, uid)).slice(0, 25).map(([uid, n]) => {
+  return [...warnPeople(s)].filter(([uid]) => mayWarn(s, uid)).sort((a, b) => nameOrder(a[1], b[1])).map(([uid, n]) => { // (all of them: the list shows those that fit what is typed)
     const c = warnsOf(s, uid).length;
-    return ["@" + n, c ? `${c} warning${c === 1 ? "" : "s"}` : ""];
+    return ["@" + n, c ? `${c} warning${c === 1 ? "" : "s"}` : "", uid];
   });
 }
 // "@Ivo Petkov spamming links" → {uid, name, rest: "spamming links"}: the longest name that fits (names may have

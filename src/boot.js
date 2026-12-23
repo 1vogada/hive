@@ -25,7 +25,7 @@ import { closeViewer } from "./chat/files.js";
 import { addFiles, clearAttach } from "./composer/attachments.js";
 import { jumpState, markSeen, pinsMenu, readSync, searchFlow } from "./chat/read-markers.js";
 import { applyTheme, unlockAudio } from "./settings/sound-theme.js";
-import { acceptMention, insertAtCaret, mention, updateMention } from "./composer/mentions.js";
+import { insertAtCaret } from "./composer/mentions.js";
 import { cur, curChannel, renderAll, unreadDrawn } from "./render/render.js";
 import { wireSideDrag } from "./render/sidebar.js";
 import { applyPaneWidths, toggleSide, updateSideBtn, wireSideLayout } from "./render/panes.js";
@@ -33,9 +33,7 @@ import { renderHead } from "./render/log.js";
 import { renderMe } from "./render/members.js";
 import { navBootPlace, navStart, openServer, wireNav } from "./ui/navigation.js";
 import { openEmojiPicker } from "./ui/emoji-picker.js";
-import {
-  acceptEmojiSug, closeEmojiSug, emojiSug, loadShortcodes, shortcodes, shortcodesWanted, shortcodeTyped, updateEmojiSug,
-} from "./ui/shortcodes.js";
+import { loadShortcodes, shortcodes, shortcodesWanted } from "./ui/shortcodes.js";
 import { newChannelMenu } from "./menus/channel.js";
 import { addMenu, serverMenuAt } from "./menus/server.js";
 import { dmMenu, homeMenu } from "./menus/dm.js";
@@ -55,6 +53,7 @@ import { openUserSettings } from "./settings/page.js";
 import { cbOut, sendKey, wireChatbox } from "./settings/chatbox.js";
 import { cbAnchor } from "./composer/drawer.js";
 import { growTa } from "./composer/box.js";
+import { sgWire } from "./composer/suggest.js";
 import { jumpToLink, msgLinkFromHash } from "./chat/message-links.js";
 import { wireMsgExtras } from "./chat/extras-wiring.js";
 import { DM, friendsList } from "./dm/friends.js";
@@ -192,27 +191,10 @@ export async function main() {
 
   const ta = $("text");
   const grow = () => growTa(ta);
-  ta.addEventListener("input", (ev) => { shortcodeTyped(ev); grow(); updateMention(); updateEmojiSug(); ta.closest(".input-box").classList.toggle("silent", SILENT_RE.test(ta.value)); ta.closest(".input-box").classList.toggle("important", IMPORTANT_RE.test(ta.value)); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); plActDraft(ta.value); /* (plugins) */ });
-  ta.addEventListener("click", () => { updateMention(); updateEmojiSug(); });
-  ta.addEventListener("blur", () => setTimeout(() => { $("mentionPop").hidden = true; $("emojiPop").hidden = true; }, 150));
-  ta.addEventListener("keydown", (e) => {
-    const pop = !$("mentionPop").hidden && mention.list.length;
-    const epop = !pop && !$("emojiPop").hidden && emojiSug.list.length;
-    if (pop && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-      e.preventDefault();
-      mention.sel = (mention.sel + (e.key === "ArrowDown" ? 1 : -1) + mention.list.length) % mention.list.length;
-      updateMention();
-    }
-    else if (pop && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) { e.preventDefault(); acceptMention(); }
-    else if (pop && e.key === "Escape") { e.preventDefault(); $("mentionPop").hidden = true; mention.list = []; }
-    else if (epop && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-      e.preventDefault();
-      emojiSug.sel = (emojiSug.sel + (e.key === "ArrowDown" ? 1 : -1) + emojiSug.list.length) % emojiSug.list.length;
-      updateEmojiSug();
-    }
-    else if (epop && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) { e.preventDefault(); acceptEmojiSug(); }
-    else if (epop && e.key === "Escape") { e.preventDefault(); closeEmojiSug(); }
-    else if (e.key === "Enter" && !e.isComposing && sendKey(e)) { e.preventDefault(); $("composer").requestSubmit(); }
+  sgWire("main", { ta, form: $("composer"), edit: () => !!S.compose && S.compose.mode === "edit", at: () => { const s = cur(), chId = s && s.current; return { s, chId, rows: chId ? boxFor(s, chId).rows : [] }; } });
+  ta.addEventListener("input", () => { grow(); ta.closest(".input-box").classList.toggle("silent", SILENT_RE.test(ta.value)); ta.closest(".input-box").classList.toggle("important", IMPORTANT_RE.test(ta.value)); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); plActDraft(ta.value); /* (plugins) */ });
+  ta.addEventListener("keydown", (e) => { // (what the open list takes never gets here: composer/suggest.js)
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && sendKey(e)) { e.preventDefault(); $("composer").requestSubmit(); }
     else if (e.key === "Escape") { if (cancelCompose()) e.preventDefault(); else if (S.attach.length) { e.preventDefault(); clearAttach(); } }
     else if (e.key === "ArrowUp" && !ta.value) {
       const s = cur();

@@ -21,6 +21,7 @@ import { prefs, savePrefs } from "./prefs.js";
 import { railOrder } from "../ui/server-folders.js";
 import { quickSwitcher } from "../ui/quick-switcher.js";
 import { closeUserSettings, openUserSettings, usGo, usRenderSection } from "./page.js";
+import { sgOpen } from "../composer/suggest.js";
 
 // ---------- keyboard shortcuts ----------
 function stepChannel(dir) {
@@ -55,7 +56,7 @@ function escMarkRead(e) {
   if (!s || !s.current || menuEl || $("viewer") || $("gifPanel") || sideDrag) return;
   const t = e.target;
   if (t && t.closest && t.closest("input, select, [contenteditable], textarea:not(#text)")) return;
-  if ($("text").value.trim() || S.compose || S.attach.length || !$("mentionPop").hidden || !$("emojiPop").hidden) return;
+  if ($("text").value.trim() || S.compose || S.attach.length || sgOpen()) return;
   const marker = !!(S.marker && S.marker.chId === s.current && $("log").querySelector(".new-line"));
   if (!s.unread.get(s.current) && !marker) return;
   markRead(s, s.current);
@@ -84,7 +85,7 @@ function keysFixed() {
     [ctrl ? [mod, "Enter"] : ["Enter"], "Send"],
     [ctrl ? ["Enter"] : ["Shift", "Enter"], "New line"],
     [["↑"], "Edit your last message", "While the box is empty"],
-    [["Tab"], "Take the highlighted @mention or :emoji:"],
+    [["Tab"], "Take the marked command, name or emoji from the list", "Enter does it too, except for what follows a command: there it sends"],
     [["Esc"], "Cancel a reply, an edit or a popup", "Nothing to cancel: it marks the channel as read"],
   ]], ["Everywhere", [
     [["Esc"], "Close what is on top", "A menu, a window, a picture"],

@@ -5,10 +5,6 @@
 .avatar.xs { width: 20px; height: 20px; font-size: 9px; }
 .avatar.clickable, .msg .who { cursor: pointer; }
 .msg .who:hover { text-decoration: underline; }
-.mention-pop button.mention-item { display: flex; align-items: center; gap: 8px; }
-.mention-pop button.mention-item > span { overflow: hidden; text-overflow: ellipsis; }
-.mention-pop button.mention-item.sel > .muted { color: inherit; opacity: .75; } /* the name others see, next to my private nickname */
-
 .pc-sec h4 { margin: 0 0 4px; font-size: var(--fs-cap); font-weight: 600; color: var(--muted); }
 .pc-sec .chips { gap: 4px; }
 

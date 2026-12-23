@@ -177,6 +177,8 @@ import "./composer/box.js";
 import "./chat/extras.js";
 import "./features/message-effects.js";
 import "./composer/slash.js";
+import "./composer/slash-list.js";
+import "./composer/suggest.js";
 import "./composer/drafts.js";
 import "./chat/message-links.js";
 import "./chat/forwarding.js";

@@ -13,12 +13,12 @@ import { chanIconEl } from "../channels/settings.js";
 import { panicCheck } from "../server/panic.js";
 import { fmtSize } from "../chat/files.js";
 import { clearAttach } from "../composer/attachments.js";
-import { insertAtCaret, mention } from "../composer/mentions.js";
+import { insertAtCaret } from "../composer/mentions.js";
 import { cur } from "../render/render.js";
 import { renderLog } from "../render/log.js";
 import { appendMessage, jumpTo } from "../render/message.js";
 import { renderMembers } from "../render/members.js";
-import { emojiSug, inCode, replaceShortcodes } from "../ui/shortcodes.js";
+import { inCode, replaceShortcodes } from "../ui/shortcodes.js";
 import { cancelCompose, setCompose } from "../chat/actions.js";
 import { curThread, T } from "../threads/rules.js";
 import { renderThread } from "../threads/panel.js";
@@ -34,7 +34,7 @@ import { DIS, outExp } from "../features/disappearing.js";
 import { laterBase, laterNote } from "../features/send-later.js";
 import { growTa } from "../composer/box.js";
 import { CMP, refreshComposer, updatePreview } from "../chat/extras.js";
-import { hideSlash } from "../composer/slash.js";
+import { sgClose } from "../composer/suggest.js";
 import { stashDraft } from "../composer/drafts.js";
 import { dmTitle } from "../dm/names.js";
 import { cemoOut } from "../server/emoji.js";
@@ -45,8 +45,8 @@ import { cancelSplitCompose, clearSplitAttach, inSplit, SP, splitCompose } from 
 // prefs.chat (synced with the account, see CHAT_DEF / normChat). Hooks elsewhere, marked "(chat box settings)":
 //   fillText / fillLines   o.gt (greentext), o.md (markdown off), from msgFmt in appendMessage
 //   submitComposer / submitThread / sendGif / sendThreadGif   gtMark + sendCheck before anything goes out
-//   the composers' keydown (sendKey), submit (cbOut), grow (prefs.chat.maxH), updatePreview, updateMention,
-//   updateEmojiSug, shortcodeTyped, updateSlash, stashDraft, sendTyping, renderMsgExtras (embeds), jumbo emoji
+//   the composers' keydown (sendKey), submit (cbOut), grow (prefs.chat.maxH), updatePreview, mentionView,
+//   emojiView, shortcodeTyped, slashView, stashDraft, sendTyping, renderMsgExtras (embeds), jumbo emoji
 //   serverMenuAt / dmMenu (pvMenuItem), messageMenu (Quote as >>id), applySynced (applyChat), resetWipe (pv)
 //
 // Greentext: the SENDER's choice travels with the message. With prefs.chat.gt on, a message (or an edit) whose
@@ -93,8 +93,9 @@ const EMOTICONS = {
 // only as a word of its own (so "1:30", "http://" and ">:(" at the start of a greentext line stay), never in code
 const EMOTICON_RE = new RegExp("(^|\\s)(" + Object.keys(EMOTICONS).sort((a, b) => b.length - a.length).map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")(?=$|\\s|[.,!?])", "g");
 function emoticonize(text) { return text.replace(EMOTICON_RE, (all, pre, e, off) => (inCode(text, off + pre.length) ? all : pre + EMOTICONS[e])); }
-export function cbOut(v) {
-  if (prefs.chat.emojiType) v = cemoOut(v); // :name: of the open server's own emoji → <:name:id> (custom server emoji)
+// (s: the server it goes to, else the open one)
+export function cbOut(v, s) {
+  if (prefs.chat.emojiType) v = cemoOut(v, s); // :name: of the server's own emoji → <:name:id> (custom server emoji)
   let t = prefs.chat.emojiType ? replaceShortcodes(v) : v;
   if (prefs.chat.emoticons) t = emoticonize(t);
   return t;
@@ -236,9 +237,7 @@ export function applyChat(redraw = true) {
   app.style.setProperty("--cb-maxh", c.maxH + "px");
   if (c.font) app.style.setProperty("--cb-font", c.font + "px"); else app.style.removeProperty("--cb-font");
   for (const id of ["text", "tText"]) { const ta = $(id); if (ta) { ta.spellcheck = c.spell; growTa(ta); } }
-  if (!c.mention) { mention.list = []; $("mentionPop").hidden = true; }
-  if (!c.emojiSug) { emojiSug.list = []; $("emojiPop").hidden = true; }
-  if (!c.slash) { hideSlash("main"); hideSlash("thread"); }
+  sgClose(); // (one of its lists may be off now)
   cbChips();
   updatePreview("main"); updatePreview("thread");
   cbFitSoon("main"); cbFitSoon("thread"); // the buttons that show or their layout changed: bar, drawer, what fits (composer drawer)

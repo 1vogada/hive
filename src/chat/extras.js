@@ -13,7 +13,8 @@ import { cbChips, cbOut } from "../settings/chatbox.js";
 import { DISAPPEAR_RE, disDraw } from "../features/disappearing.js";
 import { growTa } from "../composer/box.js";
 import { EFFECT_RE } from "../features/message-effects.js";
-import { hideSlash, slashCommand, slashStarts } from "../composer/slash.js";
+import { slashCommand, slashStarts } from "../composer/slash.js";
+import { sgClose } from "../composer/suggest.js";
 
 // ---------- messaging extras ----------
 // Composer extras (formatting preview, slash commands, drafts), message links, forwarding, polls,
@@ -31,12 +32,12 @@ export const mfEl = (tag, props = {}, ...kids) => {
 };
 // the two composers: the channel's and the thread panel's
 export const CMP = {
-  main: { ta: "text", form: "composer", pop: "slashPop", prev: "mdPreview", btn: "previewBtn", poll: "pollBtn", evt: "eventBtn", cl: "checklistBtn" },
-  thread: { ta: "tText", form: "tComposer", pop: "tSlashPop", prev: "tMdPreview", btn: "tPreviewBtn", poll: "tPollBtn", evt: "tEventBtn", cl: "tChecklistBtn" },
+  main: { ta: "text", form: "composer", prev: "mdPreview", btn: "previewBtn", poll: "pollBtn", evt: "eventBtn", cl: "checklistBtn" },
+  thread: { ta: "tText", form: "tComposer", prev: "tMdPreview", btn: "tPreviewBtn", poll: "tPollBtn", evt: "tEventBtn", cl: "tChecklistBtn" },
 };
 export const composeOf = (k) => (k === "thread" ? T.compose : S.compose);
 export const editingIn = (k) => { const c = composeOf(k); return !!(c && c.mode === "edit"); };
-// after the text changed without an input event (draft restored, sent): height, tags, preview, popups
+// after the text changed without an input event (draft restored, sent): height, tags, preview, the open list
 export function refreshComposer(k) {
   const ta = $(CMP[k].ta);
   growTa(ta);
@@ -45,7 +46,7 @@ export function refreshComposer(k) {
   box.classList.toggle("important", IMPORTANT_RE.test(ta.value));
   disDraw(k); // the ⏱ button and the input's disappearing look
   updatePreview(k);
-  hideSlash(k);
+  sgClose(k);
   lenCount(k);
 }
 // the length counter (long messages): from 90% of my limit "1,834 / 2,000", red when over. The textarea

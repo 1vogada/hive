@@ -41,6 +41,7 @@ import { appendTtlNote, replyExp, replyGone, ttlNotes } from "./disappearing.js"
 import { vofOut } from "./view-once-files.js";
 import { growTa } from "../composer/box.js";
 import { SLASH } from "../composer/slash.js";
+import { sgClose, sgWire } from "../composer/suggest.js";
 import { dmTitle } from "../dm/names.js";
 
 // ---------- two chats side by side ----------
@@ -110,7 +111,7 @@ function closeSplit(keep = false) {
   if (!keep) store.del("hive-split");
   splitFit();
 }
-function splitSwap() {
+export function splitSwap() {
   const s = splitS();
   if (s) openServer(s.id, SP.chId); // → openChannel → splitMain
 }
@@ -313,6 +314,7 @@ function splitDraft() {
   ta.value = d && typeof d.t === "string" ? d.t.slice(0, LONG_MAX) : "";
   const re = d && d.re && typeof d.re.id === "string" && /^\d{1,18}$/.test(d.re.id) ? { mode: "reply", id: d.re.id, n: clean(d.re.n, 30) || "someone", x: Number(d.re.x) || 0 } : null;
   splitCompose(re && !replyGone(splitS(), re) ? re : null);
+  sgClose("split");
   growTa(ta);
 }
 async function submitSplit(text) {
@@ -356,13 +358,14 @@ export function wireSplit() {
   $("splitAttach").onclick = () => $("splitFile").click();
   $("splitFile").onchange = () => { addFiles([...$("splitFile").files], "split"); $("splitFile").value = ""; };
   $("splitEmoji").onclick = () => openEmojiPicker($("splitEmoji"), { title: "Emoji", keep: true, side: "top", pick: (e) => insertAtCaret(e, ta) });
+  sgWire("split", { ta, form, edit: () => !!SP.compose && SP.compose.mode === "edit", at: () => { const s = splitS(); return { s, chId: SP.chId, rows: s && SP.chId ? boxFor(s, SP.chId).rows : [] }; } });
   ta.addEventListener("input", () => {
     growTa(ta);
     if (ta.value.trim() && !/^\//.test(ta.value)) { const v = splitView(); if (v) sendTyping(v.s, v.chId); }
     clearTimeout(SP.draftT); SP.draftT = setTimeout(splitStash, 300);
   });
   ta.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.isComposing && sendKey(e)) { e.preventDefault(); form.requestSubmit(); }
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && sendKey(e)) { e.preventDefault(); form.requestSubmit(); }
     else if (e.key === "Escape") { if (cancelSplitCompose()) e.preventDefault(); else if (SP.attach.length) { e.preventDefault(); clearSplitAttach(); } }
     else if (e.key === "ArrowUp" && !ta.value) {
       const v = splitView(), m = v && v.box.rows.findLast((r) => r.s === v.s.me && !r.deleted && !r.local && !r.dice && !r.wb && r.t);
@@ -374,7 +377,7 @@ export function wireSplit() {
     e.preventDefault();
     const s = splitS();
     if (sending || !s) return;
-    const text = cbOut(ta.value).trim(), editing = SP.compose && SP.compose.mode === "edit";
+    const text = cbOut(ta.value, s).trim(), editing = SP.compose && SP.compose.mode === "edit";
     if (!text && (editing || !SP.attach.length)) return;
     const word = !editing && /^\/([a-z]+)(\s|$)/i.exec(text);
     if (word && !/^(silent|important)$/i.test(word[1]) && SLASH.some((x) => x.c === word[1].toLowerCase())) return toast("Commands work in the main chat", { action: "Swap", run: splitSwap, ms: 7000 });

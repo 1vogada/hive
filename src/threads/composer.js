@@ -21,6 +21,7 @@ import { cbOut, sendKey } from "../settings/chatbox.js";
 import { cbAnchor } from "../composer/drawer.js";
 import { EH_EDIT_NOTE } from "../features/edit-history.js";
 import { growTa } from "../composer/box.js";
+import { sgWire } from "../composer/suggest.js";
 
 // ---- the panel's composer
 export function setThreadCompose(state) {
@@ -83,6 +84,7 @@ export function wireThreads() {
 
   const ta = $("tText");
   const grow = () => growTa(ta);
+  sgWire("thread", { ta, form: $("tComposer"), edit: () => !!T.compose && T.compose.mode === "edit", at: () => { const t = curThread(); return { s: T.s, chId: t && t.chId, rows: t ? t.box.rows : [] }; } });
   ta.addEventListener("input", () => {
     grow();
     const box = ta.closest(".input-box");
@@ -90,7 +92,7 @@ export function wireThreads() {
     box.classList.toggle("important", IMPORTANT_RE.test(ta.value));
   });
   ta.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.isComposing && sendKey(e)) { e.preventDefault(); $("tComposer").requestSubmit(); }
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && sendKey(e)) { e.preventDefault(); $("tComposer").requestSubmit(); }
     else if (e.key === "Escape") {
       e.preventDefault();
       if (cancelThreadCompose()) return;
@@ -107,7 +109,7 @@ export function wireThreads() {
     e.preventDefault();
     if (sending) return;
     if (prefs.chat.emojiType && !shortcodes && /:[a-z0-9_+-]+:/i.test(ta.value) && shortcodesWanted()) { sending = true; await loadShortcodes().catch(() => {}); sending = false; }
-    const text = cbOut(ta.value).trim(); // :codes: and :) → emoji (chat box settings)
+    const text = cbOut(ta.value, T.s).trim(); // :codes: and :) → emoji (chat box settings)
     const editing = T.compose && T.compose.mode === "edit";
     if (!text && editing) { // an edit saved empty: delete the message instead (asks first)
       const t = curThread(), prev = T.compose.prev, m = t && t.box.byId.get(T.compose.id);

@@ -122,17 +122,6 @@
   background: var(--bad); border-color: var(--bad); color: var(--on-bad); font-size: 11px; line-height: 1;
 }
 
-/* @mention suggestions */
-.mention-pop {
-  position: absolute; bottom: calc(100% + 4px); left: 16px; z-index: 40; display: flex; flex-direction: column; min-width: 180px; max-width: calc(100% - 32px);
-  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: var(--menu-shadow);
-}
-.mention-pop button { border: 0; background: transparent; text-align: left; padding: 6px 10px; border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mention-pop button.sel, .mention-pop button:hover { background: var(--accent); color: var(--on-accent); }
-.emoji-pop button { display: flex; align-items: center; gap: 8px; }
-.emoji-pop .sug-emoji { width: 22px; flex: none; text-align: center; font-size: 18px; line-height: 1; }
-.emoji-pop .sug-emoji img.emoji { width: 20px; height: 20px; margin: 0; vertical-align: middle; }
-
 /* drag and drop */
 .main { position: relative; }
 .drop { position: absolute; inset: 0; z-index: 45; background: rgba(0,0,0,.55); display: grid; place-items: center; pointer-events: none; padding: 16px; }

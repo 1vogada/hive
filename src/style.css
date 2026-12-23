@@ -14,6 +14,7 @@
 @import "./css/kit-list.css";
 @import "./css/kit-choose.css";
 @import "./css/kit-panel.css";
+@import "./css/suggest.css";
 @import "./css/you.css";
 @import "./css/motion.css";
 @import "./css/setup.css";
@@ -24,7 +25,7 @@
 @import "./css/calls.css";
 @import "./css/plugins.css";
 @import "./css/icons.css";
-@import "./css/slash-dice.css";
+@import "./css/dice.css";
 @import "./css/composer-drawer.css";
 @import "./css/bots.css";
 @import "./css/issue-board.css";
