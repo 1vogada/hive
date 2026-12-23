@@ -30,6 +30,14 @@ export const cases = {
     t.ok("it is still there, and not saved yet", (await about.inputValue()) === "Hello" && /Unsaved/.test(await bar(t)), [await about.inputValue(), await bar(t)]);
     t.ok("what was there at Save is saved", same(await t.ev("alice", `const x = profileLocal(); return [x.pr, x.about]`), ["she/her", ""]), await t.ev("alice", `return profileLocal()`));
   },
+  "status: a link away from what was typed": async (t) => {
+    const p = await t.page("alice"), text = p.locator(dlg).getByLabel("Status text"), quiet = row(p, "Quiet hours"), title = () => p.locator(`${dlg} .us-head h2`).innerText();
+    await t.ev("alice", `openUserSettings("status")`);
+    await text.fill("Writing cases"); await quiet.click(); await t.wait(100);
+    t.ok("asks first", (await title()) === "Status" && (await text.inputValue()) === "Writing cases" && /Save or discard/.test(await bar(t)), [await title(), await bar(t)]);
+    await quiet.click(); await t.wait(100);
+    t.ok("a second click means it", /^Notifications/.test(await title()), await title());
+  },
   "news that waits for a text box": async (t) => {
     const p = await t.page("alice"), pro = p.locator(dlg).getByLabel(/^Pronouns/), sw = () => row(p, "Name style").locator("input[role=switch]");
     await t.ev("alice", `openUserSettings("profile")`);

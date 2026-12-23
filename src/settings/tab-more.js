@@ -1,5 +1,5 @@
-import { DEMO } from "../core/constants.js";
-import { saveBar } from "../ui/save-bar.js";
+import { $, DEMO } from "../core/constants.js";
+import { saveBar, saveHolds } from "../ui/save-bar.js";
 import { mkEl } from "../kit/el.js";
 import { fmGroup, fmLive, fmPick, fmRow } from "../kit/form.js";
 import { profileLocal } from "../people/profiles.js";
@@ -22,7 +22,7 @@ export function usStatus(el) {
     ["dnd", STATUSES.dnd, "No popups, no sounds", "st-dnd"],
     ["invisible", STATUSES.invisible, "You look offline, but can read and send", "st-off"]] }));
   const q = prefs.quiet;
-  el.append(fmGroup({}, fmRow({ title: "Quiet hours", icon: "clock", desc: q.on ? `Do not disturb every day, ${clockText(q.from)} to ${clockText(q.to)}.` : "Do not disturb by itself, every day between two times.", value: q.on ? "On" : "Off", go: () => usGo("notifications", "Quiet hours") })));
+  el.append(fmGroup({}, fmRow({ title: "Quiet hours", icon: "clock", desc: q.on ? `Do not disturb every day, ${clockText(q.from)} to ${clockText(q.to)}.` : "Do not disturb by itself, every day between two times.", value: q.on ? "On" : "Off", go: () => { if (!saveHolds($("dlgUser"))) usGo("notifications", "Quiet hours"); } }))); // (not away from a status that was only typed)
   const part = customStatusPart(() => { if (bar) bar.saveCheck(); });
   const save = mkEl("button", { type: "submit", class: "primary", text: "Save status" });
   const form = mkEl("form", { noValidate: true, onsubmit: (e) => { e.preventDefault(); if (part.ok()) { part.save(); redraw(); } } },
