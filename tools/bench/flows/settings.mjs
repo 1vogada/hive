@@ -194,6 +194,13 @@ export const cases = {
       }
     }
   },
+  "compact messages: large emoji have the room they need": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `await sendEvent(s, s.current, { k: "msg", t: "\u{1F389}\u{1F389}" }); await sendEvent(s, s.current, { k: "msg", t: "\u{1F44D}" }); prefs.look.compact = true; savePrefs(); applyLook()`);
+    await t.until("alice", `return document.querySelectorAll("#log .text.jumbo").length === 2`);
+    const l = await t.ev("alice", `return [...document.querySelectorAll("#log .text.jumbo")].map((e) => parseFloat(getComputedStyle(e).lineHeight) / parseFloat(getComputedStyle(e).fontSize))`);
+    t.ok("their line is higher than they are, so they don't lie on the name under them", l.every((x) => x >= 1.4), l); // (an emoji font draws them about 1.2 high)
+  },
   "the theme that follows the device has the same name everywhere": async (t) => {
     const p = await t.page("alice"), names = [];
     await t.ev("alice", `setTheme("system"); openUserSettings("appearance")`); names.push(await t.ev("alice", `return document.querySelector("#dlgUser .us-content input[value=system]").closest("label").innerText.trim()`));

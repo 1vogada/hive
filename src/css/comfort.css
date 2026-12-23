@@ -50,6 +50,7 @@ html.compact .log .msg .gutter { width: 40px; }
 html.compact .log .msg .meta { display: inline-flex; margin-right: 6px; vertical-align: baseline; max-width: 40%; }
 html.compact .log .msg .meta + .text { display: inline; }
 html.compact .log .msg .meta .time { order: -1; }
+html.compact .log .text.jumbo { line-height: 1.45; } /* (no space between the rows: large emoji would lie on the name under them) */
 html.compact .log .side-time { height: calc(var(--chat-font, 15px) + 7px); line-height: calc(var(--chat-font, 15px) + 7px); }
 /* less motion: an animation is over at once (its end is still told, some code waits for that), and nothing glides to its new look. Not
    "a very short transition": with one, a size read right after a change is the one before it, and each restyle of the page takes longer */
