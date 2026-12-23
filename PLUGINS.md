@@ -215,7 +215,10 @@ and how you stand with it: **Add**, **Added**, **Added, off**, **Update** (opene
   only), for whom, and tags (a click finds the plugins with that tag).
 - Once it is yours, or on in the open server, its switches and the ways to its settings stand on top.
 
-Actions, all through the usual paths. A review is the next step in the same window (`plStep`), with a way back:
+Actions, all through the usual paths. A review is the next step in the same window (`plStep`), with a way back. Its yes
+can't be pressed for the first 0.7 s, and Cancel once it is being sent comes too late: the window then shows what came of
+it. An action may take a while (a download, the signed event). If someone looks at another plugin by then, that page stays,
+and a toast says what became of the first one, or that it waits for a yes (`plgDo`):
 
 - **Add it** (**Add for me** when there is also a button for the server; **Add** on the card): `plSetOn` → the normal review
   (nothing changes on Cancel).

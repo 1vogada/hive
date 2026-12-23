@@ -77,18 +77,36 @@ function plWays(man, entry = null, has = null, key = "") {
 }
 export const plWaysList = (...a) => { const l = plWays(...a); return l.length ? fmPoints(l) : null; };
 
+const PL_ASK_WAIT = 700; // for that long a button that says yes can't be pressed: the click may have been meant for what was there before
 // ---- a review: what it is about, what is in it, and one button that goes on. In the open window w it is the next step,
 // with a way back; without one it gets a window of its own. Gives back what run() gave (it may take a while: the button
-// shows that), or null for no: Cancel, the arrow, ✕. Nothing has the focus, so no key says yes by itself
+// shows that), or null for no: Cancel, the arrow, ✕. Once run() is under way there is no no any more: then they wait for what
+// comes of it. Nothing has the focus, so no key says yes by itself.
+// w.still() (gallery.js plgDo): false when the window shows something else by now: that stays there, and the answer is null
 export function plStep(w, { title, sub, pic, body, ok, run, fb, cls }) {
-  const inner = mkEl("div", { class: named("pl-step", cls) }, body);
-  if (!w) return dialogBox({ title, sub, pic, size: "md", cls: named("pl-dlg", cls), focus: "none", body: inner, acts: [{ label: "Cancel", close: true }, { label: ok, primary: true, run, fb }] }).done;
+  const inner = mkEl("div", { class: named("pl-step", cls) }, body), main = { label: ok, primary: true, fb };
+  if (!w) {
+    const box = dialogBox({ title, sub, pic, size: "md", cls: named("pl-dlg", cls), focus: "none", body: inner, acts: [{ label: "Cancel", close: true }, { ...main, run }] });
+    box.ready(false);
+    setTimeout(() => box.ready(true), PL_ASK_WAIT);
+    return box.done;
+  }
+  const still = w.still || (() => true);
+  if (!still()) return Promise.resolve(null);
   return new Promise((resolve) => {
-    let over = false;
+    let over = false, busy = false, left = false; // (busy: run() is under way; left: they said no meanwhile)
     const end = (v) => { if (over) return; over = true; resolve(v === undefined || v === false ? null : v); };
-    w.done.then(() => end(null));
-    w.set({ title, sub, pic, icon: null, tools: [], body: inner, focus: "none", back: () => end(null), dir: 1,
-      acts: [{ label: "Cancel", cls: "ghost", run: () => { end(null); return false; } }, { label: ok, primary: true, keep: true, fb, run: () => { const r = run(); if (!r || !r.then) { end(r); return false; } return r.then((v) => { if (v !== false) setTimeout(() => end(v), 0); return v; }); } }] });
+    const no = () => { if (!busy) return end(null); left = true; w.say("Too late to cancel: it is already on its way.", "note"); };
+    const yes = () => {
+      const r = run();
+      if (!r || !r.then) { end(r); return false; }
+      busy = true;
+      return r.then((v) => { busy = false; if (v !== false) setTimeout(() => end(v), 0); else if (left) end(null); return v; }, (e) => { busy = false; if (!left) throw e; end(null); return false; });
+    };
+    w.done.then(no);
+    w.set({ title, sub, pic, icon: null, tools: [], body: inner, focus: "none", back: () => { no(); }, dir: 1, acts: [{ label: "Cancel", cls: "ghost", run: () => { no(); return false; } }, { ...main, keep: true, run: yes }] });
+    w.ready(false);
+    setTimeout(() => { if (!over && still()) w.ready(true); }, PL_ASK_WAIT);
     cameUp();
   });
 }
@@ -107,7 +125,6 @@ export function plCalm(body) {
 //   head, sub    what it wants, and who it is            body      elements
 //   acts         [{v, label, wait, focus}]: v is the answer    ends()   called the moment it is over
 // → {done: a promise of the answer (null: closed, or the plugin stopped), close(v), say(v, label): another word on a button}
-const PL_ASK_WAIT = 700;
 export function plQuestion(r, fr, { head, sub, body, acts, cls, ends }) {
   const surf = fr.surface === "pip" ? r.pip : fr.surface === "panel" ? r.panel : null, at = surf && surf.ask && surf.ask.hidden ? surf : null;
   let done = false, tidy = () => {}, answer = null;
