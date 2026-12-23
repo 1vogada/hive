@@ -144,6 +144,7 @@ button.mn-hd-main { cursor: pointer; }
 
 /* a finger needs more room than a mouse */
 @media (hover: none) {
+  .ctx { max-height: min(calc(100dvh - 16px), 1000px); } /* (the same menu is a third higher then: a tablet has the room) */
   .mn :is(.mn-i, .mn-fold) { min-height: 44px; }
   .mn .mn-segb { min-height: 36px; }
   .mn .mn-tile { min-height: 60px; }

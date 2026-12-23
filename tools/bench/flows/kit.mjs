@@ -353,4 +353,12 @@ export const cases = {
     await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); renameChannel(s, s.current); await new Promise((r) => setTimeout(r, 300))`); const r = await t.ev("alice", foot);
     t.ok("a small window has no line", !r.line && r.below <= 0, r);
   },
+  "a tablet: a long menu is as high as it needs, where the screen has the room (phone)": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"); await p.setViewportSize({ width: 820, height: 1180 });
+    for (const [what, open] of [["a channel's", "channelMenu(s, s.current, { x: 160, y: 120 })"], ["the server's", "serverMenuAt(s, { x: 60, y: 90 })"]]) {
+      await t.ev("alice", `closeMenu(); ${open}`); await t.wait(250);
+      const r = await t.ev("alice", `const l = document.querySelector(".ctx .mn-list"), last = l && [...l.querySelectorAll(".mn-i")].pop(); return l && { hidden: l.scrollHeight - l.clientHeight, last: last.innerText, room: innerHeight - l.getBoundingClientRect().bottom }`);
+      t.ok(what, r && r.hidden <= 1 && r.room >= 0, r);
+    }
+  },
 };
