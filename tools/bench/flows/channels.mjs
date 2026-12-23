@@ -691,6 +691,15 @@ export const cases = {
     t.ok("then he has the key", (await key("bob", true)) === true);
     t.ok("and reads what was written before", (await reads("bob")) === true);
   },
+  // it was asked whether he may in the channel in the middle: the message was hidden, and stayed in the database without a word
+  "a moderator deletes a message in the chat beside": async (t) => {
+    await t.server({ protect: true, people: ["bob"] });
+    await t.ev("alice", `const r = s.g.roles.get(rid("Moderator")), c = chan("design").id; await sendGov(s, { ...r, k: "role", rid: r.id, perms: P.MANAGE_MESSAGES, pv: 1, pn: 1 }); await sendGov(s, { k: "channel-perms", id: ${GEN}, t: "r", tid: r.id, a: 0, d: P.MANAGE_MESSAGES }); await sendEvent(s, c, { k: "msg", t: "rude" }); s.ckTry = new Map(); await ckTick(s); return 0`);
+    await t.until("bob", "return !!s.ks.m[s.g.epoch]", 12000); await t.ev("bob", `await openServer(s.id, ${GEN}); openSplit(s, chan("design").id); return 0`);
+    await t.until("bob", 'return boxFor(s, chan("design").id).rows.some((m) => m.t === "rude")', 12000);
+    const id = await t.ev("bob", 'const m = boxFor(s, chan("design").id).rows.find((x) => x.t === "rude"); deleteMessage(s, m, true); return m.id');
+    t.ok("it is gone from the database too", (await t.until("alice", `return !demoRows(s.pid).some((r) => String(r.id) === "${id}")`, 2500)) === true);
+  },
   "Edit history of a message that a member edited over and over": async (t) => {
     await t.server({ people: ["bob"] });
     await t.ev("alice", 'await sendGov(s, { k: "server-setting", key: "edithist", value: "on" })');

@@ -16,7 +16,7 @@ import { demoChannelClear } from "../channels/clear.js";
 // --- real deletes and ownership with the database's tokens
 export async function realDelete(s, m) {
   const auth = s.ks.m[s.g.epoch] || s.ks.o;
-  if (!s.g.prot || !auth || !iCan(s, P.MANAGE_MESSAGES, m.th ? null : s.current)) return 0;
+  if (!s.g.prot || !auth || !iCan(s, P.MANAGE_MESSAGES, m.th ? null : m.vch || s.current)) return 0; // (its own channel: it can be in the chat beside)
   const ids = [m.id, ...(m.fxRows || [])].filter((x) => /^\d+$/.test(String(x))).map(Number).slice(0, 500);
   if (!ids.length) return 0;
   const r = await serverRpc("hive_messages_delete", { p_server: s.pid, p_auth: auth, p_ids: ids });
