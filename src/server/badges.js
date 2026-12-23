@@ -148,7 +148,7 @@ const badgeGiveAll = (s, b, uids, bar) => sendManyIn(bar, s, uids, (u) => {
 async function badgeGive(s, b) {
   const bar = fmProgress({ label: "Giving it" });
   bar.hidden = true;
-  const got = await pickBox({ id: "dlgBadgeGive", title: `Give ${b.n} to`, sub: "One person, or many at once", pic: mkEl("span", { class: "bdg-pic" }, b.e), items: badgeFree(s, b), many: true, ok: "Give it", search: "Search members", empty: { icon: "search", title: "Nobody found", text: "Try another name.", small: true }, extra: bar,
+  const got = await pickBox({ id: "dlgBadgeGive", title: `Give ${b.n} to`, sub: "One person, or many at once.", pic: mkEl("span", { class: "bdg-pic" }, b.e), items: badgeFree(s, b), many: true, ok: "Give it", search: "Search members", empty: { icon: "search", title: "Nobody found", text: "Try another name.", small: true }, extra: bar,
     fb: { busy: "Giving it…", fail: "" }, run: async (uids) => (await badgeGiveAll(s, b, uids, bar)) && (uids.length === 1 ? `Given to ${dispName(s, uids[0])}` : `Given to ${uids.length} people`) });
   if (got && ownHere(s, BADGE_PAGE)) renderServerSettings();
 }
