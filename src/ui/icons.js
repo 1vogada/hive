@@ -88,6 +88,7 @@ export const ICON_SVG = {
   cover: '<rect class="f" x="4" y="7" width="16" height="10" rx="1.5"/>',
   text: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
   droplet: '<path d="M12 3.5c3.5 4.2 6 7 6 10.5a6 6 0 0 1-12 0c0-3.5 2.5-6.3 6-10.5z"/><path d="M9 14.5a3 3 0 0 0 3 2.5"/>',
+  mirror: '<path d="M12 3.5v2M12 8.5v2M12 13.5v2M12 18.5v2"/><path d="M8.5 7v10H3zM15.5 7v10H21z"/>',
   rotate: '<rect x="4" y="10" width="11" height="10.5" rx="1.5"/><path d="M12 4.5h2a6 6 0 0 1 6 6V13M17.5 10.5L20 13l2.5-2.5M14 2L11.5 4.5 14 7"/>',
   redo: '<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5"/>',
   sigma: '<path d="M17.5 6.5V4H6l6 8-6 8h11.5v-2.5"/>', // tables and maths
@@ -173,7 +174,7 @@ export const ICON_EMOJI = {
   "user-x": "👢", "user-plus": "➕", "user-minus": "➖", plus: "+", minus: "−", more: "⋯", bell: "🔔", "bell-off": "🔕",
   gear: "⚙", download: "⤓", upload: "⤒", menu: "☰", hash: "#", x: "✕", check: "✓", attach: "📎", smile: "😀",
   poll: "📊", eye: "👁", send: "➤", back: "←", next: "→", up: "↑", down: "↓", chevup: "⌃", chevdown: "⌄", chevright: "›", edit: "✎", lock: "🔒", unlock: "🔓", crown: "👑",
-  shield: "🛡", reply: "↩", forward: "↪", quote: "»", timer: "⏱", alarm: "⏰", sigma: "Σ", table: "▦", "align-left": "⇤", "align-center": "↔", "align-right": "⇥", hourglass: "⏳", crop: "✂️", easel: "🎨", eraser: "🧽", split: "◫", swap: "⇄", arrow: "↗", square: "▭", cover: "⬛", text: "T", droplet: "💧", rotate: "⟳", redo: "↻", clock: "🕒", history: "🕰", sliders: "🎚", grip: "⠿", home: "🏠", medal: "🏅", terminal: "⌘", database: "💾", contrast: "◐", access: "♿", "eye-off": "🕶", calendar: "📅", party: "🎉", slow: "🐢", broom: "🧹",
+  shield: "🛡", reply: "↩", forward: "↪", quote: "»", timer: "⏱", alarm: "⏰", sigma: "Σ", table: "▦", "align-left": "⇤", "align-center": "↔", "align-right": "⇥", hourglass: "⏳", crop: "✂️", mirror: "🪞", easel: "🎨", eraser: "🧽", split: "◫", swap: "⇄", arrow: "↗", square: "▭", cover: "⬛", text: "T", droplet: "💧", rotate: "⟳", redo: "↻", clock: "🕒", history: "🕰", sliders: "🎚", grip: "⠿", home: "🏠", medal: "🏅", terminal: "⌘", database: "💾", contrast: "◐", access: "♿", "eye-off": "🕶", calendar: "📅", party: "🎉", slow: "🐢", broom: "🧹",
   megaphone: "📢", image: "🖼", file: "📄", rules: "📜", archive: "🗄", folder: "🗂", "folder-out": "⇱", trash: "🗑",
   key: "🔑", logout: "⎋", copy: "⧉", hammer: "🔨", palette: "🎨", qr: "▦", list: "▤", refresh: "↻", undo: "↺",
   external: "↗", info: "ℹ️", alert: "❗", warn: "⚠", block: "🚫", at: "@", play: "▶", keyboard: "⌨", tag: "🏷",
