@@ -17,7 +17,7 @@ import { PL, plGranted, plLine, plReg, plText, PLUGIN_BUILTIN, PLUGIN_BUILTIN_RE
 import { plName } from "./pictures.js";
 import { plEmit, plGrant, plStart } from "./runtime.js";
 import { plComposerOpen } from "./surfaces.js";
-import { plQuestion } from "./parts.js";
+import { plAsker, plQuestion } from "./parts.js";
 import { plSetOn } from "./install.js";
 import { splAllow, splEntry, splKey, splMine, splSetMine, splSync } from "./server-plugins.js";
 import { splDialog } from "./server-page.js";
@@ -163,7 +163,7 @@ export function plAskSend(r, fr, s, c, text, re) {
   const see = () => { const left = box.scrollHeight - box.clientHeight; if (left > 4) more.hidden = false; more.classList.toggle("done", box.scrollTop > left - 4); };
   box.onscroll = see; setTimeout(see, 0);
   const q = plQuestion(r, fr, {
-    head: `${r.man.name}${r.sid ? " (server plugin)" : ""} wants to send this as you to ${where}`, sub: re ? "As a reply to a message there" : "", cls: "pl-send-ask",
+    head: `${r.man.name}${r.sid ? " (server plugin)" : ""} wants to send this as you to ${where}`, sub: plAsker(r) + (re ? " · as a reply to a message there" : ""), cls: "pl-send-ask",
     body: [mkEl("div", { class: "pl-ask-msg" }, faceBy(s, s.me, me), mkEl("div", {}, mkEl("b", { text: me }), box, more))],
     acts: [{ v: "no", label: "Don't send", focus: true }, { v: "send", label: "Send", wait: true }] });
   r.askClose = q.close; // (the plugin stops: the question goes)

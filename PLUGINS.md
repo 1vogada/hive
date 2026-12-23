@@ -52,7 +52,8 @@ in Hive's CSP); styles in `src/css/plugins.css`, `plugin-gallery.css` and `plugi
   for an optional one with Hive's own question when it needs it. A small dot in the channel header shows which plugin
   is using a sensitive permission right now, with **Stop**.
 - **Sending**: a plugin with "Send messages as you" asks every time, in the window the request came from
-  (the floating window, the panel, or a dialog on the page). The text is shown as plain text, and **Send**
+  (the floating window, the panel, or a dialog on the page). Under the title it says which kind of plugin asks ("A plugin you
+  added from a file", "Turned on for everyone in *server*"). The text is shown as plain text, and **Send**
   can't be pressed for the first 0.7 s, so a plugin can't time one of your clicks onto it (**Don't send** has the focus).
   "Ask me before each message it sends" on its page turns the question off; it can then post at most 10 messages a minute.
 - **Opening a window**: the puzzle button in the channel header lists the plugins that have a floating window or a panel, or

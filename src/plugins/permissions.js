@@ -23,7 +23,7 @@ import { plPost, plStop } from "./runtime.js";
 import { plCurrent } from "./rpc.js";
 import { plSlashChanged } from "./commands.js";
 import { plComposerBtn, plToolbar } from "./surfaces.js";
-import { plByRisk, plCareful, plFace, plMeans, plNamed, plPermRow, plQuestion, plWords } from "./parts.js";
+import { plAsker, plByRisk, plCareful, plFace, plMeans, plNamed, plPermRow, plQuestion, plWords } from "./parts.js";
 import { plRestart, plSetOn } from "./install.js";
 import {
   plServerable, splCfg, splDescOf, splKey, splList, splMine, splSavePrefs, splSetMine, splSoon, splWant,
@@ -82,11 +82,11 @@ export async function plRequest(r, fr, a) {
 // what and where, the plugin's reasons in quotes, what the permission means. Two answers of the same weight, and one tick
 // that keeps the answer: without it a yes lasts until the plugin stops, and after a no it may ask again (PL_DENY_MAX times)
 function plAskPerm(r, fr, p, reason, denied) {
-  const d = PLUGIN_PERMS[p], why = (r.man.reasons && hasOwn(r.man.reasons, p) && r.man.reasons[p]) || "", last = denied + 1 >= PL_DENY_MAX, s = r.sid && S.servers.get(r.sid);
+  const d = PLUGIN_PERMS[p], why = (r.man.reasons && hasOwn(r.man.reasons, p) && r.man.reasons[p]) || "", last = denied + 1 >= PL_DENY_MAX;
   const keep = fmTick({ title: "Remember my answer", desc: `You can change it at any time in ${r.sid ? "the server's menu → Plugins in this server" : "Settings → Plugins"}.`, cls: "pl-ask-keep", set: (on) => { q.say("deny", on || last ? "Never" : "Not now"); q.say("allow", on ? "Always allow" : "Allow this time"); } });
   const q = plQuestion(r, fr, {
     head: `Allow ${r.man.name}${r.sid ? " (server plugin)" : ""} to ${plAskText(r, p)}?`,
-    sub: s ? `Turned on for everyone in ${s.name}` : r.rec.src === "builtin" ? "A plugin you added, hosted with Hive" : r.rec.src === "url" ? "A plugin you added from a link" : "A plugin you added from a file",
+    sub: plAsker(r),
     body: [
       (why || reason) && mkEl("div", { class: "pl-ask-says" }, mkEl("b", {}, r.man.name, " says"), [why, reason].filter(Boolean).map((x) => mkEl("p", {}, "“", x, "”"))),
       mkEl("p", { class: "pl-ask-means" + (d.risk >= 2 ? " careful" : ""), ico: d.risk >= 2 ? "warn" : "info" }, mkEl("span", {}, d.risk >= 2 && mkEl("b", {}, "Careful. "), r.sid ? splDescOf(p) : d.desc)),

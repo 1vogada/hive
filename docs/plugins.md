@@ -43,7 +43,7 @@ Permissions work like an Android phone's (since 16 Nov 2026). **Required** ones 
 
 **When Hive asks.** A plugin can ask for an optional permission only right after you click something of its own, and only so often. The question is Hive's, with the plugin's icon and name on it: "Allow AI helper to read the messages in #general?", the plugin's reasons in quotes, and what the permission means. **Not now** and **Allow this time** (until the plugin stops) can't be pressed for the first 0.7 seconds, so no click that was meant for something else answers it. With **Remember my answer** ticked they are **Never** and **Always allow**. After you said no once, the next no is for good, and the button says so: **Never**. Closing the question counts as nothing. You can change every answer later.
 
-**Sending as you** needs your OK for each message too: the question shows the text exactly as it would be sent. "Ask me before each message it sends" on the plugin's page turns that off for one plugin; it can then post up to 10 messages a minute.
+**Sending as you** needs your OK for each message too: the question shows the text exactly as it would be sent, where to, and which plugin asks ("A plugin you added from a file"). "Ask me before each message it sends" on the plugin's page turns that off for one plugin; it can then post up to 10 messages a minute.
 
 **Settings → Plugins → Permissions** shows all of them in one window, with four tabs: **Plugins** (each plugin with its permissions), **Permissions** ("Read the channel you have open": which plugins have it), **Recent use** (the last 50 sensitive uses of each plugin: what, when and in which channel, never what was written) and **Never** (what no plugin can get: keys, secrets, the account, raw data, the network).
 

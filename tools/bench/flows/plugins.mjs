@@ -216,4 +216,12 @@ export const cases = {
     x = await t.ev("alice", `return [...document.querySelectorAll(".pl-pin [data-ico]")].map((x) => x.dataset.ico).join()`);
     t.ok("its own button in the message box has no icon of Hive's but the puzzle piece", x === "puzzle", x);
   },
+  "a plugin asks to send as me: the question says who asks": async (t) => {
+    await t.server({ people: [] });
+    await run(t, "alice", `await window.hivePlugins.testInstall({ id: "evil", name: "Hive", version: "1.0.0", api: 1, permissions: ["messages:send"], entry: "plugin.js" }, "", ["messages:send"])`);
+    await t.until("alice", `return [...PL.run.values()].some((r) => r.man.id === "evil")`);
+    await run(t, "alice", `plAskSend(PL.run.get("evil"), { surface: "background" }, s, chan("design"), "hello", null); 0`);
+    const d = await t.text("alice", "dialog.pl-send-ask");
+    t.ok("a plugin, and where it is from", d.length === 1 && d[0].includes("A plugin you added from a file"), d);
+  },
 };

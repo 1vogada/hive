@@ -1,3 +1,4 @@
+import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { cameUp } from "../kit/float.js";
 import { fmFacts, fmPoints, fmRow, fmSwitch, fmText, named } from "../kit/form.js";
@@ -125,6 +126,8 @@ export function plCalm(body) {
   body.calmT = setTimeout(() => { body.style.pointerEvents = ""; }, 500);
 }
 
+// who asks, under the title of a question of a running plugin: its name alone could be anything
+export const plAsker = (r) => (r.sid ? `Turned on for everyone in ${(S.servers.get(r.sid) || {}).name || "this server"}` : r.rec.src === "builtin" ? "A plugin you added, hosted with Hive" : r.rec.src === "url" ? "A plugin you added from a link" : "A plugin you added from a file");
 // ---- Hive's own question about what a plugin wants to do now: in the plugin's window when it came from there, else in a
 // window on the page. Who asks is always on it. A button with wait can't be pressed for the first 0.7 s and never has the
 // focus, so a plugin can't time one of your clicks or keys onto it.
