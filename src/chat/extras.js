@@ -60,7 +60,8 @@ export function lockNo(s, t, chId) {
 }
 // the same for a message, also when it would be seen nowhere (in a forum only posts show)
 export const postNo = (s, t, chId) => lockNo(s, t, chId) || (t ? "" : isPostChan(s, chId) ? POSTS_ONLY : nsfwBlocked(s, s.channels.get(chId)) ? "This channel is age-restricted: open it first" : "");
-const attachNo = (s, chId) => (s.g && s.g.secured && !iCan(s, P.ATTACH, chId) ? "You don't have permission to attach files in this channel" : "");
+// why I can't attach files there, or ""
+export const attachNo = (s, chId) => (s.g && s.g.secured && !iCan(s, P.ATTACH, chId) ? "You don't have permission to attach files in this channel" : "");
 // the same for a whole message with its files and links, right before it goes to where ({chId} or {t: thread}): it may have waited
 // (outbox.js), have failed and be tried again, or been written in a window that was open for a while
 export function sendNo(s, { t = null, chId }, payload, attach = []) {

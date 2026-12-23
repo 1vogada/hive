@@ -28,7 +28,7 @@ import { gtMark, sendCheck } from "../settings/chatbox.js";
 import { disappearCmd, outExp, replyExp } from "../features/disappearing.js";
 import { laterBase, laterCheck, laterCmd } from "../features/send-later.js";
 import { vofOut } from "../features/view-once-files.js";
-import { postNo, postTarget } from "../chat/extras.js";
+import { attachNo, postNo, postTarget } from "../chat/extras.js";
 import { mfxCmd, mfxSet } from "../features/message-effects.js";
 import { msgGone } from "../chat/message-links.js";
 
@@ -80,7 +80,8 @@ export async function submitThread(text) {
   if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
   else if (IMPORTANT_RE.test(text)) { payload.t = text.replace(IMPORTANT_RE, "").trim(); payload.im = true; }
   if (!payload.t && !T.attach.length) return;
-  const wait = threadSlowLeft(s, t); // the channel's thread slowmode
+  const noFiles = T.attach.length && attachNo(s, t.chId), wait = threadSlowLeft(s, t); // the channel's thread slowmode
+  if (noFiles) throw quietError(noFiles);
   if (wait) throw quietError(`Slowmode: you can send again in ${fmtLeft(wait)}`);
   if (st && st.mode === "reply") { payload.re = st.id; replyExp(t.box, payload); }
   gtMark(payload); // (chat box settings)

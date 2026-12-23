@@ -61,6 +61,14 @@ export const cases = {
     const after = await run(t, "bob", `return { menu: !!document.querySelector(".mn"), thread: !!curThread(), focus: document.activeElement.id }`);
     t.ok("Escape: the menu is gone, the thread stays, the button has the focus", !after.menu && after.thread && after.focus === "threadMore", after);
   },
+  "a file for a thread, where files aren't allowed": async (t) => {
+    await t.server({ people: ["bob"] }); await thread(t, "bob");
+    await run(t, "alice", 'await sendGov(s, { k: "channel-perms", id: s.current, t: "r", tid: "everyone", a: 0, d: P.ATTACH }); return 0'); await t.until("bob", "return !iCan(s, P.ATTACH, s.current)");
+    await run(t, "bob", 'await addFiles([new File(["hello"], "a.txt", { type: "text/plain" })], true); return 0');
+    await t.p.bob.locator("#tText").fill("look at this"); await t.p.bob.keyboard.press("Enter"); await t.wait(200);
+    const now = await run(t, "bob", 'return [T.attach.length, $("tText").value, curThread().box.rows.length, $("toast").innerText.trim()]');
+    t.ok("it says so, and the words and the file stay in the box", now[0] === 1 && now[1] === "look at this" && now[2] === 0 && /permission to attach files/.test(now[3]), now);
+  },
   "what waits for a thread that has a slowmode, or is closed meanwhile": async (t) => {
     await t.server({ people: ["bob"] }); await thread(t, "bob");
     const off = (on) => run(t, "bob", on ? 'store.set("hive-offline-demo", "1"); return 0' : 'store.del("hive-offline-demo"); obFlush(s); return 0'), write = async (...l) => { for (const w of l) await run(t, "bob", `await submitThread(${JSON.stringify(w)}); return 0`); };
