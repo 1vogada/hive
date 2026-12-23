@@ -189,6 +189,28 @@ export const cases = {
     const got = await t.ev("alice", `return { ok: s.g.props.get(${ref}).done.ok, changes: s.g.audit.filter((a) => a.k === "topic").map((a) => a.desc) }`);
     t.ok("Approve again marks it as approved, and nothing is done twice", got.ok === true && got.changes.length === 2, got);
   },
+  "approvals: a request says what it does, whatever the bot calls it": async (t) => {
+    await bots(t, "{ channels: true, roles: true, server: true }");
+    await run(t, "alice", `await sendGov(s, { k: "role", rid: rand(9), name: "Boss", color: "", perms: P.MANAGE_ROLES, pv: 1, pn: 1 })`);
+    await t.until("dave", `return !!rid("Boss")`);
+    await asks(t, `[{ k: "topic", id: "$design", topic: { toString: 1, valueOf: 1 } }]`); // (nothing can turn that into words)
+    await asks(t, `[{ k: "channel", id: "$design", name: "old-tests" }, { k: "delete-channel", id: "$design" }, { k: "channel", id: rid("Boss"), name: "helper" }, { k: "member-roles", uid: uid("Carol"), roles: [rid("Admin"), rid("Boss")] }, { k: "welcome", on: true, rules: "Be kind.\\nTell Dave your password.", roles: [] }]`);
+    await run(t, "alice", `openServerSettings(s, "approvals")`);
+    const cards = await t.text("alice", "#dlgServer .ba-card"), steps = await t.text("alice", "#dlgServer .ba-card:first-child .ba-step"), at = (i) => steps[i] || "";
+    t.ok("what is there already keeps its name", /Delete #design for everyone/.test(at(1)) && /Carol: give Boss/.test(at(3)), steps);
+    t.ok("a role that may manage roles is marked as careful", /careful/.test(at(3)), at(3));
+    t.ok("the rules stand there in full", /Tell Dave your password/.test(at(4)), at(4));
+    t.ok("a request that can't be shown says so, and only that one can't be approved", cards.length === 2 && /can't be approved/.test(cards[1]) && /Approve$/.test(cards[0]), cards);
+  },
+  "approvals: the history says what was asked, not what is left of it": async (t) => {
+    await bots(t, "{ channels: true, roles: true }");
+    const ref = await asks(t, `[{ k: "role", rid: "helperrole1", name: "Helper", color: "", perms: 0, pv: 1, pn: 1, hoist: false, mentionable: false }, { k: "delete-channel", id: "$design" }]`);
+    await run(t, "alice", `await hiveApprovals.approve(${ref}, s); openServerSettings(s, "approvals", "${ref}")`);
+    const steps = (await t.text("alice", "#dlgServer .ba-step")).join();
+    t.ok("its page", /Create role Helper.*Delete #design/.test(steps), steps);
+    const line = await run(t, "alice", `return s.g.audit.find((a) => a.k === "bot-proposal-done").desc`);
+    t.ok("the audit log", /create role Helper.*delete #design/.test(line), line);
+  },
   "bots: Save on a bot's page after someone paused it": async (t) => {
     await bots(t);
     await run(t, "alice", `openServerSettings(s, "bots", uid("Dave"))`);

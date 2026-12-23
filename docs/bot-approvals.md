@@ -13,8 +13,10 @@ nicknames, Kick, Ban or Timeout members, or when requests are waiting; otherwise
 - **Waiting for approval**: a card per request, the ones you can decide first. It shows the bot, when it asked, when the
   request expires (after 7 days), its reason in quotes, and the steps in plain words ("Create channel #jira-updates in
   category Dev · AI + users (bots can read it)", "In #jira-updates, @everyone: deny View channel", "Kick Bob (reason: spam)
-  · the server key changes"). Under a step that replaces something stands what is there now ("Now: slowmode off"). "Careful"
-  marks the dangerous ones: delete, kick, ban, a role with admin rights, changing who can read a channel.
+  · the server key changes"). A channel, category or role that is there already is called by its own name, whatever the
+  request calls it, and the rules or a server description it would set stand there in full. Under a step that replaces
+  something stands what is there now ("Now: slowmode off"). "Careful" marks the dangerous ones: delete, kick, ban, a role
+  with admin rights (making one, or giving it to someone), changing who can read a channel.
   - **Approve** does it as you: your app posts each step itself, signed by you, so the normal permission checks apply to
     you, and protected-server work (a new server key after a kick or ban, a new channel key after an AI mode change)
     happens in your app. With a careful step in it, it shows the steps and asks once more. If something is left to do
@@ -29,10 +31,11 @@ nicknames, Kick, Ban or Timeout members, or when requests are waiting; otherwise
     nicknames, Manage server, Create invite) the card says which one is missing instead of the buttons. When a step would
     be refused for you right now (say, a member above you), it says "Approving would fail now" and why. A request that
     would give the bot itself more rights (checked again at that moment) can't be approved at all: "This can't be
-    approved … A bot never gets more rights through an approval." Both can still be rejected.
+    approved … A bot never gets more rights through an approval." Nor can one with something in it that Hive can't show.
+    All of them can still be rejected.
 - **History** (needs View audit log), a heading per day, newest first: approved (by whom), rejected (with the note),
   withdrawn by the bot, expired, and "Applied directly" for what a bot did without approval. A click on a request opens
-  all its steps and what became of it. The audit log has the same in words ("Claude asked for approval: …", "Ivo approved
+  all its steps, in the words of when it was asked, and what became of it. The audit log has the same in words ("Claude asked for approval: …", "Ivo approved
   Claude's request: …", "created channel #x · applied directly by the bot").
 - **What a bot may ask for**: **Server settings → Bots** → the bot → **Management (risky)**: Manage channels, Manage
   roles, Moderate members (also others' nicknames), Manage server settings, Create invites. All off by default. Manage
