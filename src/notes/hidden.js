@@ -1,7 +1,7 @@
 import { enc } from "../shared/basics.js";
 import { b64u, store, toast, unb64u } from "../core/helpers.js";
 import { seal, unseal } from "../core/crypto.js";
-import { mkEl } from "../kit/el.js";
+import { fmField } from "../kit/form.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { idVault } from "../account/vault.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
@@ -30,12 +30,9 @@ async function hidMake(pw) {
 }
 const hidSaveRec = async (rec) => accountRpc("hive_set", { p_token: account.token, p_key: HID_ACC, p_value: await idVault.seal(HID_ACC, rec) });
 const HID_PW_MIN = 8; // (for a new one; it was 6 until 22 Dec 2026)
-// a second password field for "type it again", in ask()'s dialog
-function hidAgainField() {
-  const f = mkEl("input", { type: "password", autocomplete: "off", placeholder: "Type it again", "aria-label": "Type the password again" });
-  f.style.cssText = "width: 100%; margin-top: 8px";
-  return f;
-}
+// a second password box for a new password, under ask()'s own; and what is wrong with the first one
+const hidAgainField = () => fmField({ label: "Type it again", type: "password", max: 200 });
+const hidShort = (pw) => ([...pw].length < HID_PW_MIN ? `At least ${HID_PW_MIN} characters` : "");
 export async function hidUnlock() {
   if (!notesOk()) return toast("Sign in to your Hive account first");
   if (NV.hk) { hidShow(true); return; }
@@ -43,11 +40,10 @@ export async function hidUnlock() {
   try { rec = await hidRecord(); } catch (e) { return toast("Couldn't check: " + e.message); }
   if (!rec) { // the first time: pick the password
     const again = hidAgainField();
-    await ask({ title: "Set a password for hidden notes", password: "new-password", max: 200, ok: "Set password", extra: again, placeholder: "Password",
+    await ask({ title: "Set a password for hidden notes", icon: "lock", label: "Password", password: "new-password", max: 200, ok: "Set password", extra: again, valid: hidShort,
       hint: "Hidden notes are encrypted with this password and only appear after you type /unlock here. Nobody can reset it for you: if you forget it, your hidden notes are lost for good.",
       run: async (pw) => {
-        if ([...pw].length < HID_PW_MIN) throw new Error(`At least ${HID_PW_MIN} characters`);
-        if (pw !== again.value) throw new Error("The two passwords don't match");
+        if (pw !== again.value) { again.err("The two passwords don't match"); again.input.focus(); return false; }
         if ((await hidRecord())) throw new Error("A hidden notes password was just set on another device. Close this and try /unlock again.");
         const { key, rec } = await hidMake(pw);
         await hidSaveRec(rec);
@@ -57,7 +53,7 @@ export async function hidUnlock() {
     return;
   }
   const it = Math.min(Math.max(rec.it | 0, 100000), 5000000);
-  await ask({ title: "Unlock hidden notes", password: "off", max: 200, ok: "Unlock", placeholder: "Password",
+  await ask({ title: "Unlock hidden notes", hint: "With the password you set for them.", label: "Password", password: "off", max: 200, ok: "Unlock",
     run: async (pw) => {
       const key = await hidKey(pw, unb64u(rec.salt), it);
       try { await unseal(key, HID_CHK, rec.chk.iv, rec.chk.ct); } catch { throw new Error("Wrong password"); }
@@ -121,11 +117,10 @@ document.addEventListener("visibilitychange", () => {
 export async function hidChangePw() {
   if (!NV.hk) return;
   const again = hidAgainField();
-  await ask({ title: "Change the hidden notes password", password: "new-password", max: 200, ok: "Change", extra: again, placeholder: "New password",
+  await ask({ title: "Change the hidden notes password", icon: "key", label: "New password", password: "new-password", max: 200, ok: "Change password", extra: again, valid: hidShort,
     hint: "Every hidden note is encrypted again with the new one. If you forget it, your hidden notes are lost for good.",
     run: async (pw) => {
-      if ([...pw].length < HID_PW_MIN) throw new Error(`At least ${HID_PW_MIN} characters`);
-      if (pw !== again.value) throw new Error("The two passwords don't match");
+      if (pw !== again.value) { again.err("The two passwords don't match"); again.input.focus(); return false; }
       if (NV.st !== "ok") throw new Error("Your notes are still loading. Try again in a moment.");
       const prev = await hidRecord();
       if (!prev) throw new Error("Hidden notes were reset on another device.");
