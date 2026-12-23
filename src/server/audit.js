@@ -51,17 +51,18 @@ export function srvAudit(s, el) {
   const who = fmChoose({ label: "Who", none: "Everyone", value: SD.auditUser, items: people, search: people.length > 7 && "Search people", set: (v) => pick("auditUser", v) });
   const kind = fmChoose({ label: "What", none: "Everything", value: SD.auditKind, items: what, search: "Search", set: (v) => pick("auditKind", v) });
   // ---- the log
+  const tag = (uid) => mkEl("span", { class: "uid", text: uidTag(uid) }); // (two people can have the same name)
   const row = (a) => {
     const n = a.actor ? nameOf(s, a.actor) : a.n, k = auditKind(a.k), long = a.desc.length > LONG;
     const x = lsRow({
       cls: "aud" + (long ? " long" : ""), when: auditTime(a.at), badges: a.actor ? [] : [mkEl("span", { class: "fm-pill warn", text: "Unsigned", title: "From an old version of Hive, which didn't sign what it did: anyone in the server could have written this name" })],
       pic: mkEl("span", { class: "aud-pic" }, memberAvatar(n, a.actor || a.n, "avatar", s), mkEl("span", { class: "aud-k " + (k.tone || ""), title: k.label }, icon(k.icon))),
-      title: mkEl("span", {}, mkEl("b", { text: n }), " ", mkEl("span", { class: "aud-d", text: a.desc })), run: long ? () => { const on = x.classList.toggle("open"); x.querySelector(".ls-main").setAttribute("aria-expanded", String(on)); } : null,
+      title: mkEl("span", {}, mkEl("b", { text: n }), a.actor && [" ", tag(a.actor)], " ", mkEl("span", { class: "aud-d", text: a.desc })), run: long ? () => { const on = x.classList.toggle("open"); x.querySelector(".ls-main").setAttribute("aria-expanded", String(on)); } : null,
     });
     if (long) x.querySelector(".ls-main").setAttribute("aria-expanded", "false");
     return x;
   };
-  const shown = () => all.filter((a) => (!SD.auditUser || (SD.auditUser === "-" ? !a.actor : a.actor === SD.auditUser)) && auditFits(a, SD.auditKind) && (!q || `${a.actor ? nameOf(s, a.actor) : a.n} ${a.desc}`.toLowerCase().includes(q)));
+  const shown = () => all.filter((a) => (!SD.auditUser || (SD.auditUser === "-" ? !a.actor : a.actor === SD.auditUser)) && auditFits(a, SD.auditKind) && (!q || `${a.actor ? `${nameOf(s, a.actor)} ${uidTag(a.actor)}` : a.n} ${a.desc}`.toLowerCase().includes(q)));
   const list = lsLong({ label: "Audit log", items: shown(), row, group: auditDay, seen: auditSeen, empty: () => (all.length ? { icon: "search", title: "Nothing found", text: "Nothing in the log fits what you picked.", act: { label: "Show everything", run: () => { SD.auditUser = SD.auditKind = q = ""; find.input.value = ""; who.put(""); kind.put(""); show(); } } }
     : { icon: "history", title: "Nothing yet", text: "New roles, channels, bans and everything else that changes the server show up here." }) });
   const show = () => list.items(shown());
@@ -70,6 +71,6 @@ export function srvAudit(s, el) {
   if (!g.ignored || !(isOwner(s) || !g.secured)) return;
   const bad = g.ignoredList.slice().reverse();
   el.append(fmMore({ label: `${g.ignored} ${g.ignored === 1 ? "change was" : "changes were"} ignored`, desc: "Not allowed, unsigned or forged. They changed nothing.", icon: "shield" },
-    lsLong({ label: "Ignored changes", items: bad, cls: "aud-bad", group: auditDay, row: (x) => ({ icon: auditKind(x.k).icon, title: x.actor ? nameOf(s, x.actor) : `${x.n} (unsigned)`, sub: `${auditKind(x.k).label}: ${x.why}`, when: auditTime(x.at) }) }),
+    lsLong({ label: "Ignored changes", items: bad, cls: "aud-bad", group: auditDay, row: (x) => ({ icon: auditKind(x.k).icon, title: x.actor ? mkEl("span", {}, nameOf(s, x.actor), " ", tag(x.actor)) : `${x.n} (unsigned)`, sub: `${auditKind(x.k).label}: ${x.why}`, when: auditTime(x.at) }) }),
     g.ignored > bad.length && fmText(`The newest ${bad.length} are shown.`, "muted")));
 }

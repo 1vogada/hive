@@ -30,4 +30,17 @@ export const cases = {
     t.ok("no role comes back", (await t.ev("alice", `return s.g.roleOrder.map((r) => s.g.roles.get(r).name).join()`)) === "Boss,Moderator", await t.ev("alice", `return s.g.roleOrder.map((r) => s.g.roles.get(r).name)`));
     t.ok("it says so, on the list of roles", (await t.text("alice", title)).join() === "Roles" && /deleted meanwhile/.test(await t.text("alice", "#toast.show")), [await t.text("alice", title), await t.text("alice", "#toast.show")]);
   },
+  "two people with the same name in the audit log": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("bob", `await setName("Alice")`); await t.until("alice", `return [...s.g.roster.values()].every((r) => r.name === "Alice")`);
+    const [mine, theirs] = await t.ev("alice", `return [uidTag(s.me), uidTag([...s.g.roster.keys()].find((x) => x !== s.me))]`);
+    await t.ev("alice", `openServerSettings(s, "audit")`);
+    const rows = await t.text("alice", `${page} .aud .ls-t`);
+    t.ok("each line says which of them", rows.length > 4 && rows.every((x) => x.includes(mine) !== x.includes(theirs)) && rows.some((x) => x.includes(theirs)), rows.slice(0, 4));
+    if (await (await t.page("alice")).locator(`${page} .ls-find input`).count()) {
+      await (await t.page("alice")).locator(`${page} .ls-find input`).first().fill(theirs);
+      const found = await t.text("alice", `${page} .aud .ls-t`);
+      t.ok("the tag can be searched for", found.length > 0 && found.every((x) => x.includes(theirs)), found);
+    }
+  },
 };
