@@ -296,10 +296,11 @@ export function rosterStart() { rosterHeard = true; rosterToAll(); }
 export function rosterToAll() { for (const s of S.servers.values()) { s.rosterTry = null; rosterSync(s); } }
 // What signing in on a new device said in every server until 23 December 2026, and what a device that still runs a Hive from then
 // says in a server it is new to: the account's username, with nothing beside it. (Its rows have every field, also sav)
-function signInRow(s, id) {
-  const m = (id && (s.metaLog.find((e) => e.id === id) || {}).m) || {}, name = signInName();
+function signInSays(m) {
+  const name = signInName();
   return m.k === "profile" && "about" in m && "sav" in m && !!name && clean(m.name, 30) === name && sameProf(normProf(m, {}), NO_PROF);
 }
+const signInRow = (s, id) => !!id && signInSays((s.metaLog.find((e) => e.id === id) || {}).m || {});
 // how new a row is. A join isn't a change: it says what the device had just then, maybe a new one that knew only the account's
 // username. So any change counts before it, and of two joins the first. A signInRow is no change either
 const rowNews = (s, r, id) => (!id ? 0 : id === r.joinedId || signInRow(s, id) ? 0.5 / id : id);
@@ -356,8 +357,9 @@ function rosterNext(s) {
   const n = r.name !== name && due(me.n, r.nameId, was && was.name === r.name), p = !sameProf(r, mine) && due(me.p, r.profId, was && sameProf(was, r)), sav = !!me.sav[s.id];
   if (!n && !p && !sav && (!ID.ek || r.ek === ID.ek)) return null; // (my ECDH key isn't a per-device choice: it must be the one there)
   // only what is due: a field that is left out stays as it is there (the name is always in it)
-  const { sav: pic, ...all } = mine;
-  return { k: "profile", name: n ? name : r.name, ...(p ? all : { ek: mine.ek }), ...(sav ? { sav: pic } : {}) };
+  const { sav: pic, ...all } = mine, ev = { k: "profile", name: n ? name : r.name, ...(p ? all : { ek: mine.ek }), ...(sav ? { sav: pic } : {}) };
+  if (signInSays(ev)) delete ev.sav; // all of it cleared on purpose: the picture for this server goes in a row of its own (rosterPost looks again)
+  return ev;
 }
 // Posts it, and looks again after every post: what I changed meanwhile goes out too. The same content isn't sent again within a
 // minute (one that is refused would otherwise go out on every settings event)

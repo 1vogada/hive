@@ -263,6 +263,17 @@ export const cases = {
     t.ok("also not after both devices started again", same(await seen(t, "bob"), none) && (await posts(t, "bob")) === n, [await seen(t, "bob"), n, await posts(t, "bob")]);
     t.ok("and it is gone on both", same([await has(t, "alice"), await has(t, "dave")], [none, none]), [await has(t, "alice"), await has(t, "dave")]);
   },
+  "profile: all of it cleared at once, under the account's own name": async (t) => {
+    await t.server({ people: ["bob"] }); await mark(t, "alice", "bob");
+    await t.ev("alice", `await saveProfile({ ...profileLocal(), name: "Kim the Great", about: "I grow tomatoes", av: ${IMG(1)}, per: [{ srv: s, nick: "", sav: ${IMG(2)} }] }); await sleep(300);`);
+    await first(t, "alice"); await empty(t, "dave"); await signIn(t, "dave"); await mark(t, "alice", "dave");
+    // (that is also what an older Hive says when it signs in on a new device: OLD)
+    await t.ev("dave", `await saveProfile({ name: "kim", about: "", pr: "", av: null, bn: null, ac: null, per: [{ srv: s, nick: "", sav: null }] }); await sleep(600);`);
+    const none = { name: "kim", about: "", pr: "", av: "", sav: "", left: false }, n = await posts(t, "bob");
+    t.ok("her other device follows", same([await seen(t, "bob"), await has(t, "alice"), await has(t, "dave")], [none, none, none]), [await seen(t, "bob"), await has(t, "alice"), await has(t, "dave")]);
+    await anew(t, "alice"); await anew(t, "dave");
+    t.ok("and nothing comes back", same([await seen(t, "bob"), await has(t, "alice"), await has(t, "dave")], [none, none, none]) && (await posts(t, "bob")) === n, [await seen(t, "bob"), await has(t, "alice"), await has(t, "dave"), n, await posts(t, "bob")]);
+  },
   "profile: changed on two devices, the last change counts": async (t) => {
     await t.server({ people: ["bob"] });
     await t.ev("alice", `await saveProfile({ ...profileLocal(), name: "Kim", about: "one" }); await sleep(300);`);
