@@ -140,8 +140,8 @@ const REFUSALS = {
   // nicknames (checkNick)
   "missing Change nickname": "your roles don't let you change your own nickname here (Change nickname is off)",
   "missing Manage nicknames": "you need Manage nicknames to change other members' nicknames",
-  "member has the same top role": "that member has the same top role as you. A role of yours needs \"Also nicknames of people with the same top role\" (Server settings → Roles → Permissions)",
-  "member is above them": "that member's top role is above yours. A role of yours needs \"Also nicknames of people with a higher role\" (Server settings → Roles → Permissions)",
+  "member has the same top role": "that member has the same top role as you. A role of yours needs \"Also rename people with the same top role\" (Server settings → Roles → Permissions)",
+  "member is above them": "that member's top role is above yours. A role of yours needs \"Also rename people with a higher role\" (Server settings → Roles → Permissions)",
   "only the owner changes the owner's nickname": "only the owner can change the owner's nickname",
   "can't grant nickname scopes they don't have": "you can't let a role change same-role or higher members' nicknames unless one of your own roles can",
   "no self-assignable roles here": "this server has no roles to pick",
