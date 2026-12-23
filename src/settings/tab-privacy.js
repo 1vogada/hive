@@ -53,7 +53,7 @@ const blockedPart = () => fmLive((again) => {
   const list = DM.social ? Object.values(DM.social.p).filter((r) => r.blk).sort((a, b) => b.bat - a.bat) : [];
   if (!list.length) return fmGroup({ title: "Blocked people" }, fmRow({ title: "Nobody is blocked", icon: "user-x", desc: "Block someone from their profile, a message or Home → Friends. Their messages and friend requests are hidden then." }));
   return fmGroup({ title: "Blocked people", bare: true, desc: "Their messages, direct messages and friend requests are hidden.", badge: String(list.length) },
-    lsList({ label: "Blocked people", few: 8, rows: list.map((r) => ({ pic: peerAvatarEl(r.uid, "avatar"), title: peerName(r.uid), sub: r.bat ? `Blocked ${whenText(r.bat)}` : "Blocked",
+    lsList({ label: "Blocked people", few: 8, rows: list.map((r) => ({ pic: peerAvatarEl(r.uid, "avatar"), title: peerName(r.uid), sub: r.bat ? `Blocked ${whenText(r.bat, false)}` : "Blocked",
         acts: [{ words: true, label: "Unblock", aria: `Unblock ${peerName(r.uid)}`, fb: { busy: "Unblocking…", done: "Unblocked", fail: "Still blocked" }, run: () => friendUnblock(r.uid).then(() => { setTimeout(again, 700); return "Unblocked"; }) }] })) }));
 });
 function plainPart() {
