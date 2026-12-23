@@ -23,7 +23,8 @@ have it too.
   starts as the theme you use now. The editor is a page of its own: Colours, Effects and Messages, with the preview and how
   readable it is beside them. Undo and redo are at the top (Ctrl+Z, Ctrl+Y); nothing in Hive changes until you press
   **Create and use** or **Save and use**. ← goes back.
-- **Edit, copy, share or delete one of yours:** ⋯ on its card (it is under Mine).
+- **Edit, copy, share or delete one of yours:** ⋯ on its card (it is under Mine), or ⋯ at the top of the editor. A copy made
+  there takes along what you haven't saved yet.
 - **Add a theme someone shared:** the row with that name, paste the `hive-theme:` code. You see it before you add it.
 - **Background:** a colour, a gradient or your own picture (Add a picture…, Paste, or Ctrl+V on the page). Dim, Blur and
   Behind the whole app show up once there is one. ⋯ on a picture removes it.
