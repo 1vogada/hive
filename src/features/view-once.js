@@ -17,6 +17,7 @@ import { gated, withWrite } from "../protected/keys.js";
 import { openServerSettings } from "../server/settings-dialog.js";
 import { canSee } from "../channels/private.js";
 import { isBotUid } from "../server/ai-modes.js";
+import { otherName } from "../people/profiles.js";
 import { cur } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
 import { fmtTime, patchMessage } from "../render/message.js";
@@ -255,7 +256,7 @@ export function voNote() {
 // --- drawing: "👁 Seen by …" under a view-once message, with a countdown (the ticker below)
 export function voLine(s, box, m) {
   if (m.vf) return vofLine(s, box, m); // (view-once attachments)
-  const st = voState(s, box, m), mine = m.s === s.me, nm = (u) => (u === s.me ? "you" : nameOf(s, u));
+  const st = voState(s, box, m), mine = m.s === s.me, nm = (u) => (u === s.me ? "you" : otherName(u, nameOf(s, u)));
   const seen = st.need.filter((u) => st.by.has(u)), wait = st.need.filter((u) => !st.by.has(u));
   const list = (l) => (l.length <= 3 ? l.map(nm).join(", ") : `${l.length} people`);
   let text;

@@ -7,6 +7,7 @@ import { mkEl } from "../kit/el.js";
 import { fileCap } from "../account/trusted.js";
 import { nameOf } from "../server/rekey.js";
 import { quietError } from "../server/role-picker.js";
+import { otherName } from "../people/profiles.js";
 import { closeViewer, isImage, viewerUp } from "../chat/files.js";
 import { renderTray } from "../composer/attachments.js";
 import { cur } from "../render/render.js";
@@ -132,7 +133,7 @@ export function vofCard(s, box, m, body) {
   body.append(mkEl("div", { class: "files vof-files" }, b));
 }
 export function vofLine(s, box, m) {
-  const st = voState(s, box, m), mine = m.s === s.me, nm = (u) => (u === s.me ? "you" : nameOf(s, u));
+  const st = voState(s, box, m), mine = m.s === s.me, nm = (u) => (u === s.me ? "you" : otherName(u, nameOf(s, u)));
   const done = st.need.filter((u) => st.by.has(u)), wait = st.need.filter((u) => !st.by.has(u));
   const list = (l) => (l.length <= 3 ? l.map(nm).join(", ") : `${l.length} people`);
   let text;

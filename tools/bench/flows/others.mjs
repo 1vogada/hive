@@ -204,6 +204,16 @@ export const cases = {
     await run(t, "alice", `dmMenu(${trio}, { x: 300, y: 300 })`);
     await t.click("alice", ".mn .mn-i", "Remove someone"); await t.wait(200); await see("taking someone out of a group", ".mn .mn-i");
   },
+  "someone who calls themselves \"You\": what they did isn't what I did": async (t) => {
+    await t.server({ people: ["bob", "carol"] }); const go = (who, m) => run(t, who, `await sendEvent(s, s.current, ${m})`);
+    await go("alice", `{ k: "msg", t: "Dinner", es: "native", poll: { q: "Coming?", a: ["Yes", "No"], multi: false, end: null } }`); const id = await t.until("bob", `const m = boxFor(s, s.current).rows.at(-1); return m && !m.local && m.id`), tag = await t.ev("alice", `return "#" + uid("Bob").slice(0, 6)`);
+    for (const w of ["alice", "bob", "carol"]) { await go(w, `{ k: "react", ref: "${id}", e: "👍", on: true }`); await go(w, `{ k: "vote", ref: "${id}", answers: [0] }`); }
+    const says = async () => { await t.wait(400); return t.ev("alice", `return [document.querySelector("#log .react").title, document.querySelector("#log .poll-opt").title]`); };
+    // (also with a letter of another alphabet, one that nobody sees, or a dot)
+    for (const n of ["You", "YOU", "Y\u043eu", "\u03a5ou", "You\u200b", "you."]) { await run(t, "bob", `setName(${JSON.stringify(n)})`); await t.until("alice", `return [...s.g.roster.values()].some((r) => r.uid === uid(${JSON.stringify(n)}) && r.uid.startsWith("${tag.slice(1)}"))`, 3000);
+      const l = await says(); t.ok(JSON.stringify(n), l.every((x) => x === `You, ${n} ${tag}, Carol`), l); }
+    await run(t, "bob", `setName("Youri")`); await t.wait(500); const l = await says(); t.ok("a name that only begins like it stays as it is", l.every((x) => x === "You, Youri, Carol"), l);
+  },
   "someone who calls themselves \"everyone\": the list while I type @ says who that rings": async (t) => {
     await t.server({ people: ["bob"] });
     await run(t, "bob", `await sendGov(s, { k: "profile", name: "everyone" })`); await t.until("alice", `return [...s.g.roster.values()].some((m) => m.name === "everyone")`);

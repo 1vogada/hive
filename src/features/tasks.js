@@ -15,7 +15,7 @@ import { dialogBox } from "../kit/dialog.js";
 import { panelOf, pnHead, pnItem, sidePanel } from "../kit/panel.js";
 import { quietError } from "../server/role-picker.js";
 import { canSee } from "../channels/private.js";
-import { dispName } from "../people/profiles.js";
+import { dispName, youOr } from "../people/profiles.js";
 import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
 import { away } from "../chat/notifications.js";
 import { snippet } from "../chat/files.js";
@@ -44,7 +44,7 @@ import { topBarNum } from "../ui/top-bar.js";
 // "My tasks" (the header's button, /tasks) lists the ones for me out of every server, DM and group, from the loaded
 // messages: opening it loads every channel's newest page, "Look further back" older ones. Its badge counts the ones
 // due today or late.
-const taskWho = (s, u) => { const r = s.g && s.g.roster.get(u); return u === s.me ? "You" : dispName(s, u, r ? r.name : "someone who left"); };
+const taskWho = (s, u) => { const r = s.g && s.g.roster.get(u); return youOr(s, u, r ? r.name : "someone who left"); };
 const taskLate = (t, done) => !done && !!t.d && t.d < dayStr();
 // the person and the day on a checklist item, an issue or a board card; edit: what a click does (null: may not change it)
 export function taskChip(s, t, done, edit) {

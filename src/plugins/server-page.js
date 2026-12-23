@@ -15,6 +15,7 @@ import {
   fmtDate, openServerSettings, refreshServerSettings, renderServerSettings, SD, srvGo,
 } from "../server/settings-dialog.js";
 import { changeRows } from "../bots/changes.js";
+import { otherName } from "../people/profiles.js";
 import { frameLive } from "../settings/frame.js";
 import { PL, plDeclared, plIsOpt, PLUGIN_BUILTIN_REG, PLUGIN_PERMS } from "./plugins.js";
 import { plFail } from "./manifests.js";
@@ -138,7 +139,7 @@ function srvPluginPerms(s, e, man) {
   const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": "spl-" + id });
   save.onclick = () => withFeedback(save, async () => {
     const c = s.g.plugins.get(id), n = now(); // (c: as it is by now. Someone else may have changed it since this page was drawn)
-    if (!c.on) throw plFail(`${c.by === s.me ? "You" : nameOf(s, c.by)} turned it off meanwhile. Turn it on again to choose what it may do`);
+    if (!c.on) throw plFail(`${c.by === s.me ? "You" : otherName(c.by, nameOf(s, c.by))} turned it off meanwhile. Turn it on again to choose what it may do`);
     // only what was changed here goes on top of that
     const put = (k) => [...c[k].filter((p) => n[k].includes(p) || !was[k].includes(p)), ...n[k].filter((p) => !was[k].includes(p) && !c[k].includes(p))], perms = put("perms");
     await sendGov(s, { k: "server-plugin", id, on: true, perms, req: put("req").filter((p) => perms.includes(p)) });

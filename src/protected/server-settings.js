@@ -15,6 +15,7 @@ import {
   memberAvatar, openServerSettings, refreshServerSettings, renderServerSettings, roleChip, SD, uidTag,
 } from "../server/settings-dialog.js";
 import { sendManyIn } from "../server/send-many.js";
+import { otherName } from "../people/profiles.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { setOpenSrv } from "../settings/search.js";
 import { nowSrv } from "../features/disappearing.js";
@@ -86,7 +87,7 @@ export function srvInvites(s, el) {
     again();
   };
   const linkRow = ({ inv, joined, until, opened, dead }) => {
-    const me = inv.by === s.me, by = me ? "you" : nameOf(s, inv.by), role = inv.role && g.roles.get(inv.role), show = () => openInviteDialog(s, { inv: { ...inv, exp: until }, joined });
+    const me = inv.by === s.me, by = me ? "you" : otherName(inv.by, nameOf(s, inv.by)), role = inv.role && g.roles.get(inv.role), show = () => openInviteDialog(s, { inv: { ...inv, exp: until }, joined });
     return { id: inv.id, pic: memberAvatar(nameOf(s, inv.by), inv.by, "avatar sm", s), title: inv.label || (me ? "Your invite" : `${by}'s invite`), off: !!dead && dead, badges: [role && roleChip(role), dead && { text: dead }].filter(Boolean),
       sub: [inv.max ? `${joined} of ${inv.max} joined` : joined ? `${joined} joined` : opened ? "Nobody joined" : "Not used yet", opened > joined && `opened ${opened === 1 ? "once" : `${opened} times`}`, dead === "Expired" ? `ended ${whenText(until)}` : !dead && (until ? `works until ${whenText(until)}` : "never expires"), `made ${whenText(Date.parse(inv.at) || inv.at).split(" at ")[0]}${inv.label ? " by " + by : ""}`].filter(Boolean).join(" · "),
       run: dead ? null : show, acts: dead || isTouch ? [] : [{ icon: "copy", label: "Copy link", run: () => copy(inviteLink(inv.i), "Invite link copied") }],

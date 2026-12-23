@@ -15,7 +15,7 @@ import { panelOf, pnHead, pnItem, sidePanel } from "../kit/panel.js";
 import { canSee } from "../channels/private.js";
 import { isVoiceChan } from "../channels/forums.js";
 import { chanLinks, fillSaid } from "../channels/names.js";
-import { dispName } from "../people/profiles.js";
+import { youOr } from "../people/profiles.js";
 import { cur, curChannel } from "../render/render.js";
 import { fillPlain } from "../render/markdown.js";
 import { fmtTime } from "../render/message.js";
@@ -157,7 +157,7 @@ function calBirthdays() {
   for (const s of S.servers.values()) if (s.g) for (const r of s.g.roster.values()) {
     if (r.left || !r.bd || had.has(r.uid)) continue;
     had.add(r.uid);
-    by.set(r.bd, [...(by.get(r.bd) || []), r.uid === s.me ? "You" : dispName(s, r.uid, r.name)]);
+    by.set(r.bd, [...(by.get(r.bd) || []), youOr(s, r.uid, r.name)]);
   }
   return by;
 }

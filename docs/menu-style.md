@@ -166,7 +166,7 @@ What was decided once, so that no page or window has to choose again. The parts 
 - **Two in a row or more**: a button in a list says whose it is ("Delete: Moderator"). The kit does that for the small
   buttons of rows, fields and panels; a button of your own takes `aria`.
 - **People** are shown with their #tag wherever someone picks one (`personItems`), so that two with the same name can be told
-  apart. What people wrote (a name, a role, a channel, an answer) goes into a title, a pill or a choice as an element,
+  apart. Where I am "You" beside other people's names, `youOr` gives somebody else by that name their #tag too. What people wrote (a name, a role, a channel, an answer) goes into a title, a pill or a choice as an element,
   `mkEl("span", { text: name })`: in plain words the kit turns a glyph at the start into one of Hive's icons.
 - **What plugins add** to a menu stands under a small heading "Plugins", with the plugin's own icon (or the puzzle piece)
   and "Plugin: its name" under it, so that nobody takes it for Hive's.

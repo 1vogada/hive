@@ -9,7 +9,7 @@ import { iCan } from "../server/governance.js";
 import { rpOf } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { openProfile } from "../people/profile-card.js";
-import { dispName, youOr } from "../people/profiles.js";
+import { dispName, otherName, youOr } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
 import { copyImage, downloadFile, isImage, snippet } from "../chat/files.js";
 import { togglePin } from "../chat/read-markers.js";
@@ -79,7 +79,7 @@ menuAdd("message", "main", [
     const into = inSplit(c.s, c.m) ? "split" : !!c.m.th;
     if (!c.m.v) return [!c.mine && { label: "Mention " + c.m.n, icon: "at", run: () => insertMention(c.m.n, into) }, UID_RE.test(c.m.s || "") && { label: "View profile", run: () => openProfile(c.s, c.m.s, c.m.n) }]; // (not signed: only a name)
     const p = personCtx(c.s, c.m.s, c.m.n, into);
-    return { label: p.me ? "You" : p.shown, pic: () => memberAvatar(c.m.n, c.m.s, "avatar", c.s), subHead: personHead(p), sub: () => menuFor("member", p, { plain: true }) };
+    return { label: p.me ? "You" : otherName(c.m.s, p.shown), pic: () => memberAvatar(c.m.n, c.m.s, "avatar", c.s), subHead: personHead(p), sub: () => menuFor("member", p, { plain: true }) };
   } },
   { id: "reacts", name: "Reactions", icon: "smile", at: 60, make: ({ s, m }) => m.reacts && m.reacts.size > 0 && { value: String([...m.reacts.values()].reduce((n, who) => n + who.size, 0)), sub: () => reactsList(s, m) } },
 ]);

@@ -7,7 +7,7 @@ import { menuAdd } from "../kit/menu-parts.js";
 import { muted } from "../features/gifs.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { isVoiceChan } from "../channels/forums.js";
-import { dispName } from "../people/profiles.js";
+import { dispName, otherName } from "../people/profiles.js";
 import { away } from "../chat/notifications.js";
 import { ding } from "../settings/sound-theme.js";
 import { cur, curChannel, renderSide } from "../render/render.js";
@@ -125,7 +125,7 @@ const callAloneText = (s, c) => (c && !c.peers.size ? (s.dm ? "Calling…" : "No
 const meIn = (c) => ({ id: c.id, uid: c.s.me, n: S.name, at: c.at, mu: c.muted, df: c.deaf, v: c.cam, sc: c.screen, h: c.hand });
 function tileDraw(s, mine, t, p, kind, key) {
   const x = mine && mine.tracks.get(key), face = t.querySelector(".call-face"), name = t.querySelector(".call-name");
-  const isMe = !!mine && p.id === mine.id, nm = isMe ? "You" : dispName(s, p.uid, p.n);
+  const isMe = !!mine && p.id === mine.id, nm = isMe ? "You" : otherName(p.uid, dispName(s, p.uid, p.n));
   const vid = x && (kind === "screen" || p.v || isMe) ? x.el : null;
   if (vid) { if (face.firstChild !== vid || face.childNodes.length > 1) face.replaceChildren(vid); if (vid.paused) vid.play().catch(() => {}); }
   else if (!face.querySelector(".avatar") || face.dataset.uid !== p.uid || face.dataset.n !== nm) { face.replaceChildren(memberAvatar(dispName(s, p.uid, p.n), p.uid, "avatar lg", s)); face.dataset.uid = p.uid; face.dataset.n = nm; }

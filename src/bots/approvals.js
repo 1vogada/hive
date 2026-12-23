@@ -33,7 +33,7 @@ import { aiBots, chanAi } from "../server/ai-modes.js";
 import { botAsks, botCfgOf, botCmdMissing, botDefaults, botEvent, botSlash, botSummary } from "./settings.js";
 import { faceBy } from "./changes.js";
 import { BD } from "./settings-page.js";
-import { dispName } from "../people/profiles.js";
+import { dispName, otherName } from "../people/profiles.js";
 import { cur } from "../render/render.js";
 import { fmtTime } from "../render/message.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
@@ -226,7 +226,7 @@ function baDryAll(s, p) {
 // a moment ago"
 function baLate(s, p) {
   const now = s.g.props.get(p.id), state = now ? propState(now, baNow()) : "gone", d = now && now.done, at = d ? baMyTime(d.at) : 0;
-  const who = d && (d.by === s.me ? "You" : baName(s, d.by)), when = Date.now() - at < 120e3 ? "a moment ago" : fmtAgo(at);
+  const who = d && (d.by === s.me ? "You" : otherName(d.by, baName(s, d.by))), when = Date.now() - at < 120e3 ? "a moment ago" : fmtAgo(at);
   return state === "pending" ? "" : state === "gone" ? "This request isn't there any more" : state === "expired" ? "It expired: nobody decided in 7 days"
     : `${who} ${{ approved: "approved it", rejected: "turned it down", withdrawn: "took it back" }[state]} ${when}`;
 }

@@ -2,7 +2,7 @@ import { toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { memberAvatar } from "../server/settings-dialog.js";
-import { dispName } from "../people/profiles.js";
+import { dispName, otherName } from "../people/profiles.js";
 import { openServer } from "../ui/navigation.js";
 import { CALL, callPeople, callSpeaks } from "./core.js";
 import { pttShown, pttWire } from "./room.js";
@@ -62,7 +62,7 @@ export function popDraw() {
   const have = new Map([...pop.tiles.children].map((x) => [x.dataset.tile, x]));
   for (const [k, x] of have) if (!keys.includes(k)) x.remove();
   want.forEach(([p, kind], i) => {
-    const key = p.id + "|" + kind, mine = p.id === c.id, name = mine ? "You" : dispName(s, p.uid, p.n);
+    const key = p.id + "|" + kind, mine = p.id === c.id, name = mine ? "You" : otherName(p.uid, dispName(s, p.uid, p.n));
     let t = have.get(key);
     if (!t) t = mkEl("div", { class: "call-tile", "data-tile": key, "data-id": p.id }, mkEl("div", { class: "call-face" }), mkEl("div", { class: "call-name" }));
     if (pop.tiles.children[i] !== t) pop.tiles.insertBefore(t, pop.tiles.children[i] || null);
