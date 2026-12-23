@@ -308,7 +308,7 @@ function fmColor(o) {
     if (now) well.value = now;
     well.classList.toggle("none", !v);
     if (hex && document.activeElement !== hex) { hex.value = now; hex.classList.toggle("none", !v); hex.removeAttribute("aria-invalid"); }
-    if (back) { back.style.visibility = v && !o.off ? "" : "hidden"; if (!o.off) row.querySelector(".fm-d").textContent = v ? "Your own colour" : o.auto; }
+    if (back) { back.hidden = !v || !!o.off; if (!o.off) row.querySelector(".fm-d").textContent = v ? "Your own colour" : o.auto; }
   };
   const pick = (c) => { v = c; paint(); if (o.live) o.live(c || null); if (o.set) o.set(c || null); };
   if (o.def) box.append(mkEl("button", { type: "button", class: "fm-sw none", "data-v": "", title: o.def, "aria-label": o.def, disabled: !!o.off, onclick: () => pick("") }));
@@ -323,7 +323,7 @@ function fmColor(o) {
     hex.onblur = paint;
   }
   box.append(...nodes(well, hex));
-  const row = fmRow({ ...o, desc: o.auto || o.desc, value: undefined, ctl: box, cls: named("wide colors", o.cls) });
+  const row = fmRow({ ...o, desc: o.auto || o.desc, value: undefined, ctl: box, cls: named(pal.length > 0 && "wide", "colors", o.cls) }); // (without a palette it fits beside its name, on a phone too)
   row.sync = paint;
   paint();
   return row;

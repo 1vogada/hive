@@ -29,7 +29,7 @@ label.fm-row:has(> .fm-ctl > input:focus-visible) { background: color-mix(in srg
 .fm-ico.dot { height: auto; border-radius: 0; background: none; } /* (.dot alone is the status dot of layout.css) */
 .fm-card:has(> .fm-row > .fm-ico.pic) > .fm-row > .fm-ico { width: 32px; } /* (pictures, dots and icons in one card: the words stand under each other) */
 .fm-text { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
-.fm-th { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.fm-th { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; } .fm-th:has(> .fm-t + .fm-q) { flex-wrap: nowrap; } /* (a ? never stands on a line alone) */
 .fm-t { min-width: 0; font-size: var(--fs-body); font-weight: 500; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
 label.fm-t { cursor: pointer; }
 .dlg .fm-t { font-size: var(--fs-row); }
@@ -50,6 +50,7 @@ label.fm-row.off, button.fm-row.off { cursor: not-allowed; }
 @container (max-width: 460px) {
   .fm-row.wide { flex-wrap: wrap; } .fm-row.wide > .fm-text { flex-basis: 60%; }
   .fm-row.wide > .fm-ctl { flex: 1 1 100%; margin: 0; } .fm-row.wide > .fm-ctl > :is(select, .fm-slide, .fm-choose) { flex: 1; width: 100%; }
+  .fm-row.wide:has(> .fm-ctl > .seg) > .fm-text { flex-basis: auto; } .fm-row.wide > .fm-ctl:has(> .seg) { flex: 0 1 auto; margin-left: auto; } /* (a few short choices stay beside the name when both fit in full) */
 }
 /* what belongs to the line above it: one step in */
 .fm-sub { border-top: 1px solid var(--line); background: color-mix(in srgb, var(--text) 2.5%, transparent); }
@@ -130,12 +131,14 @@ dialog select.fm-select { min-height: 34px; max-width: 100%; margin: 0; padding:
 dialog .fm-slide input.fm-range { flex: 1; width: 0; min-width: 60px; margin: 0; padding: 0; border: 0; background: none; }
 .fm-out { flex: none; min-width: 48px; padding: 2px 6px; border-radius: var(--r-sm); background: var(--tile); font-size: var(--fs-cap); font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
 .fm-slide .fm-undo { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; }
+/* where a slider has a line of its own it starts under its name, and its way back stands at the end of the name's line (so the slider never jumps when that appears) */
+@container (max-width: 460px) { .fm-row.wide:has(> .fm-ctl > .fm-slide > .fm-undo) { position: relative; } .fm-row.wide > .fm-text:has(+ .fm-ctl > .fm-slide > .fm-undo) { padding-right: 36px; } .fm-row.wide > .fm-ctl > .fm-slide > .fm-undo { position: absolute; top: 5px; right: 10px; } }
 .fm-colors { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 :is(dialog, .home-page, .mf-panel) button.fm-sw { width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 20%, transparent); }
 :is(dialog, .home-page, .mf-panel) button.fm-sw:hover:not(:disabled) { background: var(--c); transform: scale(1.12); } :is(dialog, .home-page, .mf-panel) button.fm-sw.none { background: linear-gradient(135deg, transparent 46%, var(--bad) 46% 54%, transparent 54%), var(--field); } .fm-sw.on { outline: 2px solid var(--text); outline-offset: 2px; }
 dialog input.fm-well[type="color"] { width: 40px; height: 26px; margin: 0; padding: 2px; border: 1px solid var(--ctl-line); border-radius: 999px; background: var(--field); cursor: pointer; } .fm-well::-webkit-color-swatch-wrapper { padding: 0; } .fm-well::-webkit-color-swatch { border: 0; border-radius: 999px; } .fm-well.none { opacity: .55; }
 
-.fm-colors { align-items: center; } .fm-colors .fm-undo { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; }
+.fm-colors { align-items: center; } .fm-colors .fm-undo { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; } .fm-colors .fm-undo[hidden] { display: none; }
 dialog input.fm-hex[type="text"] { width: 82px; min-height: 30px; margin: 0; padding: 4px 8px; border: 1px solid var(--ctl-line); border-radius: var(--r-md); background: var(--field); font: 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; } .fm-hex.none:not(:focus) { color: var(--muted); } dialog input.fm-hex[aria-invalid] { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
 
 /* a picture and its preview */
