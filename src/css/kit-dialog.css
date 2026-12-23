@@ -64,7 +64,7 @@ dialog.dlg-at::backdrop { background: transparent; }
   .dlg-body { padding: 14px 18px 4px; }
   .dlg-sm .dlg-head:has(> :is(.dlg-ico, .dlg-pic)) + .dlg-body { padding-left: 18px; }
   .dlg-foot { padding: 14px 18px calc(14px + env(safe-area-inset-bottom)); }
-  dialog.dlg .dlg-foot > button { flex: 1 1 0; min-width: min(130px, 100%); min-height: 46px; font-size: 16px; border-radius: var(--r-lg); }
+  dialog.dlg .dlg-foot > button { flex: 1 1 min(130px, 100%); min-width: fit-content; min-height: 46px; font-size: 16px; border-radius: var(--r-lg); } /* (side by side, but words too long for that get a line of their own) */
   .dlg-foot > .dlg-l { margin-right: 0; }
   dialog.dlg .dlg-foot > button.ghost { background: var(--btn); color: var(--text); }
 }
