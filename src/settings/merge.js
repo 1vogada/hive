@@ -5,7 +5,8 @@
 //   theirs  what the account has now
 // What was changed here since base counts, for that one thing; everything else is as the account has it, also what this Hive
 // doesn't know (from a newer one on another device). One thing is a value, an entry of a group (one channel's level, one
-// changed shortcut) or a whole list. When something was changed doesn't matter: no two devices' clocks agree.
+// changed shortcut), one of my own themes, a part of a server folder, or a whole list of anything else. When something was
+// changed doesn't matter: no two devices' clocks agree.
 // Plain data and no imports: tools/settings-merge.test.mjs runs it as it is.
 const plain = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const atKey = (o, k) => (plain(o) && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
@@ -16,8 +17,13 @@ export const sameSettings = (a, b) => a === b || (plain(a) && plain(b) ? allKeys
 // kept in several parts, but one thing: a status with its emoji and its end, the six quick reactions, what the background shows
 const ONE_THING = new Set(["prefs.custom", "prefs.qr"]);
 const ONE_WITH = { "prefs.bg": ["k", "c", "g", "img"] };
+// lists of things that have an id, each on its own: one that was made here goes beside those from another device. true: also part
+// by part (whether a folder is open is saved with it: opening it doesn't undo its new name or what was put in it elsewhere, and
+// doesn't bring back one that was taken apart there)
+const EACH = { "prefs.themes": false, "prefs.folders": true };
 export function mergeSettings(base, mine, theirs, at = "") {
   if (sameSettings(mine, base)) return theirs;
+  if (atKey(EACH, at) !== undefined && Array.isArray(mine) && Array.isArray(theirs)) return eachOne(base, mine, theirs, EACH[at]);
   if (!plain(mine) || !plain(theirs) || ONE_THING.has(at)) return mine;
   const out = {}, tied = (ONE_WITH[at] || []).some((k) => !sameSettings(atKey(mine, k), atKey(base, k))) ? ONE_WITH[at] : [];
   for (const k of allKeys(theirs, mine, base)) {
@@ -25,6 +31,15 @@ export function mergeSettings(base, mine, theirs, at = "") {
     if (v !== undefined) out[k] = v;
   }
   return at === "prefs.notif" ? mutesWhole(out, base, mine) : out;
+}
+function eachOne(base, mine, theirs, parts) {
+  const one = (l, id) => (Array.isArray(l) ? l.find((x) => plain(x) && x.id === id) : undefined), out = [];
+  for (const id of new Set([...mine, ...theirs].filter(plain).map((x) => x.id))) {
+    const was = one(base, id), here = one(mine, id), there = one(theirs, id), both = here && there;
+    const x = parts && was ? both && mergeSettings(was, here, there) : sameSettings(was, here) ? there : here;
+    if (x) out.push(x);
+  }
+  return out;
 }
 // a place's level (s, c: {id: level}) and when its mute ends (u: {"c-<id>": [until, level after]}) are one thing too
 function mutesWhole(out, base, mine) {

@@ -23,7 +23,9 @@ How to use it:
 What you change is on your account a moment later. Your other devices take it over when Hive starts there, and whenever they save something themselves.
 
 - What you changed on a device counts, for that one setting; everything else is as the account has it. So a tab that stayed open for days, a laptop that was offline or one with a wrong clock never puts its old settings over newer ones.
-- The same setting changed on two devices: the one that saves last wins. A list (words that alert you, your own themes, server folders) is one setting.
+- The same setting changed on two devices: the one that saves last wins. A list (words that alert you, say) is one setting. Your
+  own themes and your server folders count one by one: a theme made here goes beside one made there, and opening a folder
+  doesn't undo what another device did to it.
 - A change made without a connection, or right before you close Hive, waits on that device and is saved as soon as it can be.
 - A mute or a custom status that runs out ends once the device has the account's newest settings.
 - Saved messages with their reminders, and favourite GIFs, go one by one: what one device saves or takes out never takes away

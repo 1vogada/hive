@@ -158,6 +158,18 @@ export const cases = {
     const now = await two(`return [S.theme, channelOverride("a"), store.get("hive-settings-wait")];`);
     t.ok("and both show the same", same(now, ["forest", "mentions", null]), now);
   },
+  "settings: a folder and a theme made on each of two open devices": async (t) => {
+    await t.server({ people: [] }); await t.page("bob"); await kim(t);
+    const mine = (name) => `saveCustomTheme({ ...themeNew("dark"), name: "${name}" });`, sees = `return [prefs.folders.map((f) => f.name + (f.open ? " open" : "")).sort().join(), prefs.themes.map((x) => x.name).sort().join()]`;
+    await t.ev("alice", `prefs.folders = [{ id: "old", name: "Old", color: "#5865f2", open: false, ids: [s.id] }]; savePrefs(); renderRail(); await settingsSync.flush();`); await t.ev("bob", `await settingsSync.load();`);
+    await t.ev("bob", `prefs.folders[0].name = "Older"; prefs.folders.push({ id: "work", name: "Work", color: "#3ba55d", open: true, ids: ["${"b".repeat(64)}"] }); savePrefs(); ${mine("From there")} await settingsSync.flush();`);
+    // here only a folder is opened, and a theme made
+    await t.click("alice", "#rail .folder-btn"); await t.ev("alice", `${mine("From here")} await settingsSync.flush();`);
+    const want = ["Older open,Work open", "From here,From there"], got = await t.ev("alice", sees);
+    t.ok("all of it is here", same(got, want), got);
+    const acc = await kept(t, "alice", `[v.prefs.folders.map((f) => f.name + (f.open ? " open" : "")).sort().join(), v.prefs.themes.map((x) => x.name).sort().join()]`);
+    t.ok("and on the account", same(acc, want), acc);
+  },
   "saved messages, reminders and favourite GIFs: two devices that are both open": async (t) => {
     await t.server({ people: ["bob"] }); await kim(t);
     for (const who of ["alice", "bob"]) await t.ev(who, `await savedMsgs.load(); await gifFavs.load();`);

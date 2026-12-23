@@ -34,6 +34,15 @@ is("a mute in one channel, a level in another", notif(muted(5000), (v) => { v.pr
 
 is("a list changed on a page that shows an older one: only that change is made", [editList(["a"], ["a", "b"], ["a", "c"]), editList(["a", "b"], ["b"], ["a", "b", "c"]), editList(["a"], ["a", "b"], ["b"]), editList(["a"], [], ["a"])], [["a", "c", "b"], ["b", "c"], ["b"], []]);
 
+const own = (id, name, more = {}) => ({ id, name, c: { bg: "#112233" }, ...more }), fold = (id, ids, more = {}) => ({ id, name: "", color: "#aabbcc", open: false, ids, ...more });
+const lists = (k, base, mine, theirs) => mergeSettings(like((v) => { v.prefs[k] = base; }), like((v) => { v.prefs[k] = mine; }), like((v) => { v.prefs[k] = theirs; v.theme = "forest"; })).prefs[k];
+is("a theme of my own made on each device: both", lists("themes", [own("a", "A")], [own("a", "A"), own("b", "Here")], [own("a", "A"), own("c", "There")]), [own("a", "A"), own("b", "Here"), own("c", "There")]);
+is("... one changed here, another there; the same one on both: as here", [lists("themes", [own("a", "A"), own("b", "B")], [own("a", "Here"), own("b", "B")], [own("a", "A"), own("b", "There")]), lists("themes", [own("a", "A")], [own("a", "Here")], [own("a", "There", { fx: 1 })])],
+  [[own("a", "Here"), own("b", "There")], [own("a", "Here")]]);
+is("... deleted here or there: gone. Changed here and deleted there: stays", [lists("themes", [own("a", "A"), own("b", "B"), own("c", "C")], [own("b", "B"), own("c", "C")], [own("a", "A"), own("c", "C")]), lists("themes", [own("a", "A")], [own("a", "Here")], [])], [[own("c", "C")], [own("a", "Here")]]);
+is("a folder opened here, another made there: both", lists("folders", [fold("a", ["1"])], [fold("a", ["1"], { open: true })], [fold("a", ["1"]), fold("b", ["2", "3"])]), [fold("a", ["1"], { open: true }), fold("b", ["2", "3"])]);
+is("... opened here, a new name and a server there: all of it", lists("folders", [fold("a", ["1"])], [fold("a", ["1"], { open: true })], [fold("a", ["1", "2"], { name: "Work" })]), [fold("a", ["1", "2"], { name: "Work", open: true })]);
+is("... opened here, taken apart there: gone. The other way round too", [lists("folders", [fold("a", ["1"])], [fold("a", ["1"], { open: true })], []), lists("folders", [fold("a", ["1"])], [], [fold("a", ["1"], { open: true })])], [[], []]);
 const entries = (base, mine, theirs) => mergeEntries(base, mine, theirs, (x) => x.id).sort((a, b) => a.id - b.id), one = { id: 1 }, two = { id: 2 }, rung = { id: 1, rem: 5 };
 is("a list that every device saves whole: added here and there", entries([], [one], [two]), [one, two]);
 is("... taken out here, added there; taken out there, untouched here", [entries([one], [], [one, two]), entries([one, two], [one, two], [two])], [[two], [two]]);
@@ -52,6 +61,7 @@ const pick = (l) => l[Math.floor(rnd() * l.length)];
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const CHANGES = [(v) => { v.theme = pick(["paper", "forest", "dark"]); }, (v) => { v.sound = !v.sound; }, (v) => { v.prefs.dmFrom = pick(["none", "friends"]); }, (v) => { v.prefs.keywords = [pick(["a", "b"])]; }, (v) => { v.prefs.custom = pick([null, lunch, call]); },
   (v) => { v.prefs.chat.md = !v.prefs.chat.md; }, (v) => { v.prefs.chat.pv[pick(["s1", "s2"])] = 1; }, (v) => { delete v.prefs.chat.pv.s1; }, (v) => { v.prefs.bg.k = pick(["grad", "img"]); }, (v) => { v.prefs.bg.dim = pick([10, 20]); },
+  (v) => { v.prefs.themes = [...(v.prefs.themes || []), own(pick(["a", "b", "c"]), pick(["x", "y"]))].filter((x, i, l) => l.findIndex((y) => y.id === x.id) === i); }, (v) => { v.prefs.folders = [fold(pick(["a", "b"]), [pick(["1", "2"])], { open: rnd() > 0.5 })]; },
   muted(5000), muted(null), (v) => { v.prefs.notif.c.a = "all"; delete v.prefs.notif.u["c-a"]; }, (v) => { v.prefs.quiet.on = !v.prefs.quiet.on; }];
 let twice = 0, apart = 0;
 for (let i = 0; i < 2000; i++) {
