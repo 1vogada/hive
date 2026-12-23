@@ -41,13 +41,18 @@ const CH_ORDER = ["overview", "options", "access", "perms", "ai"];
 export const CH_TABS = [
   { id: "overview", label: "Overview", icon: "hash", lead: "What this channel is called and what it is for.", dm: { icon: "chat", lead: "This conversation, for everyone in it.", grp: "Chat" }, render: chOverview, grp: "Channel" },
 ];
-// tab: open that page; without it the first one (on a phone: the list of pages). sub: a page inside it
+// the pages this channel or conversation has, in the nav's order (a tab added later goes last)
+function chTabs(s) {
+  const ord = (t) => (CH_ORDER.includes(t.id) ? CH_ORDER.indexOf(t.id) : CH_ORDER.length);
+  return CH_TABS.filter((t) => !t.show || t.show(s)).map((t, i) => [t, i]).sort((a, b) => ord(a[0]) - ord(b[0]) || a[1] - b[1]).map((x) => x[0]);
+}
+// tab: open that page; without it the first one (on a phone: the list of pages, when there is more than one). sub: a page inside it
 export function openChannelSettings(s, chId, tab = "", sub = "") {
   if (!s || !s.g || !s.channels.has(chId)) return;
   closeMenu();
   const dlg = settingsDialog("dlgChannel", "Channel settings", (d) => d.addEventListener("close", () => { if (!d.open) CS.s = null; })); // (the event comes late: it may be open again)
   if (!dlg.open || CS.s !== s || CS.chId !== chId) CS.q = ""; // the search box starts empty
-  Object.assign(CS, { s, chId, tab: tab || "overview", drafts: {}, sub, inSection: !!tab || !phoneLayout() });
+  Object.assign(CS, { s, chId, tab: tab || "overview", drafts: {}, sub, inSection: !!tab || !phoneLayout() || chTabs(s).length < 2 });
   renderChannelSettings({ nav: !dlg.open });
   if (!dlg.open) dlg.showModal();
   frameFocus(dlg);
@@ -66,8 +71,7 @@ export function renderChannelSettings({ nav = false } = {}) {
   if (!d || !s) return;
   const c = s.channels.get(CS.chId);
   if (!c) return closeChannelSettings();
-  const ord = (t) => (CH_ORDER.includes(t.id) ? CH_ORDER.indexOf(t.id) : CH_ORDER.length); // a tab added later goes last
-  const tabs = CH_TABS.filter((t) => !t.show || t.show(s)).map((t, i) => [t, i]).sort((a, b) => ord(a[0]) - ord(b[0]) || a[1] - b[1]).map((x) => x[0]);
+  const tabs = chTabs(s);
   if (!tabs.some((t) => t.id === CS.tab)) Object.assign(CS, { tab: "overview", sub: "" });
   const on = tabs.find((t) => t.id === CS.tab);
   if (CS.sub && !(on.sub && on.sub(s, CS.sub, c))) CS.sub = "";
@@ -76,7 +80,7 @@ export function renderChannelSettings({ nav = false } = {}) {
     key: s.id + ":" + c.id, title, label: title + " sections",
     card: { key: name + "|" + chanIcon(s, c), pic: () => (!dm ? mkEl("span", { class: "us-who-sym" }, chanIconEl(s, c)) : dm.kind === "dm" ? peerAvatarEl(dm.uid, "avatar") : groupAvatarEl(s, "avatar")), title: name, sub: !dm ? s.name : dm.kind === "dm" ? "Direct message" : "Group" }, cls: "srv-content", emoji: true, keepScroll: true, nav,
     tabs: tabs.map((t) => ({ ...t, ...(dm && t.dm), tools: t.tools && (() => t.tools(s, c)), sub: t.sub && ((id) => t.sub(s, id, c)) })), on: CS.tab, sub: CS.sub, up: () => chGo(CS.tab), inSection: CS.inSection,
-    go: (id) => chGo(id), back: () => { CS.inSection = false; frameSection(d, false); }, close: closeChannelSettings,
+    go: (id) => chGo(id), back: () => { if (tabs.length < 2) return closeChannelSettings(); CS.inSection = false; frameSection(d, false); return null; }, close: closeChannelSettings,
     render: (el) => on.render(s, el, c, CS.sub),
     search: { q: CS.q, entries: () => (s.channels.has(c.id) ? chFindEntries(s, s.channels.get(c.id)) : []), onQuery: (q) => { CS.q = q; }, label: "Search these settings" },
   });

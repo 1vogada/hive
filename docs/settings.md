@@ -16,7 +16,7 @@ where that setting is now.
 Server settings: Server (Overview, Emoji, Welcome), People (Roles, Members, Invites), Moderation (Bans, Audit log),
 Privacy (Read receipts, View-once mode, Edit history), Bots & plugins (Plugins, Bots, Bot approvals).
 
-Channel settings (right-click a channel → Channel settings, or the gear beside its name):
+Channel settings (right-click a channel or press the gear beside its name → **Settings**):
 
 - **Channel:** Overview (name, icon, topic, description, guidelines, category, make a copy, export, clear, delete),
   Type & options (the type, a forum's tags and order, who writes, slow mode, disappearing messages, notifications, when
