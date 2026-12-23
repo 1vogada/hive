@@ -92,6 +92,22 @@ export const cases = {
     const sys = (await t.text("alice", "#log .sys")).at(-1) || "";
     t.ok("nor in the line that says it was pinned", !/dies/.test(sys), sys);
   },
+  "reading further up: what happens above it doesn't move it, in the chat, in a thread and in the chat beside": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"); await p.setViewportSize({ width: 1500, height: 760 }); await thread(t, "bob");
+    const CH = (n) => `const id = chan("${n}").id, box = boxFor(s, id), send = (m) => sendEvent(s, id, m);`, TH = `const th = s.thr.byId.get("thr111111111"), box = th.box, send = (m) => sendThreadEvent(s, th, m);`;
+    for (const [what, log, its, open] of [["the chat", "log", CH("general"), ""], ["a thread", "threadLog", TH, `await openThread(s, "thr111111111");`], ["the chat beside", "splitLog", CH("design"), `closeThread(); openSplit(s, chan("design").id);`]]) {
+      await run(t, "alice", `${open} ${its} for (let i = 1; i <= 60; i++) await send({ k: "msg", t: "no " + i }); return 0`); await run(t, "bob", `await loadChannel(s, chan("design").id); return 0`); await t.until("bob", `${its} return box.rows.some((m) => m.t === "no 60")`);
+      await p.evaluate((l) => { const x = document.getElementById(l); x.scrollTop = x.scrollHeight - 1300; }, log); await t.wait(250);
+      // (the first message whose words begin on the screen, and how far down)
+      const see = () => p.evaluate((l) => { const x = document.getElementById(l), top = x.getBoundingClientRect().top, e = [...x.querySelectorAll(":scope > .msg .text")].find((e) => e.getBoundingClientRect().top >= top); return [e.innerText.trim(), Math.round(e.getBoundingClientRect().top - top)]; }, log), was = await see(), moved = [];
+      const after = async (name) => { await t.wait(350); const now = await see(); if (now[0] !== was[0] || Math.abs(now[1] - was[1]) > 2) moved.push([name, ...now]); }, no = (n) => `box.rows.find((m) => m.t === "no ${n}")`;
+      await run(t, "bob", `${its} await react(s, ${no(5)}, "👍"); return 0`); await after("a reaction");
+      await run(t, "alice", `${its} await send({ k: "del", ref: ${no(6)}.id }); return 0`); await after("one is deleted");
+      await run(t, "bob", `${its} await send({ k: "msg", t: "an answer", re: ${no(7)}.id }); return 0`); await after("somebody writes");
+      await run(t, "alice", `${its} await send({ k: "del", ref: ${no(7)}.id }); return 0`); await after("one that was answered is deleted");
+      t.ok(what, Number(was[0].slice(3)) > 12 && !moved.length, [was, ...moved]);
+    }
+  },
   "a new post and a forwarded message ring devices where Hive is closed": async (t) => {
     await t.server({ people: [] });
     await run(t, "alice", `PUSH.pub = "a key"; await sendGov(s, { k: "channel", id: "forumchan001", name: "ideas", type: "forum" }); return 0`);

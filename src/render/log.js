@@ -11,7 +11,7 @@ import { aiHead, aiIntro } from "../server/ai-modes.js";
 import { boxFor, loadOlder } from "../chat/incoming.js";
 import { updateTitle } from "../chat/notifications.js";
 import { cur, curChannel } from "./render.js";
-import { appendMessage, pinDrop, pinWaits } from "./message.js";
+import { appendMessage, logPlace, pinDrop, pinWaits } from "./message.js";
 import { setCompose } from "../chat/actions.js";
 import { renderHeadExtras } from "../channels/notify-types.js";
 import { threadLock } from "../threads/panel.js";
@@ -69,7 +69,7 @@ export function renderLog({ keep = false } = {}) {
   const log = $("log");
   // where the log was: only a redraw in place (keep) goes back there, and reading it forces a layout of the old rows.
   // A pin waiting for this frame (pinLog) counts as at the bottom; this drawing places the log itself, so it goes
-  const atBottom = keep && (pinWaits(log) || log.scrollHeight - log.scrollTop - log.clientHeight < 150);
+  const put = keep && !pinWaits(log) && logPlace(log);
   const prevTop = keep ? log.scrollTop : 0;
   pinDrop(log);
   const back = msgSpot(log);
@@ -119,6 +119,5 @@ export function renderLog({ keep = false } = {}) {
   readSoon(); // and what I can see now counts as read
   issueHead(s, c); // the filter's counts, the archived list (issue mode)
   back();
-  if (!keep || atBottom) log.scrollTop = log.scrollHeight;
-  else log.scrollTop = prevTop;
+  if (put) put(); else log.scrollTop = log.scrollHeight;
 }

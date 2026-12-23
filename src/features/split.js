@@ -24,7 +24,7 @@ import { markSeen } from "../chat/read-markers.js";
 import { insertAtCaret } from "../composer/mentions.js";
 import { cur, unreadDrawn } from "../render/render.js";
 import { phoneLayout } from "../render/panes.js";
-import { appendMessage } from "../render/message.js";
+import { appendMessage, logPlace } from "../render/message.js";
 import { openServer } from "../ui/navigation.js";
 import { openEmojiPicker } from "../ui/emoji-picker.js";
 import { channelMenu } from "../menus/channel.js";
@@ -207,7 +207,7 @@ function renderSplit(keep = false) {
   if (!v) return;
   const { s, chId, box, log } = v, c = s.channels.get(chId), rows = box.rows;
   SP.full = false;
-  const atBottom = !keep || log.scrollHeight - log.scrollTop - log.clientHeight < 150, top = log.scrollTop, back = msgSpot(log); // (as renderLog)
+  const put = keep && logPlace(log), back = msgSpot(log); // (as renderLog)
   log.textContent = "";
   log._last = null; log._markerDone = true;
   SP.n = rows.length;
@@ -237,7 +237,7 @@ function renderSplit(keep = false) {
   seenDraw(s, box, log, false);
   readSoon();
   back();
-  log.scrollTop = atBottom ? log.scrollHeight : top;
+  if (put) put(); else log.scrollTop = log.scrollHeight;
 }
 // the message that a reply here answers, when it is further back: it is loaded here, the main chat stays where it is
 export async function splitJump(id) {

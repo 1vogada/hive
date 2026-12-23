@@ -335,6 +335,23 @@ function pinLog(log, end, force = false) {
 }
 export function pinWaits(log) { return !!(log && log._pinT); }
 export function pinDrop(log) { if (log._pinT) { cancelAnimationFrame(log._pinT); log._pinT = 0; } log._pinForce = false; }
+// Where somebody reads in a chat (this one, a thread, the one beside) while it is drawn again: const put = logPlace(log); … put().
+// At its end it stays at its end. Else the first message whose words begin on the screen stays where it is, whatever became of
+// the ones above it (a reaction, an edit, gone), or the one after it when it went itself. (scrollTop alone doesn't do that, and
+// setting it keeps the browser from doing it)
+const wordsAt = (row) => (row.querySelector(":scope > .body > .text") || row).getBoundingClientRect().top;
+export function logPlace(log) {
+  const top = log.scrollTop, view = log.getBoundingClientRect(), rows = log.querySelectorAll(":scope > .msg[data-id]");
+  if (log.scrollHeight - top - log.clientHeight < 150) return () => { log.scrollTop = log.scrollHeight; };
+  let i = 0, end = rows.length;
+  while (i < end) { const mid = (i + end) >> 1; if (wordsAt(rows[mid]) < view.top) i = mid + 1; else end = mid; }
+  if (i && (i === rows.length || wordsAt(rows[i]) > view.bottom)) i--; // (one that is taller than the chat)
+  const near = [...rows].slice(i, i + 5).map((x) => [x.dataset.id, wordsAt(x)]);
+  return () => {
+    log.scrollTop = top;
+    for (const [id, at] of near) { const x = log.querySelector(`:scope > .msg[data-id="${CSS.escape(id)}"]`); if (x) { log.scrollTop += wordsAt(x) - at; return; } }
+  };
+}
 
 // A change to one message in the open channel: only its row is drawn again, as renderLog would draw it there (same
 // grouping and classes; the next full redraw gives the same DOM). The kinds: a reaction, an edit, a poll vote (or the
@@ -372,15 +389,14 @@ export function patchMessage(s, chId, m, kind, oldId = m.id) {
   if (!row || row.dataset.id !== m.id || row.classList.contains("cont") !== cont) return false;
   fxPopNew(s, m, row); // (effect themes) as appendMessage does in #log, before the next row's mb-nx
   if (el.classList.contains("mb-nx")) row.classList.add("mb-nx"); // (message style) the row under it continues it
-  // where the log was, kept as the full redraw kept it; a pin waiting for this frame (pinLog) scrolls it there instead
-  const waits = pinWaits(log), atBottom = !waits && log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = waits ? 0 : log.scrollTop;
+  const put = !pinWaits(log) && logPlace(log); // (a pin waiting for this frame, pinLog, scrolls it there instead)
   const back = msgSpot(log);
   el.replaceWith(row);
   if (log._lastRow === el) log._lastRow = row;
   markDelivery(s, box, log);
   seenDraw(s, box, log, false); // a signed reaction can move a seen head
   back();
-  if (!waits) { if (atBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop; }
+  if (put) put();
   pluginsView(); // (plugins: "messages") and readSoon, as renderLog does
   readSoon();
   return true;
@@ -435,7 +451,7 @@ export function dropMessage(s, chId, id) {
     fxPopNew(s, m, row); // (effect themes) as in patchMessage
     if (next.classList.contains("mb-nx")) row.classList.add("mb-nx"); // (message style) the row under it continues it
   }
-  const waits = pinWaits(log), atBottom = !waits && log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = waits ? 0 : log.scrollTop;
+  const put = !pinWaits(log) && logPlace(log);
   const back = msgSpot(log);
   for (const x of [...lead, el, ...nextLead]) x.remove();
   if (prevRow) prevRow.classList.toggle("mb-nx", !!row && row.classList.contains("cont")); // (message style) the row under it continues it
@@ -444,7 +460,7 @@ export function dropMessage(s, chId, id) {
   markDelivery(s, box, log);
   seenDraw(s, box, log, false);
   back();
-  if (!waits) { if (atBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop; }
+  if (put) put();
   pluginsView();
   readSoon();
   return true;

@@ -19,7 +19,7 @@ import { snippet } from "../chat/files.js";
 import { cur, curChannel, renderSide } from "../render/render.js";
 import { phoneLayout } from "../render/panes.js";
 import { scheduleRender } from "../render/log.js";
-import { appendMessage, jumpTo } from "../render/message.js";
+import { appendMessage, jumpTo, logPlace } from "../render/message.js";
 import { openChannel, openServer } from "../ui/navigation.js";
 import { threadIcon, threadSub } from "../menus/thread.js";
 import {
@@ -148,7 +148,7 @@ export function renderThread({ keep = false } = {}) {
   if (!c) return closeThread();
   renderThreadHead();
   const log = $("threadLog");
-  const atBottom = keep && log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = keep ? log.scrollTop : 0, back = msgSpot(log); // (as renderLog)
+  const put = keep && logPlace(log), back = msgSpot(log); // (as renderLog)
   log.textContent = "";
   log._last = null;
   log._markerDone = true;
@@ -162,7 +162,7 @@ export function renderThread({ keep = false } = {}) {
   seenDraw(s, t.box, log, false);
   readSoon();
   back();
-  if (!keep || atBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop;
+  if (put) put(); else log.scrollTop = log.scrollHeight;
 }
 function threadIntro(s, t, c) {
   const intro = document.createElement("div"); intro.className = "intro thread-intro";
