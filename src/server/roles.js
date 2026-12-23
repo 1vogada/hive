@@ -1,6 +1,6 @@
 import { clean } from "../shared/basics.js";
 import { P, permsIn, rolePos, topPos } from "../shared/governance.js";
-import { nickScopeWhy } from "../shared/gov-rules.js";
+import { chanOf, nickScopeWhy } from "../shared/gov-rules.js";
 import { $ } from "../core/constants.js";
 import { copy, rand, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
@@ -15,6 +15,7 @@ import { iCan, isOwner, PERM_INFO } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { quietError, rpLive, rpSummary } from "./role-picker.js";
 import { renderServerSettings, rosterAll, SD, srvGo } from "./settings-dialog.js";
+import { canSee } from "../channels/private.js";
 import { rolePage, roleTabGo } from "./role-page.js";
 import { memberRoleWhy } from "./members.js";
 import { END_STEPS } from "./ends.js";
@@ -145,9 +146,15 @@ async function copyRole(s, rid) {
     { done: `${name} is the lowest role now`, fail: "Not duplicated" });
   if (ok && SD.s === s) { roleTabGo("look"); srvGo("roles", id); }
 }
+// the channels whose lowest role it is close with it, also for who is higher (permsIn): what the question says about that
+function roleCloses(s, rid) {
+  const all = s.chOrder.filter((id) => (chanOf(s.g, id) || {}).minRole === rid), see = all.filter((id) => canSee(s, id)), hid = all.length - see.length;
+  const l = [...see.slice(0, 5).map((id) => "#" + s.channels.get(id).name), see.length > 5 && `${see.length - 5} more`, hid > 0 && (hid === 1 ? "a channel you can't see" : `${hid} channels you can't see`)].filter(Boolean);
+  return l.length ? `It is the lowest role of ${l.join(", ")}: after that only the owner and administrators can open ${all.length === 1 ? "it" : "them"}, until someone picks another one. ` : "";
+}
 export async function deleteRoleFlow(s, rid) {
   const r = s.g.roles.get(rid), n = r ? roleHolders(s, rid).length : 0;
-  if (!r || !(await confirmBox({ title: `Delete the role ${r.name}?`, text: n ? `${peopleN(n)} ${n === 1 ? "loses" : "lose"} it, and what it lets them do. This can't be undone.` : "Nobody has it. This can't be undone.", ok: "Delete role",
+  if (!r || !(await confirmBox({ title: `Delete the role ${r.name}?`, text: (n ? `${peopleN(n)} ${n === 1 ? "loses" : "lose"} it, and what it lets them do. ` : "Nobody has it. ") + roleCloses(s, rid) + "This can't be undone.", ok: "Delete role",
     run: () => sendGov(s, { k: "role-delete", rid }), fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } }))) return;
   if (SD.s === s) { SD.draft = null; srvGo("roles", "", { sure: true }); }
 }

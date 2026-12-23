@@ -389,6 +389,16 @@ export const cases = {
       t.ok("on the page " + tab, r.join() === "🔒 Club,music fans", r);
     }
   },
+  "deleting a role that is the lowest one of a channel": async (t) => {
+    await t.server({ people: ["bob"] });
+    const asks = async (role) => { await t.ev("alice", `deleteRoleFlow(s, rid("${role}")); return 0`); const says = (await t.text("alice", "#dlgConfirm")).join(); await t.ev("alice", 'document.querySelector("#dlgConfirm")._w.close(); return 0'); return says; };
+    await t.ev("alice", 'await sendGov(s, { k: "channel-settings", id: chan("design").id, minRole: rid("Artist") })');
+    const says = await asks("Artist"), other = await asks("Moderator");
+    t.ok("the question says that the channel closes, also for Bob, whose top role is higher", /1 person loses it, and what it lets them do\. It is the lowest role of #design: after that only the owner and administrators can open it/.test(says), says);
+    t.ok("and nothing of it for another role", !/lowest role/.test(other), other);
+    await t.ev("alice", 'await sendGov(s, { k: "role-delete", rid: rid("Artist") })');
+    t.ok("so it is", (await t.until("bob", 'return !canSee(s, chan("design").id)', 2500)) === true && (await t.ev("alice", 'return canSee(s, chan("design").id)')) === true);
+  },
   "one more group of roles than a server can have": async (t) => {
     await t.server({ people: [] });
     await t.ev("alice", `const l = []; for (let i = 0; i < 10; i++) { const r = rand(9); await sendGov(s, { k: "role", rid: r, name: "Colour " + i, color: null, perms: 0, pv: 1, pn: 1 }); l.push({ id: "group-" + i, name: "Group " + i, one: false, roles: [r] }); }
