@@ -347,8 +347,8 @@ button.us-tnew:hover { color: var(--text); }
   .us-col { flex: 1 1 auto; padding: 0 16px calc(40px + env(safe-area-inset-bottom)); }
   .us-head { position: sticky; top: 0; z-index: 4; flex-wrap: nowrap; gap: 6px; background: var(--bg); margin: 0 -16px 14px; padding: calc(6px + env(safe-area-inset-top)) 14px 6px 6px; border-bottom: 1px solid var(--line); }
   .us-head > .us-head-i { display: none; }
-  .us-head h2 { font-size: 18px; } .us-head :is(h2, .us-lead) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  dialog .us-head .us-lead { margin: 0; font-size: var(--fs-cap); }
+  .us-head h2 { font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  dialog .us-head .us-lead { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0; font-size: var(--fs-cap); line-height: 1.3; } /* two lines at most: the bar stays while you scroll */
   .us-back, .us-back.on { display: inline-grid; place-items: center; width: 44px; height: 44px; margin: 0; padding: 0; }
   .us-copy { flex-wrap: wrap; }
 }
