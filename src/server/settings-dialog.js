@@ -68,7 +68,7 @@ export const SRV_TABS = [
   { id: "panic", label: "Panic button", icon: "alert", lead: "For when the server is raided or spammed. It holds until someone lifts it.", render: (s, el) => srvPanic(s, el), show: (s) => mayPanic(s), badge: (s) => (s.g.panic ? 1 : 0), grp: "Moderation" },
   { id: "bans", label: "Bans", icon: "hammer", lead: "Who can't come back.", render: srvBans, tools: (s) => banTools(s), show: (s) => s.g.secured && iCan(s, P.BAN), grp: "Moderation" },
   { id: "audit", label: "Audit log", icon: "history", lead: "Who changed what in this server.", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG), grp: "Moderation" },
-  { id: "receipts", label: "Read receipts", icon: "checks", lead: "What the sender of a message sees about who got it.", render: (s, el) => srvReceipts(s, el), grp: "Privacy" }, // the server menu's "Message receipts", as a page too
+  { id: "receipts", label: "Read receipts", icon: "checks", lead: "What the sender of a message sees about who got it.", render: (s, el) => srvReceipts(s, el), grp: "Privacy" }, // the same setting as in the server menu, as a page too
   { id: "viewonce", label: "View-once mode", icon: "hourglass", lead: "Messages that go away once everyone has seen them.", render: (s, el) => srvViewOnce(s, el), grp: "Privacy" }, // everyone sees the rules; Manage server changes them
   { id: "edithist", label: "Edit history", icon: "edit", lead: "Whether people can see what a message said before it was edited.", render: (s, el) => srvEditHist(s, el), show: (s) => !s.dm, grp: "Privacy" }, // off by default; everyone sees it, Manage server changes it
   { id: "plugins", label: "Plugins", icon: "puzzle", lead: "More features for everyone in this server, each walled off in a sandbox.", render: (s, el, sub) => srvPlugins(s, el, sub), tools: (s) => srvPluginsTools(s), sub: (s, id) => srvPluginsSub(s, id), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // (plugins)
@@ -145,7 +145,7 @@ export function renderServerSettings({ nav = false } = {}) {
     tabs: tabs.map((t) => ({ ...t, badge: t.badge ? t.badge(s) : 0, tools: t.tools && (() => t.tools(s)), sub: t.sub && ((id) => t.sub(s, id)) })), on: SD.tab, sub: SD.sub, up: () => srvGo(SD.tab), inSection: SD.inSection,
     go: (id) => srvGo(id), back: () => { SD.inSection = false; frameSection(d, false); }, close: closeServerSettings,
     render: (el) => on.render(s, el, SD.sub),
-    search: { q: SD.q, entries: () => srvFindEntries(s), onQuery: (q) => { SD.q = q; }, label: "Search these settings" },
+    search: { q: SD.q, entries: () => srvFindEntries(s), onQuery: (q) => { SD.q = q; } },
   });
 }
 // the server's banner over the channel list (Discord-style), when it has one

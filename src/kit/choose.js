@@ -99,7 +99,10 @@ export function fmChoose(o) {
       // (as many as it takes were picked: its button is gone, the last chip is what is left)
       onclose: () => { shows = null; const a = document.activeElement, l = el.querySelectorAll(".fm-chip-x"); if (many && el.isConnected && !plus.isConnected && l.length && (!a || a === document.body || a.tagName === "DIALOG")) l[l.length - 1].focus({ preventScroll: true }); } });
   };
-  if (!many) el.onclick = () => open(el); else el.addEventListener("click", (e) => { if (e.target === el && plus && plus.isConnected) plus.click(); });
+  if (!many) {
+    el.onclick = () => open(el);
+    el.onkeydown = (e) => { if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); open(el); } }; // (it looks like a drop-down, so the arrow keys open it too)
+  } else el.addEventListener("click", (e) => { if (e.target === el && plus && plus.isConnected) plus.click(); });
   el.named = (x) => { if (!o.label) { name = x; paint(); } }; // (its row or its label says what it is called)
   Object.defineProperty(el, "value", { get: () => (many ? [...v] : v) });
   el.put = (x) => { v = many ? [...x] : x; paint(); };

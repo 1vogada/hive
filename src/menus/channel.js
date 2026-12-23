@@ -1,7 +1,7 @@
 import { P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
 import { $ } from "../core/constants.js";
-import { copy, toast } from "../core/helpers.js";
+import { copy, isTouch, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd, menuKind, openKind } from "../kit/menu-parts.js";
@@ -47,7 +47,7 @@ export function channelMenu(s, chId, at, o) {
   const x = channelCtx(s, chId);
   return x && openKind("channel", at, x, o);
 }
-menuKind("channel", { at: 30, name: "Channel", icon: "hash", where: "Right-click a channel, or its ⚙", quick: ["read", "mute", "copy", "settings"], open: ["notify"], head: (c) => chanHead(c.s, c.c), owner: (c) => chanRow(c.chId) });
+menuKind("channel", { at: 30, name: "Channel", icon: "hash", where: `${isTouch ? "Hold" : "Right-click"} a channel, or its ⚙`, quick: ["read", "mute", "copy", "settings"], open: ["notify"], head: (c) => chanHead(c.s, c.c), owner: (c) => chanRow(c.chId) });
 menuAdd("channel", "main", [
   { id: "join", name: "Join voice", short: "Join", icon: "phone", at: 10, make: ({ s, chId }) => callsUrl() && canCall() && isVoiceChan(s, chId) && { badge: callPeople(s, chId).length, run: () => joinCall(s, chId) } },
   { id: "search", name: "Search in here", short: "Search", icon: "search", at: 30, make: (x) => !isPostChan(x.s, x.chId) && { run: () => inChannel(x, () => openSearchPanel(`in:#${x.c.name} `)) } },
@@ -59,7 +59,7 @@ menuAdd("channel", "main", [
 menuAdd("channel", "notify", { id: "read", name: "Mark as read", short: "Read", icon: "check", at: 10, make: ({ s, chId }) => s.unread.get(chId) && { value: `${s.unread.get(chId)} new`, run: () => markRead(s, chId) } });
 menuAdd("channel", "org", [
   { id: "move", name: "Move", icon: "swap", at: 10, make: ({ s, chId, mc }) => mc && { sub: () => moveList(s, chId) } },
-  { id: "clone", name: "Make a copy of it", short: "Clone", icon: "copy", at: 20, make: ({ s, chId, mc }) => mc && { label: "Clone channel", run: () => cloneChannelFlow(s, chId) } },
+  { id: "clone", name: "Clone channel", short: "Clone", icon: "copy", at: 20, make: ({ s, chId, mc }) => mc && { run: () => cloneChannelFlow(s, chId) } },
 ]);
 menuAdd("channel", "edit", [
   { id: "settings", name: "Channel settings", short: "Settings", icon: "gear", at: 10, make: ({ s, chId }) => ({ run: () => openChannelSettings(s, chId) }) },
@@ -90,7 +90,7 @@ export function categoryMenu(s, catId, at) {
   const c = s.cats.get(catId), g = sideGroups(s, true).find((x) => x.cat === catId);
   return c && openKind("category", at, { s, catId, c, chs: g ? g.chs : [], mc: iCan(s, P.MANAGE_CHANNELS) });
 }
-menuKind("category", { at: 40, name: "Category", icon: "folder", where: "Right-click a category in the channel list", open: ["org"], owner: (x) => chanRow(x.catId, "cat"),
+menuKind("category", { at: 40, name: "Category", icon: "folder", where: `${isTouch ? "Hold" : "Right-click"} a category in the channel list`, open: ["org"], owner: (x) => chanRow(x.catId, "cat"),
   head: ({ c, chs }) => ({ title: c.name, sub: `${chs.length} channel${chs.length === 1 ? "" : "s"}`, icon: "folder" }) });
 menuAdd("category", "main", [
   { id: "fold", name: "Collapse category", short: "Collapse", icon: "chevup", at: 10, make: ({ s, catId }) => { const shut = closedCats(s).has(catId); return { label: shut ? "Expand category" : "Collapse category", icon: shut ? "chevdown" : "chevup", run: () => toggleCat(s, catId) }; } },

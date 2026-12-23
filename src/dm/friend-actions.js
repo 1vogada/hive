@@ -1,7 +1,7 @@
 import { clean, enc, UID_RE } from "../shared/basics.js";
 import { EK_RE } from "../shared/keys.js";
 import { DEMO } from "../core/constants.js";
-import { b64u, hex, rand, store, unb64u } from "../core/helpers.js";
+import { b64u, hex, isTouch, rand, store, unb64u } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { canon, ECDSA_SIG, ID, importPk } from "../core/identity.js";
 import { S } from "../core/state.js";
@@ -168,7 +168,7 @@ async function dirCheck(card, user) {
 export async function friendByName(raw) {
   const user = String(raw || "").trim().replace(/^@/, "").toLowerCase();
   if (!/^[a-z0-9_.-]{3,24}$/.test(user)) throw new Error("Usernames are 3 to 24 characters: letters, numbers, dot, dash or underscore.");
-  if (!account.token) throw Object.assign(new Error("Adding friends by username needs a Hive account: sign in first. You can always add people from a server you share (click their name)."), { code: "signin" });
+  if (!account.token) throw Object.assign(new Error(`Adding friends by username needs a Hive account: sign in first. You can always add people from a server you share (${isTouch ? "tap" : "click"} their name).`), { code: "signin" });
   if (user === account.user) throw new Error("That's your own username.");
   await dirPublish().catch(() => {}); // so they can find me back
   const found = await friendRpc("hive_dir_lookup", { p_token: account.token, p_username: user });

@@ -208,13 +208,14 @@ html.fx-move.fx-ac-move.fx-txt:is(.fx-ta-shine, .fx-ta-spot) :is(.chan-head h1, 
 @keyframes hfx-sweep { 0% { --fx-sx: 100%; } 22%, 100% { --fx-sx: 0%; } }
 @keyframes hfx-glide { 0% { --fx-sx: 100%; } 25% { --fx-sx: 87%; } 50% { --fx-sx: 50%; } 75% { --fx-sx: 13%; } 100% { --fx-sx: 0%; } }
 @keyframes hfx-fp { from { --fx-fp: 0%; } to { --fx-fp: 100%; } }
-/* a four-pointed sparkle at the end of the text: after the light has swept over it (shine), or now and then (glint) */
-html.fx-move:is(.fx-ta-shine, .fx-ta-glint) :is(.chan-head h1, .server-title > span:first-child, .me-name, .log:not(.us-preview) > .msg:nth-last-child(-n+12) .who, .channel-list li:not(.cat):nth-child(-n+30) .name)::after {
+/* a four-pointed sparkle at the end of the text: after the light has swept over it (shine), or now and then (glint).
+   In the bar on top the words are in a button: behind that it would be a second line, and the name half out of sight */
+html.fx-move:is(.fx-ta-shine, .fx-ta-glint) :is(.chan-head h1 > button, .server-title > span:first-child, .me-name, .log:not(.us-preview) > .msg:nth-last-child(-n+12) .who, .channel-list li:not(.cat):nth-child(-n+30) .name)::after {
   content: ""; display: inline-block; width: .6em; height: .6em; margin-left: -.2em; vertical-align: .55em; pointer-events: none;
   background: var(--fx-spark); -webkit-mask: var(--fx-star) center / contain no-repeat; mask: var(--fx-star) center / contain no-repeat;
   opacity: 0; transform: scale(0); animation: hfx-spark var(--fx-tai) linear infinite; animation-play-state: var(--fx-play, running);
 }
-html.fx-move.fx-ta-glint :is(.chan-head h1, .server-title > span:first-child, .me-name, .log:not(.us-preview) > .msg:nth-last-child(-n+12) .who, .channel-list li:not(.cat):nth-child(-n+30) .name)::after { animation-name: hfx-glint; }
+html.fx-move.fx-ta-glint :is(.chan-head h1 > button, .server-title > span:first-child, .me-name, .log:not(.us-preview) > .msg:nth-last-child(-n+12) .who, .channel-list li:not(.cat):nth-child(-n+30) .name)::after { animation-name: hfx-glint; }
 @keyframes hfx-spark { 0%, 18% { opacity: 0; transform: scale(0) rotate(0deg); } 23% { opacity: 1; transform: scale(1.15) rotate(45deg); } 31%, 100% { opacity: 0; transform: scale(0) rotate(110deg); } }
 @keyframes hfx-glint { 0% { opacity: 0; transform: scale(0) rotate(0deg); } 5% { opacity: 1; transform: scale(1.1) rotate(40deg); } 12%, 100% { opacity: 0; transform: scale(0) rotate(100deg); } }
 /* not all at once: rows and channels start at different points of the cycle (.fx.fx.fx: above the animation rules) */
@@ -364,7 +365,7 @@ html.reduce-motion.fx::after,
   html.reduce-motion.fx :is(.rail, .input-box, .chan-head h1, .server-title > span, .log .intro h2),
   html.reduce-motion.fx .channel-list li::after,
   html.reduce-motion.fx .avatar::after,
-  html.reduce-motion.fx :is(.who, .me-name, .channel-list .name, .log .text, .fx-popc, .chan-head h1, .server-title > span, .log .intro h2)::after,
+  html.reduce-motion.fx :is(.who, .me-name, .channel-list .name, .log .text, .fx-popc, .chan-head h1 > button, .server-title > span, .log .intro h2)::after,
   html.reduce-motion.fx :is(.who, .me-name, .channel-list .name, .log .text, .fx-popc),
   html.reduce-motion.fx .msg::before,
   html.reduce-motion.fx .channel-list li.fx-smash,
@@ -379,7 +380,7 @@ html.reduce-motion.fx::after,
   html:not(.full-motion).fx :is(.rail, .input-box, .chan-head h1, .server-title > span, .log .intro h2),
   html:not(.full-motion).fx .channel-list li::after,
   html:not(.full-motion).fx .avatar::after,
-  html:not(.full-motion).fx :is(.who, .me-name, .channel-list .name, .log .text, .fx-popc, .chan-head h1, .server-title > span, .log .intro h2)::after,
+  html:not(.full-motion).fx :is(.who, .me-name, .channel-list .name, .log .text, .fx-popc, .chan-head h1 > button, .server-title > span, .log .intro h2)::after,
   html:not(.full-motion).fx :is(.who, .me-name, .channel-list .name, .log .text, .fx-popc),
   html:not(.full-motion).fx .msg::before,
   html:not(.full-motion).fx .channel-list li.fx-smash,
@@ -394,7 +395,7 @@ html.reduce-motion.fx::after,
   html.fx * { text-shadow: none !important; filter: none !important; -webkit-text-fill-color: currentColor !important; }
   html.fx body::before, html.fx body::after, html.fx::after, html.fx .fx-popm, html.fx .msg.fx-new::before, .fx-chunk { display: none !important; }
   html.fx :is(.side, .members) { transform: none !important; }
-  html.fx :is(.who, .me-name, .channel-list .name, .chan-head h1, .server-title > span, .log .intro h2)::after { display: none !important; }
+  html.fx :is(.who, .me-name, .channel-list .name, .chan-head h1 > button, .server-title > span, .log .intro h2)::after { display: none !important; }
 }
 
 /* the same effects in Settings > Appearance: the small Hive (.us-mini) and the theme cards (.us-tsw).

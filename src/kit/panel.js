@@ -3,7 +3,7 @@ import { isTouch } from "../core/helpers.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "./el.js";
-import { byKeys, spotOf } from "./float.js";
+import { backCloses, byKeys, spotOf } from "./float.js";
 import { openMenu } from "./menu.js";
 import { fmBtn, fmPill, focusBack, focusSpot } from "./form.js";
 import { lsEmpty } from "./list.js";
@@ -11,7 +11,8 @@ import { motion } from "../ui/motion.js";
 
 // ---------- side panels ----------
 // A list over the top right of the chat, which stays in view: pinned and saved messages, the inbox, search, tasks, the
-// calendar, channel info... One at a time. Its button closes it again, and so do ✕ and Esc. On a phone it covers the chat.
+// calendar, channel info... One at a time. Its button closes it again, and so do ✕ and Esc. On a phone it covers the chat, so
+// it goes when a message in it is opened (chat/message-links.js).
 // It is the same on Home, in Notes to self and without any server. Opened with a key, the focus goes to its first item.
 //   sidePanel(kind, o)   opens it and gives it back; null when it was open: then it is closed now
 //     title, sub, icon, btn (the button it belongs to: that says it is open), tools: [{icon, label, run, id}] beside ✕
@@ -93,7 +94,8 @@ export function sidePanel(kind, o) {
   if (p._btn) p._btn.setAttribute("aria-expanded", "true");
   const place = () => placePanel(p), see = window.ResizeObserver && new ResizeObserver(place);
   if (see) for (const x of [$("main"), ...$("main").querySelectorAll(":scope > .log-wrap, :scope > .home-page")]) see.observe(x);
-  p._off = () => see && see.disconnect();
+  const back = backCloses(closePanel);
+  p._off = () => { if (see) see.disconnect(); back(); };
   place();
   if (o.draw) p.draw();
   return p;

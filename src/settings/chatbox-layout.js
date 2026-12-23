@@ -1,4 +1,4 @@
-import { store, toast } from "../core/helpers.js";
+import { isTouch, store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
@@ -97,7 +97,7 @@ function cbLayEditor(reset) {
 }
 function buttonsCard() {
   const reset = fmBtn({ label: "Reset", icon: "undo", small: true, tip: "Every button back where Hive puts it", run: () => { setChat("cbLay", ""); const t = lay.querySelector(".cb-tile"); if (t) t.focus({ preventScroll: true }); toast("Message box buttons are back to the default"); } }), lay = cbLayEditor(reset); // (nothing to reset now: the focus goes to the first button)
-  return fmGroup({ title: "Message box buttons", act: reset, desc: "Drag a button into the box or up into the drawer, or click it.",
+  return fmGroup({ title: "Message box buttons", act: reset, desc: `Drag a button into the box or up into the drawer, or ${isTouch ? "tap" : "click"} it.`,
     more: "The ^ button opens the drawer: a small panel of icons above the box, like the hidden icons next to the Windows clock. A dot on ^ means that something in there is on, like a timer. What doesn't fit in a narrow window goes into the drawer by itself. You can drag the buttons in the message box itself too, and threads use the same layout. With the keyboard: Ctrl + Shift + arrow keys move a button, on a touch screen hold it first." },
   lay,
   fmLive((again) => { lay.ticks(again); return fmRow({ title: "Buttons to show", stack: true, more: "Pasting and dropping files, /poll and /checklist work without their buttons too. On a touch screen the send button always shows.",
@@ -136,7 +136,7 @@ export function usChatbox(el) {
       { value: "ctrl", label: `${MOD_KEY} + Enter sends`, desc: "Enter makes a new line", pic: mkEl("span", { class: "cb-keys" }, fmKeys([MOD_KEY, "Enter"])) }] }),
     fmGroup({},
       fmSelect({ title: "Ask before sending long messages", desc: "You see the message once more first, in every server.", value: String(prefs.chat.long), options: [["0", "Never"], ["500", "Over 500 characters"], ["1000", "Over 1,000 characters"], ["1500", "Over 1,500 characters"]], set: (v) => { setChat("long", Number(v)); } }),
-      sw("typing", "Send a typing indicator", "Others see “… is typing” while you write.", "Off: you type unseen. You still see when others type.")),
+      sw("typing", "Show when you're typing", "Others see “… is typing” while you write.", "Off: you type unseen. You still see when others type.")),
     buttonsCard(),
     fmGroup({ title: "While you type" },
       sw("mention", "@mention suggestions", "A list of names when you type @."),

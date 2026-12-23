@@ -366,6 +366,14 @@ export const cases = {
     await t.until("alice", `return !!document.querySelector(".pl-step.pl-review")`);
     t.ok("and its review begins at the top", (await t.ev("alice", `${room}; return x.scrollTop`)) === 0, await t.ev("alice", `${room}; return x.scrollTop`));
   },
+  "browse plugins: on a phone on its side (844 by 390) the buttons stay in sight": async (t) => {
+    const p = await t.page("alice");
+    await p.setViewportSize({ width: 844, height: 390 });
+    await gallery(t, "{ id: 'dice' }");
+    await t.until("alice", `return !!document.querySelector(".pl-g-more")`);
+    const at = await t.ev("alice", `const b = [...document.querySelectorAll("dialog.pl-gallery .dlg-foot button")].pop().getBoundingClientRect(); return [b.top, b.bottom].map(Math.round)`);
+    t.ok("one plugin's page: Add it is in sight", at[0] > 300 && at[1] <= 390, at);
+  },
   "Browse plugins is there once: in the empty list, or in the page's header": async (t) => {
     await t.server({ people: [] });
     const where = (dlg) => t.ev("alice", `return [...document.querySelectorAll("${dlg} button")].filter((b) => b.textContent.trim() === "Browse plugins" && b.getClientRects().length).map((b) => (b.closest(".us-head-b") ? "header" : b.closest(".ls-empty") ? "empty list" : "?")).join()`);

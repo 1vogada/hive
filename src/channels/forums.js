@@ -8,7 +8,7 @@ import { fbText } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
 import { emojify, oneEmoji } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
-import { mkEl } from "../kit/el.js";
+import { apart, mkEl } from "../kit/el.js";
 import { redrawMenu } from "../kit/menu.js";
 import { fmField, fmFiles, fmMore, fmNote, fmPreview, fmTicks } from "../kit/form.js";
 import { lsEmpty, lsList, lsTabs, lsWait } from "../kit/list.js";
@@ -132,7 +132,7 @@ function postCard(s, t, box, load) {
     mkEl("div", { class: "post-title" }, mkEl("b", { text: t.name }), t.closed ? mkEl("span", { class: "muted small" }, " ", icon("lock"), " closed") : arch ? mkEl("span", { class: "muted small" }, " ", icon("archive"), " archived") : null),
     postTagChips(s, t),
     op && !op.deleted ? mkEl("div", { class: "post-snip", text: snippet(op, 180) }) : null,
-    mkEl("div", { class: "post-meta muted small", text: [dispName(s, t.starter, t.starterN), t.box.loaded ? `${n}${t.box.more ? "+" : ""} repl${n === 1 ? "y" : "ies"}` : "", "active " + fmtAgo(threadLastAt(t)), t.unread ? `${t.unread} new` : ""].filter(Boolean).join(" · ") }));
+    mkEl("div", { class: "post-meta muted small" }, apart([dispName(s, t.starter, t.starterN), t.box.loaded ? `${n}${t.box.more ? "+" : ""} repl${n === 1 ? "y" : "ies"}` : "", "active " + fmtAgo(threadLastAt(t)), t.unread ? `${t.unread} new` : ""].filter(Boolean).join(" · "))));
   const img = mediaOf(op);
   if (img && isImage(img)) { const th = mkEl("img", { class: "post-thumb", alt: "" }); fileUrl(s, img).then((u) => { th.src = u; }).catch(() => th.remove()); card.prepend(th); }
   return card;

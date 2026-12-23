@@ -61,7 +61,7 @@ A browser that has nothing of Hive yet starts with a few questions, one at a tim
 2. **What people call you**, with a message the way others will see it. A picture, pronouns and an about me come with your first server.
 3. **Your look**: themes that change Hive as you click them, and **Lighter effects** for a slower computer.
 4. **Notifications**: what one looks like. The browser only asks when you click **Turn on notifications**.
-5. **Your first server**: paste an invite, create one, or add a friend. Opened with an invite link, the setup says that it waits, and Hive asks about that server at the end.
+5. **Your first server**: paste an invite, create one, or add a friend. Opened with an invite link, the first question already says that it waits, and Hive asks about that server at the end.
 
 Settings → My Account → **Setup wizard** → **Start** runs it again.
 

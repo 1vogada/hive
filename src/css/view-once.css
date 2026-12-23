@@ -19,7 +19,7 @@
 .vof-viewer .vof-stage { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; user-select: none; -webkit-user-select: none; }
 .vof-viewer .vof-stage img, .vof-viewer .vof-stage video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--r-sm); }
 .vof-viewer .vof-stage img { pointer-events: none; -webkit-user-drag: none; -webkit-touch-callout: none; }
-.vof-viewer .vof-text { max-width: min(100%, 900px); max-height: 100%; overflow: auto; margin: 0; padding: 16px; border-radius: var(--r-md); background: var(--panel); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-help); }
+.vof-viewer .vof-text { max-width: min(100%, 900px); max-height: 100%; overflow: auto; margin: 0; padding: 16px; border-radius: var(--r-md); background: var(--panel); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-help); } .vof-viewer .vof-text:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
 .vof-viewer .vof-wait { color: #ddd; font-size: var(--fs-row); }
 .vof-viewer .vof-note { margin-top: 6px; color: #bbb; font-size: var(--fs-cap); text-align: center; max-width: 560px; }
 

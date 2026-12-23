@@ -6,6 +6,20 @@ const FOCUS = `(() => { const a = document.activeElement; return !a || a === doc
 const focus = (t, who = "alice") => t.ev(who, `return ${FOCUS}`);
 // failures that a case makes on purpose are written to the console: not a fault then
 const meant = (t, re) => { for (let i = t.errors.length; i--;) if (re.test(t.errors[i])) t.errors.splice(i, 1); };
+// words that run out of the window or are cut off without a "…": the names of a server whose names are all as long and as wide as they can be
+const LONG = `const out = async (open) => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); Promise.resolve(open()).catch(() => {}); await new Promise((r) => setTimeout(r, 350));
+  const d = [...document.querySelectorAll("dialog[open]")].pop(), tw = document.createTreeWalker(d.querySelector(".us-col") || d, NodeFilter.SHOW_TEXT), r = document.createRange(), bad = []; let seen = 0;
+  while (tw.nextNode()) { const n = tw.currentNode; if (!/w{30}/i.test(n.data) || !n.parentElement.getClientRects().length) continue; seen++; r.selectNodeContents(n); const q = r.getBoundingClientRect();
+    let e = n.parentElement; while (e !== d && getComputedStyle(e).overflowX === "visible" && !e.matches(".us-col, .dlg-foot")) e = e.parentElement; const b = e.getBoundingClientRect();
+    if (getComputedStyle(e).textOverflow !== "ellipsis" && (q.left < b.left - 1 || q.right > b.right + 1)) bad.push((n.parentElement.className || n.parentElement.tagName) + " " + Math.round(q.right - b.right)); }
+  return seen ? bad : "no such name here"; };`;
+const longNames = async (t) => {
+  await t.server({ people: [], name: "W".repeat(32) });
+  await t.ev("alice", `await sendGov(s, { k: "channel", id: rand(12), name: "w".repeat(40) }); await sendGov(s, { k: "role", rid: rand(9), name: "W".repeat(30), color: "#3498db", perms: 0, pv: 1, pn: 1 }); await sendGov(s, { k: "server-setting", key: "badge", value: { id: "badge-wide", e: "🏆", n: "W".repeat(30) } }); s.g.roster.get(s.me).name = "W".repeat(32); openChannel(s, chan("w".repeat(40)).id)`);
+  const plug = `{ key: "counter", sid: null, rec: { src: "url" }, man: { id: "counter", name: "Word counter", reasons: {} }, frames: new Set() }`;
+  for (const [what, open] of [["a role's page", `openServerSettings(s, "roles", rid("W".repeat(30)))`], ["a badge's page", `openServerSettings(s, "badges", "badge-wide")`], ["the quick switcher", "quickSwitcher()"], ["scheduled messages", `laterList("main")`], ["a plugin in the gallery", `plGallery({ s, id: "dice" })`],
+    ["a plugin sends as me", `plAskSend(${plug}, { surface: "background" }, s, s.channels.get(s.current), "Hello", null)`]]) { const bad = await t.ev("alice", `${LONG} return out(() => ${open})`); t.ok(what, Array.isArray(bad) && !bad.length, bad); }
+};
 const mid = async (l) => { const b = await l.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
 
 export const cases = {
@@ -43,6 +57,17 @@ export const cases = {
     await p.locator(`${top} .fm-choose`).nth(0).click(); await t.wait(250);
     await p.keyboard.press("ArrowDown"); await p.keyboard.press("Enter"); await t.wait(150);
     t.ok("the list that is open now was used", (await t.ev("alice", "return window.__got")) === "ATwo", await t.ev("alice", "return window.__got || null"));
+  },
+  "a list to choose from opens with the arrow keys, like a drop-down": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `window.__w = dialogBox({ title: "Give it", size: "md", body: [fmLabel({ label: "Who" }, fmChoose({ items: ["Ann", "Ben", "Cid"].map((x) => ({ value: x, label: x })), none: "Nobody" }))] })`);
+    const { alice } = t.p, said = () => t.ev("alice", `return document.querySelector("dialog[open] .fm-choose").innerText`);
+    await alice.locator("dialog[open] .fm-choose").focus();
+    await alice.keyboard.press("ArrowDown");
+    t.ok("arrow down opens it", await t.until("alice", `return !!document.querySelector(".mn-pick .ls-pick")`, 1500) === true);
+    await alice.keyboard.press("ArrowDown"); await alice.keyboard.press("Enter"); await t.wait(250);
+    t.ok("arrow down and Enter take the next one", await said() === "Ann", await said());
+    t.ok("and the focus is on the drop-down again", await t.ev("alice", `return document.activeElement.matches(".fm-choose")`));
   },
   "adding several people keeps the keyboard's place": async (t) => {
     const p = await t.page("alice");
@@ -261,6 +286,15 @@ export const cases = {
     const rows = (await t.text("alice", ".ls-o")).filter((x) => /Sam/.test(x));
     t.ok("the list tells them apart", rows.length === 2 && rows.some((x) => x.includes(a)) && rows.some((x) => x.includes(b)), rows);
   },
+  "a name in Arabic leaves the #tag and the time after it as they are": async (t) => {
+    const line = (sel) => t.ev("alice", `const el = [...document.querySelectorAll(${JSON.stringify(sel)})].pop(), tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), r = document.createRange(), out = [];
+      while (tw.nextNode()) for (let i = 0; i < tw.currentNode.length; i++) { r.setStart(tw.currentNode, i); r.setEnd(tw.currentNode, i + 1); const b = r.getBoundingClientRect(); if (b.width) out.push([b.left + b.width / 2, tw.currentNode.data[i]]); }
+      return out.sort((a, b) => a[0] - b[0]).map((x) => x[1]).join("")`); // (its letters from left to right, as they are on the screen)
+    await t.ev("alice", `const sub = "المشرفون · #3a2b4c"; window.__w = dialogBox({ title: "Try", sub: "محمد · 11:04 AM", body: [lsList({ rows: [{ title: "Bob", sub }] }), lsPick({ items: [{ value: "a", label: "Carol", sub }], set: () => {} }), mkEl("p", { id: "tryTag" }, "محمد ", mkEl("span", { class: "uid", text: "#3a2b4c" }))] })`);
+    for (const [what, sel, end] of [["under a window's title", `${top} .dlg-sub`, "11:04 AM"], ["in a list", `${top} .ls-row .ls-s`, "#3a2b4c"], ["in a list to choose from", `${top} .ls-o .ls-s`, "#3a2b4c"], ["behind a name", "#tryTag", "#3a2b4c"]]) { const l = await line(sel); t.ok(what, l.endsWith(end), l); }
+    await t.ev("alice", `__w.close(); openMenu({ x: 300, y: 200 }, [{ label: "One", run: () => {} }], { label: "Try", head: { title: "محمد", sub: "المشرفون · #3a2b4c" } })`);
+    const l = await line(".mn-hd-s"); t.ok("on top of a menu", l.endsWith("#3a2b4c"), l);
+  },
   "people's words stay as they wrote them": async (t) => {
     const r = await t.ev("alice", `const w = dialogBox({ title: "x", body: ["crown Alice", "constructor", "🔒 Bob", "T Rex", "# general"].map((x) => fmRow({ title: x })) }); const got = [...w.el.querySelectorAll(".fm-t")].map((e) => e.textContent.trim() + (e.querySelector(".ui-ico") ? "*" : "")); w.close(); return got`);
     t.ok("only a glyph of ours becomes an icon", JSON.stringify(r) === JSON.stringify(["crown Alice", "constructor", "Bob*", "T Rex", "# general"]), r);
@@ -324,5 +358,87 @@ export const cases = {
       const w = dialogBox({ title: "x", size: "md", body: fmGroup({}, fmSelect({ icon: "file", title: "Read the channel", desc: long, value: "ask", options: o }), fmSelect({ icon: "file", title: "Short", value: "ask", options: o })) });
       const got = [...w.el.querySelectorAll(".fm-row")].map((x) => { const [n, v] = [x.querySelector(".fm-text"), x.querySelector(".fm-ctl")].map((e) => e.getBoundingClientRect()); return { under: v.top >= n.bottom - 1, words: Math.round(n.width) }; }); w.close(); return got`);
     t.ok("its words have the width, the drop-down stands under them", r[0].under && r[0].words > 300, r); t.ok("with little to read it stays beside", !r[1].under, r);
+  },
+  "the longest names stay inside": longNames,
+  "the longest names stay inside (phone)": longNames,
+  "a low screen (a phone on its side, a page at 200 %): a window's buttons stay in sight": async (t) => {
+    await t.server({ people: [] });
+    const p = await t.page("alice"), foot = `const d = [...document.querySelectorAll("dialog[open]")].pop(), f = d.querySelector(".dlg-foot"), b = f.getBoundingClientRect(), a = document.activeElement.getBoundingClientRect(); return { below: Math.round(b.bottom - innerHeight), line: getComputedStyle(f).borderTopColor !== "rgba(0, 0, 0, 0)", under: d.querySelector(".dlg-body").contains(document.activeElement) && a.bottom > b.top + 1 }`;
+    for (const [w, h] of [[844, 390], [640, 400]]) {
+      await p.setViewportSize({ width: w, height: h }); await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); openPollDialog("main"); await new Promise((r) => setTimeout(r, 300))`);
+      const r = await t.ev("alice", foot); t.ok(`${w} by ${h}: Post poll is there at once, with a line that says there is more`, r.below <= 0 && r.line, r);
+      let under = 0; await p.locator(`${top} input`).first().focus(); for (let i = 0; i < 14; i++) { await p.keyboard.press("Tab"); if ((await t.ev("alice", foot)).under) under++; }
+      t.ok("what has the focus is never behind them", !under, under);
+    }
+    await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); renameChannel(s, s.current); await new Promise((r) => setTimeout(r, 300))`); const r = await t.ev("alice", foot);
+    t.ok("a small window has no line", !r.line && r.below <= 0, r);
+  },
+  "a small low screen (a small phone on its side, a page at 200 %): nothing covers the pen sizes or is cut at the edge": async (t) => {
+    await t.server({ people: [] });
+    const { alice } = t.p, box = (q) => t.ev("alice", `const l = [...document.querySelectorAll("dialog[open] " + ${JSON.stringify(q)})].filter((e) => e.getClientRects().length).map((e) => e.getBoundingClientRect()); return l.length ? { l: Math.min(...l.map((r) => r.left)), r: Math.max(...l.map((r) => r.right)) } : null`);
+    await t.ev("alice", `const id = (n) => b64u(crypto.getRandomValues(new Uint8Array(n))); wbOpen(s, s.current, null, { id: id(12), k: id(32) })`);
+    for (const [w, h] of [[667, 375], [568, 320]]) {
+      await alice.setViewportSize({ width: w, height: h }); await t.wait(120);
+      const pens = await box(".dr-size"), post = await box(".dlg-foot button"), cols = await box(".dr-col");
+      t.ok(`the whiteboard at ${w} by ${h}`, pens && post && pens.r <= post.l + 1 && cols.l >= 0, [cols, pens, post]);
+    }
+    await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); quickSwitcher()`); await alice.setViewportSize({ width: 640, height: 400 }); await t.wait(120);
+    const foot = await t.text("alice", "dialog[open] .dlg-foot"), keys = await box(".qs-keys");
+    t.ok("the quick switcher says nothing about two chats side by side, which don't fit there", foot.length === 1 && !keys, [foot, keys]);
+  },
+  "a tablet: a long menu is as high as it needs, where the screen has the room (phone)": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"); await p.setViewportSize({ width: 820, height: 1180 });
+    for (const [what, open] of [["a channel's", "channelMenu(s, s.current, { x: 160, y: 120 })"], ["the server's", "serverMenuAt(s, { x: 60, y: 90 })"]]) {
+      await t.ev("alice", `closeMenu(); ${open}`); await t.wait(250);
+      const r = await t.ev("alice", `const l = document.querySelector(".ctx .mn-list"), last = l && [...l.querySelectorAll(".mn-i")].pop(); return l && { hidden: l.scrollHeight - l.clientHeight, last: last.innerText, room: innerHeight - l.getBoundingClientRect().bottom }`);
+      t.ok(what, r && r.hidden <= 1 && r.room >= 0, r);
+    }
+  },
+  "cutting a picture: Enter takes it as it is": async (t) => {
+    const p = await t.page("alice");
+    await t.ev("alice", `const c = document.createElement("canvas"); c.width = 300; c.height = 200; c.getContext("2d").fillRect(20, 20, 90, 90); window.cut = "open"; c.toBlob((b) => cropImage(b, { w: 128, h: 128, title: "Crop the emoji" }).then((x) => { window.cut = x ? "taken" : "called off"; }))`);
+    await t.until("alice", `return !!document.activeElement?.matches(".crop-cv")`); await p.keyboard.press("ArrowLeft"); await p.keyboard.press("Enter"); await t.wait(400);
+    t.ok("the window closes with the picture", (await t.ev("alice", `return window.cut`)) === "taken", await t.ev("alice", `return window.cut`));
+  },
+  // (Android's back is a request of the browser's own to close what is on top; Escape is one too when Hive doesn't take the key first)
+  "a phone's back closes what covers the chat, then goes to the place before (phone)": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    await t.ev("alice", `await sendEvent(s, s.current, { k: "msg", t: "Trip" })`); await t.until("alice", `return boxFor(s, s.current).rows.length`);
+    await t.ev("alice", `await sendEvent(s, s.current, { k: "thread", id: "thr111111111", ref: boxFor(s, s.current).rows[0].id, name: "The trip" })`); await t.until("alice", `return !!s.thr.byId.get("thr111111111")`);
+    await p.evaluate(() => addEventListener("keydown", (e) => { if (e.key === "Escape") e.stopImmediatePropagation(); }, true));
+    const open = () => t.ev("alice", `const a = $("app").classList; return [a.contains("show-side") && "channels", a.contains("show-members") && "members", !$("threadPane").hidden && "thread", $("mfPanel") && "panel", $("viewer") && "picture", topDialog() && "window"].filter(Boolean).join(" ")`);
+    const back = async () => { await p.keyboard.press("Shift"); await p.keyboard.press("Escape"); await t.wait(250); return open(); };
+    for (const [code, was] of [[`toggleSide()`, "channels"], [`toggleMemberList()`, "members"], [`sidePanel("test", { title: "A panel", draw: () => [] })`, "panel"], [`openViewer(s, { name: "a.png", size: 1 })`, "picture"], [`openThread(s, "thr111111111")`, "thread"]]) {
+      await t.ev("alice", code); await t.wait(80);
+      const got = [await open(), await back()]; t.ok(was, got.join() === was + ",", got);
+    }
+    await t.ev("alice", `sidePanel("test", { title: "A panel", draw: () => [] }); openInviteDialog(s)`); await t.wait(80);
+    const got = [await open(), await back(), await back()]; t.ok("a window over a panel: one at a time", got.join() === "panel window,panel,", got);
+  },
+  // (an iPhone's browser tells nobody: its swipe goes to the place before at once. So does a mouse's side button on a computer)
+  "back where the browser only goes to the place before: what is open closes, the chat stays (phone)": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"); await p.evaluate(() => { window.CloseWatcher = undefined; });
+    await t.ev("alice", `openChannel(s, chan("design").id)`); await t.until("alice", `return s.current === chan("design").id`); await t.wait(150);
+    const at = () => t.ev("alice", `const a = $("app").classList, d = topDialog(), l = d && d.querySelector(".us-wrap"); return [s.channels.get(s.current).name, a.contains("show-side") && "channels", a.contains("show-members") && "members", $("mfPanel") && "panel", $("viewer") && "picture", d && (l ? (l.classList.contains("in-section") ? "page" : "pages") : "window")].filter(Boolean).join(" ")`);
+    const back = async () => { await p.evaluate(() => history.back()); await t.wait(250); return at(); };
+    for (const [code, was, then] of [[`openInviteDialog(s)`, "window", ""], [`openUserSettings("appearance")`, "page", " pages"], ["0", "pages", ""], [`toggleSide()`, "channels", ""], [`toggleMemberList()`, "members", ""], [`sidePanel("test", { title: "A panel", draw: () => [] })`, "panel", ""], [`openViewer(s, { name: "a.png", size: 1 })`, "picture", ""]]) {
+      await t.ev("alice", `if (s.current !== chan("design").id) openChannel(s, chan("design").id); await 0; ${code}`); await t.wait(100);
+      const got = [await at(), await back()]; t.ok(was, got.join() === `design ${was},design${then}`, got);
+    }
+    t.ok("with nothing open it goes to the place before", (await back()) === "general", await at());
+  },
+  "a mouse's side button closes the window or the picture on top, the ← over the chat goes to the place before": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), at = () => t.ev("alice", `return s.channels.get(s.current).name + (topDialog() ? " window" : "") + ($("viewer") ? " picture" : "")`);
+    for (const [code, was] of [[`openUserSettings("privacy")`, "window"], [`openViewer(s, { name: "a.png", size: 1 })`, "picture"]]) {
+      await t.ev("alice", `if (s.current !== chan("design").id) openChannel(s, chan("design").id); await 0; ${code}`); await t.wait(150); const got = [await at()];
+      await p.evaluate(() => history.back()); await t.wait(250); got.push(await at()); t.ok(was, got.join() === `design ${was},design`, got);
+    }
+    await p.locator("#navBack").click(); await t.wait(250); t.ok("the ←", (await at()) === "general", await at());
+  },
+  "a notice stays as long as it takes to read it": async (t) => {
+    await t.server({ people: [] }); const up = () => t.ev("alice", `return $("toast").classList.contains("show")`);
+    await t.ev("alice", `toast("Copied")`); await t.wait(2450); const short = await up();
+    await t.ev("alice", `toast("Hive may not use your microphone. Allow it in the browser's address bar, then press the button again.")`); await t.wait(2450); const long = await up();
+    t.ok("a word is gone after two seconds, two sentences aren't", !short && long, { short, long });
   },
 };

@@ -4,7 +4,7 @@ You get a popup for new messages while Hive isn't in front or you're in another 
 
 **How much a place notifies you**: right-click a channel, a server or a direct message → **Notify me** → All messages, Only @mentions or Nothing. A channel without a level of its own does what its server does.
 
-**Mute for a while**: in the same menu → **Mute for** 15 minutes, 1 hour, 8 hours or 1 day. After that it notifies you the way it did before. The Mute entry says until when. (`prefs.notif.u`, `muteTick` in `src/settings/notify-levels.js`; it syncs with your account like the levels.)
+**Mute for a while**: in the same menu → **Mute for** 15 minutes, 1 hour, 8 hours or 1 day. After that it notifies you the way it did before. The menu says until when. (`prefs.notif.u`, `muteTick` in `src/settings/notify-levels.js`; it syncs with your account like the levels.)
 
 Settings → **Notifications & Sounds** has everything in one page, and each change works at once. While something is held back (Do not disturb, quiet hours), the page says so on top, with a button to end it.
 

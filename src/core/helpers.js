@@ -76,7 +76,7 @@ export function toast(text, opt) {
   }
   t.classList.add("show");
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove("show"), (opt && opt.ms) || 2200);
+  toast.timer = setTimeout(() => t.classList.remove("show"), Math.max((opt && opt.ms) || 2200, Math.min(9000, 900 + String(text).length * 50))); // (as long as it takes to read it)
 }
 // somebody else's words in a sentence of Hive's, in quotes. Their own quotation marks become single ones: else they could close
 // Hive's and go on as if Hive said the rest

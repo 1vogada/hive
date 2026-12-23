@@ -37,7 +37,7 @@
 .poll-sub { font-size: var(--fs-cap); color: var(--muted); margin-top: -4px; }
 .poll-opt { position: relative; overflow: hidden; display: flex; align-items: center; gap: 8px; text-align: left; padding: 7px 10px; border-radius: var(--r-md); background: var(--bg); min-width: 0; }
 .poll-opt:disabled { cursor: default; opacity: 1; }
-.poll-opt.mine { border-color: var(--accent); }
+.poll-opt.mine { border-color: var(--link); }
 .poll-bar { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent-soft); transition: width .3s; pointer-events: none; }
 .poll-opt > :not(.poll-bar) { position: relative; }
 .poll-check { width: 18px; height: 18px; flex: none; border: 2px solid var(--muted); border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--on-accent); }
@@ -49,7 +49,7 @@
 .poll-foot { font-size: var(--fs-cap); color: var(--muted); }
 .poll-foot .link-btn { font-size: var(--fs-cap); }
 .poll-anon { font-size: var(--fs-cap); color: var(--muted); line-height: 1.35; padding-top: 6px; border-top: 1px dashed var(--line); }
-.poll.anon .poll-tag { color: var(--accent); }
+.poll.anon .poll-tag { color: var(--link); }
 /* checklists (app.js "checklists"): the card in a message, its dialogs */
 .checklist { max-width: min(100%, 440px); margin: 4px 0 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); display: flex; flex-direction: column; gap: 6px; }
 .cl-title { font-weight: 700; font-size: 16px; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -59,7 +59,7 @@
 .cl-check { flex: none; width: 20px; height: 20px; padding: 0; border: 2px solid var(--muted); border-radius: var(--r-sm); background: transparent; display: grid; place-items: center; color: transparent; cursor: pointer; }
 .cl-check .ui-ico, .cl-check svg { width: 14px; height: 14px; }
 .cl-check:not(:disabled):hover { border-color: var(--accent); }
-.cl-check:disabled { cursor: default; opacity: .6; }
+.cl-check:is(:disabled, [aria-busy]) { cursor: default; opacity: .6; }
 .cl-item.done .cl-check { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .cl-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cl-item.done .cl-label { text-decoration: line-through; color: var(--muted); }
@@ -75,7 +75,7 @@ button.task-chip:hover { color: var(--text); border-color: var(--muted); }
 .task-who { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .task-day { display: inline-flex; align-items: center; gap: 3px; flex: none; }
 .task-day .ui-ico, .task-day svg { width: 12px; height: 12px; }
-.task-chip.me { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.task-chip.me { color: var(--link); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
 .task-chip.late .task-day { color: var(--bad); }
 .task-chip.done { opacity: .6; }
 .meta .task-chip { align-self: center; }

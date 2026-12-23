@@ -95,7 +95,7 @@ export const cases = {
     t.ok("Access names the role that opens it, though nobody let it in here", /Only some can open it: who you let in, and whoever has a role that sees every channel\./.test(await words()) && /Artist \| Sees every channel, so this one too/.test(await words()), await words());
     await t.p.alice.locator(`${PAGE} .fm-row`).filter({ hasText: "Sees every channel" }).locator("button").last().click();
     await t.wait(100);
-    t.ok("taken out: only who is let in", /Only who you let in can open it\./.test(await words()) && !/Sees every channel/.test(await words()), await words());
+    t.ok("taken out: only who is let in", /Only people you let in can open it\./.test(await words()) && !/Sees every channel/.test(await words()), await words());
     await t.click("alice", SAVE);
     t.ok("saved: Bob can't open it any more", await sees(t, "bob", false));
     t.ok("nor can Carol", await still(t, "carol", false));
@@ -745,5 +745,18 @@ export const cases = {
     await t.wait(200);
     await at("Goes away", "5 min").click(); await at("At the latest", "1 day").click();
     t.ok("two quick ones are both saved", await t.until("alice", "return s.vo.grace === 300 && s.vo.max === 86400"), await t.ev("alice", "return s.vo"));
+  },
+  "a new channel on the smallest phones: every kind's name stays in its tile (phone)": async (t) => {
+    await t.server({ people: [] }); await (await t.page("alice")).setViewportSize({ width: 320, height: 568 }); await t.ev("alice", `addChannelFlow(s)`); await t.wait(250);
+    const r = await t.ev("alice", `const g = document.createRange(); return [...document.querySelectorAll("dialog[open] .nc-kinds .fm-opt")].map((o) => { g.selectNodeContents(o.querySelector(".fm-t")); return Math.round(o.getBoundingClientRect().right - g.getBoundingClientRect().right); })`);
+    t.ok("with room beside it", r.length === 4 && r.every((n) => n >= 6), r);
+  },
+  "a channel made on a phone is in front, not under the list of channels (phone)": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), ID = (name) => `([...s.channels.values()].find((x) => x.name === "${name}") || {}).id`;
+    const there = async (name) => { await t.until("alice", `return ${ID(name)} && ${ID(name)} === s.current`); await t.wait(400); return t.ev("alice", `return $("app").classList.contains("show-side") ? "the list lies over it" : ""`); };
+    await t.ev("alice", `toggleSide(); addChannelFlow(s)`); await t.wait(150); await p.locator("#dlgNewChannel input[type=text]").first().fill("just us"); await t.click("alice", "#dlgNewChannel button[type=submit]");
+    let got = await there("just-us"); t.ok("a new one", got === "", got);
+    await t.ev("alice", `toggleSide(); cloneChannelFlow(s, ${ID("just-us")})`); await t.wait(150); await p.locator("dialog[open] button[type=submit]").last().click();
+    got = await there("just-us-copy"); t.ok("a copy", got === "", got);
   },
 };

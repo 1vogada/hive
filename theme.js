@@ -89,10 +89,10 @@ function derive(b, over, scroll) {
   t.code = rgba(b.text, dark ? 0.08 : 0.06);
   t.shadow = dark ? "0 8px 24px rgba(0,0,0,.5)" : "0 8px 24px rgba(0,0,0,.18)";
   Object.assign(t, over || {});
-  // The message box: b.box / b.boxLine are optional ("" = like the panels / the accent). Its text
+  // The message box: b.box / b.boxLine are optional ("" = like the panels / the accent, as readable as a link). Its text
   // and placeholder are pushed toward black or white until they stay readable on the box colour.
   t.box = isHex(b.box) ? b.box : t.panel;
-  t.boxFocus = isHex(b.boxLine) ? b.boxLine : t.accent;
+  t.boxFocus = isHex(b.boxLine) ? b.boxLine : t.link;
   t.boxLine = isHex(b.boxLine) ? mix(b.boxLine, t.box, 0.45) : t.line;
   t.boxText = isHex(b.box) ? ensure(t.text, [t.box], 4.5, ink(t.box)) : t.text;
   t.boxMuted = isHex(b.box) ? ensure(t.muted, [t.box], 4.5, ink(t.box)) : t.muted;
@@ -307,7 +307,7 @@ function resolve(id, themes) {
   const c = customOf(id, themes);
   if (c) return { id, name: c.name, css: false, t: derive(c.c, null, c.scroll), fx: themeFx(c), ms: normMs(themeMs(c)) };
   if (id !== "system" && own(PRESETS, id)) return { id, name: PRESETS[id].name, css: !!PRESETS[id].css, t: presetTokens(id), fx: presetFx(id), ms: presetMs(id) };
-  return { id: "system", name: "Match my system", css: true, t: presetTokens(sysDark() ? "dark" : "light"), fx: null, ms: null };
+  return { id: "system", name: "My system", css: true, t: presetTokens(sysDark() ? "dark" : "light"), fx: null, ms: null };
 }
 // a theme's message style (a copy), to start a custom one from it
 const msOf = (id, themes) => { const m = resolve(id, themes).ms; return m ? clone(m) : null; };

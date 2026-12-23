@@ -549,4 +549,10 @@ export const cases = {
     await other(p2); await p2.close(); await anew(t, "bob");
     t.ok("it has what the backup had, and nothing from the other tab", same(await t.ev("bob", `return [...S.servers.keys()]`), [t.srv]), await t.ev("bob", `return [...S.servers.values()].map((v) => v.name)`));
   },
+  "signing out: one name for it in the list of pages, in its window and in my own menu": async (t) => {
+    await kim(t, ["alice"]); await t.ev("alice", `openUserSettings("account")`);
+    const list = await t.text("alice", "#dlgUser .us-logout"); await t.click("alice", "#dlgUser .us-logout"); await t.wait(200);
+    const win = await t.text("alice", "dialog.dlg[open] :is(h3, footer button[type=submit])"); await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close()`); await t.click("alice", "#meAvatar"); await t.click("alice", "[role=menuitem]", /^Account/); await t.wait(200);
+    const menu = (await t.text("alice", "[role=menuitem]")).filter((x) => /(sign|log) out/i.test(x)); t.ok("Sign out", list.join() === "Sign out" && win.join("|") === "Sign out?|Sign out" && menu.join() === "Sign out", [list, win, menu]);
+  },
 };

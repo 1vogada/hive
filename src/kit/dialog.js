@@ -2,10 +2,10 @@ import { withFeedback } from "../ui/feedback.js";
 import { fbText } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
-import { mkEl } from "./el.js";
-import { aboveKeys, cameUp, dragDown, moreMarks, placeFloat } from "./float.js";
+import { apart, mkEl } from "./el.js";
+import { aboveKeys, cameUp, dragDown, moreMarks, placeFloat, spotOf } from "./float.js";
 import { closeMenu, menuEl } from "./menu.js";
-import { fieldState, focusBack, focusSpot } from "./form.js";
+import { fieldState, focusBack, focusSpot, msgSpot } from "./form.js";
 import { motion } from "../ui/motion.js";
 
 // ---------- windows ----------
@@ -62,6 +62,7 @@ export function dialogBox(o) {
   const from = document.activeElement, caret = from && from.selectionStart != null ? [from.selectionStart, from.selectionEnd, from.selectionDirection] : null;
   // the button on a settings page that opened it: the page may be drawn again while the window is up
   const page = from && from.closest(".us-scroll"), owner = page && page.closest("dialog"), spot = page && focusSpot(page);
+  const log = from && from.closest(".log"), inLog = log && msgSpot(log); // (or a button in a message)
   let ended = false, held = 0, told = false, was = "", keys = () => {}, end = null, work = null; // work: what the pressed button is doing, a promise of its answer (null: it didn't work)
   const w = { el, body, form, done: new Promise((r) => { end = r; }) };
   el._w = w;
@@ -73,6 +74,9 @@ export function dialogBox(o) {
     if (caret && document.activeElement === from) from.setSelectionRange(...caret);
     el.remove();
     if (spot && !from.isConnected && owner.open && owner.querySelector(".us-scroll")) focusBack(owner.querySelector(".us-scroll"), spot);
+    if (inLog) inLog();
+    const now = from && !from.isConnected && spotOf(from);
+    if (now && now.isConnected) now.focus({ preventScroll: true });
     end(v === null && work ? work : v); // (closed while it ran or said that it worked: who asked still gets the answer)
     if (o.onclose) o.onclose(v);
   };
@@ -87,7 +91,7 @@ export function dialogBox(o) {
     if (lost && Date.now() - held > 6000) { held = Date.now(); w.say(lost + " Do it again to throw it away.", "warn"); return motion.nudge(el); }
     return w.close();
   };
-  const marks = () => { moreMarks(body); };
+  const marks = () => { moreMarks(body); moreMarks(el); }; // (el: on a low screen the window itself scrolls, not its middle)
 
   // ---- the parts
   const drawHead = () => {
@@ -96,7 +100,7 @@ export function dialogBox(o) {
     head.classList.toggle("own", !!o.head);
     head.replaceChildren(...[
       o.back && mkEl("button", { type: "button", class: "icon-btn dlg-tool dlg-back", ico: "back", title: "Back", "aria-label": "Back", onclick: () => o.back(w) }),
-      ...(o.head ? partsOf(o.head, w) : [pic, mkEl("div", { class: "dlg-t" }, mkEl("h3", { id: name + "Title" }, o.title), o.sub && mkEl(o.sub.nodeType ? "div" : "p", { class: "dlg-sub", id: name + "Text" }, o.sub))]),
+      ...(o.head ? partsOf(o.head, w) : [pic, mkEl("div", { class: "dlg-t" }, mkEl("h3", { id: name + "Title" }, o.title), o.sub && mkEl(o.sub.nodeType ? "div" : "p", { class: "dlg-sub", id: name + "Text" }, apart(o.sub)))]),
       (tools.length || o.shut) && mkEl("div", { class: "dlg-tools" }, tools, o.shut && mkEl("button", { type: "button", class: "icon-btn dlg-tool dlg-x", ico: "x", title: "Close (Esc)", "aria-label": "Close", onclick: () => (own() ? leave(true) : w.close()) })),
       o.step && mkEl("div", { class: "dlg-steps", role: "img", "aria-label": `Step ${o.step[0]} of ${o.step[1]}` }, Array.from({ length: o.step[1] }, (_, i) => mkEl("i", { class: i < o.step[0] ? "on" : "" }))),
     ].filter(Boolean));
@@ -148,7 +152,7 @@ export function dialogBox(o) {
     if (["title", "sub", "icon", "pic", "head", "tone", "tools", "back", "step"].some((k) => k in p)) drawHead();
     if ("acts" in p) drawActs();
     if ("body" in p) {
-      w.say(""); drawBody(); body.scrollTop = el.scrollTop = 0; w.clean(); // (el: on a phone on its side all of the window scrolls)
+      w.say(""); drawBody(); body.scrollTop = el.scrollTop = 0; w.clean(); // (el: on a low screen all of the window scrolls)
       if (p.dir) motion.in(body, p.dir > 0 ? "from-right" : "from-left");
       if (had || p.dir) land();
     }
@@ -174,7 +178,7 @@ export function dialogBox(o) {
   const off = (e) => { const r = el.getBoundingClientRect(); return e.target === el && (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right); };
   el.addEventListener("pointerdown", (e) => { beside = off(e); });
   el.addEventListener("click", (e) => { if (beside && off(e)) leave(true); beside = false; });
-  body.addEventListener("scroll", marks, { passive: true });
+  for (const x of [body, el]) x.addEventListener("scroll", marks, { passive: true });
   if (window.ResizeObserver) new ResizeObserver(marks).observe(body);
 
   const land = () => {

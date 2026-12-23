@@ -3,7 +3,7 @@
 .pl-banners[hidden] { display: none; }
 .pl-banner { display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 14px; background: var(--accent-soft); font-size: var(--fs-help); min-width: 0; }
 .pl-banner + .pl-banner { border-top: 1px solid var(--line); }
-.pl-banner > .pl-gicon { width: 22px; height: 22px; background: var(--panel); } .pl-banner-ico { margin-inline-end: 5px; color: var(--accent); }
+.pl-banner > .pl-gicon { width: 22px; height: 22px; background: var(--panel); } .pl-banner-ico { margin-inline-end: 5px; color: var(--link); }
 .pl-banner-say { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; } .pl-banner-who { color: var(--muted); }
 .pl-banner-btn { flex: none; padding: 3px 10px; font-size: var(--fs-cap); font-weight: 600; border-radius: 999px; border: 1px solid var(--accent); background: var(--panel); color: var(--text); cursor: pointer; }
 .pl-banner-btn:hover, .pl-banner-btn:focus-visible { background: var(--accent); color: var(--on-accent); }
@@ -30,7 +30,7 @@
 .pl-g-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; } .pl-g-chips > .fm-hint { margin-left: auto; } .pl-g-chips > .fm-pick { margin: 0; }
 .pl-g-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 12px; } .pl-g-grid > :not(.pl-g-card) { grid-column: 1 / -1; }
 .pl-g-card { position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--card); }
-.pl-g-card:hover { border-color: var(--btn-line); background: color-mix(in srgb, var(--text) 8%, transparent); } .pl-g-card:has(> .pl-g-top .pl-g-open:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pl-g-card:hover { border-color: var(--btn-line); background: color-mix(in srgb, var(--text) 8%, transparent); } .pl-g-card:has(> .pl-g-top .pl-g-open:focus-visible) { outline: 2px solid var(--link); outline-offset: 2px; }
 .pl-g-top { display: flex; align-items: center; gap: 12px; min-width: 0; } .pl-g-title { display: flex; flex-direction: column; min-width: 0; }
 .pl-g-by { font-size: var(--fs-cap); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dlg button.pl-g-open, .dlg button.pl-g-open:hover { min-height: 0; padding: 0; border: 0; background: none; color: var(--text); font-size: var(--fs-body); font-weight: 650; line-height: 1.3; text-align: left; overflow-wrap: anywhere; outline: none; } .pl-g-open::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-lg); } /* (all of the card is this button) */
@@ -46,5 +46,6 @@
 .pl-g-link { color: var(--link); } .pl-g-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; } .dlg button.pl-g-tag { min-height: 26px; padding: 2px 10px; border-radius: 999px; font-size: var(--fs-cap); overflow-wrap: anywhere; }
 @media (max-width: 760px) { .pl-g-more { grid-template-columns: minmax(0, 1fr); } }
 @media (max-height: 420px) { dialog.dlg.pl-gallery { overflow-y: auto; } .pl-gallery > .dlg-form { flex: none; } .dlg.pl-gallery .dlg-body { overflow: visible; } } /* (a low screen: all of it scrolls, as other windows do there, so that the buttons don't take the room of what they are about) */
+@media (min-height: 300px) and (max-height: 420px) { dialog.dlg.pl-gallery { scroll-padding-bottom: 72px; } .dlg.pl-gallery .dlg-foot { position: sticky; bottom: 0; z-index: 2; background: var(--panel); } .dlg.pl-gallery.down .dlg-foot { border-top-color: var(--line); } } /* (kit-dialog.css: from 300 px on there is room for the buttons to stay in sight) */
 @media (hover: none) { .dlg button.pl-g-tag { min-height: 36px; padding-inline: 14px; } }
 @media (forced-colors: active) { .pl-gicon:not(.pic) { border: 1px solid CanvasText; } }

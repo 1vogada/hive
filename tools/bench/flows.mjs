@@ -63,7 +63,7 @@ for (const a of areas) {
     if (ONLY && !new RegExp(ONLY, "i").test(name)) continue;
     const errors = [], ctx = await context(browser, { errors, users: Object.keys(NAMES), view: /\(phone\)/.test(name) ? PHONE : null });
     // the app's own functions, by name (the files are one script: tools/build.mjs)
-    await ctx.route(/\/app\.js(\?.*)?$/, async (r) => { const res = await r.fetch(), t = await res.text(), i = t.lastIndexOf("main();"); r.fulfill({ response: res, body: t.slice(0, i) + "window.__e = (c) => eval(c);\n" + t.slice(i) }); });
+    await ctx.route(/\/app\.js(\?.*)?$/, async (r) => { if (r.request().method() === "HEAD") return r.continue().catch(() => {}); /* (is there a newer version? A case may end just then) */ const res = await r.fetch(), t = await res.text(), i = t.lastIndexOf("main();"); r.fulfill({ response: res, body: t.slice(0, i) + "window.__e = (c) => eval(c);\n" + t.slice(i) }); });
     const t = kit(ctx, errors, name);
     try { await play(t); } catch (e) { t.ok("goes through", false, String(e && e.message || e).split("\n").slice(0, 3).join(" ")); }
     const e = realErrors(errors); if (e.length) t.ok("no page errors", false, e.slice(0, 4));

@@ -1,5 +1,5 @@
 import { QUICK } from "../core/constants.js";
-import { GUEST, toast } from "../core/helpers.js";
+import { GUEST, isTouch, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojiGlyph } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
@@ -85,7 +85,7 @@ function quickCard() {
       fmRow({ title: "Quick reactions", desc: "The six emoji on top of a message's menu.", more: "Right-click a message, long-press it on a phone, or click its ⋯ button. The … after them opens all emoji.", cls: "wide",
         ctl: fmPick({ look: "seg", label: "Quick reactions", value: mode, options: [["hive", "Hive's"], ["used", "Most used"], ["mine", "My own"]], set: (v) => { setQr({ mode: v }); again(); } }) }),
       fmRow({ title: mine ? "Your six" : "Right now", cls: "wide qr-row", ctl: [back, tiles],
-        desc: { hive: "The same for everyone.", used: "What you react with most, counted on this device.", mine: "Click one to change it, drag it to move it." }[mode],
+        desc: { hive: "The same for everyone.", used: "What you react with most, counted on this device.", mine: `${isTouch ? "Tap" : "Click"} one to change it, drag it to move it.` }[mode],
         more: { used: "Counted from the reactions you add on this device only, not synced with your account. Older ones slowly count less, so the row follows what you use now. Until you have used six, Hive's own fill the rest.",
           mine: "Any emoji, in your skin tone, or a server's own. One that is in the row already swaps places. A server's own emoji shows only in that server: elsewhere one of Hive's takes its place." }[mode] }),
       mode === "used" && fmRow({ title: "Start counting again", desc: "Forgets what was counted on this device.", ctl: fmBtn({ label: "Forget", aria: "Forget what was counted", run: () => { qrForget(); again(); toast("Reaction counts forgotten on this device"); } }) }),

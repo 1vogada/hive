@@ -15,11 +15,15 @@ Enter, Shift+Enter, Esc, Tab and ↑ always do the same; they are listed under t
 
 The code: `src/settings/keys.js` (the list and the rules), `src/settings/shortcuts.js` (runs them, and the page), `prefs.keys` (only what you changed). Test: `node tools/keys.test.mjs`.
 
+## The lists beside the chat
+
+The channels (at Home the conversations) and the members are one stop of Tab each: the row that is open, or the one you were on. **↑ ↓**, **Home** and **End** move from there, **Enter** opens it, **Shift+F10** its menu, where everything is that the small buttons in a row do (`lsRows` in `src/kit/list.js`). A message can't have the focus yet: its menu needs the mouse or a finger.
+
 ## The quick switcher
 
 **Ctrl+K** (⌘K on a Mac), or your picture at the bottom left → **Find**, opens one box that goes anywhere and does anything (`src/ui/quick-switcher.js`).
 
 - **With nothing typed** it shows what is unread (mentions first), where you just were, the channels of the server you're in, your conversations and the rest.
-- **Type a part of a name**: servers, channels, threads, friends and people from your servers. Settings are found by their words ("dark mode", "ring"), and so is everything the menus of you, the open channel and the open server can do: "mute", "invite", "do not disturb". What matched is marked.
+- **Type a part of a name**: servers, channels, threads, friends and people from your servers. Settings are found by their words ("dark mode", "ring"), and so is everything the menus of you, the open channel and the open server can do: "mute", "mute server for an hour", "invite", "do not disturb", and what the message box makes: "poll", "event", "checklist". What matched is marked; what changed without showing is said at the bottom.
 - **A sign in front** looks for one kind only: `#` channels, `@` people, `*` servers, `~` threads, `>` actions and settings. The buttons at the bottom put it there.
 - **↑ ↓** and **Enter** open one. **Alt+Enter** opens a conversation or a channel [beside the chat](split-view.md) you're in. The last entry searches the messages for what you typed.

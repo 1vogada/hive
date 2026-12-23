@@ -3,6 +3,7 @@ import { $ } from "../core/constants.js";
 import { isTouch, store } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { S } from "../core/state.js";
+import { lsEmpty, lsWait } from "../kit/list.js";
 import { pnItem, sidePanel } from "../kit/panel.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { idVault } from "../account/vault.js";
@@ -10,7 +11,7 @@ import { iCan } from "../server/governance.js";
 import { quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { dispName } from "../people/profiles.js";
-import { boxFor } from "./incoming.js";
+import { boxFor, loadOlder } from "./incoming.js";
 import { alertTag, updateTitle } from "./notifications.js";
 import { snippet } from "./files.js";
 import { cur, curChannel, renderRail, renderSide } from "../render/render.js";
@@ -21,6 +22,7 @@ import { jumpToMessage } from "./message-links.js";
 import { openSearchPanel } from "./search.js";
 import { dmTitle } from "../dm/names.js";
 import { homeSoon } from "../dm/home.js";
+import { scanMore } from "../features/tasks.js";
 
 // ---------- pins, read markers, jump, search ----------
 export async function togglePin(s, m) {
@@ -42,12 +44,23 @@ export function pinsMenu() {
     // the pinned message itself when it's loaded. Until then there is only the pin's own copy (pn, pt), the pinner's word for it: so it says
     // whose, and the copy doesn't stand in for a message that was changed or deleted since
     const pins = [...box.pins.values()].map((x) => { const m = box.byId.get(x.id); return m ? { ...x, n: m.n, t: snippet(m, 300), when: m.at, m } : (box.pendingFx.get(x.id) || []).some((f) => f.k === "edit" || f.k === "del") ? { ...x, t: "Changed or deleted since it was pinned" } : x; }).sort((a, b) => (a.at < b.at ? 1 : -1));
-    if (!pins.length) return { icon: "pin", title: "Nothing pinned yet", text: may ? `${isTouch ? "Hold" : "Right-click"} a message and pick Pin message.` : "Moderators can pin messages here." };
+    if (!pins.length && !box.more) return { icon: "pin", title: "Nothing pinned yet", text: may ? `${isTouch ? "Hold" : "Right-click"} a message and pick Pin message.` : "Moderators can pin messages here." };
     const again = () => { if (p.isConnected) p.draw(); };
-    return pins.map((x) => pnItem({ pic: memberAvatar(x.n, x.m ? x.m.s : "", "avatar", s), who: x.n, text: x.t, when: fmtWhen(x.when || x.at), note: !x.m && `Pinned by ${dispName(s, x.s, x.by)}`, run: () => jumpToMessage(s.id, c.id, x.id).then(again),
+    const list = pins.map((x) => pnItem({ pic: memberAvatar(x.n, x.m ? x.m.s : "", "avatar", s), who: x.n, text: x.t, when: fmtWhen(x.when || x.at), note: !x.m && `Pinned by ${dispName(s, x.s, x.by)}`, run: () => jumpToMessage(s.id, c.id, x.id).then(again),
       acts: may ? [{ icon: "x", label: "Unpin", run: () => togglePin(s, x.m || { id: x.id, vch: c.id, n: x.n, at: x.at }).then(again) }] : [] }));
+    // (only what was loaded is known: a message that was pinned longer ago comes with the older ones)
+    if (p._scan) list.push(lsWait(2));
+    else if (box.more) list.push(!list.length && lsEmpty({ icon: "pin", title: "No pins in the newest messages", text: "Older pins may be further back." }), scanMore(() => pinsBack(p, s, c.id)));
+    return list;
   } });
   if (p) p._ch = c0.id;
+}
+async function pinsBack(p, s, chId) {
+  const box = boxFor(s, chId);
+  p._scan = true; p.draw();
+  for (let i = 0; i < 5 && box.more && p.isConnected; i++) { const was = box.firstId; await loadOlder(s, chId); if (box.firstId === was) break; }
+  p._scan = false;
+  if (p.isConnected) p.draw();
 }
 export const pinsOf = (s, c) => (s.dm ? dmTitle(s) : "#" + c.name);
 

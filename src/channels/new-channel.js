@@ -15,6 +15,7 @@ import { CH_TYPES } from "./forums.js";
 import { aiPicker, isBotUid } from "../server/ai-modes.js";
 import { cur } from "../render/render.js";
 import { placeChannel } from "../render/sidebar.js";
+import { shutDrawers } from "../render/panes.js";
 import { openChannel, openServer } from "../ui/navigation.js";
 import { MODE_INFO } from "./notify-types.js";
 import { chanItems, personItems, roleItems } from "../ui/choosers.js";
@@ -29,7 +30,7 @@ export function chanKinds(s) {
   const own = !!(s.g && s.g.secured), calls = own && !!callsUrl(), of = (t, hint) => ({ id: t, label: CH_TYPES[t].label, icon: iconName(CH_TYPES[t].icon), hint, says: CH_TYPES[t].line });
   return [
     of("text", "Messages, files and threads"),
-    own && { id: "ann", label: "Announcements", icon: "megaphone", hint: "Only who manages it posts, everyone reads", says: "Only people who manage it write. Everyone reads and reacts." },
+    own && { id: "ann", label: "Announcements", icon: "megaphone", hint: "Only people who manage it write, everyone reads", says: "Only people who manage it write. Everyone reads and reacts." },
     own && of("forum", "Every post is a thread with a title"),
     own && of("media", "A gallery of pictures and videos"),
     calls && of("voice", "Talk, with camera and screen sharing"),
@@ -61,7 +62,7 @@ export async function addChannelFlow(s = cur(), plain = false, cat = null, ann =
 
   // where it goes, who can open it, and who can read it
   const hidden = () => (!prot ? fmNote({ tone: "warn", title: "Hidden, not secret", text: "Anyone with the server's link could still read it. Only a protected server can keep a channel truly private." })
-    : fmNote({ icon: "key", title: "It gets its own key", text: "Only who can open the channel gets it: a moderator you don't let in can't read it." }));
+    : fmNote({ icon: "key", title: "It gets its own key", text: "Only people who can open the channel get it: a moderator you don't let in can't read it." }));
   let again = null;
   const place = fmLive((redraw) => {
     again = redraw;
@@ -75,7 +76,7 @@ export async function addChannelFlow(s = cur(), plain = false, cat = null, ann =
   open();
   const more = fmMore({ label: "Topic and notifications", icon: "sliders" },
     fmField({ label: "Topic", optional: true, max: 200, emoji: true, placeholder: "What is this channel for?", hint: "Beside the name, at the top of the channel.", input: (v) => { st.topic = v; } }),
-    fmLive((redraw) => fmSelect({ title: "What it notifies", desc: MODE_INFO[st.mode].line, options: CH_MODES.map((k) => [k, MODE_INFO[k].label]), value: st.mode, set: (v) => { st.mode = v; redraw(); } })));
+    fmLive((redraw) => fmSelect({ title: "Notifications", desc: MODE_INFO[st.mode].line, options: CH_MODES.map((k) => [k, MODE_INFO[k].label]), value: st.mode, set: (v) => { st.mode = v; redraw(); } })));
 
   const make = async () => {
     if (!name.ok()) return false;
@@ -99,6 +100,7 @@ export async function addChannelFlow(s = cur(), plain = false, cat = null, ann =
   const w = dialogBox({ id: "dlgNewChannel", title: "New channel", sub: `In ${s.name}`, icon: "plus", size: "md", body: [what, name, place, bare, ai, more], focus: () => (isTouch ? null : name.input),
     acts: [{ label: "Cancel", close: true }, { label: "Create channel", primary: true, fb: { busy: "Creating…", done: "Created", fail: "" }, run: make }] });
   if (!(await w.done) || !s.channels.has(id)) return;
+  shutDrawers(); // (on a phone the list of channels lay over it)
   if (S.current !== s.id) await openServer(s.id, id); else await openChannel(s, id);
 }
 

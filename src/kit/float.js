@@ -1,3 +1,5 @@
+import { isTouch } from "../core/helpers.js";
+
 // ---------- things that float ----------
 // placeFloat(el, at, o): puts el (position: fixed, already in the page) next to at, all of it on screen.
 //   at    {x, y} (a click), an element, or its box (getBoundingClientRect)
@@ -46,7 +48,8 @@ export function placeFloat(el, at, { side = "bottom", align = "start", gap = nul
   el.style.top = Math.round(top) + "px";
   return side;
 }
-// what stands on the screen for a button: itself, or the ⋯ of its bar while there is no room for it there (el._at: ui/top-bar.js)
+// what stands on the screen for a button: itself, or the ⋯ of its bar while there is no room for it there (el._at: ui/top-bar.js), or
+// the row that took its place when its list was drawn again (kit/list.js lsRows)
 export const spotOf = (el) => (el && el._at && el._at()) || el;
 // where something new has to go to be seen and used: inside the open dialog on top (what is behind it takes no input), else the page
 export const floatHost = () => topDialog() || document.body;
@@ -128,6 +131,28 @@ export function dragDown(box, close) {
   };
   box.addEventListener("touchend", end);
   box.addEventListener("touchcancel", end);
+}
+// the back button or gesture of a phone: what covers the chat there and is no <dialog> asks for it here, and close() is called before
+// back goes to the place before. Returns what to call when it closed some other way. all: it covers everything on a computer too
+// Android asks what is open first (a CloseWatcher; a <dialog> has it by itself). An iPhone's swipe and a mouse's side button only go to
+// the place before: ui/navigation.js calls closeTop() then, and comes back when there was something to close
+const covers = [];
+export function backCloses(close, all = false) {
+  if (!isTouch && !all) return () => {};
+  if (isTouch && window.CloseWatcher) { const w = new CloseWatcher(); w.onclose = close; return () => w.destroy(); }
+  const c = { close }; covers.push(c);
+  return () => { const i = covers.indexOf(c); if (i >= 0) covers.splice(i, 1); };
+}
+// the window on top is asked to close, as Escape asks it (it may say no: something typed, a page that goes back to the list)
+export function askClose(d) {
+  const ev = new Event("cancel", { cancelable: true });
+  d.dispatchEvent(ev);
+  if (!ev.defaultPrevented && d.open) d.close();
+}
+export function closeTop() { // → was there anything?
+  const d = topDialog(), c = !d && covers.pop();
+  if (d) askClose(d); else if (c) c.close();
+  return !!(d || c);
 }
 // a list or a window's middle that scrolls: .up and .down say whether there is more above and below (a fade, a line)
 export function moreMarks(el) {

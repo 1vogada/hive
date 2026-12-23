@@ -1,6 +1,7 @@
 import { $, DEMO } from "../core/constants.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
+import { msgSpot } from "../kit/form.js";
 import { renderGovHead } from "../server/legacy-claim.js";
 import { chanIcon, chanIconEl } from "../channels/settings.js";
 import { isPostChan, renderPosts } from "../channels/forums.js";
@@ -71,6 +72,7 @@ export function renderLog({ keep = false } = {}) {
   const atBottom = keep && (pinWaits(log) || log.scrollHeight - log.scrollTop - log.clientHeight < 150);
   const prevTop = keep ? log.scrollTop : 0;
   pinDrop(log);
+  const back = msgSpot(log);
   log.textContent = "";
   log._last = null;
   log._markerDone = false;
@@ -116,6 +118,7 @@ export function renderLog({ keep = false } = {}) {
   seenDraw(s, box, log, false); // who has read how far
   readSoon(); // and what I can see now counts as read
   issueHead(s, c); // the filter's counts, the archived list (issue mode)
+  back();
   if (!keep || atBottom) log.scrollTop = log.scrollHeight;
   else log.scrollTop = prevTop;
 }

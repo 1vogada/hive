@@ -1,5 +1,5 @@
 import { UID_RE } from "../shared/basics.js";
-import { copy } from "../core/helpers.js";
+import { copy, isTouch } from "../core/helpers.js";
 import { menuAdd, menuKind, openKind } from "../kit/menu-parts.js";
 import { isOwner, rolesOf } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
@@ -38,7 +38,7 @@ export function memberMenu(s, who, at, o = {}) {
   return openKind("member", at, { ...c, shown: o.table ? c.name : c.shown, table: o.table, caller: o.caller }, o);
 }
 
-menuKind("member", { at: 20, name: "Person", icon: "user", where: "Right-click a name or a picture", quick: ["profile", "message", "mention"], open: ["main"], head: personHead });
+menuKind("member", { at: 20, name: "Person", icon: "user", where: `${isTouch ? "Hold" : "Right-click"} a name or a picture`, quick: ["profile", "message", "mention"], open: ["main"], head: personHead });
 menuAdd("member", "main", [
   { id: "profile", name: "View profile", short: "Profile", icon: "user", at: 10, make: (c) => c.signed && { run: () => openProfile(c.s, c.uid, c.name, null, c.into) } },
   { id: "message", name: "Message", icon: "chat", at: 20, make: (c) => c.signed && !c.me && DM.social && { run: () => { if (c.table) closeServerSettings(); dmOpenFrom(c.s, c.uid); } } },
@@ -49,4 +49,4 @@ menuAdd("member", "share", [
   { id: "copy-name", name: "Copy name", icon: "copy", at: 10, make: (c) => ({ run: () => copy(c.shown, "Copied") }) },
   { id: "copy-id", name: "Copy user id", short: "Copy id", icon: "key", at: 20, make: (c) => c.signed && { value: uidTag(c.uid), run: () => copy(c.uid, "User id copied") } },
 ]);
-menuAdd("member", "danger", { id: "owner", name: "Make them the owner", short: "Owner", icon: "crown", at: 95, make: (c) => c.table && isOwner(c.s) && !c.me && { label: "Transfer ownership", danger: true, run: () => transferTo(c.s, c.uid) } });
+menuAdd("member", "danger", { id: "owner", name: "Transfer ownership", short: "Owner", icon: "crown", at: 95, make: (c) => c.table && isOwner(c.s) && !c.me && { danger: true, run: () => transferTo(c.s, c.uid) } });

@@ -1,4 +1,5 @@
 import { $ } from "../core/constants.js";
+import { isTouch } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { closeMenu } from "../kit/menu.js";
@@ -46,17 +47,19 @@ function newsWay(n) {
   const s = tab && [cur(), ...railOrder().map((id) => S.servers.get(id))].find((x) => x && x.g && !x.dm && (!tab.show || tab.show(x)));
   return s ? { tab, open: () => setOpenSrv(s, page, title) } : { tab };
 }
+// the texts are written for a mouse: on a touch screen a click is a tap, and a right-click is holding it
+const says = (n) => (!isTouch ? n.text : n.text.replace(" (or hold it on a phone)", "").replace(/\b(right-)?click\b/gi, (x, right) => { const to = right ? "hold" : "tap"; return x[0] === x[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to; }));
 export function openNews() {
   closeMenu();
   const fresh = newsFresh(), isNew = new Set(fresh), all = [...fresh, ...NEWS.filter((n) => !isNew.has(n))];
   newsSeen(); newsBar();
   const row = (n, mark) => {
     const way = newsWay(n) || {};
-    return lsRow({ icon: n.icon || (way.tab || {}).icon || "sparkle", title: n.title, sub: n.text, badges: [mark && { text: "New", tone: "new" }], ...(way.open ? { run: () => { w.close(); way.open(); }, go: true, tip: "Show me", when: mkEl("span", { class: "news-go" }, "Show me") } : {}) });
+    return lsRow({ icon: n.icon || (way.tab || {}).icon || "sparkle", title: n.title, sub: says(n), badges: [mark && { text: "New", tone: "new" }], ...(way.open ? { run: () => { w.close(); way.open(); }, go: true, tip: "Show me", when: mkEl("span", { class: "news-go" }, "Show me") } : {}) });
   };
   // what I haven't seen on top, then day by day; while searching one list
   const list = mkEl("div", { class: "news" }), draw = (q = "") => {
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean), hits = all.filter((n) => words.every((x) => (n.title + " " + n.text).toLowerCase().includes(x)));
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean), hits = all.filter((n) => words.every((x) => (n.title + " " + says(n)).toLowerCase().includes(x)));
     if (words.length) return list.replaceChildren(lsList({ label: "Found", rows: hits.map((n) => row(n, isNew.has(n))), empty: { icon: "search", title: "Nothing found", text: "Try another word." } }));
     const days = [...new Set(all.map((n) => (isNew.has(n) ? "" : n.at)))];
     list.replaceChildren(...days.map((d) => fmGroup({ title: d ? dayText(d) : "New for you" }, all.filter((n) => (d ? !isNew.has(n) && n.at === d : isNew.has(n))).map((n) => row(n)))));

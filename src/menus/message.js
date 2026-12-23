@@ -1,6 +1,6 @@
 import { UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { copy, toast } from "../core/helpers.js";
+import { copy, isTouch, toast } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
 import { menuAsSheet, menuEl, menuShift } from "../kit/menu.js";
 import { menuAdd, menuFor, menuKind, openKind } from "../kit/menu-parts.js";
@@ -55,7 +55,7 @@ export function messageMenu(s, m, at, target = null) {
 }
 export function emojiMenu(s, m, at) { openEmojiPicker(at, { title: "React", s, more: true, pick: (e) => react(s, m, e) }); }
 menuKind("message", {
-  at: 10, name: "Message", icon: "chat", where: "Right-click a message, or its ⋯", wide: false,
+  at: 10, name: "Message", icon: "chat", where: isTouch ? "Hold a message" : "Right-click a message, or its ⋯", wide: false,
   quick: ["reply", "edit", "thread", "forward", "copy"], open: ["main", "edit", "share"],
   owner: (c) => c.row,
   // on a phone the sheet covers the message: say which one it is
@@ -81,7 +81,7 @@ menuAdd("message", "main", [
     const p = personCtx(c.s, c.m.s, c.m.n, into);
     return { label: p.me ? "You" : p.shown, pic: () => memberAvatar(c.m.n, c.m.s, "avatar", c.s), subHead: personHead(p), sub: () => menuFor("member", p, { plain: true }) };
   } },
-  { id: "reacts", name: "Who reacted", short: "Reactions", icon: "smile", at: 60, make: ({ s, m }) => m.reacts && m.reacts.size > 0 && { label: "Reactions", value: String([...m.reacts.values()].reduce((n, who) => n + who.size, 0)), sub: () => reactsList(s, m) } },
+  { id: "reacts", name: "Reactions", icon: "smile", at: 60, make: ({ s, m }) => m.reacts && m.reacts.size > 0 && { value: String([...m.reacts.values()].reduce((n, who) => n + who.size, 0)), sub: () => reactsList(s, m) } },
 ]);
 menuAdd("message", "notify", { id: "unread", name: "Mark unread from here", short: "Unread", icon: "unread", at: 10, make: ({ s, m }) => !m.th && { run: () => markUnreadFrom(s, m) } });
 menuAdd("message", "org", [

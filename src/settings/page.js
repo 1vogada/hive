@@ -27,7 +27,7 @@ import { usAi } from "../plugins/ai-provider.js";
 
 // ---------- user settings page ----------
 // Full screen like Server settings (a modal <dialog>: Esc closes it, focus stays inside), with a
-// nav grouped like Discord's: User settings, App settings, then Log out and the version.
+// nav grouped like Discord's: User settings, App settings, then Sign out and the version.
 // Every control calls the same setters as the quick menus and the small dialogs (setName via the
 // profile editor, setTheme, setEmojiStyle, setEmojiMine, setLook, setStatus, setCustom, setSound*,
 // setKeywords, setLevel, setDefaultLevel, setClock, accountDialog, signOutRun...), so localStorage and
@@ -117,7 +117,7 @@ export function usRenderSection({ keepScroll = false, nav = false } = {}) {
     foot: { key: !!account.token, make: () => {
       const ver = mkEl("div", { class: "us-ver" });
       usVersion(ver);
-      return [...(account.token ? [mkEl("button", { type: "button", class: "us-tab us-logout", text: "Log out", onclick: usLogout })] : []), ver];
+      return [...(account.token ? [mkEl("button", { type: "button", class: "us-tab us-logout", text: "Sign out", onclick: usLogout })] : []), ver];
     } },
   });
 }

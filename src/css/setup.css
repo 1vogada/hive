@@ -55,6 +55,6 @@ dialog .setup-step > button.setup-quiet { align-self: center; margin: -10px 0; }
 .ns-who { display: flex; align-items: flex-start; gap: 16px; } .ns-who > .fm-field { flex: 1 1 auto; min-width: 0; }
 .fm-pic > .ns-l { padding: 0 8px 8px 0; color: var(--on-accent); background: var(--accent); font-size: 23px; font-weight: 650; } /* (its letters beside the pencil) */
 .nc-kinds > .fm-opts { grid-template-columns: repeat(auto-fit, minmax(max(146px, 10em), 1fr)); gap: 6px; }
-.nc-kinds > .fm-opts:has(> :nth-child(4):last-child) { grid-template-columns: 1fr 1fr; }
+.nc-kinds > .fm-opts:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(max-content, 1fr)); } /* (max-content: on the smallest phones "Announcements" needs more than half) */
 .nc-kinds > .fm-opts > .fm-opt { flex-direction: row; align-items: center; gap: 6px; padding: 11px 8px; border-radius: var(--r-md); }
 dialog .nc-says { margin: 8px 2px 0; font-size: var(--fs-help); line-height: 1.45; color: var(--muted); }

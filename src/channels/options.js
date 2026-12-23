@@ -29,6 +29,7 @@ import { dispName } from "../people/profiles.js";
 import { boxFor, loadChannel } from "../chat/incoming.js";
 import { pinsMenu, pinsOf } from "../chat/read-markers.js";
 import { cur, curChannel } from "../render/render.js";
+import { shutDrawers } from "../render/panes.js";
 import { renderHead, renderLog } from "../render/log.js";
 import { fillText } from "../render/highlight.js";
 import { fmtWhen } from "../render/message.js";
@@ -187,7 +188,7 @@ export async function cloneChannelFlow(s, chId) {
   const slug = "#" + s.channels.get(id).name, more = open();
   if (more) toast(`${slug} made, but ${more}`, { ms: 10000, action: "Access", run: () => openChannelSettings(s, id, "access") });
   else toast(skipped ? `${slug} made, but some settings weren't allowed` : `${slug} made`);
-  if (S.current === s.id) openChannel(s, id);
+  if (S.current === s.id) { shutDrawers(); openChannel(s, id); }
   return id;
 }
 // channel invites (protected servers): an invite whose link opens that channel after joining (the invite

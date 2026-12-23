@@ -1,5 +1,5 @@
 import { $ } from "../core/constants.js";
-import { isTouch } from "../core/helpers.js";
+import { isTouch, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { icon } from "./icons.js";
 import { mkEl } from "../kit/el.js";
@@ -24,6 +24,8 @@ import { mentionsOf } from "../settings/notify-levels.js";
 import { railOrder } from "./server-folders.js";
 import { openUserSettings, US_TABS, usTabOf } from "../settings/page.js";
 import { chFindEntries, setFind, srvFindEntries, usFinds } from "../settings/search.js";
+import { laterList } from "../features/send-later.js";
+import { boxShut } from "../chat/extras.js";
 import { openSearchPanel } from "../chat/search.js";
 import { peerOf } from "../dm/friends.js";
 import { groupCreateFlow } from "../dm/groups.js";
@@ -69,25 +71,31 @@ function quickPlaces() {
 // ---- what can be done: the buttons over the chat, and every entry of these menus, also the ones in a submenu ("Theme ›
 // Forest"); a switch is turned the other way
 function menuActs(kind, c, group) {
+  // (what the open menu would show, a switch that is on now or another tick, is said here; what takes a moment says so itself)
+  const told = (words, f) => () => { const r = f(); if (!(r && r.then)) toast((kind === "me" ? "" : group + " › ") + words); };
   const flat = (items, path, ico, deep) => items.flatMap((x) => {
     if (!x || x === "-" || !x.label || x.off || x.range) return [];
-    const label = [...path, x.label.replace(/…$/, "")].join(" › "), at = x.icon || ico, base = { kind: "action", key: `a:${kind}:${label}`, label, name: label, icon: at, pic: (x.by && x.pic) || (x.dot && (() => mkEl("i", { class: "fm-ch-dot", style: `background:${x.dot}` }))), path: x.by || (kind === "me" ? "" : group), by: x.by, group, words: x.hint || "", kbd: x.kbd, inner: path.length > 0 };
+    const label = [...path, x.label.replace(/…$/, "")].join(" › "), at = x.icon || ico, base = { kind: "action", key: `a:${kind}:${label}`, label, name: label, icon: at, pic: (x.by && x.pic) || (x.dot && (() => mkEl("i", { class: "fm-ch-dot", style: `background:${x.dot}` }))), path: x.by || (kind === "me" ? "" : group), by: x.by, group, words: `${x.hint || ""} ${kind === "me" ? "" : kind}`, kbd: x.kbd, inner: path.length > 0 };
     if (x.sub) { if (!deep || x.id === "pages") return []; let sub = []; try { sub = typeof x.sub === "function" ? x.sub() : x.sub; } catch (e) { console.error(e); } return Array.isArray(sub) ? flat(sub, [...path, x.label], at, false) : []; }
-    if (x.set) return [{ ...base, say: x.on ? "On" : "Off", go: () => x.set(!x.on) }];
-    return x.run ? [{ ...base, say: x.picked ? "Now" : "", go: () => x.run() }] : [];
+    if (x.seg) return x.seg.filter((v) => v && v[1]).map(([v, say]) => ({ ...base, key: base.key + " › " + say, label: label + " › " + say, name: label + " › " + say, go: told(label + " › " + say, () => x.pick(v)) })); // (Notify me › Mute for › 1 hour)
+    if (x.set) return [{ ...base, say: x.on ? "On" : "Off", go: told(`${label}: ${x.on ? "off" : "on"}`, () => x.set(!x.on)) }];
+    return x.run ? [{ ...base, say: x.picked ? "Now" : "", go: x.keep ? told(label, () => x.run()) : () => x.run() }] : [];
   });
   return flat(menuFor(kind, c, { plain: true, skip: ["find"] }), [], "chevright", true);
 }
 function quickActs() {
   const s = cur(), btn = (id, label, ico, words = "") => { const b = $(id); return b && !b.hidden && { label, icon: ico, words, go: () => b.click() }; };
   const own = [
-    { label: "Create a server", icon: "plus", words: "new make server", go: () => createFlow() },
+    { label: "Create a server", icon: "plus", also: ["new server", "add server"], words: "new make add server", go: () => createFlow() }, // (also: what else people call it)
     { label: "Join with an invite", icon: "link", words: "join server link", go: () => joinFlow() },
     { label: "Add a friend", icon: "user-plus", words: "friend request username", go: () => openFriends("add") },
     { label: "New group", icon: "users", words: "group dm conversation", go: () => groupCreateFlow() },
     { label: "Notes to self", icon: "file-text", words: "private notes", go: () => openNotes() },
     unreadAll() > 0 && { label: "Mark everything as read", icon: "checks", words: "mark all read unread servers", say: `${unreadAll()} new`, go: () => { for (const x of S.servers.values()) if (unreadOf(x)) { if (x.dm) dmMarkRead(x); else markRead(x); } } },
     btn("inboxBtn", "Inbox", "inbox", "mentions replies"), btn("savedBtn", "Saved messages", "bookmark", "bookmarks reminders"), btn("tasksBtn", "My tasks", "checklist", "to do"), btn("calBtn", "Calendar", "calendar", "events birthdays"),
+    s && s.current && { label: "Scheduled messages", icon: "alarm", words: "send later schedule", go: () => laterList("main") },
+    // (what the message box makes, where one can write)
+    ...(s && s.current && !boxShut($("text")) ? [btn("pollBtn", "New poll", "poll", "vote question"), btn("eventBtn", "Plan an event", "calendar", "new date meeting"), btn("checklistBtn", "New checklist", "checklist", "list task to do")] : []),
     btn("searchBtn", "Search messages", "search", "find"), btn("threadsBtn", "Threads in this channel", "thread"), btn("toggleMembers", "Show or hide the members", "users", "member list"),
   ].filter(Boolean).map((x) => ({ kind: "action", key: "a:" + x.label, name: x.label, group: "Hive", path: "", ...x }));
   const ch = s && s.g && !s.dm && s.current ? channelCtx(s, s.current) : null;
@@ -109,7 +117,7 @@ function quickSettings() {
 
 // ---- finding. Places by their letters (fuzzy), the best first; settings and actions only by whole beginnings of words
 const placeScore = (it, q) => { const sc = Math.max(fuzzy(q, it.name), fuzzy(q, it.name + " " + it.sub) - 200); return sc < 0 ? sc : Math.max(0, sc + (it.unread ? 5 : 0) - (it.far ? 20 : 0)); };
-const wordScore = (it, q) => { const t = it.name.toLowerCase(); return t.startsWith(q) ? 1200 - t.length : t.includes(q) ? 900 - t.length : 300; };
+const wordScore = (it, q) => Math.max(...[it.name, ...(it.also || [])].map((x) => { const t = x.toLowerCase(); return t.startsWith(q) ? 1200 - t.length : t.includes(q) ? 900 - t.length : 300; }));
 const MOST = 60;
 // → [{group, items}], the best group first. src: {places, acts(), settings()}; keep: only places like these (two chats side by side)
 function quickGroups(query, src, keep = null) {
@@ -131,9 +139,10 @@ function quickGroups(query, src, keep = null) {
   const found = new Map(), add = (kind, it, sc) => { if (!found.has(kind)) found.set(kind, []); found.get(kind).push([it, sc]); };
   for (const it of places) { const sc = placeScore(it, q); if (sc >= 0) add(it.kind, it, sc); }
   if (!keep && (!only || only === "action")) {
-    const words = q.split(/\s+/);
-    for (const it of setFind(src.acts(), words)) add("action", it, wordScore(it, q) - (it.by ? 200 : 50)); // (a plugin's after Hive's own that fits as well: Enter takes the first)
-    if (q.length > 1 || only) for (const it of setFind(src.settings(), words)) add("setting", it, wordScore(it, q) - 100);
+    // (words like "my" are only left out when neither has them all)
+    const words = q.split(/\s+/), all = [src.acts(), q.length > 1 || only ? src.settings() : []], whole = all.map((l) => setFind(l, words, true)), [acts, sets] = whole.some((l) => l.length) ? whole : all.map((l) => setFind(l, words));
+    for (const it of acts) add("action", it, wordScore(it, q) - (it.by ? 200 : 50)); // (a plugin's after Hive's own that fits as well: Enter takes the first)
+    for (const it of sets) add("setting", it, wordScore(it, q) - 100);
   }
   const groups = [...found].map(([kind, l]) => { l.sort((a, b) => b[1] - a[1]); return { group: QS_NAME[kind], items: l.map((x) => x[0]), best: l[0][1] }; }).sort((a, b) => b.best - a.best);
   // several kinds: a few of each, more of the one that fits best

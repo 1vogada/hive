@@ -1,7 +1,8 @@
 import { UID_RE } from "../shared/basics.js";
-import { toast } from "../core/helpers.js";
+import { isTouch, toast } from "../core/helpers.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmGroup, fmLabel, fmPick, fmRow, fmSwitch } from "../kit/form.js";
+import { nameOrder } from "../kit/list.js";
 import { fmChoose } from "../kit/choose.js";
 import { prefs, savePrefs } from "../settings/prefs.js";
 import { editList } from "../settings/merge.js";
@@ -35,7 +36,7 @@ export function friendPresence(s) {
   const r = peerOf(uid);
   if (!r || r.st !== "friend" || r.blk || !fonFor(uid)) return;
   fonSeen.get(uid).told = now;
-  socialNotify(peerName(uid) + " is online", "Click to open your conversation", () => dmOpenWith(uid), "hive-online-" + uid);
+  socialNotify(peerName(uid) + " is online", `${isTouch ? "Tap" : "Click"} to open your conversation`, () => dmOpenWith(uid), "hive-online-" + uid);
 }
 function setFonPick(uid, on) {
   prefs.fon.f = on ? [...new Set([...prefs.fon.f, uid])] : prefs.fon.f.filter((u) => u !== uid);
@@ -54,7 +55,7 @@ menuAdd(["member", "friend", "dm"], "notify", { id: "online", name: "Tell me whe
 // Settings → Notifications & Sounds
 export function friendOnlinePart(again) {
   const f = prefs.fon, save = (o) => { Object.assign(prefs.fon, o); savePrefs(); again(); };
-  const list = friendsList().map((r) => ({ value: r.uid, label: peerName(r.uid), pic: () => peerAvatarEl(r.uid) })).sort((a, b) => a.label.localeCompare(b.label));
+  const list = friendsList().map((r) => ({ value: r.uid, label: peerName(r.uid), pic: () => peerAvatarEl(r.uid) })).sort((a, b) => nameOrder(a.label, b.label));
   const known = new Set(list.map((x) => x.value));
   let shown = f.f.filter((u) => known.has(u)); // (the others are no friends just now, or still loading: they stay picked)
   return fmGroup({ title: "When a friend comes online" },

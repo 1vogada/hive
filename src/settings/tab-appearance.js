@@ -193,7 +193,7 @@ let showing = "all"; // the ones to see, while Hive is open
 // every theme as a card: {id, name, tip, pic, dark, fx, own}. Yours come first
 function apThemes() {
   const one = (id, o) => { const r = HiveTheme.resolve(id, prefs.themes); return { id, name: r.name, pic: themePic(id), dark: r.t.dark, fx: r.fx, ...o }; };
-  return [one("system", { name: "My system", tip: "Light or dark, following your device", fx: null }), ...prefs.themes.map((th) => one("c:" + th.id, { tip: "Your theme", own: th })),
+  return [one("system", { tip: "Light or dark, following your device", fx: null }), ...prefs.themes.map((th) => one("c:" + th.id, { tip: "Your theme", own: th })),
     ...HiveTheme.PRESET_ORDER.filter((k) => k !== "system").map((k) => one(k, { tip: HiveTheme.PRESETS[k].desc || HiveTheme.PRESETS[k].name }))];
 }
 const themeMenu = (th) => [
@@ -298,7 +298,7 @@ export function usAppearance(el, sub) {
     fmGroup({ title: "More about how Hive looks", foot: keptWhere("your pictures") },
       fmRow({ title: "Messages", icon: "chat", desc: "Compact mode, bubbles and cards, the space between messages", go: () => usGo("messages") }),
       fmRow({ title: "Accessibility", icon: "access", desc: "Text size, animations and contrast", go: () => usGo("accessibility") }),
-      fmRow({ title: "Menus", icon: "list", desc: "What is in the right-click menus, and how big they are", go: () => usGo("menus") })));
+      fmRow({ title: "Menus", icon: "list", desc: "What is in the menus of messages, people and channels, and how big they are", go: () => usGo("menus") })));
 }
 // the small Hive on top of Appearance, Accessibility and Messages: {el, redraw}. It stays in view while the page scrolls under it
 export function usPreviewBox(rich = false) {

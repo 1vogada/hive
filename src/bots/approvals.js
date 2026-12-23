@@ -145,7 +145,7 @@ function baStep(s, a, made = baMade()) {
     case "server-setting":
       if (a.key === "edithist") return T(a.value === "on" ? "Turn edit history ON. " + EH_WARN : "Turn edit history off (earlier versions are hidden again)", a.value === "on");
       if (a.key === "viewonce") return T(a.value === "on" ? `Turn view-once mode on: messages disappear ${fmtTtl(a.grace || 30)} after everyone has seen them, at the latest after ${fmtTtl(a.max || 86400)}` : "Turn view-once mode off", a.value === "on");
-      if (a.key === "receipts") return T(a.value === "read" ? "Message receipts: also show who read a message" : "Message receipts: only show that a message was delivered");
+      if (a.key === "receipts") return T(a.value === "read" ? "Read receipts: also show who read a message" : "Read receipts: only show that a message was delivered");
       return T(`Server setting ${clean(a.key, 30)}`);
     case "welcome": return T(a.on ? `Turn on the welcome screen${baText(a.rules, 2000) ? " with rules" : ""}${Array.isArray(a.roles) && a.roles.length ? " · self-assignable roles: " + a.roles.map(role).join(", ") : ""}` : "Turn off the welcome screen", false, a.on ? baText(a.rules, 2000) : "");
     default: return T(clean(a.k, 30));

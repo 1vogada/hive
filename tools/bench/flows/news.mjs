@@ -101,6 +101,10 @@ export const cases = {
   "What's new: Show me, for a member": async (t) => { await t.server({ people: ["bob"] }); await run(t, "alice", `await sendGov(s, { k: "member-roles", uid: uid("Bob"), roles: [] }); return 0`); await t.wait(300); await shows(t, "bob"); },
   "What's new: Show me, for someone without a server": async (t) => { await shows(t, "carol"); },
   "What's new: Show me on a phone (phone)": async (t) => { await t.server({ people: [] }); await shows(t, "alice"); },
+  "What's new: on a phone it says tap and hold (phone)": async (t) => {
+    await t.server({ people: [] }); await run(t, "alice", `openNews(); return 0`); const a = await says(t, "#dlgNews");
+    t.ok("nothing to click", /Hold a channel, server or DM/.test(a) && /Tap a person's name/.test(a) && !/click/i.test(a), a.match(/.{0,30}click.{0,30}/gi) || a.slice(0, 200));
+  },
   "What's new: the ways its texts name": ways,
   "What's new: the ways its texts name (phone)": ways,
 };

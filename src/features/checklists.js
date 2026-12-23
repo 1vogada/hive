@@ -130,10 +130,11 @@ export function renderChecklist(s, box, m, cl, body, text) {
   else body.append(card);
 }
 async function clSend(s, m, ev, btn) {
-  if (btn) btn.disabled = true; // until the row comes back and the card is drawn again
+  if (btn && btn.getAttribute("aria-busy")) return;
+  if (btn) btn.setAttribute("aria-busy", "true"); // until the row comes back and the card is drawn again (switched off it would lose the keyboard's focus)
   try { await sendFor(s, m, { k: "check", ref: m.id, ...ev }); }
   catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Not saved")); }
-  finally { if (btn && btn.isConnected) btn.disabled = false; }
+  finally { if (btn) btn.removeAttribute("aria-busy"); }
 }
 // ---- writing one. A pasted list becomes one item per line, without its bullets, numbers and boxes
 const clLine = (x) => clean(x.replace(/^\s*(?:(?:[-*•]|\[[ xX]?\]|☐|☑️?|✅|\d+[.)])\s+)+/, ""), CL_ITEM);
@@ -144,7 +145,7 @@ export function openChecklistDialog(k, title) {
   let open = true;
   const { s } = chat, two = !!(s.dm && s.dm.kind === "dm");
   const name = fmField({ label: "Title", placeholder: "What is the list for?", value: clean(title || "", CL_TITLE), max: CL_TITLE });
-  const items = lsLines({ label: "Items", values: ["", "", ""], max: CL_MAX, letters: CL_ITEM, placeholder: "Item", add: "Add an item", fix: clLine, each: clBox, hint: (n) => (n ? `${n} of ${CL_MAX}` : `Up to ${CL_MAX}`) });
+  const items = lsLines({ label: "Items", values: ["", "", ""], max: CL_MAX, letters: CL_ITEM, placeholder: "Item", add: "Add an item", fix: clLine, each: clBox, hint: (n) => (n ? `${n} of ${CL_MAX}` : `Up to ${CL_MAX}`), from: name.input });
   dialogBox({ id: "dlgChecklist", title: "New checklist", icon: "checklist", size: "md", guard: true, focus: () => (name.value && !isTouch ? items.querySelector("input") : null),
     body: [name, items, fmGroup({}, fmSwitch({ title: two ? "Both of you can add items" : "Everyone here can add items", desc: `${two ? "Both of you" : "Everyone who can post here"} can tick and untick them either way.`, on: open, set: (on) => { open = on; },
       more: s.g && s.g.secured ? "You and people with Manage messages can always add and remove items." : "You can always add and remove items." }))],

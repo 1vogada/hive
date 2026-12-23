@@ -4,17 +4,16 @@ import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
-import { closePanel } from "../kit/panel.js";
 import { canSee } from "../channels/private.js";
 import { boxFor, loadChannel, loadOlder } from "./incoming.js";
 import { jumpState } from "./read-markers.js";
 import { cur } from "../render/render.js";
 import { phoneLayout } from "../render/panes.js";
-import { pinDrop } from "../render/message.js";
-import { openChannel, openServer } from "../ui/navigation.js";
+import { jumpTo, pinDrop } from "../render/message.js";
+import { chatInFront, openChannel, openServer } from "../ui/navigation.js";
 import { curThread, initThreads, loadOlderThread } from "../threads/rules.js";
 import { closeThread, openThread } from "../threads/panel.js";
-import { goneSet, nowSrv } from "../features/disappearing.js";
+import { goneSet, nowSrv, replyGone } from "../features/disappearing.js";
 import { clearedId } from "../channels/clear.js";
 import { boardJumpTo, issueBoardOn } from "../features/issue-board.js";
 
@@ -64,8 +63,6 @@ export function msgChip(href) {
   a.append(mkEl("span", { class: "msg-chip-ico" }, icon("chat")), mkEl("span", { text: label }));
   return a;
 }
-// a side panel (pins, saved, the inbox, search) covers the whole chat on a phone: the message chosen in it would be behind it
-const panelAway = () => { if (phoneLayout()) closePanel(); };
 // Opens the channel (or thread), loads older history until the message is there, then flashes it.
 export async function jumpToMessage(svId, ch, id, th) {
   const s = S.servers.get(svId) || serverByPrefix(svId);
@@ -88,8 +85,7 @@ export async function jumpToMessage(svId, ch, id, th) {
     const m = t.box.byId.get(id);
     if (!m) return toast("Couldn't find that message");
     if (m.deleted) return toast("That message was deleted");
-    panelAway();
-    setTimeout(() => flashTo(id, $("threadLog")), 60);
+    chatInFront(); setTimeout(() => flashTo(id, $("threadLog")), 60);
     return;
   }
   for (let i = 0; i < 25 && !box.byId.has(id) && box.more && box.firstId != null && Number(id) < box.firstId; i++) {
@@ -99,8 +95,8 @@ export async function jumpToMessage(svId, ch, id, th) {
   const m = box.byId.get(id);
   if (!m) return toast("Couldn't find that message");
   if (m.deleted) return toast("That message was deleted");
-  panelAway();
   if (phoneLayout() && curThread()) closeThread();
+  chatInFront(); // (the panel it was tapped in, once it is found)
   if (issueBoardOn(s, ch) && boardJumpTo(s, ch, id)) return; // its card on the board, else back to the List (issue board)
   setTimeout(() => flashTo(id, $("log")), 60);
 }
@@ -113,6 +109,15 @@ export function flashTo(id, log, block = "center") {
   if (block === "start") log.scrollTop -= 60; // (jump to a date) its day line and a bit of what came before
   el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
   jumpState();
+}
+// the message that m answers: in the same log, or loaded first when it is further back. (Beside the chat only what is there: a
+// jump goes to the main chat)
+export function jumpToAnswered(s, m, log) {
+  if (log.id === "splitLog" || log.querySelector(`.msg[data-id="${CSS.escape(m.re)}"]`)) return jumpTo(m.re, log);
+  const { ch, th } = whereOf(s, m);
+  if (replyGone(s, { id: m.re, x: m.rex })) return toast("That message has disappeared");
+  if (clearedId(s, ch, m.re)) return toast("That message was deleted");
+  return jumpToMessage(s.id, ch, m.re, th);
 }
 export function jumpToLink(l) { return jumpToMessage(l.sv, l.ch, l.id, l.th); }
 // boot / hashchange: a message link opened in the address bar

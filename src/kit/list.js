@@ -1,7 +1,7 @@
 import { isTouch } from "../core/helpers.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
-import { mkEl } from "./el.js";
+import { apart, mkEl } from "./el.js";
 import { heard } from "./float.js";
 import { menuEl, menuJustOpened, openMenu } from "./menu.js";
 import { fmBtn, fmPill, kitId } from "./form.js";
@@ -53,7 +53,7 @@ export function lsRow(o) {
   row.append(...some(
     o.grip && mkEl("button", { type: "button", class: "icon-btn ls-grip", ico: "grip", title: "Drag to move (or focus it and use ↑ ↓)", "aria-label": `Move ${name || "this"}` }),
     tick, (o.pic || o.icon) && mkEl("span", { class: clsOf("ls-pic", !o.pic && "sym") }, o.pic || icon(o.icon)),
-    mkEl("div", { class: "ls-text" }, mkEl("div", { class: "ls-th" }, title, some(o.badges || []).map((b) => (b.nodeType ? b : typeof b === "string" ? fmPill(b) : fmPill(b.text, b.tone)))), o.sub && mkEl("div", { class: "ls-s" }, o.sub), some(o.body)),
+    mkEl("div", { class: "ls-text" }, mkEl("div", { class: "ls-th" }, title, some(o.badges || []).map((b) => (b.nodeType ? b : typeof b === "string" ? fmPill(b) : fmPill(b.text, b.tone)))), o.sub && mkEl("div", { class: "ls-s" }, apart(o.sub)), some(o.body)),
     (o.value !== undefined && o.value !== "" || o.when) && mkEl("span", { class: "ls-v" }, o.when || String(o.value)),
     acts.length > 0 && mkEl("span", { class: "ls-acts" }, acts),
     o.run && o.go && mkEl("span", { class: "fm-go", "aria-hidden": "true" })));
@@ -230,7 +230,7 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
       const yes = on ? on.has(it.value) : it.on;
       into.push(mkEl("div", { class: clsOf("ls-o", yes && "on", it.off && "off"), id: `${lid}-${i}`, role: "option", "aria-selected": String(!!yes), "aria-disabled": it.off ? "true" : null, title: typeof it.off === "string" ? it.off : null, onclick: (e) => choose(it, e), onpointermove: (e) => { if ((e.movementX || e.movementY) && at !== i) mark(i, false); } },
         on && mkEl("span", { class: "ls-box" }, yes && icon("check")), it.pic ? mkEl("span", { class: "ls-pic" }, it.pic()) : it.color ? mkEl("span", { class: "ls-pic" }, mkEl("i", { class: "fm-ch-dot", style: `background:${it.color}` })) : it.icon && mkEl("span", { class: "ls-pic sym" }, icon(it.icon)),
-        mkEl("span", { class: "ls-text" }, mkEl("span", { class: "ls-t" }, hit && typeof it.label === "string" ? hitText(it.label, hit, it.whole) : it.label), (it.sub || (w && !grouped && it.group)) && mkEl("span", { class: "ls-s" }, hit && typeof it.sub === "string" && fuzzy(hit, typeof it.label === "string" ? it.label : "") < 0 ? hitText(it.sub, hit, true) : it.sub || it.group)), it.note && mkEl("span", { class: "ls-v" }, it.note), it.badge > 0 && mkEl("span", { class: "ls-n hot", text: it.badge > 99 ? "99+" : String(it.badge) }), !on && yes && icon("check")));
+        mkEl("span", { class: "ls-text" }, mkEl("span", { class: "ls-t" }, hit && typeof it.label === "string" ? hitText(it.label, hit, it.whole) : it.label), (it.sub || (w && !grouped && it.group)) && mkEl("span", { class: "ls-s" }, hit && typeof it.sub === "string" && fuzzy(hit, typeof it.label === "string" ? it.label : "") < 0 ? hitText(it.sub, hit, true) : apart(it.sub || it.group))), it.note && mkEl("span", { class: "ls-v" }, it.note), it.badge > 0 && mkEl("span", { class: "ls-n hot", text: it.badge > 99 ? "99+" : String(it.badge) }), !on && yes && icon("check")));
     });
     if (all.length > max) out.push(mkEl("p", { class: "ls-more", text: `${all.length - max} more. Type to find them.` }));
     list.replaceChildren(...(out.length ? out.map((x) => (Array.isArray(x) ? mkEl("div", { class: "ls-ob", role: "group", "aria-label": x[0] }, mkEl("div", { class: "ls-og", "aria-hidden": "true", text: x[0] }), x[1]) : x)) : [lsEmpty({ small: true, ...(w || !empty ? { icon: "search", title: "Nothing found", text: "Try another word." } : empty) })]));
@@ -360,19 +360,47 @@ export function lsKeys(el, sel = "button") {
   again();
   return again;
 }
+// ---- the lists beside the chat (channels, conversations, members) with the keyboard; their rows are no buttons. Tab goes to the
+// row that is open and to its own small buttons, ↑ ↓ Home End from row to row, Enter opens it, Shift+F10 its menu. sel: which li are
+// rows, key(li): what stays the same when they are drawn again. Called before that; what it gives back is called after it: the
+// row that had the focus has it again, or the one that stands there now (a mouse leaves no focus to keep)
+export function lsRows(ul, sel, key) {
+  const a = document.activeElement, all = () => [...ul.querySelectorAll(ul._rows)], had = ul._rows && ul.contains(a) && a.matches(ul._rows) && a.matches(":focus-visible") ? a : null, at = had ? all().indexOf(had) : -1, was = had && key(had);
+  const stop = (li, on) => { for (const x of [li, ...li.querySelectorAll("button")]) x.tabIndex = on ? 0 : -1; };
+  if (!ul._rows) {
+    ul.addEventListener("focusin", (e) => { if (e.target.matches(ul._rows)) for (const li of all()) if ((li.tabIndex === 0) !== (li === e.target)) stop(li, li === e.target); });
+    ul.addEventListener("keydown", (e) => {
+      const l = all(), i = l.indexOf(e.target), to = l[{ ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: l.length - 1 }[e.key]]; // (i < 0: a button in a row)
+      if (i < 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key === "Enter" || e.key === " ") e.target.click(); else if (to) to.focus(); else return;
+      e.preventDefault();
+    });
+  }
+  ul._rows = sel;
+  return () => {
+    const l = all(), open = l.find((li) => li.classList.contains("active")), back = had && (l.find((li) => key(li) === was) || l[Math.min(at, l.length - 1)]), first = back || open || l[0];
+    for (const li of l) {
+      li.setAttribute("role", "button"); stop(li, li === first);
+      if (li === open) li.setAttribute("aria-current", "page");
+      li._at = () => (li.isConnected ? null : all().find((x) => key(x) === key(li))); // (kit/float.js spotOf: its window or menu closes, and the list was drawn again meanwhile)
+    }
+    if (back) back.focus({ preventScroll: true });
+  };
+}
 // ---- short texts in a list, a box each: Enter goes to the next one (or adds it), ⌫ in an empty one takes it away, and
 // several lines pasted into one become several. {label, values, min, max, letters, placeholder, add: the button's words,
 // each(i): something in front of a box (a colour, a number), fix(line): what a pasted line becomes (its bullet taken off),
-// hint: a line under them, or (n) => one for n filled in}
+// hint: a line under them, or (n) => one for n filled in, from: the text box over them (a title, a question): Enter in it goes
+// on to the first empty line}
 // → .values() (the ones with something in them), .focus(), .err(text): what is wrong, in place of the hint until it changes
-export function lsLines({ label, values = [], min = 1, max = 20, letters = 100, placeholder = "", add = "Add another", hint, each, fix = (x) => x.trim(), input }) {
-  const box = mkEl("div", { class: "ls-lines", role: "group", "aria-label": label }), rows = () => [...box.children], inOf = (r) => r.querySelector("input"), under = mkEl("span", { class: "fm-hint" });
+export function lsLines({ label, values = [], min = 1, max = 20, letters = 100, placeholder = "", add = "Add another", hint, each, fix = (x) => x.trim(), input, from }) {
+  const box = mkEl("div", { class: "ls-lines", role: "group", "aria-label": label }), rows = () => [...box.children], inOf = (r) => r.querySelector("input"), under = mkEl("span", { class: "fm-hint" }), one = placeholder || label;
   const plus = fmBtn({ label: add, icon: "plus", ghost: true, small: true, run: () => { line("").focus(); tidy(); } });
   const say = (why) => { under.classList.toggle("bad", !!why); under.setAttribute("role", why ? "alert" : "none"); under.replaceChildren(...(why ? [icon("alert"), " ", why] : [(typeof hint === "function" ? hint(el.values().length) : hint) || ""])); };
   const changed = () => { say(""); if (input) input(el.values()); };
   const tidy = () => {
     const all = rows();
-    all.forEach((r, i) => { inOf(r).setAttribute("aria-label", `${label} ${i + 1}`); r.querySelector(".ls-grip").setAttribute("aria-label", `Move ${label} ${i + 1}`); const x = r.querySelector(".ls-line-x"); x.disabled = all.length <= min; x.setAttribute("aria-label", `Take out ${label} ${i + 1}`); if (each) r.querySelector(".ls-line-n").replaceChildren(each(i)); });
+    all.forEach((r, i) => { inOf(r).setAttribute("aria-label", `${one} ${i + 1}`); r.querySelector(".ls-grip").setAttribute("aria-label", `Move ${one} ${i + 1}`); const x = r.querySelector(".ls-line-x"); x.disabled = all.length <= min; x.setAttribute("aria-label", `Take out ${one} ${i + 1}`); if (each) r.querySelector(".ls-line-n").replaceChildren(each(i)); });
     plus.hidden = all.length >= max;
     changed();
   };
@@ -414,5 +442,9 @@ export function lsLines({ label, values = [], min = 1, max = 20, letters = 100, 
   while (rows().length < min) line("");
   tidy();
   lsSort(box, { done: tidy, row: ":scope > .ls-line" });
+  if (from) {
+    from.setAttribute("enterkeyhint", "next");
+    from.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.isComposing && (from.matches("textarea") || rows().some((r) => !inOf(r).value))) { e.preventDefault(); el.focus(); } });
+  }
   return el;
 }

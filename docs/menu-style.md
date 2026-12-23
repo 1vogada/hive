@@ -112,7 +112,7 @@ const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", 
 - A colour: `fmColor`, with a few to click (`palette`), its `#code` (`hex`), or one that follows another until someone picks
   their own (`auto: "Same as the accent"`). Keys to press: `fmKeys(["Ctrl", "K"])`.
 - One of more than six, or of things that come and go (people, roles, channels, places): `fmChoose`. It looks like a
-  drop-down and opens a list with pictures and a search box. Never a plain `<select>` of names.
+  drop-down and opens a list with pictures and a search box (a click, Enter, ↑ or ↓). Never a plain `<select>` of names.
 - For how long, until when: `fmWhen` (a moment: "1 hour", "Tomorrow morning", a day and a time of your own) or `fmAmount`
   (a length or a number). A moment is written with `whenText(ms)` and a day with `dayText("2026-12-24")`, everywhere.
 - What only matters while a switch is on is its `sub`, one step in, and only there while it is on.
@@ -188,6 +188,7 @@ Everything uses the theme's own colours, so a custom theme gets it too. The toke
 | Menus, windows, panels | `--panel` fill, `--btn-line` edge, `--menu-shadow`; corners: a menu `--r-pop`, a window 16, a sheet on a phone 20 |
 | Quiet words | `--muted`; on a fill of their own (a pill, a chosen row) `--muted-on`, a step nearer to the text. Never `opacity` |
 | Row under the mouse, pressed | `--row-on`, `--row-press`; the picked one is tinted with the accent |
+| The accent | `--accent` for what is filled with it; words, icons, the edge of what is chosen and the ring of what has the focus are `--link`: the same colour, moved towards the text until it can be read (somebody's own theme may have an accent nearly as light or as dark as the page) |
 | More contrast (the theme High contrast, or the device asks for it) | the same tokens, stronger, and a line where there is only a fill otherwise: a search box `--find-line`, the current row `--row-line`, the chosen segment `--seg-edge` |
 | Text sizes | window title 17, page title 22, body 15, row 14, helper 13, caption 12 (`--fs-*`); headings in sentence case |
 | Corners | small 6, controls 8, cards 12, what floats 14 (`--r-*`); pills 999 px |
@@ -208,6 +209,11 @@ The parts do this by themselves; a hand-built control has to do all of it, which
 
 - On a phone (≤ 680 px) a menu and a window are sheets along the bottom that can be dragged down, a big window and a side
   panel take the screen, rows are at least 44 px high, and text boxes are 16 px so the page doesn't zoom.
+- On a low screen (≤ 420 px high: a phone on its side, a page at 200 %) a window scrolls as a whole, title and all, and its
+  buttons stay in sight at the bottom.
+- A phone's own back (Android's button, an iPhone's swipe) closes the topmost thing before it goes to the place before.
+  Windows and sheets have that by themselves; what else covers the chat there asks for it with `backCloses(close)`
+  (`kit/float.js`). On a computer the browser's back and a mouse's side button close a window the same way.
 - Every menu, list, tab bar and grid moves with the arrow keys, and so do the lists in a side panel; Esc closes the topmost
   thing and the focus goes back to where it was.
 - A bar or a grid of buttons (tools, symbols) is one stop of Tab, and the arrows move in it: `lsKeys(el)`.

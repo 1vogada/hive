@@ -7,7 +7,7 @@
 .pl-ov[hidden], .pl-ov-hit[hidden] { display: none; }
 .pl-ov-cv { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: crisp-edges; image-rendering: pixelated; pointer-events: none; }
 .pl-ov-hit { position: absolute; pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; user-select: none; }
-.pl-ov-hit:focus-visible { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.pl-ov-hit:focus-visible { outline: 2px dashed var(--link); outline-offset: 2px; }
 .pl-ov-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* a plugin's window: Hive's own title bar (so nobody mistakes plugin content for Hive), a slot for Hive's questions, the frame */
 .pl-win { display: flex; flex-direction: column; background: var(--bg); color: var(--text); min-width: 0; min-height: 0; }
@@ -31,7 +31,7 @@
 :is(dialog, .pl-ask) .pl-ask-says p { margin: 2px 0 0; }
 :is(dialog, .pl-ask) .pl-ask-means { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: var(--fs-help); line-height: 1.45; color: var(--muted); } .pl-ask-means > .ui-ico { flex: none; margin-top: 3px; } .pl-ask-means.careful > .ui-ico, .pl-ask-means b { color: var(--bad); }
 .pl-ask > .pl-ask-means { margin-top: 10px; }
-.pl-ask-msg { display: flex; align-items: flex-start; gap: 10px; } .pl-ask-msg > div:last-child { flex: 1; min-width: 0; } .pl-ask-msg b { font-size: var(--fs-row); }
+.pl-ask-msg { display: flex; align-items: flex-start; gap: 10px; } .pl-ask-msg > div:last-child { flex: 1; min-width: 0; } .pl-ask-msg b { font-size: var(--fs-row); overflow-wrap: anywhere; }
 .pl-ask-text { max-height: 30vh; margin-top: 4px; padding: 8px 10px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); font-size: var(--fs-row); }
 :is(dialog, .pl-ask) .pl-ask-more { margin: 6px 0 0; font-size: var(--fs-cap); color: var(--warn); } .pl-ask-more.done { visibility: hidden; }
 .pl-ask-btns { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; padding: 8px 0 12px; background: var(--panel); }
@@ -97,7 +97,7 @@ button.iss-pill:hover { border-color: var(--c); background: color-mix(in srgb, v
 .iss-chips.fade-r { --fr: 28px; }
 .iss-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: var(--fs-cap); background: transparent; color: var(--muted); white-space: nowrap; flex: none; }
 .iss-chip:hover { color: var(--text); background: var(--hover); }
-.iss-chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+.iss-chip.on { background: var(--accent-soft); border-color: var(--link); color: var(--text); }
 .iss-chip .n { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--text); opacity: .75; }
 .fm-pill.iss-tag { background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); }
 .iss-arch-btn { margin-left: auto; }

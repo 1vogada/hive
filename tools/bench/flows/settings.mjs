@@ -164,4 +164,116 @@ export const cases = {
     const add = p.locator(dlg).getByRole("button", { name: "Add", exact: true });
     t.ok("a menu without quick buttons: in the list", (await add.count()) === 1 && (await p.locator(`${dlg} .ls-empty`).getByRole("button", { name: "Add" }).count()) === 1, await add.count());
   },
+  "menus: a phone is told to hold and tap (phone)": async (t) => {
+    await t.page("alice"); await t.ev("alice", `openUserSettings("menus")`);
+    const says = await t.ev("alice", `return [...document.querySelectorAll("#dlgUser .us-content [data-sub]")].map((r) => r.innerText.replace(/\\s*\\n\\s*/g, ": "))`);
+    t.ok("the list of menus", says.length > 8 && !says.some((x) => /click/i.test(x)) && says.some((x) => /^Message: Hold a message$/.test(x)), says); // (there is no ⋯ on a message without a mouse)
+    await t.ev("alice", `usGo("menus", "", "server")`);
+    const lead = await t.ev("alice", `return document.querySelector("#dlgUser .us-lead-in").innerText`);
+    t.ok("and the page of one", /Hold a server, or tap its name/.test(lead), lead);
+  },
+  "chat box: the buttons in the drawer keep their whole names on a small phone (phone)": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), wide = `(text, like) => { const s = document.createElement("span"); s.textContent = text; s.style.cssText = "position:absolute;white-space:nowrap;font:" + like.font; document.body.append(s); const n = s.getBoundingClientRect().width; s.remove(); return n; }`;
+    for (const w of [320, 360, 375, 390]) {
+      await p.setViewportSize({ width: w, height: 700 });
+      await t.ev("alice", `cbDrawerShow("main", true)`); await t.wait(120);
+      const dr = await t.ev("alice", `const wide = ${wide}; return [...document.querySelectorAll(".cb-drawer .icon-btn")].filter((b) => b.getClientRects().length).map((b) => [b.dataset.short, wide(b.dataset.short, getComputedStyle(b, "::after")) <= b.clientWidth - 2 * parseFloat(getComputedStyle(b).paddingLeft)])`);
+      await t.ev("alice", `cbDrawerShow("main", false); openUserSettings("chatbox")`); await t.wait(120);
+      const us = await t.ev("alice", `const wide = ${wide}; return [...document.querySelectorAll("#dlgUser .cb-lay-list.dr .cb-tile-name")].map((n) => [n.textContent, wide(n.textContent, getComputedStyle(n)) <= n.parentNode.clientWidth - 2 * parseFloat(getComputedStyle(n.parentNode).paddingLeft)])`);
+      await t.ev("alice", `$("dlgUser").close()`);
+      t.ok(`${w} wide`, dr.length > 9 && us.length > 9 && [...dr, ...us].every((x) => x[1]), { drawer: dr.filter((x) => !x[1]).map((x) => x[0]), settings: us.filter((x) => !x[1]).map((x) => x[0]) });
+    }
+  },
+  "the list of settings pages is one stop of Tab, and the arrows move in it": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    const at = () => t.ev("alice", `const a = document.activeElement; return (a.matches(".us-tab") ? "list: " : a.closest(".us-body") ? "page: " : a.closest(".us-nav") ? "nav: " : "elsewhere: ") + (a.getAttribute("aria-label") || a.innerText || a.placeholder || "").trim().split("\\n")[0]`);
+    const press = async (k) => { await p.keyboard.press(k); await t.wait(30); return at(); };
+    for (const [what, open, name] of [["mine", `openUserSettings("appearance")`, "Appearance"], ["the server's", `openServerSettings(s, "roles")`, "Roles"]]) {
+      await t.ev("alice", open); await t.wait(100);
+      const first = await at(), next = [await press("Tab"), await press("Tab")]; // (under mine there is also "What's new")
+      t.ok(`${what}: Tab goes on to the page`, first === "list: " + name && !next.some((x) => /^list/.test(x)) && /^page: /.test(next[1]), [first, ...next]);
+      const back = [await press("Shift+Tab"), await press("Shift+Tab")].filter((x) => /^list/.test(x))[0], down = await press("ArrowDown"), up = await press("ArrowUp"), over = await press("Shift+Tab");
+      t.ok(`${what}: back again, and the arrows move in it`, back === first && /^list: /.test(down) && down !== first && up === first && /^nav: /.test(over), [back, down, up, over]);
+      await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close()`); await t.wait(80);
+    }
+  },
+  // (Android's back closes the window on top by a request of the browser's own; Escape is one too when Hive doesn't take the key first)
+  "a phone's back goes from a page to the list of pages, then out (phone)": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    await p.evaluate(() => addEventListener("keydown", (e) => { if (e.key === "Escape") e.stopImmediatePropagation(); }, true));
+    const at = () => t.ev("alice", `const d = document.querySelector("dialog.us-dlg[open]"); return !d ? "out" : d.querySelector(".us-wrap.in-section") ? d.querySelector(".us-head h2").textContent : "the list"`);
+    const back = async () => { await p.keyboard.press("Escape"); await t.wait(200); return at(); };
+    for (const [what, open, name] of [["my settings", `openUserSettings()`, "Appearance"], ["the server's", `openServerSettings(s)`, "Roles"], ["a channel's", `openChannelSettings(s, s.current)`, "Permissions"]]) {
+      await t.ev("alice", open); await t.wait(100); await p.locator("dialog.us-dlg[open] .us-tab").filter({ hasText: name }).first().click(); await t.wait(100);
+      const steps = [await at(), await back(), await back()];
+      t.ok(what, steps.join() === `${name},the list,out`, steps);
+    }
+    // what isn't saved holds it back, as it does the page's own way back
+    await t.ev("alice", `openServerSettings(s, "overview")`); await t.wait(100);
+    await p.locator("#dlgServer .us-content input[type=text]").first().fill("Another name"); await t.wait(100);
+    const held = await back(); t.ok("with something that isn't saved it stays", held === "Overview" && (await p.locator("#dlgServer .us-content input[type=text]").first().inputValue()) === "Another name", held);
+  },
+  "the search box over the list of pages shows its words, in a narrow window too": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    for (const w of [1024, 820]) {
+      await p.setViewportSize({ width: w, height: 700 });
+      for (const [what, open] of [["mine", `openUserSettings("account")`], ["the server's", `openServerSettings(s, "overview")`], ["a channel's", `openChannelSettings(s, s.current)`]]) {
+        const r = await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); ${open}; const i = [...document.querySelectorAll("dialog[open] input.set-q")].pop(), c = getComputedStyle(i), x = document.createElement("canvas").getContext("2d"); x.font = c.font; return [i.placeholder, Math.ceil(x.measureText(i.placeholder).width), Math.floor(i.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight))]`);
+        t.ok(`${what}, ${w} wide`, r[0] && r[1] <= r[2], r);
+      }
+    }
+  },
+  "large emoji have the room they need, also in compact messages": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `await sendEvent(s, s.current, { k: "msg", t: "\u{1F389}\u{1F389}" }); await sendEvent(s, s.current, { k: "msg", t: "\u{1F44D}" })`);
+    await t.until("alice", `return document.querySelectorAll("#log .text.jumbo").length === 2`);
+    const lines = () => t.ev("alice", `return [...document.querySelectorAll("#log .text.jumbo")].map((e) => parseFloat(getComputedStyle(e).lineHeight) / parseFloat(getComputedStyle(e).fontSize))`); // (an emoji font draws them about 1.2 high)
+    let l = await lines(); t.ok("their line is as high as they are, so they don't lie on the words above and under them", l.every((x) => x >= 1.19), l);
+    await t.ev("alice", `prefs.look.compact = true; savePrefs(); applyLook()`);
+    l = await lines(); t.ok("and higher in compact messages, where no space is left between the rows", l.every((x) => x >= 1.4), l);
+  },
+  "compact messages in bubbles: a short message keeps the whole name": async (t) => {
+    await t.server({ people: ["bob"], protect: false });
+    await t.ev("bob", `await sendEvent(s, s.current, { k: "msg", t: "Hi" })`);
+    await t.ev("alice", `prefs.look.compact = true; savePrefs(); applyLook(); setMsPref("bub", "on")`);
+    await t.until("alice", `return [...document.querySelectorAll("#log .msg .who")].some((e) => e.textContent.includes("Bob"))`);
+    const w = await t.ev("alice", `const e = [...document.querySelectorAll("#log .msg .who")].find((e) => e.textContent.includes("Bob")); return [e.clientWidth, e.scrollWidth]`);
+    t.ok("the bubble is as wide as the name needs", w[1] - w[0] <= 1 && w[0] > 15, w);
+  },
+  "a server or a channel muted for an hour: its menu says until when": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), value = async () => { const r = (await t.text("alice", ".mn .mn-i")).find((x) => /^Notify me/.test(x)); return (r || "").replace(/^Notify me ?\|? ?/, ""); };
+    for (const [what, open] of [["the server", `serverMenuAt(s, { x: 200, y: 60 })`], ["a channel", `channelMenu(s, s.current, { x: 200, y: 60 })`]]) {
+      await t.ev("alice", open); await t.wait(100); const before = await value(); await p.getByRole("menuitem", { name: /^Notify me/ }).first().click(); await t.wait(150); await p.getByText("1 hour", { exact: true }).click(); await t.wait(100);
+      await p.keyboard.press("Escape"); await p.keyboard.press("Escape"); await t.wait(200); await t.ev("alice", open); await t.wait(100);
+      t.ok(what, !/until/.test(before) && /^Muted until .*\d/.test(await value()), [before, await value()]); await p.keyboard.press("Escape"); await t.wait(150);
+    }
+  },
+  "settings search: the way people put it, with words that are in no setting's name": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), first = async (w) => { await p.locator("dialog[open]").last().getByPlaceholder("Search settings").fill(w); await t.wait(60); return ((await t.text("alice", "dialog[open] .set-hit"))[0] || "nothing").split(" | ")[0]; };
+    await t.ev("alice", `openUserSettings("account")`);
+    const l = {}; for (const w of ["turn off notifications", "change my name", "send with enter", "hide my status", "link preview", "log out"]) l[w] = await first(w);
+    t.ok("your own settings", same(Object.values(l), ["Notifications & Sounds", "Display name", "Sending", "Appear offline (Invisible)", "Video embeds", "Sign out of this device"]), l);
+    await t.ev("alice", `$("dlgUser").close(); openServerSettings(s, "overview")`); t.ok("the server's", same([await first("give someone a role"), await first("who deleted")], ["Members", "Audit log"]), [await first("give someone a role"), await first("who deleted")]);
+    await t.ev("alice", `$("dlgServer").close(); openChannelSettings(s, s.current, "overview")`); t.ok("the channel's", (await first("hide the channel")) === "Private channel", await first("hide the channel"));
+    t.ok("what isn't there still finds nothing", (await first("the pizza")) === "nothing", await first("the pizza"));
+  },
+  "a theme whose accent is nearly the page's colour: what has the focus and what is chosen can be seen": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    // (how much an edge stands out from the window it is on: 3 is what anybody can see)
+    const against = (find, prop) => t.ev("alice", `const cx = document.createElement("canvas").getContext("2d", { willReadFrequently: true }), lum = (c) => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); const [r, g, b] = [...cx.getImageData(0, 0, 1, 1).data].map((x) => (x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const w = document.querySelector("dialog.dlg[open]"), a = lum(getComputedStyle(w.querySelector("${find}") || document.querySelector("${find}"))["${prop}"]), b = lum(getComputedStyle(w).backgroundColor); return +((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toFixed(2)`);
+    for (const [name, c] of [["dark", { bg: "#17181c", panel: "#1f2126", text: "#e8e6e1", accent: "#1c2340" }], ["light", { bg: "#ffffff", panel: "#ffffff", text: "#1c1a16", accent: "#fff1c2" }]]) {
+      await t.ev("alice", `saveCustomTheme({ id: "", name: "Mine", c: ${JSON.stringify(c)} }); addChannelFlow(s)`); await t.until("alice", `return document.activeElement?.matches("dialog.dlg[open] .fm-box input")`);
+      const box = await against(".fm-box:focus-within", "borderTopColor"), tile = await against(".cards .fm-opt.on", "borderTopColor"); await p.keyboard.press("Tab"); await t.wait(80); const ring = await against(":focus-visible", "outlineColor");
+      t.ok(name + ": the box, the chosen tile, the ring", box >= 3 && tile >= 3 && ring >= 3, { box, tile, ring }); await p.keyboard.press("Escape"); await t.wait(200);
+    }
+  },
+  "the theme that follows the device has the same name everywhere": async (t) => {
+    const p = await t.page("alice"), names = [];
+    await t.ev("alice", `setTheme("system"); openUserSettings("appearance")`); names.push(await t.ev("alice", `return document.querySelector("#dlgUser .us-content input[value=system]").closest("label").innerText.trim()`));
+    await t.ev("alice", `usGo("accessibility")`); names.push(await t.ev("alice", `return document.querySelector("#dlgUser .us-content input[value=system]").closest("label").innerText.trim().split("\\n")[0]`));
+    await t.ev("alice", `$("dlgUser").close(); $("meAvatar").click()`); await t.wait(150); const row = p.getByRole("menuitem", { name: /^Theme/ }).first(); names.push((await row.innerText()).trim().split("\n").pop());
+    await row.click(); await t.wait(150); names.push(await t.ev("alice", `return [...document.querySelectorAll(".mn .mn-i[aria-checked=true] .mn-t")].pop().textContent`));
+    t.ok("Appearance, Accessibility, my menu and its list", names.length === 4 && new Set(names).size === 1, names);
+  },
 };

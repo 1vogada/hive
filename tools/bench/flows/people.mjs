@@ -20,7 +20,7 @@ export const cases = {
     await t.click("alice", `${page} label.fm-row`, "Kick members");
     await t.until("carol", `return (s.g.memberRoles.get(s.me) || []).length > 0`);
     await t.ev("carol", `await sendGov(s, { k: "role", rid: rid("Artist"), name: "Painter", color: "#00aa55", perms: P.TIMEOUT, pv: 1, pn: 1, hoist: true, mentionable: false })`);
-    await t.until("alice", `return !!rid("Painter")`);
+    await t.until("alice", `return !!rid("Painter") && [...document.querySelectorAll(${JSON.stringify(bar)})].some((e) => e.innerText.trim())`, 2000); // (the page draws itself again with it)
     t.ok("Alice's change still waits", (await t.text("alice", bar)).join() === "Unsaved changes", await t.text("alice", "#dlgServer .save-bar"));
     await t.click("alice", save);
     await t.until("alice", `return !SD.draft || !document.querySelector("#dlgServer .save-bar.dirty")`);
@@ -200,6 +200,11 @@ export const cases = {
     await t.ev("alice", "panicOff(s)"); await t.click("alice", "#dlgConfirm button.primary");
     await t.until("alice", `return !document.querySelector("#dlgConfirm") || !!document.querySelector("#dlgConfirm .fb-status.err")`, 9000);
     t.ok("nobody waits any more, and it is lifted", (await t.ev("alice", "return [openJoins(s).length, !!s.g.panic].join()")) === "0,false", [await t.ev("alice", "return [openJoins(s).length, !!s.g.panic]"), await t.text("alice", "#dlgConfirm")]);
+    // two more, and the message after theirs, the lift itself, is the one too many
+    await t.ev("alice", `await sendGov(s, { k: "server-setting", key: "panic", value: "on" }); for (const i of [21, 22]) s.joinReqs.set("req-raider-" + i, { req: "req-raider-" + i, uid: s.me.slice(0, -4) + String(1000 + i), n: "Raider " + i, at: new Date(Date.now() + 1000).toISOString(), inv: "none", ek: ID.ek });
+      await new Promise((r) => setTimeout(r, 650)); const real = s.conn.send; let once = false; s.conn.send = async (...a) => { if (!once && !panicJoins(s).length) { once = true; throw new Error("Too many messages from your network. Wait a few minutes and try again."); } return real.apply(s.conn, a); }; panicOff(s)`);
+    await t.click("alice", "#dlgConfirm button.primary"); await t.until("alice", `return !document.querySelector("#dlgConfirm") || !!document.querySelector("#dlgConfirm .fb-status.err")`, 4000);
+    t.ok("also when the lift itself has to wait", (await t.ev("alice", "return [openJoins(s).length, !!s.g.panic].join()")) === "0,false", [await t.ev("alice", "return [openJoins(s).length, !!s.g.panic]"), await t.text("alice", "#dlgConfirm")]);
     meant(t, /Too many messages/);
   },
   "the welcome screen after a role of its older list was deleted": async (t) => {
@@ -464,5 +469,20 @@ export const cases = {
     await t.click("bob", "#dlgRolePick label", "Moderator"); await t.click("bob", "#dlgRolePick footer button.primary");
     await t.until("bob", `return !rpHeld(s).has(rid("Moderator"))`); await t.wait(200);
     t.ok("what was taken doesn't come back with Save", (await t.ev("bob", `return rpHeld(s).size`)) === 0, await t.ev("bob", `return [...rpHeld(s)].map((r) => s.g.roles.get(r).name)`));
+  },
+  "every way to a server's Protection has one name and ends at its button": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), clear = `for (const d of document.querySelectorAll("dialog[open]")) d.close(); await new Promise((r) => setTimeout(r, 60));`;
+    for (const [from, open, name] of [["the page Invites", `openServerSettings(s, "invites")`, "Go to Protection"], ["the page Panic button", `openServerSettings(s, "panic")`, "Go to Protection"], ["a channel's page AI", `openChannelSettings(s, s.current, "ai")`, "Go to Protection"], ["the window Invite people", "openInviteDialog(s)", "Protect…"]]) {
+      await t.ev("alice", `${clear} ${open}`); const b = p.locator("dialog[open]").last().getByRole("button", { name, exact: true }); const there = await b.waitFor({ timeout: 1500 }).then(() => true, () => false); if (there) { await b.click(); await t.wait(250); }
+      const at = await t.ev("alice", `const a = document.activeElement, r = a.getBoundingClientRect(); return [a.textContent, r.top > 0 && r.bottom < innerHeight]`); t.ok("from " + from, there && at[0] === "Protect it…" && at[1], [there, at]);
+    }
+  },
+  "the list of members is in the order of the names that it shows": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await t.ev("alice", `await sendGov(s, { k: "member-roles", uid: uid("Bob"), roles: [] }); await sendGov(s, { k: "nick", uid: uid("Bob"), nick: "Guest 10" }); await sendGov(s, { k: "nick", uid: uid("Carol"), nick: "Guest 9" })`);
+    await t.until("alice", `return /Guest 9/.test($("memberList").innerText) && /Guest 10/.test($("memberList").innerText)`); await t.wait(150);
+    await t.until("alice", `return !(s.g.memberRoles.get(uid("Bob")) || []).length`);
+    const l = await t.ev("alice", `return [...document.querySelectorAll("#memberList li:not(.mgroup)")].map((e) => (/alice|Guest \\d+/i.exec(e.innerText) || [""])[0])`);
+    t.ok("Guest 9 comes before Guest 10, whatever they are called behind their nicknames", JSON.stringify(l.slice(-2)) === JSON.stringify(["Guest 9", "Guest 10"]), l);
   },
 };

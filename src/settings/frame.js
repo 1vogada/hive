@@ -1,8 +1,9 @@
 import { $ } from "../core/constants.js";
+import { isTouch } from "../core/helpers.js";
 import { saveHolds, unsaved } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
-import { mkEl } from "../kit/el.js";
+import { apart, mkEl } from "../kit/el.js";
 import { menuEl } from "../kit/menu.js";
 import { fmBtns, fmLive, focusBack, focusSpot } from "../kit/form.js";
 import { phoneLayout } from "../render/panes.js";
@@ -12,7 +13,7 @@ import { motion } from "../ui/motion.js";
 // ---------- the settings frame ----------
 // The one full-screen frame of User, Server and Channel settings: a nav with a search box and grouped pages on the left,
 // the open page on the right, Esc or ✕ closes. On a phone (≤ 680 px) the nav is the first screen and a page opens over
-// it with a back button.
+// it with a back button; the phone's own back does the same.
 //
 // drawFrame(dlg, o) draws both. The nav is only built again when what it shows changed (its tabs, badges, title), so a
 // redraw of the page keeps the nav's scroll place, the search text and the keyboard focus. The page is always drawn new;
@@ -30,7 +31,7 @@ import { motion } from "../ui/motion.js";
 //   on:       the open tab's id; inSection: phones: the page is open (else the nav)
 //   render:   (content) => draws the page
 //   go(id), back(), close(): a tab picked, the back button, ✕ (each asks once more while the page has unsaved changes)
-//   search:   {q, entries, onQuery, label}: see setSearchBox
+//   search:   {q, entries, onQuery}: see setSearchBox
 //   foot:     {key, make: () => [elements]} under the tabs, rebuilt when key changes
 //   nav:      true: build the nav again whatever it showed
 //   emoji:    draw emoji in the page and the nav in my emoji style (names people typed)
@@ -42,7 +43,10 @@ export function settingsDialog(id, label, onNew) {
   if (!dlg) {
     dlg = mkEl("dialog", { id, class: "srv-dlg us-dlg", "aria-label": label });
     if (onNew) onNew(dlg);
-    dlg.addEventListener("cancel", (e) => { if (e.target === dlg && saveHolds(dlg)) e.preventDefault(); }); // (Esc)
+    dlg.addEventListener("cancel", (e) => { // Esc, and a phone's back button or gesture: that goes a page back, as the ← on the page does
+      const page = e.target === dlg && isTouch && phoneLayout() && dlg.querySelector(".us-wrap.in-section .us-back");
+      if (page && e.cancelable) { e.preventDefault(); page.click(); } else if (e.target === dlg && saveHolds(dlg)) e.preventDefault();
+    });
     const late = () => setTimeout(() => { if (dlg._news) frameNews(dlg, dlg._news, true); }, 0);
     dlg.addEventListener("focusout", late); dlg.addEventListener("saveclean", late);
     dlg.addEventListener("close", () => { if (dlg._spot && !dlg.open && document.activeElement === document.body) focusBack(document.body, dlg._spot); });
@@ -72,7 +76,8 @@ function frameNav(o) {
   search.draw();
   const nav = mkEl("nav", { class: "us-nav", "aria-label": o.label },
     mkEl("div", { class: "us-nav-in" }, mkEl("div", { class: "us-nav-head" }, mkEl("h2", { text: o.title }), frameClose(o.close)), o.card && frameCard(o.card), search.el, tabsBox));
-  // ↑ ↓ Home End move between the entries (not inside the search box, which has its own)
+  // the list is one stop of Tab; ↑ ↓ Home End move between the entries (not inside the search box, which has its own)
+  nav.addEventListener("focusin", (e) => { if (e.target.matches(".us-tab")) navStop(nav, e.target); });
   nav.onkeydown = (e) => {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.target.closest(".set-search")) return;
@@ -84,6 +89,7 @@ function frameNav(o) {
   };
   return nav;
 }
+const navStop = (nav, b) => { for (const x of nav.querySelectorAll(".us-tab")) x.tabIndex = x === b ? 0 : -1; };
 export function drawFrame(dlg, o) {
   dlg._news = null; // (what is drawn now is as new as it gets)
   const tab = o.tabs.find((t) => t.id === o.on);
@@ -109,6 +115,7 @@ export function drawFrame(dlg, o) {
     const on = b.dataset.tab === tab.id;
     b.classList.toggle("on", on);
     if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    if (on && !f.nav.querySelector(".us-tab:focus")) navStop(f.nav, b);
   }
   f.wrap.classList.toggle("in-section", o.inSection);
   // the page, or one inside it
@@ -132,8 +139,8 @@ export function drawFrame(dlg, o) {
   if (none && tools.length) none.append(fmBtns(...tools));
   const scroller = mkEl("div", { class: "us-scroll" },
     mkEl("div", { class: "us-col" + (show.wide ? " wide" : "") }, mkEl("header", { class: "us-head" }, back, face && mkEl("span", { class: show.pic ? "us-head-i us-head-p" : "dlg-ico us-head-i" }, face),
-      mkEl("div", { class: "us-head-t" }, mkEl("h2", { id: dlg.id + "Title", tabindex: "-1", text: show.label }), show.lead && mkEl("p", { class: "us-lead", text: show.lead })), !none && tools.length > 0 && mkEl("div", { class: "us-head-b" }, tools)),
-      show.lead && mkEl("p", { class: "us-lead us-lead-in", text: show.lead }), content), // (a phone's bar has room for the name alone: the line comes under it, in the page)
+      mkEl("div", { class: "us-head-t" }, mkEl("h2", { id: dlg.id + "Title", tabindex: "-1", text: show.label }), show.lead && mkEl("p", { class: "us-lead" }, apart(show.lead))), !none && tools.length > 0 && mkEl("div", { class: "us-head-b" }, tools)),
+      show.lead && mkEl("p", { class: "us-lead us-lead-in" }, apart(show.lead)), content), // (a phone's bar has room for the name alone: the line comes under it, in the page)
     mkEl("div", { class: "us-tools" }, frameClose(() => { if (!saveHolds(dlg)) o.close(); })));
   if (o.emoji) emojify(content);
   f.body.replaceChildren(scroller);

@@ -1,6 +1,6 @@
 import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
-import { copy } from "../core/helpers.js";
+import { copy, isTouch } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd, menuKind, openKind } from "../kit/menu-parts.js";
@@ -30,7 +30,7 @@ const serverHead = (s) => {
 export const serverMenuAt = (s, at) => openKind("server", at, { s });
 const invites = (s) => iCan(s, P.CREATE_INVITE) && !locked(s);
 const there = (s) => { if (S.current !== s.id) openServer(s.id); };
-menuKind("server", { at: 60, name: "Server", icon: "home", where: "Right-click a server, or click its name over the channels", quick: ["read", "invite", "mute", "settings"], open: ["notify", "edit"],
+menuKind("server", { at: 60, name: "Server", icon: "home", where: isTouch ? "Hold a server, or tap its name over the channels" : "Right-click a server, or click its name over the channels", quick: ["read", "invite", "mute", "settings"], open: ["notify", "edit"],
   head: ({ s }) => serverHead(s), owner: ({ s }) => (S.current === s.id ? null : $("serverList").querySelector(`.rail-btn[data-server="${CSS.escape(s.id)}"]`)) });
 menuAdd("server", "main", [
   { id: "claim", name: "Claim ownership", short: "Claim", icon: "crown", at: 5, make: ({ s }) => mayClaim(s) && { run: () => claimFlow(s) } },

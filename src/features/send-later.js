@@ -38,7 +38,7 @@ import { countMention, keywordHit } from "../settings/notify-levels.js";
 import { cbAnchor } from "../composer/drawer.js";
 import { DIS, goneSet, nowSrv, outExp } from "./disappearing.js";
 import { voArrived } from "./view-once.js";
-import { boxShut, CMP, sendNo } from "../chat/extras.js";
+import { boxShut, CMP, editingIn, sendNo } from "../chat/extras.js";
 import { inboxSoon } from "../chat/inbox.js";
 import { blockedMsg } from "../dm/friends.js";
 import { dmTitle } from "../dm/names.js";
@@ -350,10 +350,14 @@ async function laterRepost(s, m, at, text = m.t) {
 
 // ---- the ⏰ button in both composers: the next message goes out later
 const laterBtn = (k) => $(k === "thread" ? "tLaterBtn" : "laterBtn");
-function laterDraw(k) {
+export function laterDraw(k) {
   const b = laterBtn(k), at = LATER.next[k];
-  const ta = $(CMP[k].ta), box = ta && ta.closest(".input-box");
-  if (box) box.classList.toggle("later", !!at || LATER_RE.test(ta.value));
+  const ta = $(CMP[k].ta), box = ta && ta.closest(".input-box"), on = !!ta && !editingIn(k) && (!!at || LATER_RE.test(ta.value));
+  if (box) box.classList.toggle("later", on);
+  // the button beside the box says that it doesn't go out now (the ⏰ is often behind the ^, where nobody sees its time)
+  const go = ta && ta.form && ta.form.querySelector(".send"), word = on ? "Schedule" : "Send";
+  if (go && go.getAttribute("aria-label") !== word) { go.setAttribute("aria-label", word); go.querySelector(".send-txt").textContent = word; go.querySelector(".send-ico").replaceChildren(icon(on ? "alarm" : "send")); }
+  if (go) go.title = on && at ? "Goes out " + laterFmt(at) : "";
   if (!b) return;
   b.classList.toggle("on", !!at);
   b.setAttribute("aria-pressed", String(!!at));
@@ -372,7 +376,7 @@ function laterPicks() {
 // quote: the message it is about
 const laterPickItems = (title, pick, { at = 0, quote, ok } = {}) => [
   ...laterPicks().map(([label, when]) => ({ label, value: fmtTime(laterLocal(when())), icon: "clock", run: () => pick(when()) })),
-  { label: "Pick a date and time…", icon: "calendar", run: async () => { const v = await laterCustom(title, { at, quote, ok }); if (v) pick(v); } },
+  { label: "Pick a day and time…", icon: "calendar", run: async () => { const v = await laterCustom(title, { at, quote, ok }); if (v) pick(v); } },
 ];
 const laterSet = (k, at) => { LATER.next[k] = at; laterDraw(k); $(CMP[k].ta).focus(); }; // the next message from box k goes out then (0: right away)
 const laterWords = (k) => { const text = $(CMP[k].ta).value.trim(); return text && fmQuote({ icon: "chat", text }); }; // what is in the box already
@@ -397,7 +401,7 @@ function laterCustom(title, { at = 0, quote = null, ok = "Schedule" } = {}) {
     acts: [{ label: "Cancel", close: true }, { label: ok, primary: true, run: () => when.ok() && when.value }] }).done.then((v) => v || 0);
 }
 // my messages that wait: here (this channel with its threads, or this thread), or in every channel
-function laterList(k) {
+export function laterList(k) {
   const s = laterSrv(k);
   if (!s) return;
   const c = k === "thread" ? null : s.channels.get(s.current), t = k === "thread" ? curThread() : null, state = new Map(); // state: message → what is happening to it, or went wrong
@@ -435,7 +439,7 @@ function laterList(k) {
     if (spot) focusBack(box, spot);
   };
   // (what is scheduled elsewhere is in messages that may not be loaded yet: the newest ones of every channel are fetched)
-  const tabs = lsTabs({ label: "Where", look: "seg", tabs: [{ id: "here", label: here }, { id: "all", label: "Everywhere" }], on: "here", set: (id) => { all = id === "all"; draw(); if (all) boxScan(box, 0, () => false, draw, draw); } });
+  const tabs = lsTabs({ label: "Where", look: "seg", cls: "later-where", tabs: [{ id: "here", label: here }, { id: "all", label: "Everywhere" }], on: "here", set: (id) => { all = id === "all"; draw(); if (all) boxScan(box, 0, () => false, draw, draw); } });
   const w = dialogBox({ id: "dlgLaterList", title: "Scheduled messages", sub: "Stored already: they show on time even if you're offline.", icon: "alarm", size: "md", focus: "none", onclose: () => clearInterval(timer),
     body: [tabs, box, mkEl("span", { class: "fm-hint" }, "Your time zone: " + laterTz())] });
   const timer = setInterval(() => { if (!menuEl) draw(); }, 15000); // (the time passes, and one of them goes out)

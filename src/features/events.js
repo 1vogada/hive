@@ -96,7 +96,7 @@ async function evtAnswer(s, m, e, i) {
 }
 
 // ---- planning one: k is the message box that asked, day the one it starts on ("2026-12-24")
-const EVT_ENDS = [["", "Open end"], [60, "1 hour"], [120, "2 hours"], [180, "3 hours"], ["own", "Until a time"]];
+const EVT_ENDS = [["", "Open-ended"], [60, "1 hour"], [120, "2 hours"], [180, "3 hours"], ["own", "Until a time"]];
 export function openEventDialog(k, title = "", day = "") {
   const chat = postTarget(k);
   if (!chat) return;

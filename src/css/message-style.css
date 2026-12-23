@@ -82,6 +82,7 @@ html.mb .log:not(.us-preview) > .msg > .body > .text.jumbo, html .us-mini.mb .lo
 /* compact mode + bubbles: small bubbles, name and text on one line, no tail */
 html.compact.mb body .log:not(.us-preview) > .msg > .body, html.compact body .us-mini.mb .log > .msg > .body { --R: min(var(--mb-r, 16px), 10px); --Rs: min(var(--mb-rs, 4px), 3px); padding: 1px calc(var(--mb-px, 10px) * .7); }
 html.compact.mb body .log:not(.us-preview) > .msg, html.compact body .us-mini.mb .log > .msg { padding-top: 1px; padding-bottom: 1px; }
+html.compact.mb body .log:not(.us-preview) > .msg > .body > .meta, html.compact body .us-mini.mb .log > .msg > .body > .meta { max-width: min(40vw, 300px); } /* (a share of a bubble as narrow as "Hi" would cut the name to a letter) */
 /* the search jump and a link to a message: the bubble lights up too */
 html.mb .log:not(.us-preview) > .msg.flash > .body, html .us-mini.mb .log > .msg.flash > .body { animation: mb-flash 1.2s ease-out; }
 @keyframes mb-flash { from { box-shadow: 0 0 0 3px var(--accent); } }
@@ -164,7 +165,7 @@ html.mc.mc-shade:not(.mc-run) .log:not(.us-preview) > .msg, html .us-mini.mc.mc-
 /* hover, an open menu, mentions, keywords and failed sends: laid over the card's fill instead of replacing it */
 html.mc .log:not(.us-preview) > .msg:is(:hover, .menu-open), html .us-mini.mc .log > .msg:is(:hover, .menu-open) { background-image: linear-gradient(var(--hover), var(--hover)); }
 @media (hover: none) { html.mc .log:not(.us-preview) > .msg:hover:not(.menu-open), html .us-mini.mc .log > .msg:hover:not(.menu-open) { background-image: none; } }
-html.mc .log:not(.us-preview) > .msg:is(.mention, .keyword), html .us-mini.mc .log > .msg:is(.mention, .keyword) { background-image: linear-gradient(var(--accent-soft), var(--accent-soft)); box-shadow: inset 3px 0 0 var(--accent), var(--mc-edge, 0 0 #0000), var(--mc-sh, 0 0 #0000); }
+html.mc .log:not(.us-preview) > .msg:is(.mention, .keyword), html .us-mini.mc .log > .msg:is(.mention, .keyword) { background-image: linear-gradient(var(--accent-soft), var(--accent-soft)); box-shadow: inset 3px 0 0 var(--link), var(--mc-edge, 0 0 #0000), var(--mc-sh, 0 0 #0000); }
 html.mc .log:not(.us-preview) > .msg.failed, html .us-mini.mc .log > .msg.failed { background-image: linear-gradient(color-mix(in srgb, var(--bad) 12%, transparent), color-mix(in srgb, var(--bad) 12%, transparent)); box-shadow: inset 3px 0 0 var(--bad), var(--mc-edge, 0 0 #0000), var(--mc-sh, 0 0 #0000); }
 html.mc .log:not(.us-preview) > .msg:hover .side-time, html .us-mini.mc .log > .msg:hover .side-time { color: var(--ms-mu); }
 html.mc .log:not(.us-preview) > .msg.blocked-msg, html .us-mini.mc .log > .msg.blocked-msg { padding-left: calc(var(--mc-px, 10px) + 52px); }

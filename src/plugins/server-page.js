@@ -1,4 +1,5 @@
 import { P } from "../shared/governance.js";
+import { isTouch } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { mkEl } from "../kit/el.js";
@@ -73,7 +74,7 @@ export function srvPlugins(s, el, sub) {
   if (sub) return el.append(...srvPluginPage(s, sub, may));
   const log = iCan(s, P.VIEW_AUDIT_LOG) && s.g.audit.filter((a) => a.k === "server-plugin");
   return el.append(...[
-    fmGroup({ title: "On in this server", bare: true, foot: on.length > 0 && (may ? "The switch is for everyone here. Click one to choose what it may do." : "Turned on by the server's admins. The switch is only yours: off means off for you, on this device.") },
+    fmGroup({ title: "On in this server", bare: true, foot: on.length > 0 && (may ? `The switch is for everyone here. ${isTouch ? "Tap" : "Click"} one to choose what it may do.` : "Turned on by the server's admins. The switch is only yours: off means off for you, on this device.") },
       lsList({ label: "Plugins that are on", cls: "pl-rows", rows: on.map((e) => (may ? srvPluginRow(s, e) : splMineRow(s, e, () => refreshServerSettings(), () => srvGo("plugins", e.id)))),
         empty: { icon: "puzzle", title: "No plugins are on here", text: may ? "Dice in the message box, games to play together: turn one on and everyone here has it." : "Someone with Manage plugins can turn them on for everyone.", act: may && { label: "Browse plugins", icon: "search", primary: true, run: () => { plGallery({ s }); } } } })),
     off.length > 0 && fmMore({ label: "Turned off", desc: "They were on here before. Turning one on starts with what it was allowed then.", icon: "moon", badge: String(off.length), open: SPG.off, toggle: (v) => { SPG.off = v; } }, lsList({ label: "Plugins that were on", cls: "pl-rows", plain: true, rows: off.map((e) => srvPluginRow(s, e)) })),

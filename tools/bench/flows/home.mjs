@@ -314,4 +314,66 @@ export const cases = {
     t.ok("Hive starts, with the servers", await t.until("alice", `return S.servers.has("${t.srv}") && !!s.current && !location.search.includes("fresh")`, 4000), await t.ev("alice", `return [S.servers.size, location.search]`));
     for (let i = t.errors.length; i--;) if (/an old cached page/.test(t.errors[i])) t.errors.splice(i, 1); // (how the older page's start is stopped)
   },
+  "without a server nothing promises a menu that isn't there": async (t) => {
+    await t.page("alice"); const seen = () => t.ev("alice", `const on = (e) => !!e && e.getClientRects().length > 0; return { arrow: on(document.querySelector("#serverMenu .chev")), lines: [...document.querySelectorAll("#rail > .rail-sep")].filter(on).length }`);
+    const none = await seen(); t.ok("no arrow beside No server, one line in the rail", !none.arrow && none.lines === 1, none);
+    await t.server({ people: [] }); const one = await seen(); t.ok("with a server both are there", one.arrow && one.lines === 2, one);
+  },
+  "Ctrl+K: a new server, a poll, an event, a checklist and scheduled messages are found by their names": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), top = (q) => t.ev("alice", `return (quickResults(${JSON.stringify(q)})[0] || {}).name || ""`);
+    for (const [q, want] of [["new server", "Create a server"], ["add server", "Create a server"], ["poll", "New poll"], ["event", "Plan an event"], ["checklist", "New checklist"], ["scheduled", "Scheduled messages"]]) { const got = await top(q); t.ok(q, got === want, got); }
+    await p.keyboard.press("Control+k"); await t.wait(100); await p.keyboard.type("poll"); await t.wait(60); await p.keyboard.press("Enter"); await t.wait(200);
+    t.ok("Enter opens it", /^New poll/.test(await p.locator("dialog.dlg[open]").last().innerText()), await p.locator("dialog[open]").allInnerTexts());
+    await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); openHome()`); await t.wait(100);
+    const home = await t.ev("alice", `return ["poll", "scheduled"].map((q) => quickResults(q).some((x) => /^New poll|^Scheduled/.test(x.name)))`);
+    t.ok("on Home there is nowhere for them: they aren't offered", home.join() === "false,false", home);
+  },
+  "Ctrl+K: muting for an hour, my name, and what was done is said": async (t) => {
+    await t.server({ people: [], name: "Garden club" }); const p = await t.page("alice"), go = async (q) => { await p.keyboard.press("Control+k"); await t.wait(100); await p.keyboard.type(q); await t.wait(60); await p.keyboard.press("Enter"); await t.wait(150); };
+    const said = () => t.ev("alice", `return $("toast").innerText`), left = (key) => t.ev("alice", `return Math.round(((prefs.notif.u[${JSON.stringify(key)}] || [0])[0] - Date.now()) / 60e3)`), ids = await t.ev("alice", `return ["s-" + s.id, "c-" + s.current]`);
+    await go("mute server for an hour"); t.ok("the server, for an hour", (await left(ids[0])) === 60 && /^Garden club › .*1 hour/.test(await said()), [await left(ids[0]), await said()]);
+    await go("mute for an hour"); t.ok("the channel, for an hour", (await left(ids[1])) === 60 && /^#general › .*1 hour/.test(await said()), [await left(ids[1]), await said()]);
+    await go("mute channel"); t.ok("a switch says what it is now", (await said()) === "#general › Mute: off", await said());
+    const name = await t.ev("alice", `return quickResults("change my name")[0].name`); t.ok("my name: the setting, not Copy name", name === "Display name", name);
+  },
+  "what is opened from the lists of members and channels is in front (phone)": async (t) => {
+    await t.server({ protect: true, people: ["bob"] }); const p = await t.page("alice"), over = () => t.ev("alice", `const a = $("app").classList; return [a.contains("show-side") && "channels", a.contains("show-members") && "members"].filter(Boolean).join()`);
+    await t.ev("alice", `toggleMemberList()`); await t.wait(300); const drawer = await over();
+    await p.locator("#memberList li").filter({ hasText: "Bob" }).first().tap(); await t.wait(200); await p.locator("#dlgProfile").getByRole("button", { name: "More", exact: true }).tap(); await t.wait(200);
+    await p.locator(".mn").getByText("Mention", { exact: true }).last().tap(); await t.wait(300);
+    const said = await t.ev("alice", `return $("text").value`); t.ok("Mention: the message box", drawer === "members" && (await over()) === "" && said === "@Bob ", [drawer, await over(), said]);
+    await t.ev("alice", `$("text").value = ""; toggleMemberList()`); await t.wait(300); await p.locator("#memberList li").filter({ hasText: "Bob" }).first().tap(); await t.wait(200);
+    await p.locator("#dlgProfile").getByRole("button", { name: "Message", exact: true }).tap(); const dm = await t.until("alice", `return S.current && cur().dm && cur().dm.uid`); await t.wait(200);
+    t.ok("Message: the conversation", !!dm && (await over()) === "", [dm, await over()]);
+    await t.ev("alice", `toggleSide(); history.back()`); const back = await t.until("alice", `return !cur().dm && cur().name`); await t.wait(200); t.ok("back to where I was: the channel", back === "Bench" && (await over()) === "", [back, await over()]);
+  },
+  "the channels and the members with the keyboard alone": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"), key = async (k, n = 1) => { for (let i = 0; i < n; i++) await p.keyboard.press(k); };
+    const at = () => t.ev("alice", `const a = document.activeElement; return a.dataset.channel ? "#" + s.channels.get(a.dataset.channel).name : a.dataset.member ? s.g.roster.get(a.dataset.member).name : a.dataset.cat ? "category " + a.getAttribute("aria-expanded") : a.id || a.title || a.tagName`);
+    await t.ev("alice", `await sendGov(s, { k: "category", id: "cccccccc", name: "Projects", pos: 1 }).catch(() => {}); await sendMeta(s, { k: "channel", id: "ideas001", name: "ideas" }); await sendMeta(s, { k: "channel", id: "later001", name: "later" })`);
+    await t.until("alice", `return $("channelList").querySelectorAll("li[data-channel]").length >= 3`);
+    await p.locator("#addChannel").focus(); await key("Tab"); t.ok("Tab goes to the open channel", (await at()) === "#general", await at());
+    await key("Tab"); t.ok("then to its own button, and out of the list", (await at()) === "Channel options", await at()); await key("Shift+Tab");
+    const second = await t.ev("alice", `return "#" + s.channels.get([...$("channelList").querySelectorAll("li[data-channel]")][1].dataset.channel).name`);
+    await key("ArrowDown"); t.ok("an arrow goes on to the next one", (await at()) === second, await at());
+    await t.ev("alice", `renderSide()`); t.ok("still there when the list is drawn again", (await at()) === second, await at());
+    await key("Shift+F10"); await t.wait(250); const menu = await t.text("alice", "[role=menu]"); await key("Escape"); await t.wait(200); t.ok("Shift+F10 opens its menu, Esc goes back to it", menu.length > 0 && (await at()) === second, [menu, await at()]);
+    await key("Enter"); await t.until("alice", `return "#" + s.channels.get(s.current).name === "${second}"`); t.ok("Enter opens it, on to the message box", await t.until("alice", `return "#" + s.channels.get(s.current).name === "${second}" && document.activeElement.id === "text"`), await at());
+    await p.locator("#memTabs [tabindex='0']").focus(); await key("Tab"); const first = await at(); await key("ArrowDown"); const next = await at(); t.ok("the members the same way", ["alice", "bob"].includes(first.toLowerCase()) && ["alice", "bob"].includes(next.toLowerCase()) && first !== next, [first, next]);
+    await key("Enter"); await t.wait(400); const card = await t.text("alice", "#dlgProfile"); await t.ev("alice", `renderMembers()`); await key("Escape"); await t.wait(300);
+    t.ok("Enter opens the card, Esc goes back to the row, also when it was drawn again meanwhile", card.length > 0 && (await at()) === next, await at());
+  },
+  "an invite link on a first visit: the set-up says at once that it waits, and asks at its end": async (t) => {
+    const made = await t.server({ people: [] }), p = await t.page("alice"), q = await p.context().newPage(); q.setDefaultTimeout(6000);
+    await q.goto(p.url().split("?")[0] + "?demo=zoe#" + made.secret); await q.locator("#dlgSetup").waitFor();
+    const first = await q.locator("#dlgSetup .dlg-body").innerText(); t.ok("the first question says so", /Welcome to Hive/.test(first) && /invited to a server/.test(first), first.slice(0, 200));
+    await q.getByRole("button", { name: "Skip setup" }).click(); const ask = q.locator("dialog[open]:not(#dlgSetup)"); await ask.waitFor();
+    t.ok("then Hive asks", /join/i.test(await ask.innerText()), await ask.innerText()); await q.close();
+  },
+  "friends beside a second chat: every tab is whole": async (t) => {
+    await t.server({ people: ["bob"] }); await friends(t); await t.ev("alice", `openSplit(s, chan("design").id); openFriends()`); const p = await t.page("alice"); await t.wait(200);
+    // (as many as the tabs could say)
+    const cut = `for (const n of document.querySelectorAll(".home-tabs .ls-n")) n.textContent = "12"; const l = document.querySelector(".home-tabs .ls-tabs"), b = document.querySelector(".home-add-b").getBoundingClientRect(), last = l.lastElementChild.getBoundingClientRect(); return { over: l.scrollWidth - l.clientWidth, gap: Math.round(b.left - last.right), beside: !!splitView() }`;
+    for (const w of [1280, 1180]) { await p.setViewportSize({ width: w, height: 800 }); await t.wait(200); const got = await t.ev("alice", cut); t.ok(`${w} px wide`, got.beside && got.over <= 0 && got.gap >= 0, got); }
+  },
 };

@@ -9,7 +9,7 @@
 .post-filter:empty { display: none; }
 .post-tag { display: inline-flex; align-items: center; gap: 3px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; font-size: var(--fs-cap); background: var(--panel); color: var(--text); }
 button.post-tag { cursor: pointer; }
-.post-tag.on { background: var(--accent-soft); border-color: var(--accent); }
+.post-tag.on { background: var(--accent-soft); border-color: var(--link); }
 .post-tags { display: flex; gap: 4px; flex-wrap: wrap; }
 .post-tags:empty { display: none; }
 .post-list { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 16px; }
@@ -17,7 +17,7 @@ button.post-tag { cursor: pointer; }
 .post-card:has(.post-thumb) { grid-template-columns: 1fr 72px; }
 .post-card .post-thumb { grid-column: 2; grid-row: 1 / span 4; width: 72px; height: 72px; object-fit: cover; border-radius: var(--r-md); }
 .post-card:hover { border-color: var(--accent); }
-.post-card.unread .post-title b::after { content: " •"; color: var(--accent); }
+.post-card.unread .post-title b::after { content: " •"; color: var(--link); }
 .post-card.closed { opacity: .7; }
 .post-title { font-size: var(--fs-body); overflow-wrap: anywhere; }
 .post-snip { font-size: var(--fs-help); color: var(--muted); overflow-wrap: anywhere; }
@@ -28,7 +28,7 @@ button.post-tag { cursor: pointer; }
 .media-tile .media-video { display: flex; align-items: center; justify-content: center; height: 100%; font-size: var(--fs-help); padding: 8px; overflow-wrap: anywhere; }
 .media-cap { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; text-align: left; padding: 6px 8px; background: linear-gradient(transparent, rgba(0,0,0,.75)); color: #fff; font-size: var(--fs-cap); }
 .media-cap b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.media-tile.unread { outline: 2px solid var(--accent); }
+.media-tile.unread { outline: 2px solid var(--link); }
 /* a new post (a window): its files, the guidelines, how it will look */
 .np-part, .np-files { display: flex; flex-direction: column; gap: 8px; } .np-files:empty { display: none; }
 .np-files .ls-pic > :is(img, video) { object-fit: cover; border-radius: var(--r-md); background: var(--tile); }

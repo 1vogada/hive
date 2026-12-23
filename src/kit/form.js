@@ -490,6 +490,14 @@ export function focusBack(content, spot) {
   const to = el && !el.disabled ? el : content.querySelector("h2[tabindex]") || content.closest("[tabindex='-1']");
   if (to) to.focus({ preventScroll: true });
 }
+// the same in the chat: who ticks a box or votes with the keys goes on from there when that message is drawn again.
+// const back = msgSpot(log); … drawn again …; back(). Not after a click: a space typed next would press it once more
+export function msgSpot(log) {
+  const a = document.activeElement, row = a && a.matches(":focus-visible") && log.contains(a) && a.closest(".msg[data-id]"), spot = row && focusSpot(row);
+  if (!spot) return () => {};
+  const id = row.dataset.id;
+  return () => { const now = !a.isConnected && log.querySelector(`.msg[data-id="${CSS.escape(id)}"]`); if (now) focusBack(now, spot); };
+}
 // a part of a page that draws itself again after a change: fmLive((again) => element). The focus stays where it was
 export function fmLive(make) {
   let el = null;

@@ -129,7 +129,7 @@ export async function castVote(s, m, answers, what = "vote") { // true when it w
   try { await (m.poll && m.poll.anon ? sendAnonVote(s, m, answers) : sendFor(s, m, { k: "vote", ref: m.id, answers })); return true; }
   catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Vote not counted")); return false; }
 }
-// what an anonymous poll hides and what it doesn't: on the card, its badge's hover and in the poll dialog
+// what an anonymous poll hides and what it doesn't: on the card, its badge's hover and behind the ? in the window
 const POLL_ANON_LINE = "Names aren't shown or stored with the votes. Not hidden: when a vote comes in. One vote per person is up to each app.";
 const POLL_ANON_INFO = "Each vote is signed with a one-off key made for this poll from your own key, so neither Hive nor the stored data shows who voted, "
   + "and your votes in different polls can't be linked. Still visible: the time each vote arrives (if only one person is online, that gives it away). "
@@ -156,14 +156,14 @@ export function openPollDialog(k, question) {
   if (!chat) return;
   const { s } = chat;
   const q = fmField({ label: "Question", placeholder: "Ask a question", value: question || "", max: 300, rows: 1 });
-  const answers = lsLines({ label: "Answers", min: 2, max: POLL_MAX, letters: 100, placeholder: "Answer", add: "Add an answer", hint: `2 to ${POLL_MAX}` });
+  const answers = lsLines({ label: "Answers", min: 2, max: POLL_MAX, letters: 100, placeholder: "Answer", add: "Add an answer", hint: `2 to ${POLL_MAX}`, from: q.input });
   const opt = { hours: 24, multi: false, anon: false };
   dialogBox({ id: "dlgPoll", title: "New poll", icon: "poll", size: "md", guard: true, focus: () => (question ? answers.querySelector("input") : q.input),
     body: [q, answers,
       fmPick({ title: "Ends after", look: "chips", value: opt.hours, set: (v) => { opt.hours = v; }, options: [[1, "1 hour"], [4, "4 hours"], [8, "8 hours"], [24, "1 day"], [72, "3 days"], [168, "1 week"], [0, "Never"]] }),
       fmGroup({}, fmSwitch({ title: "More than one answer", desc: "People can tick as many as they like.", set: (on) => { opt.multi = on; } }),
         // (off by default; not in a direct message: the other one would know)
-        !(s.dm && s.dm.kind === "dm") && fmSwitch({ title: "Anonymous poll", desc: POLL_ANON_LINE + " Can't be changed after posting.", more: POLL_ANON_INFO, set: (on) => { opt.anon = on; } }))],
+        !(s.dm && s.dm.kind === "dm") && fmSwitch({ title: "Anonymous poll", desc: "Names aren't shown or stored with the votes. Can't be changed after posting.", more: POLL_ANON_INFO, set: (on) => { opt.anon = on; } }))],
     acts: [{ label: "Cancel", close: true }, { label: "Post poll", primary: true, fb: { fail: "Not posted" }, run: async (w) => {
       const ask = clean(q.value, 300), a = answers.values().map((x) => clean(x, 100)).filter(Boolean);
       if (!ask) { q.err("Write a question"); q.input.focus(); return false; }

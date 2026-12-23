@@ -1,6 +1,6 @@
 import { clean } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
-import { DEMO_USER, GUEST, GUEST_PRE, secretFrom, store, toast, userKey } from "../core/helpers.js";
+import { DEMO_USER, GUEST, GUEST_PRE, isTouch, secretFrom, store, toast, userKey } from "../core/helpers.js";
 import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
@@ -209,6 +209,7 @@ export function setupWizard({ again = false, step = "how", signin = false, signu
     const signup = row("user-plus", GUEST ? "Keep it: make an account" : "Create an account", GUEST ? "Your guest identity, servers and settings move into it, for all your devices." : "Just a username and a password. The same Hive on all your devices.", signUp, { text: "Recommended", tone: "ok" });
     if (GUEST) return { icon: "hourglass", title: "Keep what you do here?", lead: "You're a guest: everything lives in this tab only.", body: [lsList({ label: "How to go on", rows: [signup, row("hourglass", "Stay a guest", "It's all gone when you close this tab. Links opened in another tab don't share this guest.", () => go("name"))] })] };
     return { mark: !again && hiveMark(), title: again ? "How do you want to use Hive?" : "Welcome to Hive", lead: again ? "What you write is end-to-end encrypted in your browser either way." : "Chat for you and your friends, end-to-end encrypted in your browser. How do you want to use it?", body: [
+      SETUP.invite ? fmNote({ icon: "users", title: "You were invited to a server", text: "Choose how to use Hive first. At the end it asks if you want to join." }) : null,
       fmGroup({ title: "With an account", level: 3 }, signup, row("key", "Sign in", "You already have a Hive account.", signIn)),
       fmGroup({ title: "Without one", level: 3 },
         row("monitor", first ? "Use on this device only" : "Keep using this device only", "Your identity, servers and settings stay in this browser. You can make an account later.", () => { chose("device"); go("name"); }),
@@ -239,7 +240,7 @@ export function setupWizard({ again = false, step = "how", signin = false, signu
     if (rest.includes(now)) all = true;
     const card = (k) => {
       const p = HiveTheme.PRESETS[k];
-      return { value: k, label: k === "system" ? "Same as my device" : p.name, tip: k === "system" ? "Light or dark, whichever your device uses" : p.desc, cls: SETUP_LOOKS.includes(k) ? "" : "rest",
+      return { value: k, label: k === "system" ? "My system" : p.name, tip: k === "system" ? "Light or dark, whichever your device uses" : p.desc, cls: SETUP_LOOKS.includes(k) ? "" : "rest",
         pic: k === "system" ? mkEl("span", { class: "us-tsw-split" }, usPresetSwatch("light"), usPresetSwatch("dark")) : usPresetSwatch(k), extra: usFxBadge(k !== "system" && HiveTheme.presetFx(k)) };
     };
     // one group of radio buttons, so the arrow keys go through all that are on show
@@ -255,8 +256,8 @@ export function setupWizard({ again = false, step = "how", signin = false, signu
     const p = Notification.permission;
     // what one looks like (chat/notifications.js notify)
     const ping = mkEl("div", { class: "setup-ping", "aria-hidden": "true" }, hiveMark(), mkEl("div", {}, mkEl("b", { text: "Emma · #general (Friends)" }), mkEl("p", { text: "Movie night on Friday?" })), mkEl("time", { text: "now" }));
-    if (p === "granted") return { icon: "bell", go: true, title: "Notifications are on", lead: "You get one for new messages while Hive isn't in front of you.", body: [ping, fmPoints([{ icon: "bell-off", title: "Too many?", text: "Right-click a server or a channel to mute it, or turn on Do not disturb." }, { icon: "volume", title: "The sound", text: "Another one, or none: Settings → Notifications & Sounds." }])], acts: [back, { label: "Next", primary: true, run: next }] };
-    if (p === "denied") return { icon: "bell-off", go: true, title: "Notifications are blocked", lead: "Your browser doesn't let Hive show them. That's fine: unread messages still show in Hive and in the tab's title.", body: [fmNote({ icon: "info", text: "Changed your mind? Click the icon left of the address, allow notifications, and reload Hive." })], acts: [back, { label: "Next", primary: true, run: next }] };
+    if (p === "granted") return { icon: "bell", go: true, title: "Notifications are on", lead: "You get one for new messages while Hive isn't in front of you.", body: [ping, fmPoints([{ icon: "bell-off", title: "Too many?", text: `${isTouch ? "Hold" : "Right-click"} a server or a channel to mute it, or turn on Do not disturb.` }, { icon: "volume", title: "The sound", text: "Another one, or none: Settings → Notifications & Sounds." }])], acts: [back, { label: "Next", primary: true, run: next }] };
+    if (p === "denied") return { icon: "bell-off", go: true, title: "Notifications are blocked", lead: "Your browser doesn't let Hive show them. That's fine: unread messages still show in Hive and in the tab's title.", body: [fmNote({ icon: "info", text: `Changed your mind? ${isTouch ? "Tap" : "Click"} the icon left of the address, allow notifications, and reload Hive.` })], acts: [back, { label: "Next", primary: true, run: next }] };
     return { icon: "bell", title: "Know when someone writes?", lead: "Hive can show a notification for new messages while it isn't in front of you.", body: [ping, fmPoints([
       { icon: "bell", title: "Only if you want", text: "Your browser asks you once. You can turn it on later too: Settings → Notifications & Sounds." },
       { icon: "bell-off", title: "As few as you like", text: "Mute a server or a channel, only hear @mentions, or set quiet hours." }])],

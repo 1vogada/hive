@@ -14,12 +14,14 @@ import { boxFor } from "./incoming.js";
 import { updateTitle } from "./notifications.js";
 import { snippet } from "./files.js";
 import { cur, renderRail, renderSide } from "../render/render.js";
+import { chatInFront } from "../ui/navigation.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { qrCount } from "../ui/quick-reactions.js";
 import { T } from "../threads/rules.js";
 import { sendFor } from "../threads/sending.js";
 import { setThreadCompose, threadStartEdit, threadStartReply } from "../threads/composer.js";
 import { outExp } from "../features/disappearing.js";
+import { laterDraw } from "../features/send-later.js";
 import { EH_EDIT_NOTE } from "../features/edit-history.js";
 import { answerBox, boxOff, lockNo, reactNo } from "./extras.js";
 import { inSplit, SP, splitCompose, splitEdit, splitReply } from "../features/split.js";
@@ -85,6 +87,7 @@ export function markUnreadFrom(s, m) {
 export function insertMention(name, intoThread = false) {
   const ta = $(intoThread === "split" ? "splitText" : intoThread ? "tText" : "text"); // ("split": the chat beside)
   if (boxOff(ta)) return;
+  chatInFront(); // (from the list of members)
   const add = "@" + name + " ";
   const at = ta.selectionStart ?? ta.value.length;
   const before = ta.value.slice(0, at);
@@ -95,6 +98,7 @@ export function insertMention(name, intoThread = false) {
 
 export function setCompose(state) {
   S.compose = state;
+  laterDraw("main"); // (an edit goes out at once, also with a time set for the next message)
   const bar = $("composeBar"), txt = $("composeBarText");
   if (!state) { bar.hidden = true; return; }
   bar.hidden = false;

@@ -101,7 +101,7 @@ function chAccess(s, el, c) {
 // who can open it, in a sentence, and what a private channel doesn't hide
 export const ACC_NAME = "Its name can still show in the audit log.";
 const accRead = (s, open) => (s.g.prot && !open ? "open and read" : "open");
-export const accSays = (s, open = false) => `Only who you let in can ${accRead(s, open)} it.`;
+export const accSays = (s, open = false) => `Only people you let in can ${accRead(s, open)} it.`;
 // ...and a channel that isn't private, before anything is set for it
 export function accOpenSays(s) {
   const g = s.g, l = g.secured ? seeAll(g).map((r) => g.roles.get(r).name) : [], n = l.length;
@@ -209,7 +209,7 @@ function chKey(s, c) {
   const have = ckHave(s, c.id, cur.kid), by = cur.by && cur.by !== s.me ? (s.g.roster.has(cur.by) ? nameOf(s, cur.by) + " " : "") + "#" + cur.by.slice(0, 6) : "", names = wait.slice(0, 12).map((r) => dispName(s, r.uid, r.name)).join(", ") + (wait.length > 12 ? ` and ${wait.length - 12} more` : "");
   const reset = may && fmBtn({ label: have ? "Reset…" : "Reset anyway…", aria: "Reset the channel's key", run: () => { chKeyReset(s, c, have, by); } });
   return fmGroup({ title: "Its own key", more: `Messages from before ${since ? fmtWhen(since) : "its first key"} stay readable with the server's key. What someone already read, they keep. The database still sees when something is posted here and how much. This is version ${cur.v} of the key.` },
-    fmRow({ icon: "key", title: priv ? "Truly private" : "Locked with its own key", desc: "Only who can open the channel gets the key: a moderator who can't open it doesn't. It changes when someone may no longer open it.", ctl: have && reset }),
+    fmRow({ icon: "key", title: priv ? "Truly private" : "Locked with its own key", desc: "Only people who can open the channel get the key: a moderator who can't open it doesn't. It changes when someone may no longer open it.", ctl: have && reset }),
     // without the current key a manager can still reset it: someone who could see the channel may have made a new version and
     // kept it to themselves (any member may when one is due), which freezes it for everyone else
     !have && fmRow({ icon: "lock", tone: "warn", title: "This device doesn't have it yet", desc: `Anyone who has it gives it to you when they are online.${by ? ` ${by} made it.` : ""}`, ctl: reset }),

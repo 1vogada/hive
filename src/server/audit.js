@@ -1,7 +1,7 @@
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { fmMore, fmText } from "../kit/form.js";
-import { lsBar, lsFind, lsLong, lsRow } from "../kit/list.js";
+import { lsBar, lsFind, lsLong, lsRow, nameOrder } from "../kit/list.js";
 import { fmChoose } from "../kit/choose.js";
 import { dayText, dayValue } from "../kit/when.js";
 import { isOwner } from "./governance.js";
@@ -37,7 +37,7 @@ export function srvAudit(s, el) {
   // ---- the filters: only who and what is in the log
   const actors = new Map(), kinds = new Set(all.map((a) => a.k));
   for (const a of all) if (a.actor && !actors.has(a.actor)) actors.set(a.actor, nameOf(s, a.actor));
-  const people = [...actors].sort((a, b) => a[1].localeCompare(b[1])).map(([uid, n]) => ({ value: uid, label: n, sub: uidTag(uid), pic: () => memberAvatar(n, uid, "avatar sm", s) }));
+  const people = [...actors].sort((a, b) => nameOrder(a[1], b[1])).map(([uid, n]) => ({ value: uid, label: n, sub: uidTag(uid), pic: () => memberAvatar(n, uid, "avatar sm", s) }));
   if (all.some((a) => !a.actor)) people.push({ value: "-", label: "Unsigned", sub: "From old versions of Hive", icon: "alert" });
   const what = Object.entries(AUDIT).flatMap(([grp, [label, every, list]]) => {
     const here = Object.keys(list).filter((k) => kinds.has(k)).map((k) => ({ value: k, label: list[k][0], icon: list[k][1], group: label }));

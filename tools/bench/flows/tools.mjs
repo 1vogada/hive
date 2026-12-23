@@ -5,6 +5,12 @@
 const IN = `const got = (n) => boxFor(s, chan(n).id).rows.filter((m) => !m.local && !m.deleted).map((m) => m.t);`;
 const channels = (t, ...names) => t.ev("alice", `for (const n of ${JSON.stringify(names)}) await sendGov(s, { k: "channel", id: rand(12), name: n })`);
 const post = async (t, who, text, extra = "") => { await t.ev(who, `sendOptimistic(s, { chId: s.current }, { k: "msg", t: ${JSON.stringify(text)}${extra} })`); return t.until(who, `const m = boxFor(s, s.current).rows.at(-1); return m && !m.local && m.t === ${JSON.stringify(text)} && m.id`); };
+// a picture, made there and sent; once: as view once
+const photo = async (t, who, once) => {
+  await t.ev(who, `const c = Object.assign(document.createElement("canvas"), { width: 300, height: 200 }); c.getContext("2d").fillRect(0, 0, 300, 200); await addFiles([new File([await new Promise((r) => c.toBlob(r))], "holiday.png", { type: "image/png" })])`);
+  if (once) await t.click(who, "#tray .vof-tog");
+  await t.click(who, "#composer .send");
+};
 
 export const cases = {
   "forwarding to three places while one of them is deleted": async (t) => {
@@ -123,6 +129,22 @@ export const cases = {
     t.ok("nor sooner than slowmode allows", /Not sent: slowmode: you can send again in/i.test(slow) && (await mine()) === "see you there", [slow, await mine()]);
     await pick("Delete");
     t.ok("it can be called off", !(await mine()) && (await others()) === "hello", [await mine(), await others()]);
+  },
+  "a time for the next message: the button beside the box says that it doesn't go out now": async (t) => {
+    await t.server({ people: [] });
+    const { alice } = t.p, says = async () => (await t.text("alice", "#composer .send")).join();
+    await t.ev("alice", `await sendEvent(s, s.current, { k: "msg", t: "an old one" })`);
+    await alice.locator("#text").fill("Happy birthday");
+    await t.click("alice", "#cbChev"); await t.click("alice", "#laterBtn"); await t.click("alice", ".mn .mn-i", "In 1 hour"); await t.wait(80);
+    t.ok("Schedule, not Send", await says() === "Schedule", await says());
+    await t.ev("alice", `startEdit(boxFor(s, s.current).rows.find((m) => m.t === "an old one"))`);
+    t.ok("an edit goes out at once", await says() === "Send", await says());
+    await alice.keyboard.press("Escape"); await t.wait(80);
+    t.ok("and after it the time is still set", await says() === "Schedule", await says());
+    await t.click("alice", "#composer .send"); await t.until("alice", `return laterMine(s, "main").length`);
+    t.ok("it is scheduled, and the next one goes out at once", await says() === "Send" && (await t.ev("alice", `return laterMine(s, "main")[0].t`)) === "Happy birthday", await says());
+    await alice.locator("#text").fill("/later 3h see you"); await t.wait(50);
+    t.ok("also with a time that was typed", await says() === "Schedule", await says());
   },
   "a text that is there already is written on, not wiped by the first key": async (t) => {
     await t.server({ people: [] });
@@ -246,6 +268,42 @@ export const cases = {
     const l = await t.text("alice", "#dlgEvent .evt-line");
     t.ok("is tomorrow, not in 2 days", /tomorrow$/.test(l[0] || ""), l);
   },
+  "a poll and a checklist, written with the keyboard alone": async (t) => {
+    await t.server({ people: [] });
+    const p = await t.page("alice"), write = async (open, title, lines) => { await t.ev("alice", `${open}; 0`); await t.wait(150); await p.keyboard.type(title); for (const x of lines) { await p.keyboard.press("Enter"); await p.keyboard.type(x); } };
+    await write(`openPollDialog("main", "")`, "Where do we eat?", ["Pizza", "Sushi"]);
+    t.ok("Enter goes on from the question to the answers", (await t.ev("alice", `return [...document.querySelectorAll("#dlgPoll .fm-in")].map((x) => x.value).join("|")`)) === "Where do we eat?|Pizza|Sushi", await t.ev("alice", `return [...document.querySelectorAll("#dlgPoll .fm-in")].map((x) => x.value).join("|")`));
+    await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close()`);
+    await write(`openChecklistDialog("main", "")`, "For the trip", []);
+    await p.keyboard.press("Enter"); await t.wait(100);
+    t.ok("and from a checklist's title to its items, without a red line", !(await t.text("alice", "#dlgChecklist .bad")).length && /^Item 1/.test(await t.ev("alice", `return document.activeElement.getAttribute("aria-label") || ""`)), await t.text("alice", "#dlgChecklist .bad"));
+    await p.keyboard.type("Tent"); await p.keyboard.press("Enter"); await p.keyboard.type("Map"); await p.keyboard.press("Control+Enter");
+    await t.until("alice", `return boxFor(s, s.current).rows.some((m) => m.cl)`, 3000);
+    const cl = await t.ev("alice", `const m = boxFor(s, s.current).rows.find((m) => m.cl); return m && [m.cl.t, ...m.cl.i.map((x) => x.t || x)].join("|")`);
+    t.ok("Ctrl+Enter posts it", cl === "For the trip|Tent|Map", cl);
+  },
+  "a window that a button behind the ^ opened gives the focus to the text again": async (t) => {
+    await t.server({ people: [] });
+    const p = await t.page("alice"), at = () => t.ev("alice", `return document.activeElement.id || document.activeElement.tagName`);
+    await t.click("alice", "#cbChev"); await t.click("alice", "#eventBtn"); await t.wait(200); await p.keyboard.press("Escape"); await t.wait(200);
+    t.ok("with the mouse", (await at()) === "text", await at());
+    await p.locator("#cbChev").focus(); await p.keyboard.press("Enter"); await t.wait(100); await p.locator("#pollBtn").focus(); await p.keyboard.press("Enter"); await t.wait(200); await p.keyboard.press("Escape"); await t.wait(200);
+    t.ok("with the keyboard", (await at()) === "text", await at());
+  },
+  "who ticks, votes or gives an item to someone with the keyboard goes on from there": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `const c = s.current; await sendEvent(s, c, { k: "msg", t: "Trip", cl: { t: "Trip", i: ["Train", "Pack"], open: true } }); await sendEvent(s, c, { k: "msg", t: "Where?", poll: { q: "Where?", a: ["Pizza", "Sushi"], multi: false } })`);
+    const { alice } = t.p, on = () => t.ev("alice", `const a = document.activeElement; return a.getAttribute("aria-label") || (a === document.body ? "nothing" : a.innerText)`);
+    const press = async (sel, n, key) => { await alice.locator("#log " + sel).nth(n).focus(); await alice.keyboard.press(key); };
+    await press(".cl-check", 1, "Space"); await t.until("alice", `return !!document.querySelector("#log .cl-item.done")`); await t.wait(60);
+    t.ok("on the box that was ticked", await on() === "Pack", await on());
+    await press(".poll-opt", 1, "Space"); await t.until("alice", `return !!document.querySelector("#log .poll-opt.mine")`); await t.wait(60);
+    t.ok("on the answer that was chosen", /Sushi/.test(await on()), await on());
+    await press(".cl-give", 0, "Enter"); await t.wait(150);
+    await alice.keyboard.press("Tab"); await alice.keyboard.press("Enter"); await t.click("alice", "dialog[open] .dlg-foot button", "Save"); // ("Me" is beside the list)
+    await t.until("alice", `return !document.querySelector("dialog[open]") && !!document.querySelector("#log .task-chip")`); await t.wait(100);
+    t.ok("on the item's label, once the window has closed", (await on()) === "You", await on());
+  },
   "a poll, a checklist and an event where I may not write": async (t) => {
     await t.server({ people: ["bob"] });
     await t.ev("alice", `await sendGov(s, { k: "channel", id: rand(12), name: "news", ann: true })`);
@@ -335,5 +393,47 @@ export const cases = {
     t.ok("both windows are closed and the message box is ready", await t.until("alice", `return !document.querySelector("dialog[open]") && document.activeElement === $("text")`, 1500));
     await page.keyboard.type("for later"); await page.keyboard.press("Enter");
     t.ok("what is sent next waits", await t.until("alice", `return laterMine(s, "main").some((m) => m.t === "for later")`));
+  },
+  "a message tapped in a panel is in sight, not under the panel (phone)": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    await t.ev("alice", `await sendEvent(s, s.current, { k: "msg", t: "Bring the blue tent" }); for (let i = 0; i < 30; i++) await sendEvent(s, s.current, { k: "msg", t: "word " + i })`);
+    await t.until("alice", `return boxFor(s, s.current).rows.length > 30`); await t.ev("alice", `const m = boxFor(s, s.current).rows.find((m) => /tent/.test(m.t)); await toggleSaved(s, m); await togglePin(s, m)`);
+    for (const [what, open] of [["found", `openSearchPanel("tent")`], ["saved", `openSaved()`], ["pinned", `pinsMenu()`], ["from the list of channels", `toggleSide(); openSearchPanel("tent")`]]) {
+      await t.ev("alice", `$("log").scrollTop = 1e6; ${open}`); await t.wait(300); await p.locator("#mfPanel .pn-item").filter({ hasText: "tent" }).first().tap(); await t.wait(450);
+      const got = await t.ev("alice", `const m = [...document.querySelectorAll("#log .msg")].find((x) => /tent/.test(x.innerText)), r = m && m.getBoundingClientRect(), on = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return on ? m.contains(on) || on.id || on.className : "not there"`);
+      t.ok(what, got === true, got);
+    }
+  },
+  // only the newest rows of a channel are loaded at first: here the last eight of them, given as a full page
+  "a pin and an answered message that are further back can be reached": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    await t.ev("alice", `await sendEvent(s, s.current, { k: "msg", t: "The key is under the pot" })`); await t.until("alice", `return boxFor(s, s.current).rows.length > 0`);
+    await t.ev("alice", `const c = s.current, m = boxFor(s, c).rows.at(-1); await togglePin(s, m); for (let i = 0; i < 30; i++) await sendEvent(s, c, { k: "msg", t: "word " + i }); await sendEvent(s, c, { k: "msg", t: "Thanks, found it", re: m.id });
+      const all = s.conn.history.bind(s.conn); s.conn.history = async (room, q = {}) => { const r = await all(room, q), l = r.slice(-8); return q.beforeId ? r : Array.from({ length: 200 }, (_, i) => l[i % l.length]); };`);
+    const forget = () => t.ev("alice", `s.msgs.delete(s.current); await loadChannel(s, s.current); renderLog(); $("log").scrollTop = 1e6; return boxFor(s, s.current).rows.length`);
+    const there = `const m = [...document.querySelectorAll("#log .msg")].find((x) => /under the pot/.test(x.innerText) && !/Thanks/.test(x.innerText)), r = m && m.getBoundingClientRect(), l = $("log").getBoundingClientRect(); return !!r && r.top >= l.top && r.bottom <= l.bottom`;
+    t.ok("only the newest are loaded", (await forget()) === 8 && !(await t.ev("alice", there)));
+    await p.locator("#log .reply-line").last().click(); t.ok("a click on the words that were answered goes there", await t.until("alice", there), await t.text("alice", "#toast"));
+    await forget(); await t.ev("alice", "pinsMenu()"); const said = await t.text("alice", "#mfPanel .pn-body"); t.ok("the list of pins doesn't say that there are none", !/Nothing pinned yet/.test(said) && /Look further back/.test(said), said);
+    await t.click("alice", "#mfPanel .srch-more button").catch(() => {}); t.ok("further back it is in the list", await t.until("alice", `return /under the pot/.test($("mfPanel").innerText)`), await t.text("alice", "#mfPanel .pn-body"));
+  },
+  "a view-once picture isn't lost by a double click, a click on it or a key that is held": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice");
+    const card = async () => { await photo(t, "bob", true); const c = p.locator("#log .vof-card:not(.opened)"); await c.waitFor(); await t.wait(350); return c; };
+    const middle = async (l) => { const r = await l.boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; }, there = () => t.ev("alice", `return !!document.querySelector("#viewer img")`);
+    const at = await middle(await card()); await p.mouse.click(...at); await t.wait(550); await p.mouse.click(...at); await t.wait(150);
+    t.ok("a slow double click on the card", await there());
+    await t.wait(500); await p.mouse.click(...(await middle(p.locator("#viewer img")))); await t.wait(150); t.ok("a click on the picture", await there());
+    await p.mouse.click(20, 20); t.ok("a click beside it closes it", await t.until("alice", `return !$("viewer")`, 1500));
+    await (await card()).focus(); await p.keyboard.down("Enter"); await t.wait(350); await p.keyboard.down("Enter"); await p.keyboard.up("Enter"); await t.wait(150);
+    t.ok("Enter, held on the card", await there());
+  },
+  "a picture over the whole screen has the keys, and gives them back": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), at = () => t.ev("alice", `const a = document.activeElement; return a.getAttribute("aria-label") || a.title || a.innerText.trim() || a.id || a.tagName`);
+    await photo(t, "alice"); const small = p.locator("#log .files .img"); await small.waitFor(); await t.wait(200);
+    await small.focus(); await p.keyboard.press("Enter"); await t.until("alice", `return $("viewer")`);
+    t.ok("it says what it is", await t.ev("alice", `const v = $("viewer"); return v.getAttribute("role") === "dialog" && v.getAttribute("aria-label") === "holiday.png" && v.contains(document.activeElement)`));
+    const went = []; for (let i = 0; i < 3; i++) { await p.keyboard.press("Tab"); went.push(await at()); } t.ok("Tab goes round in it", went.join() === "Save,Close,Save", went);
+    await p.keyboard.press("Escape"); t.ok("the keys are where they were", (await t.ev("alice", `return !$("viewer")`)) && (await at()) === "holiday.png", await at());
   },
 };

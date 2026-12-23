@@ -29,6 +29,7 @@ import { readForward } from "../chat/incoming.js";
 import { trackMe } from "../chat/live.js";
 import { sendEvent } from "../chat/actions.js";
 import { chanItems, roleItems } from "../ui/choosers.js";
+import { setOpenSrv } from "../settings/search.js";
 import { nowSrv } from "../features/disappearing.js";
 import { dmNoted, dmOpen, friendsList, peerOf } from "../dm/friends.js";
 import { dmBlockNote, dmChan, dmServerOf } from "../dm/direct.js";
@@ -67,7 +68,7 @@ export function openInviteDialog(s, opt = {}) {
   const page = SD.s === s && SD.tab === "invites", after = () => fmNote({ icon: "shield", text: `Whoever opens it asks to join. ${s.g.approval === "manual" ? "A moderator lets them in." : "Any member's Hive lets them in by itself."}${made ? " It can be revoked any time." : ""}`,
     act: !page && { label: "All invites", run: () => { w.close(); openServerSettings(s, "invites"); } } });
   const warn = () => fmNote({ tone: "warn", title: "This link can't be taken back", text: "Whoever has it can join and read everything. It never expires. " + (isOwner(s) ? "Protect the server to get links that expire and can be revoked." : "Once its owner protects the server, there are links that expire and can be revoked. Until then, only share it with people you trust."),
-    act: isOwner(s) && { label: "Protect…", run: () => { w.close(); openServerSettings(s, "overview"); } } });
+    act: isOwner(s) && { label: "Protect…", run: () => { w.close(); setOpenSrv(s, "overview", "Protection"); } } });
 
   // ---- what a new link allows
   const more = fmMore({ label: "Channel, role and name", icon: "sliders", open: false });

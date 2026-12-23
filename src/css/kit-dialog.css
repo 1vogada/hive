@@ -46,7 +46,7 @@ dialog.dlg-top { margin-top: min(12vh, 110px); max-height: min(calc(100dvh - 24v
 .dlg-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 16px 20px 18px; border-top: 1px solid transparent; }
 .dlg-foot[hidden] { display: none; }
 .dlg-body.down + .dlg-foot { border-top-color: var(--line); } /* (only its colour: another height here could make room for all of it, which takes the line away again, and so on) */
-dialog.dlg .dlg-foot > button { min-height: 36px; padding: 6px 16px; font-size: var(--fs-row); } dialog.dlg .dlg-foot > button.us-danger { color: var(--bad-on); }
+dialog.dlg .dlg-foot > button { min-height: 36px; max-width: 100%; padding: 6px 16px; font-size: var(--fs-row); overflow-wrap: anywhere; } dialog.dlg .dlg-foot > button.us-danger { color: var(--bad-on); }
 .dlg-foot > .dlg-l.dlg-l { margin-right: auto; } .dlg-foot > .dlg-l:empty { position: absolute; } /* (words that come later take no room yet) */
 .dlg .dlg-say { flex: 1 1 100%; margin: 0; font-size: var(--fs-help); font-weight: 600; line-height: 1.4; color: var(--bad); }
 .dlg-say[data-tone="warn"] { color: var(--warn); } .dlg-say[data-tone="ok"] { color: var(--ok); } .dlg-say[data-tone="note"] { color: var(--muted); font-weight: 400; }
@@ -79,3 +79,5 @@ dialog.dlg-at::backdrop { background: transparent; }
 }
 /* a phone on its side: the whole height for what is in it */
 @media (max-height: 420px) { dialog.dlg:not(.dlg-at) { max-height: 100dvh; } dialog.dlg:not(.dlg-at, .dlg-xl, .dlg-full) { overflow-y: auto; } .dlg:not(.dlg-at, .dlg-xl, .dlg-full) > .dlg-form { flex: none; } .dlg:not(.dlg-at, .dlg-xl, .dlg-full) .dlg-body { overflow: visible; } .dlg-head { --pad: 10px; } .dlg-body { padding-top: 10px; } .dlg-foot { padding-block: 8px; } }
+/* (its top and its middle scroll there; the buttons stay in sight, unless that leaves too little for what is above them) */
+@media (min-height: 300px) and (max-height: 420px) { dialog.dlg:not(.dlg-at, .dlg-xl, .dlg-full) { scroll-padding-bottom: 72px; } .dlg:not(.dlg-at, .dlg-xl, .dlg-full) .dlg-foot { position: sticky; bottom: 0; z-index: 2; background: var(--panel); } .dlg.down:not(.dlg-at, .dlg-xl, .dlg-full) .dlg-foot { border-top-color: var(--line); } }

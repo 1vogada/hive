@@ -1,6 +1,7 @@
 import { P } from "../shared/governance.js";
 import { PANIC_SLOW, panicLinkNo } from "../shared/gov-rules.js";
 import { $ } from "../core/constants.js";
+import { toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { icon } from "../ui/icons.js";
@@ -12,10 +13,10 @@ import { authAt, iCan } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { openJoins, protSoon } from "../protected/invite-dialog.js";
 import { quietError } from "./role-picker.js";
-import { renderServerSettings, SD, srvGo } from "./settings-dialog.js";
-import { sendManyIn } from "./send-many.js";
+import { renderServerSettings, SD } from "./settings-dialog.js";
+import { sendMany, sendManyIn } from "./send-many.js";
 import { confirmBox } from "../ui/dialogs.js";
-import { setFlash } from "../settings/search.js";
+import { setOpenSrv } from "../settings/search.js";
 
 // ---------- the panic button ----------
 // For a raid: one click and nobody new gets in, every channel and thread has a slowmode and links are off, until it is
@@ -54,8 +55,11 @@ async function panicOff(s, btn = null) {
       // first, or the lift lets them in. Who asks while this goes on is turned down too
       for (let l; deny.input.checked && (l = panicJoins(s)).length;) if (!(await sendManyIn(bar, s, l, (r) => sendGov(s, { k: "join-deny", req: r.req, u: r.uid }), { say: "Turned down", fail: "Not lifted", left: "The panic button is still on" }))) return false;
       fb.fail = "Not lifted";
-      await lift();
-      return true;
+      // (the last of many: when the database wants a pause just then, it waits like the others did)
+      const soon = (n, wait) => { if (wait > 1500) { bar.hidden = false; bar.set(1, "Only so many messages go out at a time: it is lifted in a few seconds"); } };
+      if (await sendMany(s, [0], lift, { step: soon, gone: () => !bar.isConnected })) return true;
+      toast("The panic button is still on");
+      return false;
     }, fb });
   protSoon(s, 0);
 }
@@ -80,7 +84,7 @@ export function srvPanic(s, el) {
   el.append(...[
     mkEl("div", { class: "fm-card pan-now" + (on ? " on" : "") }, mkEl("span", { class: "pan-i" }, icon(on ? "alert" : "shield")),
       mkEl("div", { class: "pan-t", role: "status" }, mkEl("b", {}, on ? "The panic button is on" : "Everything is normal"), mkEl("span", {}, on ? `Since ${whenText(Date.parse(on.at))}, pressed by ${nameOf(s, on.by)}.${n ? ` ${n === 1 ? "One person" : `${n} people`} asked to join meanwhile.` : ""}` : "The button works at once, for everyone. Whoever may manage the server can lift it again.")), btn),
-    !s.g.prot && fmNote({ tone: "warn", title: "This server isn't protected", text: "Someone with the invite link can still read along without joining.", act: { label: "Go to Protection", run: () => { srvGo("overview"); setFlash($("dlgServer"), "Protection"); } } }),
+    !s.g.prot && fmNote({ tone: "warn", title: "This server isn't protected", text: "Someone with the invite link can still read along without joining.", act: { label: "Go to Protection", run: () => setOpenSrv(s, "overview", "Protection") } }),
     fmGroup({ title: on ? "While it is on" : "What it does" }, fmPoints([
       { icon: "user-x", title: "Nobody new gets in", text: "Requests to join wait. Whoever lifts it decides about them." },
       { icon: "slow", title: "Slow messages", text: `Everyone can send one message every ${PANIC_SLOW} seconds, in every channel and thread.` },

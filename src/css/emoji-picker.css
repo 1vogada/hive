@@ -20,7 +20,7 @@
 .pk-sec { position: relative; } .pk-grid { position: absolute; left: 0; right: 0; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: var(--cell); }
 .picker button.pk-e { display: block; min-width: 0; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: inherit; font-size: 24px; line-height: var(--cell); text-align: center; overflow: hidden; cursor: pointer; } .picker .pk-e > img.emoji { display: block; margin: 0 auto; }
 .picker button.pk-e.at { background: var(--row-on); }
-.picker button:is(.pk-e, .pk-tab, .pk-none, .pk-skin):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.picker button:is(.pk-e, .pk-tab, .pk-none, .pk-skin):focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
 .pk-e.took { animation: pk-took var(--m-in-big) var(--m-ease); } @keyframes pk-took { 40% { scale: .8; } }
 html.reduce-motion .pk-e.took { animation: none; } @media (prefers-reduced-motion: reduce) { html:not(.full-motion) .pk-e.took { animation: none; } }
 .pk-body > .ls-empty { padding: 44px 16px; }
@@ -34,7 +34,7 @@ html.reduce-motion .pk-e.took { animation: none; } @media (prefers-reduced-motio
 
 /* the skin tones: under the hand */
 .pk-tones { position: absolute; z-index: 3; top: 46px; right: 8px; display: flex; gap: 2px; padding: 4px; border: 1px solid var(--btn-line); border-radius: var(--r-lg); background: var(--panel); box-shadow: var(--menu-shadow); transform-origin: calc(100% - 18px) 0; }
-.picker .pk-tones > button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: var(--r-md); background: none; font-size: 22px; line-height: 1; cursor: pointer; } .picker .pk-tones > button[aria-checked="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); } .picker .pk-tones > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.picker .pk-tones > button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: var(--r-md); background: none; font-size: 22px; line-height: 1; cursor: pointer; } .picker .pk-tones > button[aria-checked="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); } .picker .pk-tones > button:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
 html.m-ready .pk-tones { transition: opacity var(--m-quick) var(--m-ease), scale var(--m-quick) var(--m-ease); } @starting-style { html.m-ready .pk-tones { opacity: 0; scale: .96; } }
 
 /* a phone: along the bottom, over the keyboard while that is open; a finger's sizes. At the bottom what is in the text box it covers */

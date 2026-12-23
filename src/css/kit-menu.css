@@ -39,7 +39,7 @@
 /* where the mouse or the keyboard is: one quiet fill, and a ring while the keyboard is used */
 .mn:not([data-keys]) :is(.mn-i, .mn-fold, .mn-hd-main[role]):hover, .mn :is(.mn-i, .mn-fold, .mn-hd-main):focus, .mn .mn-i[aria-expanded="true"] { --muted: var(--muted-on); background: var(--row-on); outline: 1px solid var(--row-line); outline-offset: -1px; }
 .mn:not([data-keys]) .mn-i:hover > .mn-ico, .mn .mn-i:focus > .mn-ico, .mn .mn-i[aria-expanded="true"] > .mn-ico { color: var(--text); }
-.mn[data-keys] :is(.mn-i, .mn-x, .mn-fold, .mn-tile, .mn-segb, .mn-sws, .mn-e, .mn-hd-main, .mn-hd-b):focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mn[data-keys] :is(.mn-i, .mn-x, .mn-fold, .mn-tile, .mn-segb, .mn-sws, .mn-e, .mn-hd-main, .mn-hd-b):focus { outline: 2px solid var(--link); outline-offset: -2px; }
 .mn :is(.mn-i, .mn-tile):active:not(.off) { background: var(--row-press); }
 .mn .mn-i.danger, .mn .mn-i.danger > .mn-ico, .mn .mn-fold.danger { color: var(--bad); }
 .mn:not([data-keys]) .mn-i.danger:hover, .mn .mn-i.danger:focus { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad-on); }
@@ -83,7 +83,7 @@
 .mn .mn-e img.emoji { width: 24px; height: 24px; margin: 0; transition: transform var(--m-quick, .1s); }
 .mn:not([data-keys]) .mn-e:hover, .mn .mn-e:focus { background: var(--row-on); outline: 1px solid var(--row-line); outline-offset: -1px; }
 .mn:not([data-keys]) .mn-e:hover img.emoji { transform: scale(1.15); }
-.mn .mn-e.on { background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: inset 0 0 0 1px var(--accent); }
+.mn .mn-e.on { background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: inset 0 0 0 1px var(--link); }
 .mn .mn-e.more { color: var(--muted); font-size: 18px; background: var(--tile); }
 
 /* a slider, a few choices, colours: the name on its own line, the control under it */
@@ -91,7 +91,7 @@
 .mn-rh { display: flex; align-items: center; gap: 10px; min-height: 22px; }
 .mn-choice > .mn-rh { margin-bottom: 6px; }
 .mn input.mn-slide { width: 100%; height: 24px; margin: 2px 0 0; padding: 0; border: 0; background: none; display: block; }
-.mn[data-keys] .mn-slide:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--r-sm); }
+.mn[data-keys] .mn-slide:focus { outline: 2px solid var(--link); outline-offset: 1px; border-radius: var(--r-sm); }
 .mn-seg { --muted: var(--muted-on); display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--tile); }
 .mn .mn-segb { flex: 1 1 0; min-width: 0; min-height: 28px; padding: 3px 8px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: var(--fs-help); white-space: nowrap; cursor: pointer; }
 .mn-segb > span:not(.ui-ico) { overflow: hidden; text-overflow: ellipsis; }
@@ -127,7 +127,7 @@ button.mn-hd-main { cursor: pointer; }
 .mn-find { --muted: var(--muted-on); flex: none; position: relative; padding: 6px 6px 0; }
 .mn-find > .ui-ico { position: absolute; left: 16px; top: 15px; color: var(--muted); font-size: var(--fs-row); pointer-events: none; }
 .mn .mn-find input.mn-q { width: 100%; height: 34px; margin: 0; padding: 0 10px 0 32px; border: 1px solid var(--find-line); border-radius: var(--r-md); background: var(--tile); color: var(--text); font: inherit; font-size: var(--fs-row); }
-.mn .mn-find input.mn-q:focus { border-color: var(--accent); outline: none; }
+.mn .mn-find input.mn-q:focus { border-color: var(--link); outline: none; }
 
 /* the way to the menu's own settings: quiet until it is looked for */
 .mn .mn-tune { color: var(--muted); }
@@ -144,6 +144,7 @@ button.mn-hd-main { cursor: pointer; }
 
 /* a finger needs more room than a mouse */
 @media (hover: none) {
+  .ctx { max-height: min(calc(100dvh - 16px), 1000px); } /* (the same menu is a third higher then: a tablet has the room) */
   .mn :is(.mn-i, .mn-fold) { min-height: 44px; }
   .mn .mn-segb { min-height: 36px; }
   .mn .mn-tile { min-height: 60px; }
