@@ -160,7 +160,9 @@ export async function cloneChannelFlow(s, chId) {
       skipped = 0;
       if (c.topic) await soft(sendGov(s, { k: "topic", id, topic: c.topic }));
       const ows = [...[...x.ow.m].map(([tid, o]) => ["m", tid, o]), ...[...x.ow.r].filter(([tid]) => tid !== "everyone").map(([tid, o]) => ["r", tid, o]), ...(x.ow.r.has("everyone") ? [["r", "everyone", x.ow.r.get("everyone")]] : [])];
-      for (const [t, tid, o] of ows) await soft(sendGov(s, { k: "channel-perms", id, t, tid, a: o[0], d: o[1] }));
+      // (one that has something I may not set myself is refused as a whole: then at least who can open it is copied)
+      const V = P.VIEW_CHANNEL, put = (t, tid, a, d) => sendGov(s, { k: "channel-perms", id, t, tid, a, d });
+      for (const [t, tid, [a, d]] of ows) await soft(put(t, tid, a, d).catch((e) => { if (!e.refusal || !((a | d) & V) || !((a | d) & ~V)) throw e; skipped++; return put(t, tid, a & V, d & V); }));
       const patch = {}; // every setting the channel has (also ones added later), minus the overrides
       for (const [k, v] of Object.entries(x)) if (k !== "ow" && v != null && v !== false && !(Array.isArray(v) && !v.length) && v !== 0) patch[k] = v;
       delete patch.ann; delete patch.type; // came with the channel
@@ -168,7 +170,8 @@ export async function cloneChannelFlow(s, chId) {
       if (Object.keys(patch).length) await soft(sendGov(s, { k: "channel-settings", id, ...patch }));
     }, fb: { busy: "Cloning…", done: "Cloned", fail: "Not cloned" } });
   if (name === null || !s.channels.has(id)) return "";
-  toast(skipped ? `#${channelSlug(name)} made, but some settings weren't allowed` : `#${channelSlug(name)} made`);
+  if (chanPrivate(s.g, chId) && !chanPrivate(s.g, id)) toast(`#${channelSlug(name)} made, but everyone can open it: you aren't allowed to make it private`, { ms: 10000 });
+  else toast(skipped ? `#${channelSlug(name)} made, but some settings weren't allowed` : `#${channelSlug(name)} made`);
   if (S.current === s.id) openChannel(s, id);
   return id;
 }

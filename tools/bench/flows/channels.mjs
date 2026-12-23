@@ -164,6 +164,76 @@ export const cases = {
     await t.wait(300);
     t.ok("off again: there isn't", !(await t.p.bob.locator("#dlgChannel .save-bar").isVisible()), await t.text("bob", "#dlgChannel .save-bar"));
   },
+  "a copy of a private channel, made by someone who may not set everything": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await boss(t);
+    await t.ev("alice", `${perms("everyone", 0, "P.VIEW_CHANNEL | P.MANAGE_THREADS")} ${perms('uid("Bob")', "P.VIEW_CHANNEL", 0)}`);
+    await t.until("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D})`);
+    t.ev("bob", `return cloneChannelFlow(s, ${D})`).catch(() => {});
+    await t.click("bob", "dialog[open] button.primary", "Clone");
+    const made = await t.until("bob", 'const c = chan("design-copy"); return !!(c && S.servers.get(s.id).current === c.id)', 4000);
+    t.ok("it is made", made === true);
+    await t.until("carol", 'return !!chan("design-copy")');
+    await t.wait(200);
+    t.ok("Carol can't open the copy either", (await t.ev("carol", 'return canSee(s, chan("design-copy").id)')) === false);
+    t.ok("Bob can", (await t.ev("bob", 'return canSee(s, chan("design-copy").id)')) === true);
+  },
+  "an emptied channel name": async (t) => {
+    await t.server({ people: [] });
+    await page(t, "alice", "overview");
+    await t.p.alice.locator(`${PAGE} .fm-field`).filter({ hasText: "Small letters and numbers" }).locator("input:not([type=hidden])").first().fill("  ");
+    await t.click("alice", SAVE);
+    await t.wait(250);
+    const says = (await t.text("alice", PAGE)).join();
+    t.ok("isn't saved, and the field says why", (await t.ev("alice", 'return !!chan("design") && !chan("channel")')) && /Give it a name/.test(says), says.slice(0, 200));
+  },
+  "Announcements, then Forum": async (t) => {
+    await t.server({ people: ["bob"] });
+    await page(t, "alice", "options");
+    const card = (words) => t.p.alice.locator(`${PAGE} .fm-opt`).filter({ hasText: words }).first().click(), post = `return !!(permsIn(s.g, s.me, ${D}) & P.SEND)`;
+    await card("Announcements");
+    t.ok("Bob only reads", (await t.until("bob", `return !(permsIn(s.g, s.me, ${D}) & P.SEND)`, 2500)) === true);
+    await t.wait(150);
+    await card("Forum");
+    t.ok("in a forum he writes again", (await t.until("bob", `return chanOf(s.g, ${D}).type === "forum" && !!(permsIn(s.g, s.me, ${D}) & P.SEND)`, 2500)) === true, await t.ev("bob", post));
+  },
+  "a forum's tags, changed by two people at once": async (t) => {
+    await t.server({ people: ["bob"] });
+    await boss(t);
+    await t.ev("alice", `await sendGov(s, { k: "channel-settings", id: ${D}, type: "forum", tags: [{ id: "aaaaaaaa", n: "Bug", e: null }, { id: "bbbbbbbb", n: "Idea", e: null }] })`);
+    await page(t, "alice", "options");
+    const box = t.p.alice.locator(".ch-tags input[type=text], .ch-tags input:not([type=hidden])");
+    await box.nth(0).fill("Fault");
+    await t.until("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D})`);
+    await t.ev("bob", `await sendGov(s, { k: "channel-settings", id: ${D}, tags: [{ id: "aaaaaaaa", n: "Bug", e: null }, { id: "cccccccc", n: "Question", e: null }] })`);
+    await t.until("alice", `return chanOf(s.g, ${D}).tags.some((x) => x.n === "Question")`);
+    await t.click("alice", SAVE);
+    const now = await t.until("alice", `const l = chanOf(s.g, ${D}).tags.map((x) => x.n); return l.includes("Fault") && l.join()`, 2500);
+    t.ok("both changes are there, and what Bob took away stays away", now === "Fault,Question", now || (await t.ev("alice", `return chanOf(s.g, ${D}).tags`)));
+  },
+  "a new forum post": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `await sendGov(s, { k: "channel-settings", id: ${D}, type: "forum" }); await openServer(s.id, ${D}); newPostDialog(s, s.channels.get(${D}))`);
+    await t.p.alice.locator("#dlgNewPost input:not([type=hidden]), #dlgPost input:not([type=hidden]), dialog[open] input[type=text]").first().fill("Which colours?");
+    await t.p.alice.locator("dialog[open] textarea, dialog[open] [contenteditable]").first().fill("For the poster.");
+    // every word that the button shows, while it is sent
+    await t.ev("alice", 'const b = [...document.querySelectorAll("dialog[open] button.primary")].pop(); window.__said = []; new MutationObserver(() => window.__said.push(b.innerText)).observe(b, { childList: true, subtree: true, characterData: true, attributes: true })');
+    await t.p.alice.locator("dialog[open] button.primary").last().click();
+    t.ok("it opens", (await t.until("alice", 'return !!(s.thr && [...s.thr.byId.values()].some((x) => x.name === "Which colours?")) && !document.querySelector("dialog[open]")', 5000)) === true);
+    const said = await t.ev("alice", "return window.__said");
+    t.ok("and the button never shows its id", !said.some((x) => /[A-Za-z0-9_-]{16}/.test(x)), [...new Set(said)]);
+  },
+  "a group that an older Hive made announcements only": async (t) => {
+    await t.server({ people: ["bob"] });
+    t.srv = await t.ev("alice", `const b = uid("Bob"); Object.assign(peerOf(b, true), { st: "friend", ek: new Map(keyMembers(s)).get(b) }); await groupCreate([b], "Weekend trip"); return S.current`);
+    await t.ev("alice", 'const ch = dmChan(s); await sendGov(s, { k: "channel-settings", id: ch, ann: true }); await sendGov(s, { k: "topic", id: ch, topic: "Old topic" }); openChannelSettings(s, ch, "overview")');
+    await t.p.alice.locator(`${PAGE} .fm-field`).filter({ hasText: "Topic" }).locator("input").first().fill("Hut from Friday");
+    await t.click("alice", SAVE);
+    t.ok("its topic can be changed", await t.until("alice", 'return s.channels.get(dmChan(s)).topic === "Hut from Friday"', 2500));
+    await t.ev("alice", 'openChannelSettings(s, dmChan(s), "options")');
+    await flip(t, "alice", "Only managers write");
+    t.ok("and everyone can write in it again", await t.until("alice", "return chanOf(s.g, dmChan(s)).ann === false", 2500));
+  },
   "a private channel in a protected server: who gets its key": async (t) => {
     await t.server({ protect: true, people: ["bob", "carol"] });
     // (whose Hive hands a key out first is by chance: here Alice's does, at once)
