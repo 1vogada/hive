@@ -186,8 +186,8 @@ export function openWarnings(s, uid) {
   if (S.current !== s.id) { openServer(s.id).then(() => openWarnings(s, uid)); return; }
   const o = () => { // (what it says about uid now)
     const n = warnsOf(s, uid).length, self = uid === s.me, may = mayWarn(s, uid), name = nameOf(s, uid);
-    return { title: self ? "Your warnings" : `${name}'s warnings`, sub: s.name, icon: "warn", tools: may ? [{ icon: "plus", label: `Warn ${name}`, run: () => warnFlow(s, uid, name) }, n > 1 && { icon: "trash", label: "Remove all of them", run: async () => {
-      if (await confirmBox({ title: `Remove all ${n} warnings of ${name}?`, text: "Their record here is empty after that.", ok: "Remove all", danger: true })) withFeedback(null, () => unwarnSend(s, uid, name, "*"), { done: "Warnings removed", fail: "Not removed" });
+    return { title: self ? "Your warnings" : `${name}'s warnings`, sub: s.name, icon: "warn", tools: may ? [{ icon: "plus", label: `Warn ${name}`, run: () => warnFlow(s, uid, name) }, n > 1 && { icon: "trash", label: "Remove all of them", run: () => {
+      confirmBox({ title: `Remove all ${n} warnings of ${name}?`, text: "Their record here is empty after that.", ok: "Remove all", danger: true, run: () => unwarnSend(s, uid, name, "*"), fb: { busy: "Removing…", done: "Removed", fail: "Not removed" } });
     } }] : [] };
   };
   let p = panelOf("warnings");

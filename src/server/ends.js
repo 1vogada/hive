@@ -34,7 +34,7 @@ export function roleForDialog(s, uid, rid = "") {
   if (!rids.length) return null;
   let on = rids.includes(rid) ? rid : rids.find(endOf) || "", when = null; // (nothing chosen: none of them is a good guess)
   const say = (x) => (!has(x) ? "" : endOf(x) ? `Has it until ${whenText(endOf(x))}` : "Has it");
-  const acts = () => [{ label: "Cancel", close: true }, { label: has(on) ? "Save" : "Give role", primary: true, off: on ? "" : "Pick a role first", fb: { busy: "Giving…", done: has(on) ? "Saved" : "Given", fail: "Not given" }, run: async () => {
+  const acts = () => [{ label: "Cancel", close: true }, { label: has(on) ? "Save" : "Give role", primary: true, off: on ? "" : "Pick a role first", fb: has(on) ? { busy: "Saving…", done: "Saved", fail: "Not saved" } : { busy: "Giving…", done: "Given", fail: "Not given" }, run: async () => {
     if (!when.ok()) return false;
     const end = when.value, x = on, r = s.g.roles.get(x);
     if (!r) throw quietError("The role was deleted meanwhile");
