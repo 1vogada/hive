@@ -2,9 +2,9 @@ import { clean } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
 import { $ } from "../core/constants.js";
-import { channelSlug } from "../core/helpers.js";
+import { channelSlug, toast } from "../core/helpers.js";
 import { fbReset } from "../ui/feedback.js";
-import { saveBar, sendGov } from "../ui/save-bar.js";
+import { saveBar, sendGov, unsaved } from "../ui/save-bar.js";
 import { oneEmoji } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
@@ -45,7 +45,7 @@ export const CH_TABS = [
 export function openChannelSettings(s, chId, tab = "", sub = "") {
   if (!s || !s.g || !s.channels.has(chId)) return;
   closeMenu();
-  const dlg = settingsDialog("dlgChannel", "Channel settings", (d) => d.addEventListener("close", () => { CS.s = null; }));
+  const dlg = settingsDialog("dlgChannel", "Channel settings", (d) => d.addEventListener("close", () => { if (!d.open) CS.s = null; })); // (the event comes late: it may be open again)
   if (!dlg.open || CS.s !== s || CS.chId !== chId) CS.q = ""; // the search box starts empty
   Object.assign(CS, { s, chId, tab: tab || "overview", drafts: {}, sub, inSection: !!tab || !phoneLayout() });
   renderChannelSettings({ nav: !dlg.open });
@@ -82,7 +82,13 @@ export function renderChannelSettings({ nav = false } = {}) {
   });
   stickyWatch(d.querySelector(".us-scroll"));
 }
-export function refreshChannelSettings() { if (CS.s) frameNews($("dlgChannel"), renderChannelSettings); } // (on news)
+// on news. When someone deleted the channel, what was typed about it has nowhere to go: the window goes too
+export function refreshChannelSettings() {
+  if (!CS.s) return;
+  if (CS.s.channels.has(CS.chId)) return frameNews($("dlgChannel"), renderChannelSettings);
+  if (unsaved($("dlgChannel"))) toast("This channel was deleted just now");
+  closeChannelSettings();
+}
 // what was changed on the open page and waits for its save bar: {what: value}. It outlives a redraw (a Save that was
 // refused); going to another page asks first (kit: saveHolds) and starts over
 export const chDraft = (page) => (CS.drafts[page] ||= {});
