@@ -34,4 +34,4 @@
 
 /* a toast with a button (reminders: Jump) takes clicks */
 .toast.act.show { pointer-events: auto; }
-.toast-act { margin-left: 8px; background: none; border: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; padding: 0; }
+.toast-act { margin-left: 8px; background: none; border: 0; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; padding: 0; }
