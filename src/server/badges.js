@@ -14,7 +14,7 @@ import { dialogBox } from "../kit/dialog.js";
 import { iCan } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { quietError } from "./role-picker.js";
-import { memberAvatar, refreshServerSettings, renderServerSettings, srvGo } from "./settings-dialog.js";
+import { memberAvatar, renderServerSettings, SD, srvGo } from "./settings-dialog.js";
 import { sendManyIn } from "./send-many.js";
 import { openProfile } from "../people/profile-card.js";
 import { dispName } from "../people/profiles.js";
@@ -99,15 +99,24 @@ export function badgeSub(s, id) {
 }
 // a few of the faces, and how many more
 const badgeFaces = (s, has, max = 3) => has.length > 0 && mkEl("span", { class: "bdg-faces", "aria-hidden": "true" }, has.slice(0, max).map((x) => memberAvatar(x.name, x.uid, "avatar", s)), has.length > max && mkEl("span", { class: "bdg-n", text: "+" + (has.length - max) }));
-// the page of one: its emoji and name are saved together, giving and taking back work at once
+// the page of one: its emoji and name are saved together, giving and taking back work at once. st.edit: {id, e, n}, only what I
+// changed and didn't save yet; the rest is as it is now, also after someone else changed it
 function badgePage(s, el, b) {
   const may = BADGE_PAGE.may(s), st = ownState(s, BADGE_PAGE), has = badgeHas(s, b.id), look = mkEl("div", { class: "own-look" });
-  const d = st.edit && st.edit.id === b.id ? st.edit : (st.edit = { id: b.id, e: b.e, n: b.n });
-  const draw = () => { const marks = mkEl("span", { class: "bdg-marks" }, mkEl("span", { class: "bdg", text: d.e })); look.replaceChildren(fmPreview(sampleMsg(s, has.length ? has[0].uid : s.me, (text) => text.append("Thank you, everyone."), marks), mkEl("span", { class: "bdg-card" }, "On their profile", badgeChip({ e: d.e, n: clean(d.n, BADGE_NAME) || "Name" })))); };
+  const d = st.edit && st.edit.id === b.id ? st.edit : (st.edit = { id: b.id }), now = () => s.g.badges.get(b.id) || b, face = () => d.e || now().e, word = () => (d.n === undefined ? now().n : clean(d.n, BADGE_NAME));
+  const draw = () => { const marks = mkEl("span", { class: "bdg-marks" }, mkEl("span", { class: "bdg", text: face() })); look.replaceChildren(fmPreview(sampleMsg(s, has.length ? has[0].uid : s.me, (text) => text.append("Thank you, everyone."), marks), mkEl("span", { class: "bdg-card" }, "On their profile", badgeChip({ e: face(), n: word() || "Name" })))); };
   draw();
-  const pic = may && fmEmoji({ label: "Emoji of the badge", title: "Badge", value: d.e, set: (e) => { if (!badgeStd(e)) return false; d.e = oneEmoji(e); draw(); return true; } });
-  const name = may && fmField({ aria: "Name of the badge", front: pic, value: d.n, max: BADGE_NAME, placeholder: "Winner 2026", check: (v) => (clean(v, BADGE_NAME) ? "" : "Give it a name"), input: (v) => { d.n = v; draw(); } });
-  const key = "badge-save:" + b.id, save = may && fmBtn({ label: "Save", primary: true, fbKey: key, fb: { busy: "Saving…", fail: "Not saved" }, run: () => (name.ok() ? badgeSend(s, "badge", { id: b.id, e: d.e, n: clean(d.n, BADGE_NAME) }).then(() => { st.edit = null; setTimeout(refreshServerSettings, 0); return "Saved"; }) : null) });
+  const pic = may && fmEmoji({ label: "Emoji of the badge", title: "Badge", value: face(), set: (e) => { if (!badgeStd(e)) return false; d.e = oneEmoji(e); draw(); return true; } });
+  const name = may && fmField({ aria: "Name of the badge", front: pic, value: d.n === undefined ? b.n : d.n, max: BADGE_NAME, placeholder: "Winner 2026", check: (v) => (clean(v, BADGE_NAME) ? "" : "Give it a name"), input: (v) => { d.n = v; draw(); } });
+  const key = "badge-save:" + b.id, save = may && fmBtn({ label: "Save", primary: true, fbKey: key, fb: { busy: "Saving…", done: "Saved", fail: "Not saved" }, run: async () => {
+    if (!name.ok()) return false;
+    if (!s.g.badges.has(b.id)) { srvGo("badges"); toast("The badge was deleted meanwhile"); return false; } // (saving would make it again)
+    const was = { ...d };
+    await badgeSend(s, "badge", { id: b.id, e: face(), n: word() });
+    for (const k of ["e", "n"]) if (d[k] === was[k]) delete d[k]; // (not what was typed since)
+    setTimeout(() => { if (ownHere(s, BADGE_PAGE) && SD.sub === b.id) renderServerSettings(); }, 0);
+    return true;
+  } });
   // who has it
   const box = lsLong({ items: has, label: "Who has it", row: (x) => ({
     id: x.uid, pic: memberAvatar(x.name, x.uid, "avatar", s), title: x.name, sub: x.gone ? "Left the server" : "", tone: x.gone ? "dim" : "", run: x.gone ? null : (e) => openProfile(s, x.uid, x.name, e.currentTarget.closest(".ls-row")),
@@ -119,7 +128,7 @@ function badgePage(s, el, b) {
     fmGroup({ title: "How it looks", bare: !may }, name, look),
     fmGroup({ title: "Who has it", bare: true, foot: may ? "" : BADGE_PAGE.foot }, (has.length > 9 || st.q) && lsFind({ label: "Search who has it", value: st.q, input: find }), mkEl("div", { class: "bdg-who" }, box)),
     may && fmGroup({}, fmRow({ title: "Delete this badge…", icon: "trash", tone: "danger", desc: BADGE_PAGE.gone(s, b), go: () => { ownDelete(s, BADGE_PAGE, b); } })),
-    may && saveBar(save, { dirty: () => d.e !== b.e || clean(d.n, BADGE_NAME) !== b.n, discard: () => { st.edit = null; fbReset(key); renderServerSettings(); } })].filter(Boolean));
+    may && saveBar(save, { dirty: () => face() !== now().e || word() !== now().n, discard: () => { st.edit = null; fbReset(key); renderServerSettings(); } })].filter(Boolean));
 }
 async function badgeTake(s, b, x, btn) {
   const row = btn.closest(".ls-row"), at = [...row.parentNode.children].indexOf(row);

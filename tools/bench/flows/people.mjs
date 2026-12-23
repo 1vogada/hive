@@ -238,4 +238,20 @@ export const cases = {
     t.ok("then everything is there", made === "Bench 2 | 2 | general,design | true", made);
     meant(t, /Failed to fetch/);
   },
+  "a badge's page while someone else changes the badge": async (t) => {
+    await t.server({ people: ["carol"] }); await boss(t);
+    const set = (e, n) => `await sendGov(s, { k: "server-setting", key: "badge", value: { id: "badge-one", e: "${e}", n: "${n}" } })`, is = () => t.ev("alice", `const b = s.g.badges.get("badge-one"); return b ? b.e + " " + b.n : "gone"`);
+    await t.ev("alice", `${set("🏆", "Winner")}; openServerSettings(s, "badges", "badge-one")`);
+    const name = (await t.page("alice")).locator(`${page} input[type=text]`).first();
+    await t.until("carol", `return (s.g.memberRoles.get(s.me) || []).length > 0 && !!s.g.badges`); await t.ev("carol", set("🏆", "Champion"));
+    await t.until("alice", `return s.g.badges.get("badge-one").n === "Champion"`); await t.wait(150);
+    t.ok("Carol's new name shows, and nothing waits to be saved", (await name.inputValue()) === "Champion" && !(await t.text("alice", bar)).length, [await name.inputValue(), await t.text("alice", bar)]);
+    await name.fill("Best of all"); await t.ev("carol", set("🥇", "Champion")); await t.until("alice", `return s.g.badges.get("badge-one").e === "🥇"`);
+    await (await t.page("alice")).locator(save).dispatchEvent("click"); await t.wait(300); // (the cursor stays in the box, as when a phone's keyboard is up)
+    t.ok("saving my name keeps her emoji", (await is()) === "🥇 Best of all", await is());
+    t.ok("and the page's title has it at once", (await t.text("alice", title)).join() === "Best of all", await t.text("alice", title));
+    await name.fill("Once more"); await t.ev("carol", set("🥇", "")); await t.until("alice", `return !s.g.badges.has("badge-one")`);
+    await t.click("alice", save); await t.wait(300);
+    t.ok("one that was deleted isn't made again", (await is()) === "gone" && (await t.text("alice", title)).join() === "Badges", [await is(), await t.text("alice", title)]);
+  },
 };
