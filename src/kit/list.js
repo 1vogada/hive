@@ -18,6 +18,7 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   lsPick({items, pick, ...})                  a list to pick from: a search box, arrow keys, one or several
 //   lsSort(box, {done(ids)})                    rows that can be dragged into another order (a row with id and grip: true)
 //   lsLines({label, values, min, max, ...})     a list of short texts someone types: poll answers, things to tick off
+//   lsKeys(el)                                  buttons in a row or in rows are one stop of Tab, the arrows move (a toolbar)
 // A row: {title, pic | icon, sub, badges, value, when, run, acts, menu, on, tone, off, id, grip}
 //   run    a click on it (all of it)          acts  [{icon, label, run, danger, off}] small buttons at its right end (one that is
 //                                                   on or off: on: true | false, and name: what stays the same about it)
@@ -227,6 +228,25 @@ function lsSort(box, { done, row = ":scope > .ls-row", grip = ".ls-grip" }) {
   });
 }
 
+// ---- buttons in a row or in rows as one stop of Tab (a toolbar, symbols to pick): the arrows go to the next one that way,
+// Home and End to the first and the last. → again(): call it after what is in it changed, so that one of them can be reached
+export function lsKeys(el, sel = "button") {
+  const all = () => [...el.querySelectorAll(sel)], stop = (b) => { for (const x of all()) x.tabIndex = x === b ? 0 : -1; };
+  const again = () => { const l = all().filter((x) => !x.disabled); stop(l.find((x) => x.tabIndex === 0) || l[0]); };
+  el.addEventListener("focusin", (e) => { const b = e.target.closest(sel); if (b && el.contains(b)) stop(b); });
+  el.addEventListener("keydown", (e) => {
+    const l = all().filter((x) => !x.disabled && x.offsetParent), i = l.indexOf(document.activeElement), dy = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    if (i < 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    let to = { ArrowRight: l[i + 1], ArrowLeft: l[i - 1], Home: l[0], End: l[l.length - 1] }[e.key];
+    if (dy) { // the nearest one in the row under or over it
+      const a = l[i].getBoundingClientRect(), far = (b) => { const r = b.getBoundingClientRect(), y = dy > 0 ? r.top - a.bottom : a.top - r.bottom; return y < -2 ? Infinity : y * 100 + Math.abs(r.left + r.width / 2 - a.left - a.width / 2); };
+      to = l.map((b) => [far(b), b]).filter((x) => x[0] < Infinity).sort((x, y) => x[0] - y[0]).map((x) => x[1])[0];
+    }
+    if (to) { e.preventDefault(); to.focus(); }
+  });
+  again();
+  return again;
+}
 // ---- short texts in a list, a box each: Enter goes to the next one (or adds it), ⌫ in an empty one takes it away, and
 // several lines pasted into one become several. {label, values, min, max, letters, placeholder, add: the button's words,
 // each(i): something in front of a box (a colour, a number), fix(line): what a pasted line becomes (its bullet taken off),
