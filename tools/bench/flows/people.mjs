@@ -202,7 +202,7 @@ export const cases = {
     t.ok("nobody waits any more, and it is lifted", (await t.ev("alice", "return [openJoins(s).length, !!s.g.panic].join()")) === "0,false", [await t.ev("alice", "return [openJoins(s).length, !!s.g.panic]"), await t.text("alice", "#dlgConfirm")]);
     // two more, and the message after theirs, the lift itself, is the one too many
     await t.ev("alice", `await sendGov(s, { k: "server-setting", key: "panic", value: "on" }); for (const i of [21, 22]) s.joinReqs.set("req-raider-" + i, { req: "req-raider-" + i, uid: s.me.slice(0, -4) + String(1000 + i), n: "Raider " + i, at: new Date(Date.now() + 1000).toISOString(), inv: "none", ek: ID.ek });
-      await new Promise((r) => setTimeout(r, 650)); const real = s.conn.send; let k = 0; s.conn.send = async (...a) => { if (++k === 3) throw new Error("Too many messages from your network. Wait a few minutes and try again."); return real.apply(s.conn, a); }; panicOff(s)`);
+      await new Promise((r) => setTimeout(r, 650)); const real = s.conn.send; let once = false; s.conn.send = async (...a) => { if (!once && !panicJoins(s).length) { once = true; throw new Error("Too many messages from your network. Wait a few minutes and try again."); } return real.apply(s.conn, a); }; panicOff(s)`);
     await t.click("alice", "#dlgConfirm button.primary"); await t.until("alice", `return !document.querySelector("#dlgConfirm") || !!document.querySelector("#dlgConfirm .fb-status.err")`, 4000);
     t.ok("also when the lift itself has to wait", (await t.ev("alice", "return [openJoins(s).length, !!s.g.panic].join()")) === "0,false", [await t.ev("alice", "return [openJoins(s).length, !!s.g.panic]"), await t.text("alice", "#dlgConfirm")]);
     meant(t, /Too many messages/);
