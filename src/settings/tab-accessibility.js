@@ -1,9 +1,9 @@
-import { toast } from "../core/helpers.js";
+import { isTouch, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { fmGroup, fmKeys, fmLive, fmMore, fmNote, fmPick, fmRow, fmSelect, fmSlider, fmSwitch } from "../kit/form.js";
 import { applyTheme, setTheme, themeName } from "./sound-theme.js";
 import { prefs, savePrefs } from "./prefs.js";
-import { keyCaps, shortcutSheet } from "./shortcuts.js";
+import { keyCaps, MOD_KEY, shortcutSheet } from "./shortcuts.js";
 import { setLook } from "./appearance.js";
 import { usGo } from "./page.js";
 import { contrastFacts, FX_LITE_DESC, FX_NAMES, themePic, usPreviewBox } from "./tab-appearance.js";
@@ -26,7 +26,7 @@ const motionCard = (pv) => fmLive((again) => {
     why && fmNote({ text: why }),
     fmSwitch({ title: "Lighter effects", desc: "Easier on a slow computer, and it looks almost the same. Only this device.", more: FX_LITE_DESC, on: HiveTheme.fxLite(), set: (on) => { HiveTheme.setFxLite(on); pv.redraw(); } }));
 });
-const textCard = (pv) => fmGroup({ title: "Text size", foot: "The rest of Hive follows your browser's zoom (Ctrl + and Ctrl −)." },
+const textCard = (pv) => fmGroup({ title: "Text size", foot: isTouch ? "The rest of Hive follows your browser's zoom." : `The rest of Hive follows your browser's zoom (${MOD_KEY} + and ${MOD_KEY} −).` },
   fmSlider({ title: "Message text size", desc: "In every channel and conversation.", min: 12, max: 20, unit: "px", def: 15, value: prefs.look.font, live: (v) => { setLook("font", v); pv.redraw(); } }),
   msTextRow(pv.redraw),
   fmSelect({ title: "Text size in the message box", desc: "What you type.", options: [["0", "Like messages"], ...[13, 14, 15, 16, 18, 20, 22].map((n) => [String(n), n + " px"])], value: String(prefs.chat.font), set: (v) => { setChat("font", Number(v)); } }));
@@ -43,7 +43,7 @@ const contrastCard = (pv) => fmLive((again) => {
 export function usAccessibility(el) {
   const pv = usPreviewBox();
   el.append(pv.el, motionCard(pv), textCard(pv), contrastCard(pv),
-    fmGroup({ title: "Keyboard", desc: "Everything in Hive works without a mouse: Tab and the arrow keys move, Enter opens, Esc closes and goes back." },
+    fmGroup({ title: "Keyboard", desc: "Menus, windows and settings work without a mouse: Tab and the arrow keys move, Enter opens, Esc closes and goes back." },
       fmRow({ title: "Change the shortcuts", icon: "keyboard", go: () => usGo("keybinds") }),
       fmRow({ title: "See them all", icon: "list", ctl: keyCaps("list").length ? fmKeys(keyCaps("list")) : null, go: () => shortcutSheet() })));
 }

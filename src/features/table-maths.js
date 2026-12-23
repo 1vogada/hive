@@ -258,7 +258,7 @@ export function mathsDialog(k, tex = "", old = null) {
   };
   const tabs = lsTabs({ tabs: Object.entries(TX_PARTS).map(([id, [label]]) => ({ id, label })), on: tab, label: "Parts of a formula", set: (id) => { tab = id; fill(); } });
   const again = lsKeys(parts);
-  const w = dialogBox({ id: "dlgMaths", title: old ? "Change the formula" : "Add a formula", sub: "Click the parts, or write it the TeX way.", icon: "sigma", size: "lg", guard: true,
+  const w = dialogBox({ id: "dlgMaths", title: old ? "Change the formula" : "Add a formula", sub: `${isTouch ? "Tap" : "Click"} the parts, or write it the TeX way.`, icon: "sigma", size: "lg", guard: true,
     body: [show, box, mkEl("div", { class: "tx-pick" }, tabs, parts), fmPick({ title: "Where it goes", look: "seg", value: how, options: [["own", "On its own line, larger"], ["in", "In the text"]], set: (v) => { how = v; draw(); } })],
     acts: [{ label: "Cancel", close: true }, { label: old ? "Update the formula" : "Add to message", primary: true, run: () => {
       if (!box.value.trim()) { box.err("Type a formula first"); ta.focus(); return false; }

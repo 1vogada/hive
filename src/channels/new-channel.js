@@ -76,7 +76,7 @@ export async function addChannelFlow(s = cur(), plain = false, cat = null, ann =
   open();
   const more = fmMore({ label: "Topic and notifications", icon: "sliders" },
     fmField({ label: "Topic", optional: true, max: 200, emoji: true, placeholder: "What is this channel for?", hint: "Beside the name, at the top of the channel.", input: (v) => { st.topic = v; } }),
-    fmLive((redraw) => fmSelect({ title: "What it notifies", desc: MODE_INFO[st.mode].line, options: CH_MODES.map((k) => [k, MODE_INFO[k].label]), value: st.mode, set: (v) => { st.mode = v; redraw(); } })));
+    fmLive((redraw) => fmSelect({ title: "Notifications", desc: MODE_INFO[st.mode].line, options: CH_MODES.map((k) => [k, MODE_INFO[k].label]), value: st.mode, set: (v) => { st.mode = v; redraw(); } })));
 
   const make = async () => {
     if (!name.ok()) return false;

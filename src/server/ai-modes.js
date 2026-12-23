@@ -200,7 +200,7 @@ async function aiSwitch(s, c, to) {
   const sure = await confirmBox({ title: into ? `Let AI read #${c.name}?` : `Make #${c.name} user only?`, icon: into ? "bot" : "shield", ok: into ? "Let AI read it" : "Make it user only",
     extra: () => fmPoints(into ? [
       { icon: "send", title: "What people write goes to an AI's provider", text: "The server's AI members, like Claude, read and write here from now on." },
-      { icon: "warn", title: "Everyone is told", text: "A warning stands in the channel, and each person has to click one away." },
+      { icon: "warn", title: "Everyone is told", text: "A warning stands in the channel, and each person gets one that they have to close." },
       { icon: "history", title: "Only from now on", text: "The channel gets a new key and the old one isn't passed on. So what was written before stays out of their reach, and people who join later read from now on too." }]
       : [{ icon: "key", title: "AI members lose access", text: "The channel gets a new key that they don't get." }, { icon: "eye", title: "What they have read, they keep", text: "Nobody can take that back." }]),
     run: () => sendGov(s, { k: "channel-settings", id: c.id, ai: to }).then(() => ckSoon(s, 300)), fb: { busy: "Saving…", done: "Saved", fail: "Not saved" } });

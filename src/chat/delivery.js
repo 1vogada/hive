@@ -1,6 +1,6 @@
 import { P } from "../shared/governance.js";
 import { $, DEMO } from "../core/constants.js";
-import { copy, rand, store, toast } from "../core/helpers.js";
+import { copy, isTouch, rand, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
@@ -80,9 +80,9 @@ export function applyServerSetting(s, key, value, m = null) {
 export const receiptsMode = (s) => (s.vo || s.receipts === "read" ? "read" : "delivered");
 // in the menu of a server and a direct message
 const RC_HINT = { delivered: "✓✓ when it reached someone", read: "Also who has seen it" };
-menuAdd(["server", "dm"], "edit", { id: "receipts", name: "Message receipts", short: "Receipts", icon: "checks", at: 60, make: ({ s }) => canManageServer(s, s.me) && { value: RECEIPTS[receiptsMode(s)], sub: () => [
+menuAdd(["server", "dm"], "edit", { id: "receipts", name: "Read receipts", short: "Receipts", icon: "checks", at: 60, make: ({ s }) => canManageServer(s, s.me) && { value: RECEIPTS[receiptsMode(s)], sub: () => [
   ...Object.keys(RECEIPTS).map((k) => ({ label: RECEIPTS[k], hint: RC_HINT[k], picked: receiptsMode(s) === k, off: s.vo && k !== "read" ? "Locked while view-once mode is on: everyone's reads are shown" : "",
-    run: () => (k === receiptsMode(s) ? null : withFeedback(null, () => sendGov(s, { k: "server-setting", key: "receipts", value: k }), { done: "Message receipts: " + RECEIPTS[k], fail: "Setting not changed" })) })),
+    run: () => (k === receiptsMode(s) ? null : withFeedback(null, () => sendGov(s, { k: "server-setting", key: "receipts", value: k }), { done: "Read receipts: " + RECEIPTS[k], fail: "Setting not changed" })) })),
   s.vo && (s.dm ? { note: "View-once mode is on, so every member's Hive says what it has seen.", icon: "eye" } : { label: "View-once mode is on", hint: "So every member's Hive says what it has seen", icon: "eye", run: () => openServerSettings(s, "viewonce") }),
 ] } });
 
@@ -91,7 +91,7 @@ menuAdd(["server", "dm"], "edit", { id: "receipts", name: "Message receipts", sh
 export const msgSample = (s, r, text, { tag = null, under = null } = {}) => mkEl("span", { class: "msg-sample" }, memberAvatar(r.name, r.uid, "avatar sm", s),
   mkEl("span", { class: "msg-sample-t" }, mkEl("b", {}, dispName(s, r.uid, r.name)), mkEl("span", {}, text, tag), under));
 
-// ---- the page Read receipts (Server settings → Privacy): the setting of the server menu's "Message receipts" above, with a
+// ---- the page Read receipts (Server settings → Privacy): the same setting as in the menu above, with a
 // picture of what each choice looks like under a message. Same event, same rules
 const RC_SAY = { delivered: "The sender sees when it reached someone. Nobody's Hive says what they have read.", read: "Everyone also sees how far each person has read: their pictures stand under the messages." };
 export function srvReceipts(s, el) {
@@ -105,7 +105,7 @@ export function srvReceipts(s, el) {
     : fmGroup({ foot: s.vo ? "" : "Only people who can manage the server can change this." }, fmRow({ icon: "checks", title: RECEIPTS[now], desc: RC_SAY[now] }), fmPreview(pic(now === "read"))));
   el.append(fmMore({ label: "What is told to whom", icon: "eye" }, fmPoints([
     { icon: "checks", title: "Delivered", text: "Someone's Hive has your message. It stands under the last message you sent." },
-    { icon: "eye", title: "Read", text: "The message was on someone's screen, in a Hive window they were looking at. Point at a picture for the time, click it for everyone." },
+    { icon: "eye", title: "Read", text: "The message was on someone's screen, in a Hive window they were looking at. " + (isTouch ? "Tap a picture to see who read it, and when." : "Point at a picture for the time, click it for everyone.") },
     !s.vo && { icon: "lock", title: "Nothing is stored", text: "These reports go, encrypted, to whoever is online. They are not kept in the database." }])),
   fmGroup({}, fmRow({ icon: "list", title: "All your servers", desc: "Your settings list what each of them tells about you.", go: () => openUserSettings("privacy", "Read receipts") })));
 }

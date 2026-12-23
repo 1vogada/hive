@@ -59,7 +59,7 @@ menuAdd("channel", "main", [
 menuAdd("channel", "notify", { id: "read", name: "Mark as read", short: "Read", icon: "check", at: 10, make: ({ s, chId }) => s.unread.get(chId) && { value: `${s.unread.get(chId)} new`, run: () => markRead(s, chId) } });
 menuAdd("channel", "org", [
   { id: "move", name: "Move", icon: "swap", at: 10, make: ({ s, chId, mc }) => mc && { sub: () => moveList(s, chId) } },
-  { id: "clone", name: "Make a copy of it", short: "Clone", icon: "copy", at: 20, make: ({ s, chId, mc }) => mc && { label: "Clone channel", run: () => cloneChannelFlow(s, chId) } },
+  { id: "clone", name: "Clone channel", short: "Clone", icon: "copy", at: 20, make: ({ s, chId, mc }) => mc && { run: () => cloneChannelFlow(s, chId) } },
 ]);
 menuAdd("channel", "edit", [
   { id: "settings", name: "Channel settings", short: "Settings", icon: "gear", at: 10, make: ({ s, chId }) => ({ run: () => openChannelSettings(s, chId) }) },

@@ -49,4 +49,4 @@ menuAdd("member", "share", [
   { id: "copy-name", name: "Copy name", icon: "copy", at: 10, make: (c) => ({ run: () => copy(c.shown, "Copied") }) },
   { id: "copy-id", name: "Copy user id", short: "Copy id", icon: "key", at: 20, make: (c) => c.signed && { value: uidTag(c.uid), run: () => copy(c.uid, "User id copied") } },
 ]);
-menuAdd("member", "danger", { id: "owner", name: "Make them the owner", short: "Owner", icon: "crown", at: 95, make: (c) => c.table && isOwner(c.s) && !c.me && { label: "Transfer ownership", danger: true, run: () => transferTo(c.s, c.uid) } });
+menuAdd("member", "danger", { id: "owner", name: "Transfer ownership", short: "Owner", icon: "crown", at: 95, make: (c) => c.table && isOwner(c.s) && !c.me && { danger: true, run: () => transferTo(c.s, c.uid) } });

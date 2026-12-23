@@ -367,13 +367,13 @@ export function lsKeys(el, sel = "button") {
 // on to the first empty line}
 // → .values() (the ones with something in them), .focus(), .err(text): what is wrong, in place of the hint until it changes
 export function lsLines({ label, values = [], min = 1, max = 20, letters = 100, placeholder = "", add = "Add another", hint, each, fix = (x) => x.trim(), input, from }) {
-  const box = mkEl("div", { class: "ls-lines", role: "group", "aria-label": label }), rows = () => [...box.children], inOf = (r) => r.querySelector("input"), under = mkEl("span", { class: "fm-hint" });
+  const box = mkEl("div", { class: "ls-lines", role: "group", "aria-label": label }), rows = () => [...box.children], inOf = (r) => r.querySelector("input"), under = mkEl("span", { class: "fm-hint" }), one = placeholder || label;
   const plus = fmBtn({ label: add, icon: "plus", ghost: true, small: true, run: () => { line("").focus(); tidy(); } });
   const say = (why) => { under.classList.toggle("bad", !!why); under.setAttribute("role", why ? "alert" : "none"); under.replaceChildren(...(why ? [icon("alert"), " ", why] : [(typeof hint === "function" ? hint(el.values().length) : hint) || ""])); };
   const changed = () => { say(""); if (input) input(el.values()); };
   const tidy = () => {
     const all = rows();
-    all.forEach((r, i) => { inOf(r).setAttribute("aria-label", `${label} ${i + 1}`); r.querySelector(".ls-grip").setAttribute("aria-label", `Move ${label} ${i + 1}`); const x = r.querySelector(".ls-line-x"); x.disabled = all.length <= min; x.setAttribute("aria-label", `Take out ${label} ${i + 1}`); if (each) r.querySelector(".ls-line-n").replaceChildren(each(i)); });
+    all.forEach((r, i) => { inOf(r).setAttribute("aria-label", `${one} ${i + 1}`); r.querySelector(".ls-grip").setAttribute("aria-label", `Move ${one} ${i + 1}`); const x = r.querySelector(".ls-line-x"); x.disabled = all.length <= min; x.setAttribute("aria-label", `Take out ${one} ${i + 1}`); if (each) r.querySelector(".ls-line-n").replaceChildren(each(i)); });
     plus.hidden = all.length >= max;
     changed();
   };

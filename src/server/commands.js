@@ -80,7 +80,7 @@ const SCMD_PAGE = {
   none: "Make one for what people keep asking: the Wi-Fi, the rules, a link.", none2: "Nobody has made one for this server yet.",
   facts: { label: "How commands work", points: [
     { icon: "keyboard", title: "Type / in a channel or thread", text: "This server's own come first in the list, under its name. They don't work in direct messages." },
-    { icon: "chat", title: "The answer goes out as your own message", text: "A command can do nothing you couldn't type: @everyone in it still takes that permission, and slow mode and read-only channels count." },
+    { icon: "chat", title: "The answer goes out as your own message", text: "A command can do nothing you couldn't type: @everyone in it still takes that permission, and slowmode and read-only channels count." },
     { icon: "plus", title: "Words after it go on top", text: "/wifi @bob sends @bob on a line of its own, then the answer." },
     { icon: "terminal", title: "Hive's own commands stay", text: "Yours can't have the name of one of those. It wins over a plugin's or a bot's of the same name." }] },
   list: (s) => scmdList(s).map((x) => ({ ...x, id: x.c, line: scmdLine(x) })), may: (s) => iCan(s, P.MANAGE_SERVER), title: (x) => "/" + x.c, words: (s, x) => `/${x.c} ${x.d} ${x.t}`, run: (s) => scmdDialog(s),

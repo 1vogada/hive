@@ -222,7 +222,7 @@ export const cases = {
     await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close()`);
     await write(`openChecklistDialog("main", "")`, "For the trip", []);
     await p.keyboard.press("Enter"); await t.wait(100);
-    t.ok("and from a checklist's title to its items, without a red line", !(await t.text("alice", "#dlgChecklist .bad")).length && /Items 1/.test(await t.ev("alice", `return document.activeElement.getAttribute("aria-label") || ""`)), await t.text("alice", "#dlgChecklist .bad"));
+    t.ok("and from a checklist's title to its items, without a red line", !(await t.text("alice", "#dlgChecklist .bad")).length && /^Item 1/.test(await t.ev("alice", `return document.activeElement.getAttribute("aria-label") || ""`)), await t.text("alice", "#dlgChecklist .bad"));
     await p.keyboard.type("Tent"); await p.keyboard.press("Enter"); await p.keyboard.type("Map"); await p.keyboard.press("Control+Enter");
     await t.until("alice", `return boxFor(s, s.current).rows.some((m) => m.cl)`, 3000);
     const cl = await t.ev("alice", `const m = boxFor(s, s.current).rows.find((m) => m.cl); return m && [m.cl.t, ...m.cl.i.map((x) => x.t || x)].join("|")`);

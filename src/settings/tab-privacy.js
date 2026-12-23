@@ -38,8 +38,8 @@ function reachPart() {
 }
 const seenPart = () => fmGroup({ title: "What others can see" },
   fmSwitch({ title: "Appear offline (Invisible)", icon: "st-off", desc: "You show as offline to everyone, but can still read and send.", more: "The same as picking Invisible under Status.", on: prefs.status === "invisible", set: (on) => { setStatus(on ? "invisible" : "online"); } }),
-  fmSwitch({ title: "Show when you're typing", icon: "keyboard", desc: "Others see \"… is typing\" while you write.", on: prefs.chat.typing, set: (on) => { prefs.chat.typing = on; savePrefs(); } }),
-  fmSwitch({ title: "Hide the chat when I look away", icon: "eye-off", desc: "What is written blurs while another window is in front, for whoever can see your screen.", more: "Messages, names and what you're typing blur as soon as Hive's window isn't the one in front, and clear up when you click it.", on: prefs.blur, set: (on) => { setBlur(on); } }));
+  fmSwitch({ title: "Show when you're typing", icon: "keyboard", desc: "Others see “… is typing” while you write.", on: prefs.chat.typing, set: (on) => { prefs.chat.typing = on; savePrefs(); } }),
+  fmSwitch({ title: "Hide the chat when I look away", icon: "eye-off", desc: "The chat blurs while another window is in front, so nobody reads it over your shoulder.", more: "Messages, names and what you're typing blur as soon as Hive's window isn't the one in front, and clear up when you click it.", on: prefs.blur, set: (on) => { setBlur(on); } }));
 
 function receiptsPart() {
   const list = railOrder().map((id) => S.servers.get(id)).filter(Boolean), rank = (s) => (s.vo ? 2 : receiptsMode(s) === "read" ? 1 : 0);

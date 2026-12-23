@@ -103,7 +103,7 @@ async function banWhom(s) {
   if (uid) modFlow(s, uid, srvName(s, uid), "ban");
 }
 export async function unbanFlow(s, uid, name) {
-  if (await confirmBox({ title: `Let ${name} back in?`, text: "They can join again with an invite, and what they send counts again.", ok: "Lift the ban", icon: "undo",
+  if (await confirmBox({ title: `Let ${name} back in?`, text: "They can join again with an invite, and what they send then is shown again.", ok: "Lift the ban", icon: "undo",
     run: () => sendGov(s, { k: "unban", uid }), fb: { busy: "Lifting…", done: "Lifted", fail: "Still banned" } })) renderServerSettings();
 }
 export function srvBans(s, el) {

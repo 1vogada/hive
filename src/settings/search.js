@@ -130,7 +130,7 @@ export const US_FIND = [
   ["messages", "Reset layout and text size", "reset message display default"],
   ["chatbox", "Sending", "enter key ctrl enter new line send shift enter sends ctrl + enter sends"],
   ["chatbox", "Ask before sending long messages", "long message confirm"],
-  ["chatbox", "Send a typing indicator", "typing is typing"],
+  ["chatbox", "Show when you're typing", "typing indicator is typing"],
   ["chatbox", "Preview before sending", "preview confirm before send"],
   ["chatbox", "@mention suggestions", "mention autocomplete names while you type"],
   ["chatbox", ":emoji: suggestions", "emoji autocomplete"],
