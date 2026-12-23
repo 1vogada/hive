@@ -115,7 +115,7 @@ export function srvBans(s, el) {
   });
   const shown = () => { const q = SD.banQ.trim().toLowerCase().replace(/^#/, ""); return all.filter((b) => `${b.name}\n${b.reason || ""}`.toLowerCase().includes(q) || b.uid.toLowerCase().startsWith(q)); };
   const list = lsLong({ label: "Banned people", items: shown(), row, empty: () => (all.length ? { small: true, icon: "search", title: "Nobody found", text: "Try another name or reason." }
-    : { icon: "hammer", title: "Nobody is banned", text: "You can also ban someone from the menu on their name.", act: banOne(s) }) });
+    : { icon: "hammer", title: "Nobody is banned", text: "You can also do it from someone's menu.", act: banOne(s) }) });
   if (all.length > 9 || SD.banQ) el.append(lsBar(lsFind({ label: "Search bans", value: SD.banQ, input: (v) => { SD.banQ = v; list.items(shown()); } })));
   el.append(list, fmMore({ label: "What a ban does", icon: "info" }, banPoints(s)));
 }
