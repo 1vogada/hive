@@ -103,7 +103,7 @@ export const CHAT_TOOLS = [
   },
   {
     name: "hive_send", title: "Send message",
-    description: "Post a message in a Hive channel, as the name from the config (default \"Claude\"). Optionally send it later (send_at). Text up to 2000 characters, or up to 10000 if this identity has a role with Send long messages in that server (a longer text without it is refused, since every app would cut it to 2000); Hive renders **bold**, *italic*, `code`, ```code blocks```, > quotes, ||spoilers|| and @name mentions. Optionally reply to a message by id. Optionally make it a disappearing message (disappear_after_seconds); in a channel with a disappearing-messages timer every message disappears after that timer anyway (the shorter of the two wins).",
+    description: "Post a message in a Hive channel, as the name from the config (default \"Claude\"). Optionally send it later (send_at). Text up to 2000 characters, or up to 10000 if this identity has a role with Send long messages in that server (a longer text without it is refused, since every app would cut it to 2000); Hive renders **bold**, *italic*, `code`, ```code blocks```, > quotes, ||spoilers|| and @name mentions. Optionally reply to a message by id. Optionally make it a disappearing message (disappear_after_seconds); in a channel with a disappearing-messages timer every message disappears after that timer anyway (the shorter of the two wins). Refused, and nothing is sent, while the channel's slowmode holds this MCP server back (the error says for how long) and in forum and media channels (the app shows only posts there, and this MCP server can't start one).",
     inputSchema: {
       type: "object",
       properties: {

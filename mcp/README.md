@@ -69,7 +69,7 @@ Supabase URL and key: taken from `../config.js` next to the script, so a clone o
 
 `hive_read`, `hive_search` and `hive_wait_for_messages` are marked as not read-only: in a server with view-once mode on, reading posts a small signed "seen" row (that is what makes view-once messages go). `hive_list_servers` finishes joins that were let in meanwhile (a roster entry). Nothing they write changes anyone's messages.
 
-What the app would refuse is refused here too, with the reason, instead of a success that nobody sees: posting without Send (an announcement channel, a timeout, a channel override), reacting without React, a channel it may not see, more than 2,000 characters without Send long messages, a server it was kicked or banned from, a protected server whose current key it doesn't have. (Before, a post to a protected server went straight into the table, which the database refuses for protected servers.)
+What the app would refuse is refused here too, with the reason, instead of a success that nobody sees: posting without Send (an announcement channel, a timeout, a channel override), sooner than the channel's slowmode allows (with how long to wait), in a forum or media channel (the apps show only its posts, and this server can't start one), reacting without React, a channel it may not see, more than 2,000 characters without Send long messages, a server it was kicked or banned from, a protected server whose current key it doesn't have. (Before, a post to a protected server went straight into the table, which the database refuses for protected servers.)
 
 You can give a server or channel by name (case-insensitive, `#` optional, "General chat" finds `#general-chat`) or by id. A channel's name can be in any alphabet (`channelSlug` in `src/shared/basics.js`, the app's own rule). A message the server can't make sense of is left out of what it reads, with a line on stderr; the ones around it still come. With only one server configured, `server` can be left out.
 
@@ -354,8 +354,8 @@ crypto on Node's, the replay of the settings log around those rules, the tools.
 | `lib/keys.mjs` | Server key versions, private channels' keys, opening rows, replaying the settings log |
 | `lib/meta.mjs` | The settings log kept on disk (`.hive-mcp-cache`), `refreshMeta` |
 | `lib/live.mjs` | Live rows over Realtime (`feedOf`, the waits) |
-| `lib/messages.mjs` | Rows to messages: decoding, the gate, `buildChannel`, `fmtMsg`, history, send later, view-once seen rows |
-| `lib/features.mjs` | Dice, polls, role picker cards, checklists, issues |
+| `lib/messages.mjs` | Rows to messages: decoding, the gate, `buildChannel`, `buildNew` (a few new rows), `fmtMsg`, history, send later, how long a slowmode still holds this server back, view-once seen rows |
+| `lib/features.mjs` | Polls, role picker cards, checklists, issues, and who did something there (`whoIs`) |
 | `lib/posting.mjs` | Writing rows: `sendRow`, `postEvent`, knocking, the roster entry, `insert` |
 | `lib/joining.mjs` | Joining a protected server with an invite (pending joins, the lobby) |
 | `lib/tool-args.mjs` | What the tools take and say: message ids and times, text, server and channel flags |

@@ -5,7 +5,7 @@ import {
   cardOf, CARDS, cardText, cleanChecklist, cleanDice, cleanEvent, cleanFw, cleanGame, cleanPin, cleanPoll, cleanWb,
   clEvent, clState, expField, govFx, issKeep, mayDelete, mayEdit, oneEmoji, rowPlain, textLimit, threadStart, waitIn,
 } from "../../src/shared/messages.js";
-import { botOver, mediaNo, postsOnly, rowGate, slowFor, slowSoon } from "../../src/shared/rows.js";
+import { botOver, mediaNo, postsOnly, rowGate, SLOW_GRACE, slowFor, slowSoon } from "../../src/shared/rows.js";
 import { fail, log } from "./core.mjs";
 import { plainUnzip } from "./crypto.mjs";
 import { rest, ROW, ts } from "./db.mjs";
@@ -413,6 +413,18 @@ export async function buildNew(ctx, srv, ch, evs, signal) {
   const list = await gateEvents(srv, evs), have = new Set(evs.map((e) => e.id));
   const old = await gateEvents(srv, (await eventsOf(srv, ch, await rowsBefore(ctx, srv, ch, list, signal))).filter((e) => !have.has(e.id)));
   return buildChannel(srv, ch, [...old, ...list].sort(byTime));
+}
+// how long the slowmode of ch still holds back a message of this MCP server (ms): sent sooner, every app would leave it out. What it sent
+// itself it knows (srv.sentAt: channel id -> when); right after a start it looks once
+export async function slowLeft(ctx, srv, ch, signal) {
+  const sl = slowFor(srv.g, srv.me, ch.id, false) * 1000;
+  if (!sl) return 0;
+  let last = srv.sentAt.get(ch.id) || 0;
+  if (!last && Date.now() - srv.madeAt < sl) {
+    const b = buildChannel(srv, ch, (await gateEvents(srv, await eventsOf(srv, ch, await rowsSince(ctx, srv, ch, nowSrv() - sl, signal)))).sort(byTime));
+    last = Math.max(0, ...b.msgs.filter((m) => m.s === srv.me && !m.sched).map((m) => Date.parse(m.at)));
+  }
+  return Math.max(0, last + sl - SLOW_GRACE + 500 - nowSrv());
 }
 const msgId = (id) => (/^\d+$/.test(String(id ?? "").trim()) ? String(id).trim() : fail(`"${id}" is not a message id. Ids are numbers, as returned by hive_read.`));
 // row, which should be message id: the message by itself, or why it isn't one

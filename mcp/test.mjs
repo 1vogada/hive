@@ -3302,6 +3302,16 @@ section("2e. reading goes by the app's rules: what no person sees, Claude doesn'
     check("who set a status is who signed it, whatever name the row says; an odd name takes nothing away", iss(mineToo).status === "wontfix" && iss(mineToo).status_by === "Bob" && iss(mineToo).status_by_id === bob.uid && iss(odd).status === "done" && iss(odd).status_by === "Ivo", [iss(mineToo), iss(odd)]);
     let r = await rm.call("hive_read", { channel: "private" });
     check("a channel without View channel is refused, as the app doesn't show it", r.isError === true && /can't see #private/.test(r.text) && !/HIDDEN/.test(r.text), r.text);
+    // sending where every app would leave it out
+    let n = db.inserts.length;
+    const sent = [];
+    for (const channel of ["forum", "pics"]) sent.push((await rm.call("hive_send", { channel, text: "hello" })).text);
+    r = await rm.call("hive_send", { channel: "slowly", text: "my first" });
+    const one = r.data?.sent === true || r.data?.id;
+    n = db.inserts.length;
+    r = await rm.call("hive_send", { channel: "slowly", text: "my second" });
+    check("what every app would leave out isn't sent: a message in a forum or a media channel, one too soon for the slowmode", sent.every((t) => /Nothing was sent/.test(t)) && one && r.isError === true && /^Slowmode in #slowly: nothing was sent, try again in \d+ s/.test(r.text) && db.inserts.length === n, [sent, r.text]);
+
     // a wait: what came back, and what became of it in the same breath
     g = rm.call("hive_wait_for_messages", { channel: "late", timeout_seconds: 10 }, { timeout: 20000 });
     await pause(1200);

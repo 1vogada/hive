@@ -96,6 +96,7 @@ export function serverState(ctx, secret) {
         metaRows: new Map(), metaOpen: new Map(), metaLastId: 0, metaAt: 0, metaHeld: 0,
         g: govDefaults(), authHist: [], voLog: [], unwraps: new Map(),
         cursors: new Map(), cursorAll: null, rosterTry: null, knockAt: 0, knockE: -1,
+        madeAt: Date.now(), sentAt: new Map(), // (slowLeft)
         feed: null, metaPeriod: -1, metaDirty: false, metaSave: false, metaQ: null, // live rows (Realtime): see feedOf
         // protected servers: server key versions (b64), private channels' keys {chId: {kid: b64}}, AES keys
         // by version (0: the secret's), prev chains of authorized rotations, the knock/lobby signing context
