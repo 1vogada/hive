@@ -153,7 +153,7 @@ const ovProtection = (s) => fmLive((again) => {
       ctl: mine && fmBtn({ label: "Protect it…", primary: true, off: PROT.sql !== true && (own.lost ? "Hive can't reach its database" : "One moment: asking this Hive's database"), run: () => { protectServer(s); } }) }),
     mine && own.lost && fmRow({ icon: "alert", tone: "warn", title: "Hive can't reach its database", desc: "Check your connection, then try again.", ctl: fmBtn({ label: "Try again", fb: { busy: "Trying…" }, run: ask }) }),
     mine && older,
-    fmMore({ label: "What protecting it changes", icon: "info" }, fmPoints([{ icon: "key", title: "A new key", text: "Only who is in the server now gets it. Old links stop letting new people in." }, ...OV_PROT])));
+    fmMore({ label: "What protecting it changes", icon: "info" }, fmPoints([{ icon: "key", title: "A new key", text: "Only people who are in the server now get it. Old links stop letting new people in." }, ...OV_PROT])));
 });
 // a new key for everyone in it. force: the owner without the current one (nobody gives it to them; a moderator may have
 // changed it and kept it to themselves): the owner's token still lets them make a new one

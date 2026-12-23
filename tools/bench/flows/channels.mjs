@@ -76,7 +76,7 @@ export const cases = {
     t.ok("Access names the role that opens it, though nobody let it in here", /Only some can open it: who you let in, and whoever has a role that sees every channel\./.test(await words()) && /Artist \| Sees every channel, so this one too/.test(await words()), await words());
     await t.p.alice.locator(`${PAGE} .fm-row`).filter({ hasText: "Sees every channel" }).locator("button").last().click();
     await t.wait(100);
-    t.ok("taken out: only who is let in", /Only who you let in can open it\./.test(await words()) && !/Sees every channel/.test(await words()), await words());
+    t.ok("taken out: only who is let in", /Only people you let in can open it\./.test(await words()) && !/Sees every channel/.test(await words()), await words());
     await t.click("alice", SAVE);
     t.ok("saved: Bob can't open it any more", await sees(t, "bob", false));
     t.ok("nor can Carol", await still(t, "carol", false));
