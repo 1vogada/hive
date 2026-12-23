@@ -28,7 +28,7 @@ import { applyTheme, unlockAudio } from "./settings/sound-theme.js";
 import { insertAtCaret } from "./composer/mentions.js";
 import { cur, curChannel, renderAll, unreadDrawn } from "./render/render.js";
 import { wireSideDrag } from "./render/sidebar.js";
-import { toggleSide, updateSideBtn, wireSideLayout } from "./render/panes.js";
+import { shutDrawers, toggleSide, wireSideLayout } from "./render/panes.js";
 import { renderHead } from "./render/log.js";
 import { renderMe } from "./render/members.js";
 import { navBootPlace, navStart, openServer, wireNav } from "./ui/navigation.js";
@@ -182,7 +182,7 @@ export async function main() {
   wireCalls();
   wireProfiles();
   $("openSide").onclick = toggleSide; // desktop: collapse/expand the channel list; phone: the drawer
-  $("scrim").onclick = () => { app.classList.remove("show-side", "show-members"); updateSideBtn(); };
+  $("scrim").onclick = shutDrawers;
 
   const ta = $("text");
   const grow = () => growTa(ta);

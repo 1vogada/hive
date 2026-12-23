@@ -3,7 +3,7 @@ import { isTouch } from "../core/helpers.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "./el.js";
-import { byKeys, spotOf } from "./float.js";
+import { backCloses, byKeys, spotOf } from "./float.js";
 import { openMenu } from "./menu.js";
 import { fmBtn, fmPill, focusBack, focusSpot } from "./form.js";
 import { lsEmpty } from "./list.js";
@@ -93,7 +93,8 @@ export function sidePanel(kind, o) {
   if (p._btn) p._btn.setAttribute("aria-expanded", "true");
   const place = () => placePanel(p), see = window.ResizeObserver && new ResizeObserver(place);
   if (see) for (const x of [$("main"), ...$("main").querySelectorAll(":scope > .log-wrap, :scope > .home-page")]) see.observe(x);
-  p._off = () => see && see.disconnect();
+  const back = backCloses(closePanel);
+  p._off = () => { if (see) see.disconnect(); back(); };
   place();
   if (o.draw) p.draw();
   return p;

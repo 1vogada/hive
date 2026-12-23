@@ -1,3 +1,5 @@
+import { isTouch } from "../core/helpers.js";
+
 // ---------- things that float ----------
 // placeFloat(el, at, o): puts el (position: fixed, already in the page) next to at, all of it on screen.
 //   at    {x, y} (a click), an element, or its box (getBoundingClientRect)
@@ -128,6 +130,15 @@ export function dragDown(box, close) {
   };
   box.addEventListener("touchend", end);
   box.addEventListener("touchcancel", end);
+}
+// the back button or gesture of a phone (Android): what covers the chat there and is no <dialog> (those have it by themselves) asks
+// for it here, and close() is called before back goes to the place before. Returns what to call when it closed some other way.
+// (An iPhone's browser has nothing like it: there back always goes to the place before)
+export function backCloses(close) {
+  if (!isTouch || !window.CloseWatcher) return () => {};
+  const w = new CloseWatcher();
+  w.onclose = close;
+  return () => w.destroy();
 }
 // a list or a window's middle that scrolls: .up and .down say whether there is more above and below (a fade, a line)
 export function moreMarks(el) {

@@ -50,6 +50,8 @@ export function toggleMemberList() {
   store.set("hive-members", app.classList.toggle("no-members") ? "0" : "1");
   applyPaneWidths();
 }
+// what lies over the chat goes away: the list of channels on a phone, the member list
+export function shutDrawers() { $("app").classList.remove("show-side", "show-members"); updateSideBtn(); }
 function wireGrip(kind) {
   const p = PANES[kind], grip = $(p.grip), pane = $(p.el);
   grip.setAttribute("aria-valuemin", String(p.min));

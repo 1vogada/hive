@@ -400,4 +400,19 @@ export const cases = {
     await t.until("alice", `return !!document.activeElement?.matches(".crop-cv")`); await p.keyboard.press("ArrowLeft"); await p.keyboard.press("Enter"); await t.wait(400);
     t.ok("the window closes with the picture", (await t.ev("alice", `return window.cut`)) === "taken", await t.ev("alice", `return window.cut`));
   },
+  // (Android's back is a request of the browser's own to close what is on top; Escape is one too when Hive doesn't take the key first)
+  "a phone's back closes what covers the chat, then goes to the place before (phone)": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    await t.ev("alice", `await sendEvent(s, s.current, { k: "msg", t: "Trip" })`); await t.until("alice", `return boxFor(s, s.current).rows.length`);
+    await t.ev("alice", `await sendEvent(s, s.current, { k: "thread", id: "thr111111111", ref: boxFor(s, s.current).rows[0].id, name: "The trip" })`); await t.until("alice", `return !!s.thr.byId.get("thr111111111")`);
+    await p.evaluate(() => addEventListener("keydown", (e) => { if (e.key === "Escape") e.stopImmediatePropagation(); }, true));
+    const open = () => t.ev("alice", `const a = $("app").classList; return [a.contains("show-side") && "channels", a.contains("show-members") && "members", !$("threadPane").hidden && "thread", $("mfPanel") && "panel", $("viewer") && "picture", topDialog() && "window"].filter(Boolean).join(" ")`);
+    const back = async () => { await p.keyboard.press("Shift"); await p.keyboard.press("Escape"); await t.wait(250); return open(); };
+    for (const [code, was] of [[`toggleSide()`, "channels"], [`toggleMemberList()`, "members"], [`sidePanel("test", { title: "A panel", draw: () => [] })`, "panel"], [`openViewer(s, { name: "a.png", size: 1 })`, "picture"], [`openThread(s, "thr111111111")`, "thread"]]) {
+      await t.ev("alice", code); await t.wait(80);
+      const got = [await open(), await back()]; t.ok(was, got.join() === was + ",", got);
+    }
+    await t.ev("alice", `sidePanel("test", { title: "A panel", draw: () => [] }); openInviteDialog(s)`); await t.wait(80);
+    const got = [await open(), await back(), await back()]; t.ok("a window over a panel: one at a time", got.join() === "panel window,panel,", got);
+  },
 };

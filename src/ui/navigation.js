@@ -1,6 +1,7 @@
 import { $ } from "../core/constants.js";
 import { clearHash, isTouch, store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
+import { backCloses } from "../kit/float.js";
 import { sideGroups } from "../server/lifecycle.js";
 import { canSee } from "../channels/private.js";
 import { nsfwBlocked } from "../channels/options.js";
@@ -8,6 +9,7 @@ import { boxFor, loadChannel } from "../chat/incoming.js";
 import { away, updateTitle } from "../chat/notifications.js";
 import { jumpState, markSeen, readAt } from "../chat/read-markers.js";
 import { cur, renderAll, renderRail, renderSide } from "../render/render.js";
+import { phoneLayout, shutDrawers } from "../render/panes.js";
 import { renderHead, renderLog } from "../render/log.js";
 import { renderMembers, renderTyping } from "../render/members.js";
 import { setCompose } from "../chat/actions.js";
@@ -158,5 +160,13 @@ export function wireNav() {
   });
   $("navBack").onclick = () => { if (NAV.idx > 0) history.back(); };
   $("navFwd").onclick = () => { if (NAV.idx < NAV.max) history.forward(); };
+  // on a phone, back first closes what covers the chat: a drawer, a thread (side panels and pictures see to it themselves)
+  const app = $("app"), open = { "show-side": shutDrawers, "show-members": shutDrawers, "thread-open": closeThread }, off = {};
+  new MutationObserver(() => {
+    for (const k in open) {
+      const on = app.classList.contains(k) && (k !== "thread-open" || phoneLayout());
+      if (on && !off[k]) off[k] = backCloses(open[k]); else if (!on && off[k]) { off[k](); off[k] = null; }
+    }
+  }).observe(app, { attributes: true, attributeFilter: ["class"] });
   navButtons();
 }

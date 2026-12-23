@@ -4,6 +4,7 @@ import { CLOCK } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
+import { backCloses } from "../kit/float.js";
 import { fileCap } from "../account/trusted.js";
 import { nameOf } from "../server/rekey.js";
 import { quietError } from "../server/role-picker.js";
@@ -215,6 +216,7 @@ function vofOpen(s, box, m) {
     else wait(g.none);
   }
   document.body.append(v);
+  v.back = backCloses(closeViewer);
   x.focus();
   show(0);
 }

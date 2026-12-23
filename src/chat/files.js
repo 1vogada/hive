@@ -4,6 +4,7 @@ import { $ } from "../core/constants.js";
 import { b64u, toast, unb64u } from "../core/helpers.js";
 import { aesKey } from "../core/crypto.js";
 import { icon, setIconText } from "../ui/icons.js";
+import { backCloses } from "../kit/float.js";
 import { curEpoch, epochKey, gated, noChanKey } from "../protected/keys.js";
 import { chanLayer, ckKey, ckVerKey } from "../channels/keys.js";
 import { prefs } from "../settings/prefs.js";
@@ -175,6 +176,7 @@ function openViewer(s, f) {
   box.append(img, bar);
   box.onclick = (e) => { if (e.target === box) closeViewer(); };
   document.body.append(box);
+  box.back = backCloses(closeViewer);
   fileUrl(s, f).then((u) => { img.src = u; }).catch(() => { name.textContent = "Couldn't load image"; });
 }
-export function closeViewer() { const v = $("viewer"); if (!v) return; if (v.vofDone) { const d = v.vofDone; v.vofDone = null; d(); } motion.out(v); } // vofDone: view-once attachments
+export function closeViewer() { const v = $("viewer"); if (!v) return; if (v.vofDone) { const d = v.vofDone; v.vofDone = null; d(); } if (v.back) v.back(); motion.out(v); } // vofDone: view-once attachments
