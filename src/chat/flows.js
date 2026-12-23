@@ -8,7 +8,7 @@ import { dialogBox } from "../kit/dialog.js";
 import { account } from "../account/accounts.js";
 import { addServer, catOf, leaveServer, sendMeta } from "../server/lifecycle.js";
 import { isOwner } from "../server/governance.js";
-import { joiningNow, rosterSync } from "../server/rekey.js";
+import { joiningNow, rosterToAll } from "../server/rekey.js";
 import { gated, locked, sleep } from "../protected/keys.js";
 import { inRoster } from "../protected/wraps.js";
 import { quietError } from "../server/role-picker.js";
@@ -16,6 +16,7 @@ import { chanIcon } from "../channels/settings.js";
 import { chanNameSays } from "../channels/new-channel.js";
 import { isPostChan } from "../channels/forums.js";
 import { deleteServerFlow, transferFlow } from "../server/members.js";
+import { mySaid } from "../people/profiles.js";
 import { trackMe } from "./live.js";
 import { serverPic } from "../render/render.js";
 import { renderMe } from "../render/members.js";
@@ -36,19 +37,25 @@ export async function ensureName() {
   }
   return true;
 }
+// the name I typed: into every server (rosterToAll). nameIs: only what this device calls me
 export function setName(n) {
+  nameIs(n);
+  mySaid(["n"]);
+  rosterToAll();
+}
+export function nameIs(n) {
   S.name = n;
   store.set("hive-name", n);
   renderMe();
-  for (const s of S.servers.values()) { trackMe(s); rosterSync(s); }
+  for (const s of S.servers.values()) trackMe(s);
 }
-// Signed in with no name yet (a new device, or a guest's automatic "Guest-1234"): the account's
-// username becomes the name, saved like any other. Edit profile still changes it.
+// Signed in with no name yet: a new device. It goes by the account's username until one of my servers says what people call me
+// (rosterLearn); with a new account it stays my name. Nothing is posted for it. Only a guest's automatic "Guest-1234", which
+// is in servers already, really becomes the username.
 export function nameFromAccount() {
   const u = clean(account.user, 30);
   if (!u || !account.token) return;
-  if (S.name && !(GUEST && /^Guest-\d{4}$/.test(S.name))) return;
-  setName(u);
+  if (!S.name) nameIs(u); else if (GUEST && /^Guest-\d{4}$/.test(S.name)) setName(u);
 }
 
 // Into a server with its secret, or it throws why not. granted: the secret came from someone letting me in through an invite

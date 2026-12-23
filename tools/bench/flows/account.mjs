@@ -11,6 +11,34 @@ const cut = (t, who) => t.ev(who, `window.__net ||= demoAccountRpc; demoAccountR
 const back = async (t, who) => { await t.ev(who, `demoAccountRpc = window.__net;`); calm(t); };
 const calm = (t, re = /Couldn't reach the server/) => { for (let i = t.errors.length; i--;) if (re.test(t.errors[i])) t.errors.splice(i, 1); };
 const again = async (t, who) => { const p = await t.page(who); await p.reload(); await p.waitForFunction(() => window.hiveGov && window.hiveChan && window.__e); await t.ev(who, `await account.booted; await settingsSync.load(); await settingsSync.flush();`); };
+// Kim with a vault, so that her identity and servers follow her. The first device makes the account, a new one is an empty
+// browser that signs in through the window, like anybody. (Only the slow stretching of the password is left out.)
+const QUICK = `accountKeys = async (secret, salt) => { const h = async (x) => new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(x + secret + salt))); return { auth: hex(await h("a")), vault: await crypto.subtle.importKey("raw", await h("v"), "AES-GCM", false, ["encrypt", "decrypt"]) }; };`;
+const PW = "correct horse 7", READY = () => !!(window.hiveGov && window.hiveChan && window.__e), SETTLED = `while (!S.serversLoaded || !afterSignIn.last) await sleep(30); await afterSignIn.last; await sleep(250);`;
+const first = (t, who) => t.ev(who, `${QUICK} const raw = crypto.getRandomValues(new Uint8Array(32)), pk = await pwKeys("kim", "${PW}"), rk = await rcKeys("kim", "ABCD"), r = await accountRpc("hive_signup_v2", { p_username: "kim", p_auth: pk.auth, p_rc_auth: rk.auth, p_vault: await wrapVault(raw, pk.vault, rk.vault) }); account.set(r.token, r.username); await idVault.open(raw); await afterSignIn(); await serverSync.sync();`);
+const empty = async (t, who) => { const a = await t.page("alice"), p = t.p[who] = await a.context().newPage(); p.setDefaultTimeout(6000); await p.goto(a.url().replace("demo=alice", "demo=" + who)); await p.waitForFunction(READY); await t.ev(who, `await sleep(200);`); return p; };
+const signIn = async (t, who) => {
+  const p = await t.page(who);
+  await t.ev(who, `${QUICK} accountDialog("signin");`);
+  await p.fill("#dlgAccount input[name=username]", "kim"); await p.fill("#dlgAccount input[name=password]", PW);
+  const load = p.waitForEvent("load"); await p.click("#dlgAccountOk"); await load; await p.waitForFunction(READY); await t.ev(who, SETTLED);
+};
+// what people see of her in a server, and what one of her devices has
+const seen = (t, who, id = null) => t.ev(who, `const v = ${id ? `S.servers.get("${id}")` : "s"}, r = v.g.roster.get(window.__kim) || {}; return { name: r.name, about: r.about, pr: r.pr, av: (r.av || {}).p || "", sav: (r.sav || {}).p || "", left: !!r.left };`);
+const has = (t, who, id = null) => t.ev(who, `const v = ${id ? `S.servers.get("${id}")` : "s"}, p = myProfile(v); return { name: S.name, about: p.about, pr: p.pr, av: (p.av || {}).p || "", sav: (p.sav || {}).p || "", left: false };`);
+const posts = (t, who, id = null) => t.ev(who, `const v = ${id ? `S.servers.get("${id}")` : "s"}; return v.metaLog.filter((e) => e.ver.uid === window.__kim && /^(member|profile|leave)$/.test(e.m.k)).length;`);
+// what only happens later on that person's page, also over a reload: the server keys (window.__late), or reading a server at the start (window.__blind)
+const LATER = `window.__e = (c) => eval(c);\nlearnKey = ((was) => async (...a) => !window.__late && was(...a))(learnKey);\nreadMeta = ((was) => async (s, live) => { if (!live && window.__blind) throw new TypeError("Failed to fetch"); return was(s, live); })(readMeta);\n`;
+const later = async (p, flag) => {
+  await p.addInitScript((f) => { window[f] = true; }, flag);
+  await p.route(/\/app\.js(\?.*)?$/, async (r) => { const res = await r.fetch(), t = await res.text(), i = t.lastIndexOf("main();"); r.fulfill({ response: res, body: t.slice(0, i) + LATER + t.slice(i) }); });
+};
+// someone types in the profile's form and saves it (the same form as in the window and in Settings)
+const typed = async (t, who, label, text) => {
+  const r = await t.ev(who, `const ed = profileEditor(), i = [...ed.el.querySelectorAll(".fm-field")].find((x) => x.textContent.startsWith("${label}")).querySelector("input, textarea"); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event("input", { bubbles: true })); await ed.save(); await sleep(400);`);
+  if (r) throw new Error(r);
+};
+const IMG = (n) => `({ p: "${"0123456789abcdef"[n].repeat(64)}/${"abcdefgh"}${n}", iv: "${"i".repeat(16)}", k: "${"k".repeat(43)}" })`;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const SRV = "a".repeat(64), MINE = `({ theme: v.theme, words: v.prefs.keywords, dm: v.prefs.dmFrom })`, NOW = `return { theme: S.theme, words: prefs.keywords, dm: prefs.dmFrom };`;
 
@@ -110,5 +138,151 @@ export const cases = {
     await t.ev("alice", `setTheme("forest"); const p = settingsSync.flush(); await new Promise((r) => setTimeout(r, 180)); setKeywords(["pizza"]); prefs.dmFrom = "none"; savePrefs(); await p; await settingsSync.flush();`);
     const v = await kept(t, "alice", MINE);
     t.ok("both are kept", same(v, { theme: "forest", words: ["pizza"], dm: "none" }) && !(await t.ev("alice", `return store.get("hive-settings-wait")`)), v);
+  },
+  "profile: signing in on a new device changes nothing for anybody": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `await saveProfile({ ...profileLocal(), name: "Kim the Great", about: "I grow tomatoes", pr: "she/her", av: ${IMG(1)}, per: [{ srv: s, nick: "", sav: ${IMG(2)} }] }); await sleep(300);`);
+    const uid = await t.ev("alice", "return ID.uid"); for (const w of ["alice", "bob"]) await t.ev(w, `window.__kim = "${uid}"`);
+    await first(t, "alice"); const was = await seen(t, "bob"), n = await posts(t, "bob");
+    await empty(t, "dave"); await signIn(t, "dave"); await t.ev("dave", `window.__kim = "${uid}"`);
+    t.ok("the others see the same", same(await seen(t, "bob"), was) && was.name === "Kim the Great" && !!was.av && !!was.sav, [was, await seen(t, "bob")]);
+    t.ok("nothing was posted", (await posts(t, "bob")) === n, [n, await posts(t, "bob")]);
+    t.ok("the new device has it all", same(await has(t, "dave"), was), await has(t, "dave"));
+  },
+  "profile: servers that say different things about you": async (t) => {
+    await t.server({ people: ["bob"] }); const bench = t.srv;
+    const two = await t.ev("alice", `await createServer("Attic"); await sleep(50); const v = [...S.servers.values()].pop(); await saveProfile({ ...profileLocal(), name: "Kim the Great", about: "I grow tomatoes", av: ${IMG(1)} }); await sleep(300); return v.id;`);
+    const uid = await t.ev("alice", "return ID.uid"); await t.ev("alice", `window.__kim = "${uid}"`);
+    await t.ev("alice", `await sendMeta(S.servers.get("${bench}"), { k: "profile", name: "Kim Now", ...myProfile(s), about: "And beans", sav: ${IMG(3)} });`); // (from a device that isn't in the Attic)
+    await first(t, "alice"); const was = [await seen(t, "alice", bench), await seen(t, "alice", two)], n = [await posts(t, "alice", bench), await posts(t, "alice", two)];
+    await empty(t, "dave"); await signIn(t, "dave"); await t.ev("dave", `window.__kim = "${uid}"`);
+    t.ok("each still says what it said", same([await seen(t, "dave", bench), await seen(t, "dave", two)], was) && same([await posts(t, "dave", bench), await posts(t, "dave", two)], n), [was, await seen(t, "dave", bench), await seen(t, "dave", two)]);
+    t.ok("the new device has the newest, and the picture for one server only there", same([await has(t, "dave", bench), await has(t, "dave", two)], [{ ...was[0] }, { ...was[0], sav: "" }]), [await has(t, "dave", bench), await has(t, "dave", two)]);
+  },
+  "profile: an account of her own": async (t) => {
+    await t.page("alice"); const p = await empty(t, "dave");
+    await t.ev("dave", `${QUICK} accountDialog("signup");`);
+    await p.fill("#dlgAccount input[name=username]", "kim"); for (const [i, x] of (await p.locator("#dlgAccount input[name=new-password]").all()).entries()) await x.fill(PW + (i ? "" : ""));
+    await p.click("#dlgAccountOk"); await p.click("#dlgAccount label:has(#accSaved)"); await p.click("#dlgAccountOk"); await t.ev("dave", SETTLED);
+    t.ok("her username is her name", (await t.ev("dave", "return S.name")) === "kim", await t.ev("dave", "return S.name"));
+    const r = await t.ev("dave", `await createServer("Garden"); await sleep(100); const v = [...S.servers.values()].pop(); return v.g.roster.get(v.me).name;`);
+    t.ok("and in her first server", r === "kim", r);
+    await t.ev("dave", `setName("Kim"); await sleep(300);`); const v = await t.ev("dave", `const v = [...S.servers.values()].pop(); return v.g.roster.get(v.me).name;`);
+    t.ok("until she types another one", v === "Kim", v);
+  },
+  "profile: cleared on one device, cleared for good": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `await saveProfile({ ...profileLocal(), name: "Kim", about: "I grow tomatoes", pr: "she/her", av: ${IMG(1)} }); await sleep(300);`);
+    const uid = await t.ev("alice", "return ID.uid"); for (const w of ["alice", "bob"]) await t.ev(w, `window.__kim = "${uid}"`);
+    await first(t, "alice"); await empty(t, "dave"); await signIn(t, "dave");
+    await t.ev("dave", `await saveProfile({ name: "Kim", about: "", pr: "", av: null, bn: null, ac: null }); await sleep(400);`);
+    const none = { name: "Kim", about: "", pr: "", av: "", sav: "", left: false }, n = await posts(t, "bob");
+    t.ok("the others see nothing of it any more", same(await seen(t, "bob"), none), await seen(t, "bob"));
+    for (const w of ["alice", "dave"]) { const p = await t.page(w); await p.reload(); await p.waitForFunction(READY); await t.ev(w, SETTLED); }
+    t.ok("also not after both devices started again", same(await seen(t, "bob"), none) && (await posts(t, "bob")) === n, [await seen(t, "bob"), n, await posts(t, "bob")]);
+    t.ok("and it is gone on both", same([await has(t, "alice"), await has(t, "dave")], [none, none]), [await has(t, "alice"), await has(t, "dave")]);
+  },
+  "profile: changed on two devices, the last change counts": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `await saveProfile({ ...profileLocal(), name: "Kim", about: "one" }); await sleep(300);`);
+    const uid = await t.ev("alice", "return ID.uid"); for (const w of ["alice", "bob"]) await t.ev(w, `window.__kim = "${uid}"`);
+    await first(t, "alice"); await empty(t, "dave"); await signIn(t, "dave");
+    await t.ev("dave", `await saveProfile({ ...profileLocal(), name: "Kimberly", about: "two", per: [{ srv: s, nick: "", sav: ${IMG(4)} }] }); await sleep(300);`);
+    const n = await posts(t, "bob"); await t.ev("bob", `await sendMeta(s, { k: "profile", name: "Bobby" });`); await t.wait(400); // (any news from the server makes every device look again)
+    const v = await seen(t, "bob");
+    t.ok("both show it, and neither posts it back", same([v.name, v.about], ["Kimberly", "two"]) && (await posts(t, "bob")) === n && (await has(t, "alice")).name === "Kimberly", [v, await has(t, "alice"), n, await posts(t, "bob")]);
+    await t.ev("alice", `const ed = profileEditor(); ed.name.value = "Kim"; ed.name.dispatchEvent(new Event("input", { bubbles: true })); await ed.save(); await sleep(400);`);
+    const w = await seen(t, "bob");
+    t.ok("the first device can go back to the old name", w.name === "Kim", w);
+    t.ok("the picture for this server, from the other device, is still there", !!w.sav && w.about === "two", w);
+  },
+  "profile: a device that was used without an account before": async (t) => {
+    await t.server({ people: ["bob"] }); const bench = t.srv;
+    await t.ev("alice", `await saveProfile({ ...profileLocal(), name: "Kim the Great", about: "I grow tomatoes", av: ${IMG(1)} }); await sleep(300);`);
+    const uid = await t.ev("alice", "return ID.uid"); for (const w of ["alice", "bob"]) await t.ev(w, `window.__kim = "${uid}"`);
+    await first(t, "alice"); const was = await seen(t, "bob"), n = await posts(t, "bob");
+    const attic = await t.ev("dave", `await createServer("Attic"); const v = [...S.servers.values()].pop(); await saveProfile({ ...profileLocal(), name: "Kimmy", about: "old", pr: "they/them" }); await sleep(200); return v.id;`);
+    await signIn(t, "dave"); await t.ev("dave", `window.__kim = "${uid}"`); await t.wait(300);
+    t.ok("the others see the same as before", same(await seen(t, "bob"), was) && (await posts(t, "bob")) === n, [was, await seen(t, "bob")]);
+    t.ok("the device shows her account's name and profile", same(await has(t, "dave", bench), was), await has(t, "dave", bench));
+    const a = await t.ev("dave", `const v = S.servers.get("${attic}"), r = v.g.roster.get(ID.uid) || {}; return { name: r.name, about: r.about, ek: r.ek === ID.ek, owner: v.g.owner === ID.uid };`);
+    t.ok("in the server she made there, too", same(a, { name: "Kim the Great", about: "I grow tomatoes", ek: true, owner: true }), a);
+  },
+  "profile: a server whose key comes later than the rest": async (t) => {
+    await t.server({ protect: true, people: ["bob"] });
+    await t.ev("alice", `await saveProfile({ ...profileLocal(), name: "Kim the Great", about: "I grow tomatoes", av: ${IMG(1)} }); await sleep(200); await rotateKey(s); await saveProfile({ ...profileLocal(), name: "Kim the Great", about: "I grow beans" }); await sleep(300);`);
+    const uid = await t.ev("alice", "return ID.uid"); for (const w of ["alice", "bob"]) await t.ev(w, `window.__kim = "${uid}"`);
+    await first(t, "alice"); const was = await seen(t, "bob"), n = await posts(t, "bob");
+    const p = await empty(t, "dave"); await later(p, "__late"); await signIn(t, "dave"); await t.ev("dave", `window.__kim = "${uid}"`);
+    t.ok("until then she has her username", same(await t.ev("dave", "return [S.name, locked(s)]"), ["kim", true]), await t.ev("dave", "return [S.name, locked(s)]"));
+    await t.ev("dave", `window.__late = false; protRescan(s); await rosterSync(s); await sleep(300);`);
+    t.ok("then her name and profile come in, and nothing is posted over them", was.about === "I grow beans" && same(await seen(t, "bob"), was) && (await posts(t, "bob")) === n && same(await has(t, "dave"), was), [was, await seen(t, "bob"), await has(t, "dave"), n, await posts(t, "bob")]);
+  },
+  "profile: a name typed on a new device before it knows anything": async (t) => {
+    await t.server({ protect: true, people: ["bob"] });
+    await t.ev("alice", `await rotateKey(s); await saveProfile({ ...profileLocal(), name: "Kim the Great", about: "I grow tomatoes", av: ${IMG(1)} }); await sleep(300);`);
+    const uid = await t.ev("alice", "return ID.uid"); for (const w of ["alice", "bob"]) await t.ev(w, `window.__kim = "${uid}"`);
+    await first(t, "alice"); const was = await seen(t, "bob");
+    const p = await empty(t, "dave"); await later(p, "__late"); await signIn(t, "dave"); await t.ev("dave", `window.__kim = "${uid}"`);
+    await typed(t, "dave", "Display name", "Kimberly");
+    await t.ev("dave", `window.__late = false; protRescan(s); await rosterSync(s); await sleep(300);`);
+    t.ok("is her name, and the rest of her profile stays", was.about === "I grow tomatoes" && same(await seen(t, "bob"), { ...was, name: "Kimberly" }) && same(await has(t, "dave"), { ...was, name: "Kimberly" }), [was, await seen(t, "bob"), await has(t, "dave")]);
+  },
+  "profile: a new device while a server can't be read": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `await saveProfile({ ...profileLocal(), name: "Kim the Great", about: "I grow tomatoes", av: ${IMG(1)} }); await sleep(300);`);
+    const uid = await t.ev("alice", "return ID.uid"); for (const w of ["alice", "bob"]) await t.ev(w, `window.__kim = "${uid}"`);
+    await first(t, "alice"); const was = await seen(t, "bob"), n = await posts(t, "bob");
+    const p = await empty(t, "dave"); await later(p, "__blind"); await signIn(t, "dave"); await t.ev("dave", `window.__kim = "${uid}"`);
+    await t.ev("bob", `await sendMeta(s, { k: "profile", name: "Bobby" });`); await t.wait(500); calm(t, /Failed to fetch/); // (the first thing this device hears of the server)
+    t.ok("nothing is posted that it can't know", same(await seen(t, "bob"), was) && (await posts(t, "bob")) === n, [await seen(t, "bob"), n, await posts(t, "bob")]);
+    await t.ev("dave", `await catchUp(s); await sleep(300);`);
+    t.ok("and once it can be read, she is who she was", same(await has(t, "dave"), was) && (await posts(t, "bob")) === n, [await has(t, "dave"), n, await posts(t, "bob")]);
+  },
+  "profile: a server of her account that she isn't in the member list of": async (t) => {
+    await t.server({ people: ["bob"] });
+    // (joined on her first device without internet: nobody has heard of her there yet. It is the first one a new device opens)
+    const two = await t.ev("bob", `await createServer("Attic"); await sleep(50); const v = [...S.servers.values()].pop(); return { id: v.id, secret: v.secret };`);
+    await t.ev("alice", `await saveProfile({ ...profileLocal(), name: "Kim the Great", about: "I grow tomatoes", av: ${IMG(1)} }); await sleep(300); const sync = rosterSync; rosterSync = async () => {}; await addServer("${two.secret}", "Attic", 5); rosterSync = sync; S.order.reverse(); saveServers();`);
+    const uid = await t.ev("alice", "return ID.uid"); for (const w of ["alice", "bob"]) await t.ev(w, `window.__kim = "${uid}"`);
+    await t.ev("alice", `rosterSync = async () => {};`); await first(t, "alice"); const was = await seen(t, "bob", t.srv);
+    await empty(t, "dave"); await signIn(t, "dave");
+    t.ok("a new device adds her under the name and with the profile that her other servers know", (await posts(t, "bob", two.id)) === 1 && same(await seen(t, "bob", two.id), was) && same(await seen(t, "bob", t.srv), was), [was, await posts(t, "bob", two.id), await seen(t, "bob", two.id)]);
+  },
+  "profile: the form begins with the newest, wherever that is": async (t) => {
+    await t.server({ people: ["bob"] }); const bench = t.srv;
+    const two = await t.ev("alice", `await saveProfile({ ...profileLocal(), name: "Kim", about: "old" }); await sleep(100); await createServer("Attic"); await sleep(50); const v = [...S.servers.values()].pop(); await openServer("${bench}"); return v.id;`);
+    const uid = await t.ev("alice", "return ID.uid"); for (const w of ["alice", "bob"]) await t.ev(w, `window.__kim = "${uid}"`);
+    await t.ev("alice", `await sendMeta(S.servers.get("${two}"), { k: "profile", name: "Kim Now", ...myProfile(s), about: "new" }); await sleep(200);`); // (another device of hers, that isn't in the open server)
+    await typed(t, "alice", "Pronouns", "she/her");
+    const v = [await seen(t, "alice", bench), await seen(t, "alice", two)].map((x) => [x.name, x.about, x.pr]);
+    t.ok("and only what was typed changes", same(v, [["Kim Now", "new", "she/her"], ["Kim Now", "new", "she/her"]]), v);
+  },
+  "profile: changed without internet": async (t) => {
+    await t.server({ people: ["bob"] });
+    const uid = await t.ev("alice", "return ID.uid"); for (const w of ["alice", "bob"]) await t.ev(w, `window.__kim = "${uid}"`);
+    await t.ev("alice", `store.set("hive-offline-demo", "1"); setName("Kimberly"); await sleep(200); store.del("hive-offline-demo");`); calm(t, /Failed to fetch/);
+    const n = await posts(t, "bob"); await t.ev("alice", `connStatus(s, "SUBSCRIBED"); await sleep(400);`);
+    t.ok("goes out when the connection is back", (await seen(t, "bob")).name === "Kimberly" && (await posts(t, "bob")) === n + 1, [await seen(t, "bob"), n, await posts(t, "bob")]);
+  },
+  "profile: a new name with Hive open in two tabs": async (t) => {
+    await t.server({ people: ["bob"] });
+    const uid = await t.ev("alice", "return ID.uid"); for (const w of ["alice", "bob"]) await t.ev(w, `window.__kim = "${uid}"`);
+    const p = await t.p.alice.context().newPage(); await p.goto(t.p.alice.url()); await p.waitForFunction(READY); await t.wait(500);
+    await t.ev("alice", `setName("Kimberly"); await sleep(500);`); await t.ev("bob", `await sendMeta(s, { k: "profile", name: "Bobby" });`); await t.wait(600);
+    const v = await seen(t, "bob"), n = await posts(t, "bob"), two = await p.evaluate(() => __e("S.name"));
+    t.ok("the other tab doesn't put the old one back", v.name === "Kimberly" && two === "Kimberly", [v, n, two]);
+  },
+  "profile: a second name while the first is on its way": async (t) => {
+    await t.server({ people: ["bob"] });
+    const uid = await t.ev("alice", "return ID.uid"); for (const w of ["alice", "bob"]) await t.ev(w, `window.__kim = "${uid}"`);
+    await t.ev("alice", `const send = s.conn.send; s.conn.send = async (...a) => { await sleep(250); return send(...a); };`);
+    const n = await posts(t, "bob");
+    await t.ev("alice", `setName("Alice Two"); await sleep(100); setName("Alice Three"); await sleep(900);`);
+    t.ok("goes out too", (await seen(t, "bob")).name === "Alice Three" && (await posts(t, "bob")) === n + 2, [await seen(t, "bob"), n, await posts(t, "bob")]);
+    await t.ev("alice", `setName("Alice B"); await sleep(100); setName("Alice Three"); await sleep(900);`);
+    t.ok("also when it is the one from before", (await seen(t, "bob")).name === "Alice Three", await seen(t, "bob"));
+    const m = await posts(t, "bob"); await t.wait(700);
+    t.ok("and then it is quiet", (await posts(t, "bob")) === m, [m, await posts(t, "bob")]);
   },
 };

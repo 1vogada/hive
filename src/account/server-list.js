@@ -14,6 +14,7 @@ import {
 } from "./vault.js";
 import { gifFavs } from "../features/gifs.js";
 import { addServer } from "../server/lifecycle.js";
+import { rosterStart } from "../server/rekey.js";
 import { uidTag } from "../server/settings-dialog.js";
 import { welcomeDraw } from "../server/new-server.js";
 import { pnoteSync } from "../people/private-notes.js";
@@ -127,6 +128,7 @@ export async function accountAfterServers() {
   try { switched = sessionStorage.getItem("hive-switched") === "1"; sessionStorage.removeItem("hive-switched"); } catch {}
   if (switched) toast(GUEST ? "This tab now uses the identity of your Hive account" : "This device now uses the identity of your Hive account");
   await afterSignIn();
+  rosterStart(); // every server had its chance to say who I am: my name and profile go where they are missing
 }
 export async function signOut() {
   const t = account.token;

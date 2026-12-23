@@ -12,7 +12,7 @@ import { applyProt } from "../protected/keys.js";
 import { chanExtraPatch, chanExtraWhy } from "../channels/private.js";
 import { applyChanKeys } from "../channels/keys.js";
 import { warnApply } from "./warnings.js";
-import { normImg, normProf } from "../people/profiles.js";
+import { normImg, normProf, sameProf } from "../people/profiles.js";
 import { NICK_MAX } from "../people/nicknames.js";
 import { ttlOk } from "../features/disappearing.js";
 import { clearApply } from "../channels/clear.js";
@@ -156,8 +156,12 @@ export function applyGov(s, e, actor) {
       // profile fields (av, bn, ac, about, pr, sav) a row leaves out stay as they were: older clients
       // only send the name. joinedId: the row of the latest (re)join (welcome screen, kicks)
       const old = g.roster.get(actor), back = !old || old.left;
-      g.roster.set(actor, { uid: actor, name: clean(m.name, 30) || clean(m.n, 30) || "someone", joined: old && old.joined ? old.joined : e.at,
-        joinedId: back ? e.id : old.joinedId, left: false, kicked: null, ...normProf(m, old || {}) });
+      const r = { uid: actor, name: clean(m.name, 30) || clean(m.n, 30) || "someone", joined: old && old.joined ? old.joined : e.at,
+        joinedId: back ? e.id : old.joinedId, left: false, kicked: null, ...normProf(m, old || {}) };
+      // the rows that last changed the name and the profile: my own devices follow the newest (rosterLearn)
+      r.nameId = old && old.nameId != null && old.name === r.name ? old.nameId : e.id;
+      r.profId = old && old.profId != null && sameProf(old, r) ? old.profId : e.id;
+      g.roster.set(actor, r);
       if (m.bot === true) g.botSelf.add(actor); // once an AI member, always one here: a later profile without bot doesn't undo it (AI modes)
       break;
     }

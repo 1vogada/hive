@@ -9,14 +9,14 @@ import { fmColor, fmField, fmGroup, fmLabel, fmLive, fmPicture } from "../kit/fo
 import { lsTabs } from "../kit/list.js";
 import { fmChoose } from "../kit/choose.js";
 import { dialogBox } from "../kit/dialog.js";
-import { rosterSync } from "../server/rekey.js";
+import { rosterToAll } from "../server/rekey.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { badgesOf } from "../server/badges.js";
 import {
-  ABOUT_MAX, normAbout, normColor, normImg, normProf, PROFILE_KEY, profileLocal, PRONOUNS_MAX, rosterOf,
+  ABOUT_MAX, myCopy, mySaid, normAbout, normImg, normProf, PROF_KEYS, profileKeep, profileLocal, PRONOUNS_MAX, sameProf,
 } from "./profiles.js";
-import { normBd, normTz, timePart } from "./local-time.js";
-import { normNs, nsPart } from "./name-style.js";
+import { timePart } from "./local-time.js";
+import { nsPart } from "./name-style.js";
 import { mayNick, NICK_MAX, nickOf, nickWhyMe } from "./nicknames.js";
 import { paintImg, profileCardEl, uploadImage } from "./pictures.js";
 import { cropImage, pickImage } from "./crop.js";
@@ -47,9 +47,8 @@ export function profileEditor({ srv = null, changed = null } = {}) {
   const servers = railOrder().map((id) => S.servers.get(id)).filter((s) => s && s.g && !s.dm);
   let one = srv && servers.includes(srv) ? srv : servers.includes(cur()) ? cur() : servers[0] || null, view = srv ? "one" : "all";
   // start from what the server shows (another device of mine may have changed it), else this device's copy
-  // ...but right after I saved, the server's copy lags until my profile event comes back: use what I just saved
-  const s0 = one || cur(), r0 = s0 && rosterOf(s0, s0.me), any = cur() || [...S.servers.values()][0] || null;
-  const p = justSavedProfile && Date.now() - justSavedProfile.at < 5 * 60e3 ? profileLocal() : r0 && !r0.left ? normProf(r0, {}) : profileLocal();
+  // ...which is the same by now: this device's copy follows the newest that any server says (rosterLearn in server/rekey.js)
+  const any = cur() || [...S.servers.values()][0] || null, p = profileLocal();
   const d = { name: S.name, pr: p.pr, about: p.about, av: p.av, bn: p.bn, ac: p.ac, tz: p.tz, bd: p.bd, ns: p.ns };
   const state = () => canon(["name", "pr", "about", "av", "bn", "ac", "tz", "bd", "ns"].map((k) => (d[k] == null ? null : d[k]))), base = state();
   const per = new Map(), sig = (x) => canon([x.nick, x.sav || null]); // server id → {srv, nick, sav, savBlob, was}
@@ -74,6 +73,7 @@ export function profileEditor({ srv = null, changed = null } = {}) {
     clear: () => { x[key] = null; again(); if (key === "av") redrawFaces(); draw(); } })));
   // my initials, or my usual picture where a server has none of its own: drawn again with another name or picture
   const faces = {}, face = () => memberAvatar(shown(), ID.uid, "avatar", null), redrawFaces = () => { for (const k of ["av", "sav"]) if (faces[k]) faces[k](); };
+  d.was = { ...d }; // what the form begins with: only what is touched from here on was changed here (saveProfile)
   const styled = nsPart(d, draw);
   const name = fmField({ label: "Display name", value: d.name, max: 30, input: (v) => { d.name = clean(v, 30); styled.named(); draw(); }, set: () => redrawFaces(), check: (v) => (clean(v, 30) ? "" : "Your name can't be empty.") });
   const pr = fmField({ label: "Pronouns", optional: true, value: d.pr, max: PRONOUNS_MAX, placeholder: "they/them", input: (v) => { d.pr = clean(v, PRONOUNS_MAX); draw(); } });
@@ -118,10 +118,9 @@ function imgPicker(d, key, label, crop, draw) {
   } });
   return mkEl("div", { class: "srv-field" }, mkEl("span", { text: label }), mkEl("div", { class: "row" }, up, rm));
 }
-let justSavedProfile = null; // {at}: the editor shows this device's saved copy for a while after Save
 // uploads new pictures (a blob: url in d means "new"), stores the profile and syncs every server. d.per: the nickname and
-// picture of each server that has other ones now. The nicknames go last: one that comes back makes that server's profile go
-// out once more (rosterSync), and it has to be the new one by then.
+// picture of each server that has other ones now. d.was: what the form began with. What wasn't touched in it stays as it is by
+// now: another device of mine may have changed that while the form was open.
 export async function saveProfile(d) {
   const s = cur() || [...S.servers.values()][0] || null, per = (d.per || []).filter((x) => S.servers.has(x.srv.id));
   const up = async (x, key, srv) => {
@@ -131,11 +130,16 @@ export async function saveProfile(d) {
   };
   const av = await up(d, "av", s), bn = await up(d, "bn", s), own = [];
   for (const x of per) own.push(await up(x, "sav", x.srv));
-  store.set(PROFILE_KEY, JSON.stringify({ about: normAbout(d.about), pr: clean(d.pr, PRONOUNS_MAX), av, bn, ac: normColor(d.ac), tz: normTz(d.tz), bd: normBd(d.bd), ns: normNs(d.ns) }));
+  const now = { ...profileLocal(), name: S.name }, next = { ...normProf({ ...d, av, bn }, {}), name: d.name || S.name }, me = myCopy();
+  if (d.was) for (const k of ["name", ...PROF_KEYS]) if (canon(d[k] ?? null) === canon(d.was[k] ?? null)) next[k] = now[k];
+  // Save says it all again, to every server. Only not what nobody typed and no server has told this device yet: a new device
+  // would put the account's username and an empty profile over mine
+  const say = (x, same) => !same || x.at || x.own, name = say(me.n, next.name === now.name), prof = say(me.p, sameProf(next, now));
+  const pics = per.filter((x, i) => canon(own[i]) !== canon(normImg(store.json("hive-sav-" + x.srv.id, null)))).map((x) => x.srv.id);
+  if (prof) profileKeep(next);
   per.forEach((x, i) => { if (own[i]) store.set("hive-sav-" + x.srv.id, JSON.stringify(own[i])); else store.del("hive-sav-" + x.srv.id); });
-  justSavedProfile = { at: Date.now() };
-  if (d.name && d.name !== S.name) setName(d.name); // re-syncs every server too
-  else for (const sv of S.servers.values()) { sv.rosterTry = null; rosterSync(sv); }
+  mySaid(prof ? ["p"] : [], pics);
+  if (name && next.name) setName(next.name); else rosterToAll();
   renderMe();
   for (const { srv, nick } of per) if ((nick || "") !== nickOf(srv, srv.me) && mayNick(srv, srv.me)) await sendGov(srv, { k: "nick", uid: srv.me, nick: nick || "" });
 }
