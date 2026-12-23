@@ -33,8 +33,8 @@ takes an emoji: a channel's icon, a badge, a status, a tag.
 - **The hand** beside the search box sets the skin tone for all of them.
 - On a phone it is a sheet along the bottom. What you have written stands under the emoji, with a button that takes the last thing back.
 
-Adding emoji of your own to a server: Server settings → Emoji. How emoji are drawn (your system's, iOS, Twemoji): Settings →
-Appearance.
+Adding emoji of your own to a server: Server settings → Emoji. How emoji are drawn (your device's, iOS's or Discord's): Settings →
+Appearance → **Emoji style**.
 
 ## GIFs
 
