@@ -5,7 +5,7 @@ import { mkEl } from "../kit/el.js";
 import { nameOrder } from "../kit/list.js";
 import { catOf, sideGroups } from "../server/lifecycle.js";
 import { isOwner, rolesOf } from "../server/governance.js";
-import { memberAvatar, rosterAll } from "../server/settings-dialog.js";
+import { memberAvatar, rosterAll, uidTag } from "../server/settings-dialog.js";
 import { chanIcon, chanIconEl } from "../channels/settings.js";
 import { canSee } from "../channels/private.js";
 import { dispName } from "../people/profiles.js";
@@ -16,14 +16,15 @@ import { dmList, dmTitle, groupAvatarEl, peerAvatarEl } from "../dm/names.js";
 
 // ---------- people, roles, channels and places to pick from ----------
 // The kit's lists (kit/choose.js fmChoose and pickBox, kit/list.js lsPick) know nothing about servers. These make their
-// items, so a member looks the same wherever one is picked: with their picture, their name here and their top role.
+// items, so a member looks the same wherever one is picked: with their picture, their name here, their top role and the #tag of
+// their id, which can be searched too: anyone can take a name that looks just like another one's.
 //   personItems(s, {only(r), me})     the members of a server, by name (me: false leaves me out); value: the uid
 //   roleItems(s, rids)                these roles (or all but @everyone), top first, with their colour; value: the role's id
 //   chanItems(s, {only(c)})           the channels I see, under their category, with their own icon; value: the channel's id
 //   placeItems({only(s, chId)})       every channel I can write in, by server, and my DMs; value: "server|channel"
 const personItem = (s, uid, name) => {
-  const top = s.g && s.g.secured ? rolesOf(s.g, uid).map((rid) => s.g.roles.get(rid)).find(Boolean) : null, nm = dispName(s, uid, name);
-  return { value: uid, label: uid === s.me ? nm + " (you)" : nm, words: name || "", sub: isOwner(s, uid) ? "Owner" : top ? top.name : "", pic: () => memberAvatar(name || nm, uid, "avatar sm", s) };
+  const top = s.g && s.g.secured ? rolesOf(s.g, uid).map((rid) => s.g.roles.get(rid)).find(Boolean) : null, nm = dispName(s, uid, name), tag = uidTag(uid);
+  return { value: uid, label: uid === s.me ? nm + " (you)" : nm, words: `${name || ""} ${tag}`, tag, sub: [isOwner(s, uid) ? "Owner" : top && top.name, tag].filter(Boolean).join(" · "), pic: () => memberAvatar(name || nm, uid, "avatar sm", s) };
 };
 export const personItems = (s, { only = null, me = true } = {}) => rosterAll(s).filter((r) => (me || r.uid !== s.me) && (!only || only(r))).map((r) => personItem(s, r.uid, r.name)).sort((a, b) => (b.value === s.me) - (a.value === s.me) || nameOrder(a.label, b.label));
 export const roleItems = (s, rids = s.g.roleOrder) => rids.filter((rid) => rid !== "everyone" && s.g.roles.has(rid)).map((rid) => { const r = s.g.roles.get(rid); return { value: rid, label: r.name, color: r.color || "var(--muted)" }; });

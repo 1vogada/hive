@@ -101,7 +101,7 @@ export function calMonth(o) {
 // own wheel, and Firefox its own calendar (it can't be switched off there)
 const ownPicker = () => !isTouch && !("MozAppearance" in document.documentElement.style);
 export function fmDate(o) {
-  const f = fmField({ ...o, type: "date", cls: "fm-date" + (o.cls ? " " + o.cls : ""), tool: ownPicker() && { icon: "calendar", label: "Pick a day", run: (b) => openPop(b, (lv) => calMonth({ value: f.value, min: o.min, max: o.max, marks: o.marks, pick: (d) => { lv.close(); f.put(d); } }), { label: "Pick a day", align: "end", cls: "mn-cal", focus: () => document.querySelector(".mn-cal .cal-day[tabindex='0']") }) } });
+  const f = fmField({ ...o, type: "date", cls: "fm-date" + (o.cls ? " " + o.cls : ""), tool: ownPicker() && { icon: "calendar", label: "Pick a day", run: (b) => openPop(b, (lv) => calMonth({ value: f.value, min: o.min, max: o.max, marks: o.marks, pick: (d) => { lv.close(); f.put(d); } }), { label: "Pick a day", align: "end", cls: "mn-cal", focus: (lv) => lv.el.querySelector(".cal-day[tabindex='0']") }) } });
   return f;
 }
 export function fmTime(o) {
