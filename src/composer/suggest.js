@@ -26,8 +26,9 @@ import { slashView } from "./slash-list.js";
 //   q       what is typed of it: another q starts at the first row again
 //   label   its name for a screen reader ("Commands")      many(n) → "3 commands", said once when it comes up
 //   head    elements above the rows (a command's arguments, what is wrong with them); say: what a screen reader hears of it
-//   rows    [{id, group, title, more, sub, side, pic: () => element | icon, off, two, name, acts}]
-//           title, more, sub: words or [words and elements]; side: at the right end; off: greyed; two: always on two lines
+//   rows    [{id, group, title, more, sub, side, pic: () => element | icon, off, two, val, name, acts}]
+//           title, more, sub: words or [words and elements]; side: at the right end; off: greyed; two: always on two lines;
+//           val: a value and what it means: in a narrow box still on one line when both fit
 //           acts: [{label, run}] buttons at the end (what makes it work); name: what a screen reader calls it
 //   pick(row, box)   takes it          enter: false: Enter sends the message, only Tab and a click take a row
 //   slim    rows with little in them (names, emoji): a narrower list
@@ -154,7 +155,7 @@ function sgRow(b, v, r, i) {
   if (!pic && r.pic) b.pics.set(key, pic = mkEl("span", { class: clsOf("sg-pic", typeof r.pic === "string" && "sym") }, typeof r.pic === "string" ? icon(r.pic) : r.pic()));
   // (its buttons are for the mouse: the keyboard and a screen reader find them once the row is taken)
   const acts = r.acts && r.acts.length > 0 && mkEl("span", { class: "sg-acts", "aria-hidden": "true" }, r.acts.map((a) => { const x = sgAct(b, a); x.tabIndex = -1; return x; }));
-  return mkEl("div", { class: clsOf("sg-o", r.off && "off", r.two && "two"), id: `${b.id}-${i}`, role: "option", "aria-selected": "false", "aria-label": r.name, "data-i": String(i) },
+  return mkEl("div", { class: clsOf("sg-o", r.off && "off", r.two && "two", r.val && "val"), id: `${b.id}-${i}`, role: "option", "aria-selected": "false", "aria-label": r.name, "data-i": String(i) },
     pic, mkEl("span", { class: "sg-w" }, mkEl("span", { class: "sg-t" }, sgBits(r.title), r.more && mkEl("span", { class: "sg-m" }, sgBits(r.more))), r.sub && mkEl("span", { class: "sg-s" }, sgBits(r.sub))),
     r.side && mkEl("span", { class: "sg-v" }, r.side), acts);
 }

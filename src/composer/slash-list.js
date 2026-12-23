@@ -100,7 +100,7 @@ function argValues(opts, q, s) {
   for (const o of opts) {
     const [v, hint = "", uid = ""] = Array.isArray(o) ? o : [o], low = v.toLowerCase(), w = uid ? q.replace(/^@/, "") : q;
     const at = low.startsWith(q) || (uid && low.startsWith("@" + w)) ? 0 : uid ? (wordStarts(low, w) ? 1 : w && low.includes(w) ? 2 : -1) : q.length > 1 && wordStarts(hint, q) ? 1 : -1;
-    if (at >= 0) out.push({ at, row: { id: v, title: w && (uid || at === 0) ? hitText(v, w, true) : v, side: hint, pic: uid ? () => memberAvatar(v.slice(1), uid, "avatar", s) : null, name: hint ? `${v}, ${hint}` : v } });
+    if (at >= 0) out.push({ at, row: { id: v, title: w && (uid || at === 0) ? hitText(v, w, true) : v, sub: hint, val: true, pic: uid ? () => memberAvatar(v.slice(1), uid, "avatar", s) : null, name: hint ? `${v}, ${hint}` : v } });
   }
   return out.sort((a, b) => a.at - b.at).slice(0, VAL_MAX).map((x) => x.row);
 }

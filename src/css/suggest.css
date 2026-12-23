@@ -42,7 +42,7 @@
 @media (hover: none) { .sg-foot { display: none; } .sg-o { min-height: 44px; } }
 
 /* a narrow box (a thread, two chats side by side): what a command does goes under its name */
-@container sg (max-width: 520px) { .sg-w { grid-template-columns: minmax(0, 1fr); gap: 1px; } .sg-w > .sg-s { font-size: var(--fs-cap); } .sg-o:has(.sg-s) { padding-block: 6px; } .sg-o.two { flex-wrap: wrap; } .sg-o.two > .sg-pic { align-self: flex-start; } .sg-o.two > .sg-w { flex: 1 1 calc(100% - 48px); } .sg-o.two > .sg-acts { margin: 0 0 3px 30px; } }
+@container sg (max-width: 520px) { .sg-w { grid-template-columns: minmax(0, 1fr); gap: 1px; } .sg-w > .sg-s { font-size: var(--fs-cap); } .sg-o:has(.sg-s) { padding-block: 6px; } .sg-o.val > .sg-w { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 1px 12px; } .sg-o.val .sg-s { max-width: 100%; white-space: normal; } .sg-o.two { flex-wrap: wrap; } .sg-o.two > .sg-pic { align-self: flex-start; } .sg-o.two > .sg-w { flex: 1 1 calc(100% - 48px); } .sg-o.two > .sg-acts { margin: 0 0 3px 30px; } }
 /* a phone: as wide as the screen, like a sheet that stands on the message box */
 @media (max-width: 680px) {
   .sg, .sg.slim { left: 0; width: 100%; border-width: 1px 0 0; border-radius: 20px 20px 0 0; max-height: min(46dvh, var(--sg-room, 46dvh)); box-shadow: 0 -8px 24px rgba(0,0,0,.18); }
