@@ -103,7 +103,7 @@ function roleLook(s, d, may) {
       fmColor({ title: "Colour", desc: "A name has the colour of the highest role that has one.", value: d.color, palette: ROLE_COLORS, def: "No colour", off, live: (v) => { d.color = v; paint(); }, set: (v) => { d.color = v; paint(); } }), box),
     fmGroup({}, fmSwitch({ title: "Show separately in the member list", desc: "People who are online get a group of their own there.", on: d.hoist, off, set: (on) => { d.hoist = on; } }),
       fmSwitch({ title: "Anyone can @mention it", desc: "Everyone who has it gets a ping.", more: "People with Mention @everyone can ping any role, also with this off.", on: d.mentionable, off, set: (on) => { d.mentionable = on; } })),
-    may && fmGroup({}, fmRow({ title: "Delete this role", tone: "danger", desc: n ? `${peopleN(n)} ${n === 1 ? "loses" : "lose"} it, and what it lets them do.` : "Nobody has it.", ctl: fmBtn({ label: "Delete…", danger: true, run: () => { deleteRoleFlow(s, d.id); } }) })),
+    may && fmGroup({}, fmRow({ icon: "trash", tone: "danger", title: "Delete role…", desc: n ? `${peopleN(n)} ${n === 1 ? "loses" : "lose"} it, and what it lets them do.` : "Nobody has it.", go: () => { deleteRoleFlow(s, d.id); } })),
   ].filter(Boolean);
 }
 

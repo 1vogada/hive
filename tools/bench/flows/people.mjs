@@ -384,4 +384,20 @@ export const cases = {
     const one = await swap({ k: "emoji", id: "emoji-party", name: "confetti" }); t.ok("the new name stays", one === "confetti, new picture", one);
     const two = await swap({ k: "emoji-delete", id: "emoji-party" }), said = await t.text("alice", "#toast.show"); t.ok("a deleted one stays away, and it says so", two === "gone" && /was deleted meanwhile/.test(said), [two, said]);
   },
+  "a list with nothing in it has its button in the middle, any other at the top": async (t) => {
+    await t.server({ people: ["bob"] }); await t.ev("alice", `for (const r of s.g.roleOrder.slice()) await sendGov(s, { k: "role-delete", rid: r })`);
+    const at = (id) => t.ev("alice", `document.querySelector("#dlgServer[open]") ? srvGo("${id}") : openServerSettings(s, "${id}"); const d = document.querySelector("#dlgServer"); return [d.querySelectorAll(".us-head-b button").length, [...d.querySelectorAll(".us-content .ls-empty button")].map((b) => b.classList.contains("primary")).join()].join("|")`);
+    for (const [id, primary, add] of [["roles", true, `{ k: "role", rid: rand(9), name: "First", color: null, perms: 0, pv: 1, pn: 1, hoist: false, mentionable: false }`], ["bans", false, `{ k: "ban", uid: uid("Bob") }`],
+      ["badges", true, `{ k: "server-setting", key: "badge", value: { id: "badge-first", e: "🏆", n: "First" } }`], ["commands", true, `{ k: "server-setting", key: "cmd", value: { c: "first", t: "Hello", d: "" } }`]]) {
+      const none = await at(id); await t.ev("alice", `await sendGov(s, ${add})`); const one = await at(id);
+      t.ok(id, none === `0|${primary}` && one === "1|", [none, one]);
+    }
+    t.ok("a badge nobody has, too", (await t.ev("alice", `srvGo("badges", "badge-first"); const d = document.querySelector("#dlgServer"); return [d.querySelectorAll(".us-head-b button").length, d.querySelectorAll(".bdg-who .ls-empty button.primary").length].join()`)) === "0,1");
+  },
+  "a window that is only there to be read has no button at the bottom": async (t) => {
+    await t.server({ people: [] });
+    const foot = (id) => t.ev("alice", `const f = document.querySelector("${id} footer"); return [f.hidden, f.querySelectorAll("button").length, !!document.querySelector("${id} .dlg-x")].join()`);
+    await t.ev("alice", `openWelcome(s)`); t.ok("Welcome, with nothing to pick", (await foot("#dlgWelcome")) === "true,0,true", await foot("#dlgWelcome"));
+    await t.ev("alice", `document.querySelector("#dlgWelcome")._w.close(); madeBox({ s, part: "Its picture isn't saved.", rest: null })`); t.ok("what is missing in a new server", (await foot("#dlgMade")) === "true,0,true", await foot("#dlgMade"));
+  },
 };

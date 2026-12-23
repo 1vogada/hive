@@ -169,7 +169,7 @@ menuAdd("member", "mod", { id: "warn", name: "Warn", icon: "warn", at: 40, make:
 async function warnFlow(s, uid, name) {
   closeProfile();
   let msg = "";
-  const did = await modAsk(s, uid, name, { title: "Warn", icon: "warn", sub: "They're told right away, and it stays on their record until a moderator removes it.", placeholder: "They see it too", rows: 2, max: WARN_REASON,
+  const did = await modAsk(s, uid, name, { title: "Warn", sub: "They're told right away, and it stays on their record until a moderator removes it.", placeholder: "They see it too", rows: 2, max: WARN_REASON,
     ready: ["Spam", "Insults", "Arguing", "Off topic"], fb: { busy: "Warning…", done: "Warned", fail: "Not warned" } }, async (r) => { msg = await warnSend(s, uid, name, r); });
   if (did && msg) toast("⚠ " + msg);
 }

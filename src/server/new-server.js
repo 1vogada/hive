@@ -121,8 +121,8 @@ async function madeBox({ s, part, rest }) {
   const bar = fmProgress({ label: "Copying the rest" });
   bar.hidden = true;
   const again = async () => { bar.hidden = false; try { return await copyLayout(s, rest, copySays(bar, rest), () => !w.el.isConnected); } finally { bar.hidden = true; } };
-  const w = dialogBox({ id: "dlgMade", title: `${s.name} is made`, sub: part, icon: "info", body: rest && bar, focus: "ok", acts: rest ? [{ label: "Open it as it is", close: true }, { label: "Try the rest again", primary: true, fb: { busy: "Copying…", done: "Copied", fail: "Not all of it is copied" }, run: again }]
-    : [{ label: "Go on", primary: true }] });
+  const w = dialogBox({ id: "dlgMade", title: `${s.name} is made`, sub: part, icon: "info", body: rest && bar, focus: "ok",
+    acts: rest ? [{ label: "Open it as it is", close: true }, { label: "Try the rest again", primary: true, fb: { busy: "Copying…", done: "Copied", fail: "Not all of it is copied" }, run: again }] : [] });
   if (await w.done && rest && rest.skipped) toast(copyMissed(rest));
 }
 

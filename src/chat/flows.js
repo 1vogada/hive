@@ -81,7 +81,7 @@ export async function joinSecret(secret, granted = false) {
   try { await joinNow(secret, granted); }
   catch (e) {
     if (!e.quiet) console.error(e);
-    if (e.old) dialogBox({ id: "dlgOldLink", title: "This link doesn't work anymore", sub: e.message, icon: "link", tone: "warn", focus: "ok", acts: [{ label: "OK", primary: true }] });
+    if (e.old) dialogBox({ id: "dlgOldLink", title: "This link doesn't work anymore", sub: e.message, icon: "link", tone: "warn" });
     else toast(e.quiet ? e.message : fbText(e, "Couldn't join that server"));
   }
 }

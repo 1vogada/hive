@@ -50,7 +50,8 @@ function roleMakeWhy(s, r = null) {
 }
 
 // beside the page's title
-export const roleTools = (s) => (s.g.secured && iCan(s, P.MANAGE_ROLES) ? [fmBtn({ label: "New role", icon: "plus", primary: true, off: roleMakeWhy(s), run: () => { createRoleFlow(s); } })] : []);
+const roleNew = (s) => ({ label: "New role", icon: "plus", primary: true, off: roleMakeWhy(s), run: () => { createRoleFlow(s); } });
+export const roleTools = (s) => (s.g.secured && s.g.roleOrder.length > 0 && iCan(s, P.MANAGE_ROLES) ? [fmBtn(roleNew(s))] : []); // (none yet: it stands in the empty list)
 
 let roleMoved = null; // {s, ids, t}: an order someone just made. It is sent once it stays like that for a moment (the arrow keys go past every place on the way)
 function roleOrderSoon(s, ids) {
@@ -73,7 +74,7 @@ function roleGist(g, r) {
 export function srvRoles(s, el, sub) {
   const g = s.g;
   if (!g.secured) {
-    el.append(lsEmpty({ icon: "tag", title: "Roles need an owner", text: "Until someone claims this server, anyone in it can change anything.", act: { label: "Open Overview", icon: "home", run: () => srvGo("overview") } }));
+    el.append(lsEmpty({ icon: "tag", title: "Roles need an owner", text: "Until someone claims this server, anyone in it can change anything.", act: { label: "Open Overview", icon: "home", primary: true, run: () => srvGo("overview") } }));
     return;
   }
   if (sub) { rolePage(s, el, sub); return; }
@@ -95,7 +96,7 @@ export function srvRoles(s, el, sub) {
   const list = mkEl("div", { class: "ls fm-card", role: "group", "aria-label": "Roles, the highest first" }, order.map(row), row("everyone"));
   lsSort(list, { row: ":scope > .ls-row:has(> .ls-grip)", done: (ids) => roleOrderSoon(s, [...order.filter((rid) => !free.includes(rid)), ...ids]) });
   if (!order.length) { // a new server
-    el.append(lsEmpty({ icon: "tag", title: "No roles yet", text: "A role gives the people who have it more rights, a colour for their name, or a channel of their own.", act: manage && { label: "New role", icon: "plus", run: () => createRoleFlow(s) } }), list);
+    el.append(lsEmpty({ icon: "tag", title: "No roles yet", text: "A role gives the people who have it more rights, a colour for their name, or a channel of their own.", act: manage && roleNew(s) }), list);
     return;
   }
   const rank = order.length > 1 ? "A role outranks the ones below it. " : "";
