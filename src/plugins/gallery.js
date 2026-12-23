@@ -102,7 +102,7 @@ export function plGallery({ s = null, list = null, id = "" } = {}) {
     x.open = x.asks = ""; x.turn++;
     draw();
     x.w.set({ ...head, body: top, dir, focus: () => (was && grid.querySelector(`[data-plg="${CSS.escape(was)}"] .pl-g-open`)) || (isTouch ? null : find.input) });
-    x.w.body.scrollTop = x.at;
+    x.w.body.scrollTop = x.w.el.scrollTop = x.at;
     cameUp();
   };
   x.draw = draw;
@@ -121,6 +121,7 @@ export function plGallery({ s = null, list = null, id = "" } = {}) {
   }
   return x.w.el;
 }
+const plgTop = (x) => x.w.body.scrollTop || x.w.el.scrollTop; // how far the list is scrolled (on a low screen all of the window scrolls)
 // how plugin e stands: mine (rec), an update for it, the server's entry (se, on or off), and what I may do there
 function plgState(x, e) {
   const { srv } = x, rec = plgRec(e.id), forUser = e.scopes.includes("user"), forSrv = e.scopes.includes("server"), ver = rec ? rec.ver || (rec.manifest && rec.manifest.version) || "" : "";
@@ -154,7 +155,7 @@ async function plgDo(x, e, work) {
   const from = x.open, was = JSON.stringify(plgSnap(x, e));
   let turn = x.turn, said = "", err = null;
   const w = Object.create(x.w, { still: { value: () => x.turn === turn }, set: { value: (p) => { turn = ++x.turn; x.asks = e.id; return x.w.set(p); } } });
-  if (!from) x.at = x.w.body.scrollTop;
+  if (!from) x.at = plgTop(x);
   try { said = await work(w); } catch (bad) { if (!bad || !bad.quiet) console.error(bad); err = bad || new Error("something went wrong"); }
   const did = was !== JSON.stringify(plgSnap(x, e)), what = typeof said === "string" ? said : "", why = (start) => fbText(err, err.plain ? "" : start);
   const news = err ? why(`${e.name} didn't work`) : !did ? "" : what ? `${e.name}: ${what}` : plgSaid(x, e);
@@ -173,7 +174,7 @@ const plgSaid = (x, e) => { const { rec, srvOn } = plgState(x, e); return rec &&
 // all about one plugin, in the same window
 function plgOpen(x, e, dir = 1) {
   const st = plgState(x, e), { rec, srvOn, may } = st, srv = x.srv, close = () => x.w.close(), all = plByRisk([...e.permissions, ...(e.optional || [])]);
-  if (!x.open && !x.asks) x.at = x.w.body.scrollTop;
+  if (!x.open && !x.asks) x.at = plgTop(x);
   x.open = e.id; x.asks = ""; x.turn++;
   // what's new: this version's line, then the earlier ones
   const vers = Object.keys(e.changelog || {}).sort((a, b) => plVerCmp(b, a)), earlier = vers.filter((v) => v !== e.version);

@@ -45,5 +45,6 @@
 .pl-g-shots { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x proximity; } .dlg button.pl-g-shot { flex: none; height: 180px; padding: 0; overflow: hidden; border-radius: var(--r-md); scroll-snap-align: start; } .pl-g-shot img { display: block; width: auto; height: 100%; } .dlg button.pl-g-shot.big { width: 100%; height: auto; } .pl-g-shot.big img { width: 100%; height: auto; }
 .pl-g-link { color: var(--link); } .pl-g-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; } .dlg button.pl-g-tag { min-height: 26px; padding: 2px 10px; border-radius: 999px; font-size: var(--fs-cap); overflow-wrap: anywhere; }
 @media (max-width: 760px) { .pl-g-more { grid-template-columns: minmax(0, 1fr); } }
+@media (max-height: 420px) { dialog.dlg.pl-gallery { overflow-y: auto; } .pl-gallery > .dlg-form { flex: none; } .dlg.pl-gallery .dlg-body { overflow: visible; } } /* (a low screen: all of it scrolls, as other windows do there, so that the buttons don't take the room of what they are about) */
 @media (hover: none) { .dlg button.pl-g-tag { min-height: 36px; padding-inline: 14px; } }
 @media (forced-colors: active) { .pl-gicon:not(.pic) { border: 1px solid CanvasText; } }
