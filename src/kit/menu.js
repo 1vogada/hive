@@ -16,6 +16,7 @@ import { motion } from "../ui/motion.js";
 //          owner   the row it is about: marked (.menu-open) while the menu is open
 //          side, align, gap, min   where it goes (placeFloat); wide: more room for long lines
 //          search  true or a placeholder: a box on top that narrows the list
+//          btn     the button that says it is open, when at is something bigger (a box of chips): a second click on it closes it
 //          back    the element that has the focus once it closes (else what had it before): the text box an emoji went into
 //          stay    something is being typed in it: it stays when the window changes its size (and finds its place again), when
 //                  another window comes to the front, and when what is scrolled doesn't take its button along
@@ -40,7 +41,7 @@ export const menuAsSheet = () => isTouch && innerWidth <= 680;
 
 function opened(el, at, o) {
   menuEl = el; openedAt = Date.now(); onclose = o.onclose || null;
-  openBtn = at && at.nodeType === 1 ? at : clickBtn;
+  openBtn = o.btn || (at && at.nodeType === 1 ? at : clickBtn);
   if (openBtn) openBtn.setAttribute("aria-expanded", "true");
   if (o.owner) { menuOwner = o.owner; menuOwner.classList.add("menu-open"); }
 }
@@ -105,12 +106,12 @@ export function openMenu(at, items, o = {}) {
 // a long list opens where its chosen entry is (a time, a language)
 const showPicked = (lv) => { const on = lv.list.scrollHeight > lv.list.clientHeight + 4 && lv.list.querySelector(".mn-i.on"); if (on) lv.list.scrollTop = on.offsetTop - lv.list.offsetTop - lv.list.clientHeight / 2 + on.offsetHeight / 2; };
 // anything else that floats by a button and closes like a menu (a sheet on a phone): a month to pick a day from, a list
-// with a search box. make(lv) gives back the element; lv.close() closes it; focus: () => where the focus goes (else its
-// first text box). The keys are its own: only Esc closes it.
+// with a search box. make(lv) gives back the element; lv.close() closes it; focus: (lv) => where the focus goes (else its
+// first text box): look for it in lv.el, one that just closed may still be fading out. The keys are its own: only Esc closes it.
 export const openPop = (at, make, o = {}) => openMenu(at, [{ el: make }], { ...o, pop: true });
 // where the focus starts: the search box, the first entry when the keyboard opened it, else the menu itself (nothing marked)
 function land(lv, keys) {
-  if (lv.o.pop) { const f = (lv.o.focus && lv.o.focus()) || (!isTouch && lv.list.querySelector("input:not(:disabled), textarea")); return (f || lv.el).focus({ preventScroll: true }); }
+  if (lv.o.pop) { const f = (lv.o.focus && lv.o.focus(lv)) || (!isTouch && lv.list.querySelector("input:not(:disabled), textarea")); return (f || lv.el).focus({ preventScroll: true }); }
   if (lv.find && !isTouch) return lv.find.focus({ preventScroll: true });
   const first = keys && stops(lv.list)[0];
   if (first) mark(lv, first); else lv.el.focus({ preventScroll: true });

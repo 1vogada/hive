@@ -4,6 +4,7 @@ import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "./el.js";
 import { aboveKeys, cameUp, dragDown, moreMarks, placeFloat } from "./float.js";
+import { closeMenu, menuEl } from "./menu.js";
 import { fieldState, focusBack, focusSpot } from "./form.js";
 import { motion } from "../ui/motion.js";
 
@@ -20,13 +21,17 @@ import { motion } from "../ui/motion.js";
 //   body           what is in it: elements, or (w) => elements (kit/form.js and kit/list.js have the parts)
 //   acts           its buttons, left to right:
 //                    {label, close: true}            Cancel
-//                    {label, primary: true, run}     the main one: Enter presses it too (Ctrl+Enter from a text box)
-//                    danger  red    left  at the left end    icon    off  why it can't be pressed yet    id    tip
+//                    {label, primary: true, run}     the main one: Enter in a text box presses it too (Ctrl+Enter where Enter
+//                                                    starts a new line). It has no icon
+//                    danger  red    left  at the left end    icon    off  why it can't be pressed yet (its tooltip, and it
+//                            shows beside the buttons when someone tries)    id    tip
 //                    run(w)  may give back a promise: the button says it is busy, then "✓ Saved" (fb: {busy, done, fail}),
 //                            then the window closes with what it gave back (a text: that is what the button says
 //                            instead of done). It failed: the reason shows beside the
 //                            buttons and everything typed is still there. false: the window stays open.
 //                    keep    it stays open after run
+//                    stop    true: it can be pressed while the main one still works (Stop, Hide); all others with a run are
+//                            grey until that is done. Cancel and ✕ always work
 //   tools          small buttons beside ✕: [{icon, label, run}]
 //   back           () => ...: an arrow left of the title (a window with steps); step: [2, 5] shows how far it is
 //   guard          someone writes a lot in it: Esc, a click beside it or a drag down asks once more before that is lost.
@@ -45,6 +50,7 @@ const PHONE_W = 680;
 const partsOf = (x, w) => [typeof x === "function" ? x(w) : x].flat(3).filter((n) => n != null && n !== false && n !== "");
 export function dialogBox(o) {
   o = { size: "sm", acts: [], shut: true, ...o };
+  closeMenu(); // (one that is open would stay behind this window, where nobody can reach it)
   const old = o.id && document.getElementById(o.id);
   if (old && old._w) old._w.close();
   const name = o.id || "box" + ++boxN, phone = innerWidth <= PHONE_W, full = o.size === "full" || o.size === "xl";
@@ -56,12 +62,13 @@ export function dialogBox(o) {
   const from = document.activeElement, caret = from && from.selectionStart != null ? [from.selectionStart, from.selectionEnd, from.selectionDirection] : null;
   // the button on a settings page that opened it: the page may be drawn again while the window is up
   const page = from && from.closest(".us-scroll"), owner = page && page.closest("dialog"), spot = page && focusSpot(page);
-  let ended = false, held = 0, was = "", keys = () => {}, end = null, work = null; // work: what the pressed button is doing, a promise of its answer (null: it didn't work)
+  let ended = false, held = 0, told = false, was = "", keys = () => {}, end = null, work = null; // work: what the pressed button is doing, a promise of its answer (null: it didn't work)
   const w = { el, body, form, done: new Promise((r) => { end = r; }) };
   el._w = w;
   w.close = (v = null) => {
     if (ended) return;
     ended = true; keys();
+    if (menuEl && el.contains(menuEl)) closeMenu();
     if (el.open) el.close();
     if (caret && document.activeElement === from) from.setSelectionRange(...caret);
     el.remove();
@@ -97,8 +104,10 @@ export function dialogBox(o) {
     if (o.sub && !o.head) el.setAttribute("aria-describedby", name + "Text"); else el.removeAttribute("aria-describedby");
     emojify(head);
   };
+  // which buttons can be pressed: not those that wait for something (off), and while one works only its own way out and Cancel
+  const greys = () => { for (const b of foot.querySelectorAll("button")) if (b._act) { const off = b._off || !!(work && b._act.run && !b._act.stop); b.dataset.fbDis = off ? "1" : ""; if (b.getAttribute("aria-busy") !== "true" && !b.dataset.fbShown) b.disabled = off; } }; // (fbDis: what it is again once it has said "✓ Saved": ui/feedback.js)
   const press = async (a, b) => {
-    if ((work && a.run) || b.disabled || b.getAttribute("aria-busy") === "true") return; // (Cancel closes it while something runs, like ✕)
+    if (b.disabled || b.getAttribute("aria-busy") === "true") return;
     if (!a.run) { if (a.close && own()) leave(true); else w.close(a.close ? null : a.value === undefined ? true : a.value); return; }
     w.say("");
     const out = (v) => { if (!a.keep && v !== false) w.close(v === undefined ? true : v); };
@@ -109,8 +118,9 @@ export function dialogBox(o) {
     const t = performance.now();
     // (what took a moment says that it worked before the window goes; what was done at once just closes it)
     const run = withFeedback(b, async () => { v = await r; return v === false ? false : typeof v === "string" ? v : (a.fb || {}).done || "Done"; }, a.fb);
-    if (!a.keep) work = run.then((ok) => (ok ? (v === undefined ? true : v) : null));
-    if (await run) setTimeout(() => out(v), a.keep || performance.now() - t < 250 ? 0 : 600); else work = null;
+    const mine = a.keep || a.stop ? null : run.then((ok) => (ok ? (v === undefined ? true : v) : null));
+    if (mine) { work = mine; greys(); }
+    if (await run) setTimeout(() => out(v), a.keep || performance.now() - t < 250 ? 0 : 600); else if (mine && work === mine) { work = null; greys(); }
   };
   const drawActs = () => {
     const all = partsOf(o.acts).map((a) => {
@@ -119,17 +129,19 @@ export function dialogBox(o) {
         class: [a.primary && "primary", a.danger && (a.primary ? "danger-fill" : "us-danger"), a.close && !a.plain && "ghost", a.left && "dlg-l", a.cls].filter(Boolean).join(" ") });
       if (a.icon) b.append(icon(a.icon), " ");
       b.append(a.label);
-      b._act = a;
+      b._act = a; b._off = !!a.off; b._why = typeof a.off === "string" ? a.off : "";
       if (!a.primary) b.onclick = () => press(a, b);
       return b;
     });
     foot.replaceChildren(...(say.hidden ? [] : [say]), ...all);
     foot.hidden = !foot.childElementCount;
+    if (work) greys();
   };
   const drawBody = () => { body.replaceChildren(...partsOf(o.body, w)); body.hidden = !body.childNodes.length; emojify(body); };
   const main = () => foot.querySelector("button[type=submit]");
-  // on: the main button can be pressed; why not is its tooltip
-  w.ready = (on, why = "") => { const b = main(); if (b && b.getAttribute("aria-busy") !== "true") { b.disabled = !on; b.title = on ? (b._act.tip || "") : why; } };
+  // on: the main button can be pressed; why not is its tooltip, and it shows when someone tries: with the mouse, a finger or Enter
+  w.ready = (on, why = "") => { const b = main(); if (!b) return; b._off = !on; b._why = why; if (b.getAttribute("aria-busy") !== "true") { b.title = on ? (b._act.tip || "") : why; greys(); } if (on && told) { told = false; w.say(""); } };
+  const tellWhy = (b) => { if (!b || !b._off || !b._why || !b.disabled) return false; w.say(b._why, "note"); told = true; return true; };
   w.set = (p) => {
     const at = document.activeElement, had = body.contains(at), btn = foot.contains(at) && at.textContent;
     Object.assign(o, p);
@@ -149,8 +161,13 @@ export function dialogBox(o) {
   // ---- how it closes, and the keys
   form.onsubmit = (e) => { e.preventDefault(); if (e.target !== form) return; const b = main(); if (b) press(b._act, b); };
   form.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.defaultPrevented) { e.preventDefault(); const b = main(); if (b) press(b._act, b); }
+    if (e.key !== "Enter" || e.defaultPrevented || e.isComposing) return;
+    const b = main(), box = e.target.matches("input");
+    if (e.ctrlKey || e.metaKey) { e.preventDefault(); if (b && !tellWhy(b)) press(b._act, b); return; }
+    if (box && e.target.matches("[type=checkbox], [type=color], [type=file]")) e.preventDefault(); // (Enter on a switch is no answer to the whole window)
+    else if (box) tellWhy(b); // (the browser does nothing at all while the main button is grey)
   });
+  foot.addEventListener("pointerdown", (e) => tellWhy(e.target.closest("button")));
   el.oncancel = (e) => { if (e.target !== el) return; e.preventDefault(); leave(!!o.guard); };
   el.onclose = () => { if (!el.open) w.close(); };
   let beside = false;
@@ -165,7 +182,9 @@ export function dialogBox(o) {
     const text = [...body.querySelectorAll("input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=hidden], :disabled), textarea:not(:disabled)")].find((x) => x.offsetParent !== null);
     const to = f && f.nodeType ? f : f === "ok" ? main() : f === "none" ? null : text && (!phone || o.size === "sm") ? text : null;
     (to || el).focus({ preventScroll: true });
-    if (to && to.select && to === text && to.value) to.select();
+    if (!to || !to.value) return;
+    if (to.matches("textarea")) { to.setSelectionRange(to.value.length, to.value.length); to.scrollTop = to.scrollHeight; } // (what is there is written on)
+    else if (to === text) to.select();
   };
   drawHead(); drawActs(); drawBody();
   document.body.append(el);
