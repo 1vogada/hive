@@ -6,8 +6,9 @@ const boss = (t) => t.ev("alice", `const r = rand(9); await sendGov(s, { k: "rol
 // n people more, on Alice's side alone (nobody has to open so many apps)
 const crowd = (t, n, more) => t.ev("alice", `const a = s.g.roster.get(s.me); for (let i = 1; i <= ${n}; i++) { const u = s.me.slice(0, -4) + String(1000 + i), name = "Person " + i; s.g.roster.set(u, { ...a, uid: u, name }); ${more} }`);
 const page = "#dlgServer .us-content", title = "#dlgServer .us-head h2", save = "#dlgServer .save-bar button.primary", bar = "#dlgServer .save-bar.dirty .save-note";
-// the database takes only so many at once: here n in every ms, the rest is refused as it does it (Hive's own waits are shorter then)
-const brake = (t, n, ms) => t.ev("alice", `if (typeof MANY === "object") MANY.again = MANY.again.map(() => 150);
+// the database takes only so many at once: here n in every ms, the rest is refused as it does it. Hive's own pace doesn't come in
+// between (it has a case of its own), and its waits after a refusal are shorter
+const brake = (t, n, ms) => t.ev("alice", `if (typeof MANY === "object") { MANY.open = MANY.prot = [[100, 1e4]]; MANY.again = MANY.again.map(() => 150); }
   const real = s.conn.send; let win = 0, k = 0; s.conn.send = async (...a) => { const w = Math.floor(Date.now() / ${ms}); if (w !== win) { win = w; k = 0; } if (++k > ${n}) throw new Error("Too many messages from your network. Wait a few minutes and try again."); return real.apply(s.conn, a); };`);
 // failures that a case makes on purpose are written to the console: not a fault then
 const meant = (t, re) => { for (let i = t.errors.length; i--;) if (re.test(t.errors[i])) t.errors.splice(i, 1); };
