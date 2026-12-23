@@ -18,7 +18,8 @@ import { openEmojiPicker } from "../ui/emoji-picker.js";
 //                                                          rest: 500: set only once it has been still for so many ms (what is
 //                                                          sent to others: the arrow keys pass every step on the way)
 //   fmPick({title, desc, options, value, set(v), look})    one of a few: "rows" (default), "cards", "seg", "chips", or "pics":
-//                                                          cards with a picture (pic) across the top; size: [narrowest, height]
+//                                                          cards with a picture (pic) across the top; size: [narrowest, height,
+//                                                          how many stay side by side where it is narrow: 2]
 //   fmTicks({title, desc, options, on, set(v, on), look})  any of a few: "rows" or "chips"
 //   fmField({label, value, ...})                           text, a number, a date, a password, several lines
 //   fmColor({...row, value, palette, set(v), live(v), def})   a colour: a few to click, and your own. hex: its #code beside it.
@@ -173,7 +174,7 @@ export function fmPick({ title, desc, more, options, value, set, look = "rows", 
   const name = kitId(), did = desc && kitId(), [q, help] = more ? helpOf(more) : [];
   const fs = mkEl("fieldset", { class: named("fm-pick", look, cls), id, "aria-describedby": did, "aria-label": title ? null : label, disabled: !!off },
     title && mkEl("legend", { class: "fm-h" }, title, q), desc && mkEl("p", { class: "fm-gd", id: did }, desc), help);
-  const box = mkEl("div", { class: look === "rows" ? "fm-card fm-opts" : "fm-opts", style: size ? `--pic-w:${size[0]}px;--pic-h:${size[1]}px` : null });
+  const box = mkEl("div", { class: look === "rows" ? "fm-card fm-opts" : "fm-opts", style: size ? `--pic-w:${size[0]}px;--pic-h:${size[1]}px${size[2] ? `;--pic-n:${size[2]}` : ""}` : null });
   let was = null;
   const paint = () => { for (const l of box.children) l.classList.toggle("on", l.querySelector("input").checked); };
   for (const x of options.map(optOf)) {

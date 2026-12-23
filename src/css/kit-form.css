@@ -50,7 +50,7 @@ label.fm-row.off, button.fm-row.off { cursor: not-allowed; }
 @container (max-width: 460px) {
   .fm-row.wide { flex-wrap: wrap; } .fm-row.wide > .fm-text { flex-basis: 60%; }
   .fm-row.wide > .fm-ctl { flex: 1 1 100%; margin: 0; } .fm-row.wide > .fm-ctl > :is(select, .fm-slide, .fm-choose) { flex: 1; width: 100%; }
-  .fm-row.wide:has(> .fm-ctl > .seg) > .fm-text { flex-basis: auto; } .fm-row.wide > .fm-ctl:has(> .seg) { flex: 0 1 auto; margin-left: auto; } /* (a few short choices stay beside the name when both fit in full) */
+  .fm-row.wide:has(> .fm-ctl > .seg) > .fm-text { flex-basis: auto; } .fm-row.wide > .fm-ctl:has(> .seg) { flex: 0 1 auto; } /* (a few short choices stay beside the name when both fit in full, else they start under it) */
 }
 /* what belongs to the line above it: one step in */
 .fm-sub { border-top: 1px solid var(--line); background: color-mix(in srgb, var(--text) 2.5%, transparent); }
@@ -80,7 +80,7 @@ dialog .fm-pick:is(.cards, .pics, .seg, .chips) .fm-opt > input { position: abso
 .cards > .fm-opts > .fm-opt.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--card, var(--panel))); }
 .cards > .fm-opts > .fm-opt.on > .fm-ico { color: var(--link); }
 /* a picture across the top of each card, its name under it (themes, backgrounds, layouts) */
-.pics > .fm-opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--pic-w, 132px), calc(50% - 5px)), 1fr)); gap: 10px; }
+.pics > .fm-opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--pic-w, 132px), calc(100% / var(--pic-n, 2) - 5px)), 1fr)); gap: 10px; }
 .pics > .fm-opts > .fm-opt { flex-direction: column; align-items: stretch; gap: 0; padding: 0; border: 1px solid var(--btn-line); border-radius: var(--r-lg); background: var(--card, var(--panel)); }
 .pics > .fm-opts > .fm-opt:hover:not(.off) { border-color: var(--muted); }
 .pics > .fm-opts > .fm-opt.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
