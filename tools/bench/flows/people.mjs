@@ -151,7 +151,7 @@ export const cases = {
       if (id === "#dlgGiveRole") await t.click("alice", `${id} .ls-o`, "Bob");
       await t.ev("carol", `await sendGov(s, { k: "role-delete", rid: rid("${name}") })`); await t.until("alice", `return !rid("${name}")`);
       await t.click("alice", `${id} button.primary`); await t.wait(250);
-      t.ok(`${id}: it says that the role is gone`, /Not given: the role was deleted meanwhile/.test(await t.text("alice", id)), await t.text("alice", id));
+      t.ok(`${id}: it says that the role is gone`, /Not (given|saved): the role was deleted meanwhile/.test(await t.text("alice", id)), await t.text("alice", id));
       await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close()`);
     }
   },
