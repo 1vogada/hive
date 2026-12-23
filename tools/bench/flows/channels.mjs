@@ -264,6 +264,34 @@ export const cases = {
     t.ok("Carol can't open the copy either", (await t.ev("carol", 'return canSee(s, chan("design-copy").id)')) === false);
     t.ok("Bob can", (await t.ev("bob", 'return canSee(s, chan("design-copy").id)')) === true);
   },
+  "a copy that isn't as private as the channel": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await boss(t);
+    await t.ev("alice", `await sendGov(s, { k: "role-order", ids: [rid("Moderator"), "bossrole0001", rid("Artist")] }); await sendGov(s, { k: "member-roles", uid: uid("Carol"), roles: [rid("Moderator")] }); ${perms('uid("Carol")', 0, "P.VIEW_CHANNEL")}`);
+    await t.until("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D}) && !canSee(s, ${D}, uid("Carol"))`);
+    t.ev("bob", `return cloneChannelFlow(s, ${D})`).catch(() => {});
+    await t.click("bob", "dialog[open] button.primary", "Clone");
+    await t.until("bob", 'return !!chan("design-copy") && !document.querySelector("dialog[open]")', 4000);
+    const says = (await t.text("bob", "#toast")).join();
+    t.ok("Bob may not keep Carol out, who is above him, and reads that", /#design-copy made, but Carol can open it, and can't open #design/.test(says), says);
+    await t.wait(300);
+    t.ok("(she can)", (await t.ev("carol", 'return canSee(s, chan("design-copy").id)')) === true);
+  },
+  "a copy that stops halfway": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `${SHUT} await sendGov(s, { k: "channel-settings", id: ${D}, slow: 30 })`);
+    t.ok("Bob can't open the channel", await sees(t, "bob", false));
+    await t.ev("alice", `const real = sendGov; let n = 0; sendGov = (s, m) => (m.k === "channel-perms" && !n++ ? Promise.reject(new TypeError("Failed to fetch")) : real(s, m))`);
+    t.ev("alice", `return cloneChannelFlow(s, ${D})`).catch(() => {});
+    await t.click("alice", "dialog[open] button.primary", "Clone");
+    await t.until("alice", 'return /is made/.test(document.querySelector("dialog[open]").innerText)', 3000);
+    const says = (await t.text("alice", "dialog[open]")).join();
+    t.ok("the window says what the copy is so far", /#design-copy is made, but everyone can open it so far: couldn't reach the server/.test(says), says);
+    await t.click("alice", "dialog[open] button.primary", "Clone");
+    await t.until("alice", 'return !document.querySelector("dialog[open]")', 4000);
+    t.ok("another press makes the rest: Bob can't open it, and slowmode is there", (await t.until("bob", 'const c = chan("design-copy"); return !!c && !canSee(s, c.id) && (chanOf(s.g, c.id) || {}).slow === 30', 3000)) === true);
+    meant(t, /Failed to fetch|is made, but everyone/);
+  },
   "an emptied channel name": async (t) => {
     await t.server({ people: [] });
     await page(t, "alice", "overview");

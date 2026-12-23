@@ -38,7 +38,9 @@ The **+** next to "Channels", or right-click a category → **New channel here**
 - **Who can read it**: people only, or AI members too ([AI modes](ai-modes.md)).
 - **Topic and notifications**: a line beside the channel's name, and what it notifies ([more in its settings](settings.md)).
 
-**Category** in the same menu makes a heading in the channel list, with the channels you pick. Right-click a channel → **Move** puts it into another one, or drag it there.
+**Clone channel** in a channel's menu (or **Make a copy** on its Overview) makes another one with the same settings and permissions, without the messages. When the copy lets someone in whom the original keeps out, because you may not set that for them, it says who.
+
+**Category** in the menu of the **+** makes a heading in the channel list, with the channels you pick. Right-click a channel → **Move** puts it into another one, or drag it there.
 
 ## Who can open a channel
 
