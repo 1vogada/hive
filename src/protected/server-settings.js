@@ -81,7 +81,7 @@ export function srvInvites(s, el) {
   const reqRow = (r) => {
     const why = joinWhy(s, r), inv = g.invites.get(r.inv), role = inv && inv.role && g.roles.get(inv.role);
     return { id: r.req, pic: memberAvatar(r.n, r.uid, "avatar sm", s), title: r.n, tone: why ? "warn" : "", badges: [why ? { text: "Can't get in", tone: "warn" } : null, role && roleChip(role)].filter(Boolean),
-      sub: [why && `Because ${why}`, `Asked ${whenText(Date.parse(r.at))}`, inv && (inv.label ? `with "${inv.label}"` : `with ${inv.by === s.me ? "your" : nameOf(s, inv.by) + "'s"} invite`), uidTag(r.uid)].filter(Boolean).join(" · "),
+      sub: [why && `Because ${why}`, `${why ? "asked" : "Asked"} ${whenText(Date.parse(r.at))}`, inv && (inv.label ? `with "${inv.label}"` : `with ${inv.by === s.me ? "your" : nameOf(s, inv.by) + "'s"} invite`), uidTag(r.uid)].filter(Boolean).join(" · "),
       value: mod || why ? undefined : manual ? "Waiting for a moderator" : "Being let in…",
       acts: mod ? [!why && { words: true, label: "Let in", primary: true, aria: "Let in " + r.n, fbKey: "join-in:" + r.req, fb: { busy: "Letting in…", done: "Let in", fail: "Not let in" }, run: async () => { await grantJoin(s, r); toast(`${r.n} is in`); setTimeout(again, 900); } },
         { words: true, label: "Turn down", aria: "Turn down " + r.n, fbKey: "join-deny:" + r.req, fb: { busy: "Turning down…", done: "Turned down", fail: "Not turned down" }, run: async () => { await sendGov(s, { k: "join-deny", req: r.req, u: r.uid }); setTimeout(again, 900); } }] : [] };

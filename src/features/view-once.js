@@ -2,18 +2,19 @@ import { UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
-import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { CLOCK } from "../core/identity.js";
 import { dbRpc } from "../core/transport.js";
 import { S } from "../core/state.js";
+import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmGroup, fmLive, fmMore, fmNote, fmPick, fmPoints, fmPreview, fmRow, fmSwitch } from "../kit/form.js";
 import { fmtIn } from "../kit/when.js";
 import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { gated, withWrite } from "../protected/keys.js";
-import { openServerSettings, renderServerSettings, SD, srvCard, srvSwitch } from "../server/settings-dialog.js";
+import { openServerSettings } from "../server/settings-dialog.js";
 import { canSee } from "../channels/private.js";
 import { isBotUid } from "../server/ai-modes.js";
 import { cur } from "../render/render.js";
@@ -23,7 +24,7 @@ import { sendEvent } from "../chat/actions.js";
 import { curThread } from "../threads/rules.js";
 import { sendThreadEvent } from "../threads/sending.js";
 import { scheduleThreadRender } from "../threads/panel.js";
-import { canManageServer, refreshDelivery } from "../chat/delivery.js";
+import { canManageServer, msgSample, refreshDelivery } from "../chat/delivery.js";
 import { expTrack, fmtTtl, goneSet, hiveSweep, nowSrv } from "./disappearing.js";
 import { vofLine } from "./view-once-files.js";
 
@@ -280,37 +281,33 @@ export function voLeftText(el, now = nowSrv()) {
 }
 setInterval(() => { const now = nowSrv(); for (const el of document.querySelectorAll(".vo-left[data-exp]")) voLeftText(el, now); }, 1000);
 
-// --- Server settings → View-once mode
+// --- the page View-once mode (Server settings → Privacy; docs/view-once.md): the switch with its two times, what it means for
+// everyone here, and how it works in a fold. Everyone may read it, Manage server changes it
 export function srvViewOnce(s, el) {
-  const vo = s.vo, manage = canManageServer(s, s.me), cfg = vo || VO_DEF;
-  const opts = (list, v) => list.map((x) => mkEl("option", { value: String(x), text: fmtTtl(x), selected: x === v }));
-  const tog = mkEl("input", { type: "checkbox", class: "us-switch", role: "switch", checked: !!vo, disabled: !manage }); // (settings regroup) a switch: it applies at once
-  const grace = mkEl("select", { disabled: !manage, "aria-label": "Disappear after seen" }, opts(VO_GRACE, cfg.grace));
-  const max = mkEl("select", { disabled: !manage, "aria-label": "At the latest after" }, opts([...(DEMO ? [VO_MAX_DEMO] : []), ...VO_MAX], cfg.max));
-  // a toggle and two menus: the outcome as a toast; a refused change goes back to what it is
-  const send = async (on) => {
-    const ok = await withFeedback(null, () => sendGov(s, { k: "server-setting", key: "viewonce", value: on ? "on" : "off", ...(on ? { grace: Number(grace.value), max: Number(max.value) } : {}) }),
-      { done: on ? `View-once mode: messages disappear ${fmtTtl(Number(grace.value))} after everyone saw them` : "View-once mode is off for new messages", fail: "Not changed" });
-    if (!ok && SD.s === s) renderServerSettings();
-  };
-  tog.onchange = () => send(tog.checked);
-  grace.onchange = max.onchange = () => { if (s.vo) send(true); };
-  const p = (text) => mkEl("p", { class: "muted", text });
-  el.append(srvCard("Disappear after seen",
-    srvSwitch(tog, "View-once mode", vo ? "On: new messages disappear once they've been seen." : "Off: messages stay."),
-    mkEl("div", { class: "inv-opts" },
-      mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Disappear after seen" }), grace),
-      mkEl("label", { class: "srv-field" }, mkEl("span", { text: "At the latest after" }), max)),
-    !manage && p("Only people who can manage the server can change this."),
-    VO.sql === false && mkEl("p", { class: "warn-text", text: "setup-viewonce.sql isn't run in the database yet: seen messages are hidden on time, but their rows are only deleted at the fallback time." })));
-  el.append(srvCard("How it works",
-    p(`A message sent while this is on disappears for everyone ${fmtTtl(cfg.grace)} after every member who can see its channel has seen it (everyone in the server who isn't the sender, hasn't left or been removed, joined before it was sent and has access to that channel; in a private channel only the people with access). The sender sees "Seen by everyone · disappears in …" with a countdown.`),
-    p(`Whoever has seen someone else's message also loses it from their own screens ${fmtTtl(cfg.grace)} after they saw it, on all their devices, even while others still haven't seen it. In a one-on-one server both happen at the same moment.`),
-    p(`Seen means: the message was on the screen of a visible, focused Hive window (or Claude read it through the Hive MCP server). Messages that not everyone sees, for example because someone is away or uses an older Hive, still disappear ${fmtTtl(cfg.max)} after they were sent. Disappearing-message timers and the ⏱ button still apply; the earliest time wins.`),
-    p("While this is on, read receipts are on for the whole server and can't be turned off: every member's Hive reports what they've seen, and every message shows who has seen it."),
-    p("Edits, reactions, pins, threads and replies to it go with the message. Saving and forwarding are off for these messages. Nobody can prevent screenshots, photos of the screen or copied text."),
-    p("Turning it off only changes new messages: what was sent while it was on still disappears after it's seen, and nothing that disappeared comes back."),
-    p("In the database a disappeared message is deleted soon after (with setup-viewonce.sql and setup-disappearing.sql run), or at the latest at its fallback time.")));
+  const vo = s.vo, may = canManageServer(s, s.me), cfg = vo ? { ...vo } : (s.voPick ||= { ...VO_DEF }); // (voPick: chosen before it is turned on)
+  const send = (on) => sendGov(s, { k: "server-setting", key: "viewonce", value: on ? "on" : "off", ...(on ? { grace: cfg.grace, max: cfg.max } : {}) });
+  const short = (v) => (v < 60 ? v + " s" : v < 3600 ? v / 60 + " min" : fmtTtl(v)); // (four of them stand in one line on a phone too)
+  const some = (title, desc, key, list) => fmRow({ title, desc, cls: "wide", ctl: fmPick({ look: "seg", label: title, options: list.map((v) => [v, short(v)]), value: cfg[key], set: (v) => { cfg[key] = v; for (const again of live) again(); if (vo) return send(true); } }) });
+  const live = new Set(), says = (make) => fmLive((again) => { live.add(again); return make(); }); // (what names the times: drawn again when another is picked)
+  // what a sender sees under a message
+  const sample = says(() => fmPreview(msgSample(s, { uid: s.me, name: S.name || "You" }, "The spare key is under the blue pot", { under: mkEl("span", { class: "vostat due" }, icon("eye"), ` Seen by everyone · disappears in ${fmtTtl(cfg.grace)}`) })));
+  const after = "After everyone has seen it", last = "After it was sent, seen or not";
+  el.append(may ? fmGroup({}, fmSwitch({ icon: "hourglass", title: "View-once mode", desc: vo ? "New messages go away once everyone has seen them" : "Messages stay", on: !!vo, set: send }),
+      some("Goes away", after, "grace", VO_GRACE), some("At the latest", last, "max", [...(DEMO ? [VO_MAX_DEMO] : []), ...VO_MAX]), sample)
+    : fmGroup({ foot: "Only people who can manage the server can change this." }, fmRow({ icon: "hourglass", title: "View-once mode", desc: vo ? "New messages go away once everyone has seen them" : "Messages stay", value: vo ? "On" : "Off" }),
+      vo && fmRow({ title: "Goes away", desc: after, value: fmtTtl(cfg.grace) }), vo && fmRow({ title: "At the latest", desc: last, value: fmtTtl(cfg.max) }), vo && sample));
+  if (may && VO.sql === false) el.append(fmNote({ tone: "warn", text: "setup-viewonce.sql isn't run in this Hive's database yet: messages that were seen are hidden on time, but only deleted at their last time." }));
+  el.append(fmGroup({ title: "What it means" }, fmPoints([
+    { icon: "checks", title: "Everyone sees who has seen what", text: "Read receipts are on for the whole server while this is on, and can't be turned off." },
+    { icon: "trash", title: "Everything about a message goes with it", text: "Edits, reactions, pins, threads and replies. Nobody can save or forward it." },
+    { icon: "monitor", tone: "warn", title: "It can't stop a screenshot", text: "Nor a photo of the screen, or words someone copied." }])));
+  el.append(fmMore({ label: "How it works", icon: "info" }, says(() => fmPoints([
+    { icon: "users", title: "Who has to see it", text: "Everyone who can see the channel, except the sender. Not who left, was removed, or joined after it was sent. In a private channel: the people with access." },
+    { icon: "user", title: "Your own copy goes first", text: `${fmtTtl(cfg.grace)} after you saw someone's message it goes from your screens, on all your devices, even while others haven't seen it. With only two people both happen at the same moment.` },
+    { icon: "eye", title: "What counts as seen", text: "It was on the screen of a Hive window someone was looking at, or Claude read it through the Hive MCP server." },
+    { icon: "timer", title: "When someone is away", text: `Someone who isn't there or uses an older Hive holds it up. It still goes ${fmtTtl(cfg.max)} after it was sent. A channel's timer and the stopwatch at the message box count too: the earliest wins.` },
+    { icon: "history", title: "Turning it off", text: "Changes new messages only. What was sent while it was on still goes once it's seen, and nothing comes back." },
+    { icon: "database", title: "In the database", text: "A message that went away is deleted soon after, or at its last time (this needs setup-viewonce.sql and setup-disappearing.sql)." }]))));
 }
 menuAdd("server", "edit", { id: "viewonce", name: "View-once mode", short: "View once", icon: "eye", at: 64, make: ({ s }) => s.vo && { value: "On", run: () => openServerSettings(s, "viewonce") } });
 if (DEMO) window.hiveVo = { VO, voAt, voNeed, voState, voCheck, voRecheck, voEver, voFlush, voSeenFlush, VO_GRACE, VO_MAX };

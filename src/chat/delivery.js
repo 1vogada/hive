@@ -9,8 +9,9 @@ import { icon, setIconText } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmGroup, fmMore, fmNote, fmPick, fmPoints, fmPreview, fmRow } from "../kit/form.js";
 import { can } from "../server/governance.js";
-import { openServerSettings, renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
+import { memberAvatar, openServerSettings, rosterAll, srvGo } from "../server/settings-dialog.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { scmdApply } from "../server/commands.js";
 import { badgeApply } from "../server/badges.js";
@@ -28,7 +29,7 @@ import { sendThreadEvent } from "../threads/sending.js";
 import { renderThreadMessage, scheduleThreadRender } from "../threads/panel.js";
 import { obBehind, obBrake, obDone, obNetErr, obNow, obPark, obSeen } from "./outbox.js";
 import { seenCovers, seenDraw } from "./seen-heads.js";
-import { usId } from "../settings/page.js";
+import { openUserSettings } from "../settings/page.js";
 import { DIS, disDraw, expTrack, outExp } from "../features/disappearing.js";
 import { laterBase, laterSend } from "../features/send-later.js";
 import { voSet } from "../features/view-once.js";
@@ -84,27 +85,28 @@ menuAdd(["server", "dm"], "edit", { id: "receipts", name: "Message receipts", sh
   s.vo && (s.dm ? { note: "View-once mode is on, so every member's Hive says what it has seen.", icon: "eye" } : { label: "View-once mode is on", hint: "So every member's Hive says what it has seen", icon: "eye", run: () => openServerSettings(s, "viewonce") }),
 ] } });
 
-// (settings regroup) Server settings → Privacy → Read receipts: the same setting as the server menu's "Message
-// receipts…" (receiptsMenu), as a page next to View-once mode and Edit history. Same event, same rules.
+// a message as the chat shows it, for the pages that explain what others see: who (a member of s), its words, and what
+// stands behind (tag) and under it
+export const msgSample = (s, r, text, { tag = null, under = null } = {}) => mkEl("span", { class: "msg-sample" }, memberAvatar(r.name, r.uid, "avatar sm", s),
+  mkEl("span", { class: "msg-sample-t" }, mkEl("b", {}, dispName(s, r.uid, r.name)), mkEl("span", {}, text, tag), under));
+
+// ---- the page Read receipts (Server settings → Privacy): the setting of the server menu's "Message receipts" above, with a
+// picture of what each choice looks like under a message. Same event, same rules
+const RC_SAY = { delivered: "The sender sees when it reached someone. Nobody's Hive says what they have read.", read: "Everyone also sees how far each person has read: their pictures stand under the messages." };
 export function srvReceipts(s, el) {
-  const now = receiptsMode(s), manage = canManageServer(s, s.me);
-  const name = usId();
-  const opt = (k, text) => mkEl("label", { class: "check" },
-    mkEl("input", { type: "radio", name, value: k, checked: now === k, disabled: !manage || !!s.vo, onchange: async () => {
-      if (k === receiptsMode(s)) return;
-      await withFeedback(null, () => sendGov(s, { k: "server-setting", key: "receipts", value: k }), { done: "Message receipts: " + RECEIPTS[k], fail: "Setting not changed" });
-      if (SD.s === s) renderServerSettings(); // a refused one goes back to what it is
-    } }), mkEl("span", {}, mkEl("b", { text: RECEIPTS[k] }), mkEl("br"), mkEl("small", { class: "muted", text })));
-  const p = (text, cls = "muted") => mkEl("p", { class: cls, text });
-  el.append(srvCard(null,
-    p("What the sender of a message sees about who got it. Everyone in the server sees this setting."),
-    mkEl("div", { class: "inv-appr" }, // (the join-approval radios' look)
-      opt("delivered", "✓✓ when the message reached someone. Nobody's Hive reports what they've read."),
-      opt("read", "Also who read it: every member's Hive tells the sender when a message was on their screen.")),
-    s.vo ? mkEl("p", { class: "warn-text" }, "Locked to " + RECEIPTS.read + " while View-once mode is on: that's how messages know when to disappear. ",
-      mkEl("button", { type: "button", class: "link-btn", text: "View-once mode", onclick: () => { SD.tab = "viewonce"; renderServerSettings(); } })) : null,
-    !manage && p("Only people who can manage the server can change this."),
-    p("Also in the server's right-click menu: Message receipts. Your own overview of every server: Settings → Privacy & Safety → Read receipts.")));
+  const now = receiptsMode(s), may = canManageServer(s, s.me) && !s.vo, others = rosterAll(s).filter((r) => r.uid !== s.me).slice(0, 3);
+  const pic = (read) => msgSample(s, { uid: s.me, name: S.name || "You" }, "The boat leaves at nine", { under: read && others.length
+    ? mkEl("span", { class: "msg-sample-heads" }, others.map((r) => memberAvatar(r.name, r.uid, "avatar seen-head", s))) : mkEl("span", { class: "dstat", text: "✓✓ Delivered" }) });
+  if (s.vo) el.append(fmNote({ icon: "hourglass", title: "View-once mode is on", text: "So everyone's Hive says what it has seen: that is how messages know when to go.", act: { label: "View-once mode", run: () => srvGo("viewonce") } }));
+  // who can't change it sees what it is set to
+  const all = Object.keys(RECEIPTS).filter((k) => may || k === now).map((k) => ({ value: k, label: RECEIPTS[k], desc: RC_SAY[k], pic: pic(k === "read") }));
+  el.append(may ? fmPick({ look: "pics", size: [280, 84, 1], label: "Read receipts", value: now, options: all, set: (k) => sendGov(s, { k: "server-setting", key: "receipts", value: k }) })
+    : fmGroup({ foot: s.vo ? "" : "Only people who can manage the server can change this." }, fmRow({ icon: "checks", title: RECEIPTS[now], desc: RC_SAY[now] }), fmPreview(pic(now === "read"))));
+  el.append(fmMore({ label: "What is told to whom", icon: "eye" }, fmPoints([
+    { icon: "checks", title: "Delivered", text: "Someone's Hive has your message. It stands under the last message you sent." },
+    { icon: "eye", title: "Read", text: "The message was on someone's screen, in a Hive window they were looking at. Point at a picture for the time, click it for everyone." },
+    !s.vo && { icon: "lock", title: "Nothing is stored", text: "These reports go, encrypted, to whoever is online. They are not kept in the database." }])),
+  fmGroup({}, fmRow({ icon: "list", title: "All your servers", desc: "Your settings list what each of them tells about you.", go: () => openUserSettings("privacy", "Read receipts") })));
 }
 
 // ---- optimistic sending

@@ -171,6 +171,10 @@ img.emoji { width: 1.375em; height: 1.375em; vertical-align: -0.3em; object-fit:
 .seen-head.avatar { width: 15px; height: 15px; font-size: 7px; font-weight: 700; letter-spacing: -.02em; }
 .seen-more { height: 15px; line-height: 15px; padding: 0 4px; border-radius: var(--r-md); font-size: 10px; font-weight: 600; color: var(--muted); background: var(--active); }
 @media (prefers-reduced-motion: reduce) { .seen-heads { transition: none; } }
+/* a message as the chat shows it, on the settings pages that explain what others see */
+.msg-sample { display: flex; align-items: flex-start; gap: 10px; width: 100%; font-size: var(--fs-help); line-height: 1.4; text-align: left; } .msg-sample > .avatar { flex: none; }
+.msg-sample-t { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow-wrap: anywhere; } .msg-sample-t b { font-weight: 650; }
+.msg-sample-heads { display: flex; justify-content: flex-end; gap: 3px; height: 16px; } .fm-top > .msg-sample { padding: 14px 14px 14px 34px; } /* (left of it: the mark of the one that is chosen) */
 /* view-once mode: "👁 Seen by …" under every view-once message, the countdown, the fade at the end */
 .vostat { font-size: 11px; color: var(--muted); line-height: 16px; overflow-wrap: anywhere; cursor: default; }
 .vostat.due { color: var(--link); }
@@ -184,10 +188,5 @@ img.emoji { width: 1.375em; height: 1.375em; vertical-align: -0.3em; object-fit:
 .chan-head .chan-eh .eh-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .chan-head .chan-eh[hidden] { display: none; }
 @media (max-width: 600px) { .chan-head .chan-eh .eh-txt { display: none; } }
-.eh-dlg { max-width: 560px; }
-.eh-list { list-style: none; margin: 10px 0 14px; padding: 0; max-height: 55vh; overflow-y: auto; }
-.eh-ver { padding: 8px 10px; border-left: 3px solid var(--line); margin-bottom: 8px; background: var(--active); border-radius: 0 6px 6px 0; overflow-wrap: anywhere; }
-.eh-ver:last-child { border-left-color: var(--link); }
-.eh-when { margin-bottom: 2px; }
-.eh-confirm { margin: 6px 0 10px; padding-left: 20px; font-size: var(--fs-help); }
-.eh-confirm li { margin-bottom: 4px; }
+.eh-body { display: flex; flex-direction: column; gap: var(--sp-3); } .eh-body > .fm-pick { margin: 0; } .ls-row.eh-ver { align-items: flex-start; padding-block: 10px; } .ls > .eh-ver + .eh-ver { border-top: 1px solid var(--line); } .eh-ver .text { margin-top: 2px; font-weight: 400; overflow-wrap: anywhere; } .eh-marks { white-space: pre-wrap; }
+:is(.eh-marks, .msg-sample) :is(ins, del) { padding: 1px 2px; border-radius: 3px; } :is(.eh-marks, .msg-sample) del + ins { margin-left: 2px; } :is(.eh-marks, .msg-sample) ins { background: color-mix(in srgb, var(--ok) 22%, transparent); text-decoration: none; } :is(.eh-marks, .msg-sample) del { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--muted); }
