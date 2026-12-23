@@ -11,6 +11,7 @@ import { aiMemberTag } from "../server/ai-modes.js";
 import { srvName } from "../people/profiles.js";
 import { paintName } from "../people/name-style.js";
 import { myNick } from "../people/nicknames.js";
+import { EVERYONE_RE } from "../chat/incoming.js";
 import { prefs } from "../settings/prefs.js";
 import { putText } from "./suggest.js";
 
@@ -54,18 +55,19 @@ export function mentionView(c) {
   const blind = new Set(list.filter((x) => x.uid && !canSee(s, chId, x.uid)));
   list = [...list.filter((x) => !blind.has(x)), ...blind].slice(0, PEOPLE);
   const pings = one ? several(s, chId, q) : [];
-  const rows = [...list.map((x) => person(s, x, q, blind.has(x), pings.length ? "Members" : "")), ...pings.map((r) => ({ ...r, group: list.length ? "Roles" : "" }))];
+  const mayAll = !s.dm && iCan(s, P.MENTION_EVERYONE, chId); // (someone called "everyone" or "here": what picking them writes rings for all, and their row says so)
+  const rows = [...list.map((x) => person(s, x, q, blind.has(x), pings.length ? "Members" : "", mayAll && EVERYONE_RE.test("@" + x.n))), ...pings.map((r) => ({ ...r, group: list.length ? "Roles" : "" }))];
   if (!rows.length) return null;
   const rest = text.slice(caret), word = one ? /^[\p{L}\p{N}_-]*/u.exec(rest)[0].length : 0, next = rest.slice(word);
   return { key: "at|" + start, q, label: "Members", many: (n) => `${n} ${n === 1 ? "name" : "names"}`, slim: true, rows,
     pick: (r, b) => putText(b.ta, "@" + r.put + (/^[.,!?:;)\]}]/.test(next) ? "" : " "), start, caret + word + (/^\s/.test(next) ? 1 : 0)) };
 }
-function person(s, x, q, blind, group) {
+function person(s, x, q, blind, group, loud) {
   const shown = x.my || x.n, st = x.st && x.st !== "invisible" ? x.st : "";
   const name = mkEl("span", { class: "sg-n" }, q ? hitText(shown, q, true) : shown);
   if (x.uid && s.g) paintName(name, s, x.uid); // (as the member list has it: their role's colour, or their own style)
   return { id: x.uid || "n" + x.n, put: x.n, group, title: name, more: [x.my && mkEl("span", { title: `Your private nickname for them. The message says @${x.n}` }, "@", ...(q ? hitText(x.n, q, true) : [x.n])), x.uid && aiMemberTag(s, x.uid)],
-    side: blind ? "Can't see this channel" : "", off: blind, name: [shown, x.my && x.n, st && (st === "dnd" ? "do not disturb" : st), blind && "can't see this channel"].filter(Boolean).join(", "),
+    side: loud ? "Rings the whole channel" : blind ? "Can't see this channel" : "", off: blind, name: [shown, x.my && x.n, st && (st === "dnd" ? "do not disturb" : st), blind && "can't see this channel", loud && "rings for everyone in this channel"].filter(Boolean).join(", "),
     pic: () => { const a = memberAvatar(shown, x.uid || x.n, "avatar", s); if (st) a.dataset.st = st; return a; } };
 }
 // @everyone (and @here, which does the same) and the roles whose mention rings: for who may, by the rules of mentionsMe

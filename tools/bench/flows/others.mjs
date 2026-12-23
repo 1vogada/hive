@@ -106,6 +106,13 @@ export const cases = {
     await run(t, "alice", `dmMenu(${trio}, { x: 300, y: 300 })`);
     await t.click("alice", ".mn .mn-i", "Remove someone"); await t.wait(200); await see("taking someone out of a group", ".mn .mn-i");
   },
+  "someone who calls themselves \"everyone\": the list while I type @ says who that rings": async (t) => {
+    await t.server({ people: ["bob"] });
+    await run(t, "bob", `await sendGov(s, { k: "profile", name: "everyone" })`); await t.until("alice", `return [...s.g.roster.values()].some((m) => m.name === "everyone")`);
+    await (await t.page("alice")).click("#text"); await (await t.page("alice")).keyboard.type("@every"); await t.wait(150);
+    const rows = await t.text("alice", ".sg-o"), says = rows.filter((x) => /whole channel/i.test(x));
+    t.ok("their row and @everyone both say it is the whole channel", rows.length === 2 && says.length === 2, rows);
+  },
   "someone I blocked doesn't ring, count as a mention or come up in my inbox": async (t) => {
     await t.server({ people: ["bob", "carol"] });
     const at = await run(t, "alice", `await sendEvent(s, s.current, { k: "msg", t: "mine", es: "native" }); openServer(s.id, chan("design").id); window.rang = []; alertFor = (x, c, m) => { window.rang.push(m.n); }; friendBlock(uid("Bob"), "Bob").catch(console.error); return chan("general").id`);
