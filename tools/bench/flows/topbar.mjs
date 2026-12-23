@@ -164,6 +164,8 @@ export const cases = {
     t.ok("it goes into the ⋯", !(await bar(t)).ids.includes("tasks") && !!(await bar(t)).more, (await bar(t)).ids);
     await t.click("alice", ".toast button", "Undo"); await t.wait(120);
     t.ok("Undo: it is back in its place", (await bar(t)).ids === ALL, (await bar(t)).ids);
+    await right("#tasksBtn"); await t.click("alice", ".mn .mn-i", "Only in the ⋯ menu"); await t.wait(120); await p.keyboard.press("Control+z"); await t.wait(120);
+    t.ok("Ctrl+Z does the same", (await bar(t)).ids === ALL, (await bar(t)).ids);
     t.ok("on Invite: the quick ways first", (await right("#invite")).length === 5, await rows(t));
     await shut(t);
     const on = await right("#chanName");

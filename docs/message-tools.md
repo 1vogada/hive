@@ -24,7 +24,7 @@ Forwarding, reminders, checklists, times, jumping to a date, exporting, message 
 
 - In the message box: **^ → the checklist button**, or `/checklist Before the release`. A title and 1 to 30 items: Enter goes to the next one, a list pasted from somewhere else becomes one item per line (its bullets, numbers and boxes are taken off), the dots at the end of a line move it. **Post checklist**.
 - Everyone who can post there can tick and untick items. **Everyone here can add items** (on by default) decides whether they can add some too: **+ Add items** under the list. You, and people with Manage messages in a server with an owner, can always add and remove items.
-- **✕** on an item takes it off the list, and **Undo** in the line that comes up puts it back: at its place, with its tick and whose task it is.
+- **✕** on an item takes it off the list, and **Undo** in the line that comes up (or Ctrl+Z, ⌘Z on a Mac) puts it back: at its place, with its tick and whose task it is. While the line is there, the next ✕ on that list joins it, and Undo brings them all back. What someone with Manage messages took off, only they and others with Manage messages can put back.
 - An item can be given to someone, with a day: [Tasks](tasks.md). Code: `src/features/checklists.js`.
 
 ## Times in everyone's own time zone

@@ -224,6 +224,8 @@ The parts do this by themselves; a hand-built control has to do all of it, which
   and puts it back after: `const back = msgSpot(log)`, then `back()` (`kit/form.js`). Whatever a message can hold needs nothing
   more than being a real button or link, or `actsAs`.
 - What happens without the focus moving there is said with `heard("...")` (`kit/float.js`): "picked", "Loading older messages".
+- A line at the bottom whose button takes something back: `toast("...", { action: "Undo", undo: true, run })`
+  (`core/helpers.js`). Ctrl+Z does it too, and the button says so.
 - A button that is only an icon needs words all the same: `label` in a row's, a panel's or a window's small buttons (the
   tooltip and the name), `tip` and `aria` for `fmBtn`.
 - What is chosen, focused or on shows without colour too: Windows' high contrast draws no shadows, gradients or tints. The

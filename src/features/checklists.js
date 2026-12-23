@@ -3,7 +3,7 @@ import { P } from "../shared/governance.js";
 import {
   CL_ADD, CL_ITEM, CL_MAX, CL_TITLE, clEvent, clKeep, clState, clText, govFx, mayDelete,
 } from "../shared/messages.js";
-import { isTouch, toast } from "../core/helpers.js";
+import { isTouch, quoted, toast, toastOn } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
@@ -34,7 +34,8 @@ import { taskChip, taskDialog } from "./tasks.js";
 //                                                  messages, or (cl.open, "Anyone here can add items") anyone who
 //                                                  may post there
 //   {k:"check", ref, rm: [item keys], un: true?}   items removed: the author or Manage messages (mayDelete's rule). un: back
-//                                                  again, where they were (an older app sees them as removed)
+//                                                  again, where they were: by who took them off, or with Manage messages
+//                                                  (an older app sees them as removed)
 //   {k:"check", ref, i: item key, as: {u, d}}      who the item is for and its day (src/features/tasks.js). Anyone who may
 //                                                  post there; the latest row per item wins
 // Item keys: "0".."n-1" for the message's own items, "<row id of the add>.<j>" for added ones, so nobody can pick a
@@ -137,9 +138,19 @@ async function clSend(s, m, ev, btn) {
   catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Not saved")); }
   finally { if (btn) btn.removeAttribute("aria-busy"); }
 }
-// gone for everyone at once, so it doesn't ask first: Undo puts it back where it was
+// gone for everyone at once, so it doesn't ask first: Undo puts it back where it was. The next one off the same list joins
+// the line while that is still there
+let clGone = null; // that line: {s, id: the list's, keys, opt}
 async function clRemove(s, m, x, btn) {
-  if (await clSend(s, m, { rm: [x.key] }, btn)) toast(`Removed “${x.t}”`, { action: "Undo", ms: 8000, run: () => (clItemsOf(s, m).length < CL_MAX ? clSend(s, m, { rm: [x.key], un: true }) : toast("The list is full now")) });
+  if (!(await clSend(s, m, { rm: [x.key] }, btn))) return;
+  const more = clGone && clGone.s === s && clGone.id === m.id && toastOn(clGone.opt), keys = [...(more ? clGone.keys : []), x.key].slice(-CL_MAX);
+  clGone = { s, id: m.id, keys, opt: { action: "Undo", undo: true, ms: 8000, run: () => clBack(s, m, keys) } };
+  toast(more ? `Removed ${keys.length} items` : `Removed ${quoted(x.t)}`, clGone.opt);
+}
+async function clBack(s, m, keys) {
+  const room = CL_MAX - clItemsOf(s, m).length;
+  if (room < 1) return toast("The list is full now");
+  if (await clSend(s, m, { rm: keys, un: true }) && room < keys.length) toast(`Only ${room} of ${keys.length} are back: the list is full now`);
 }
 // ---- writing one. A pasted list becomes one item per line, without its bullets, numbers and boxes
 const clLine = (x) => clean(x.replace(/^\s*(?:(?:[-*•]|\[[ xX]?\]|☐|☑️?|✅|\d+[.)])\s+)+/, ""), CL_ITEM);

@@ -727,6 +727,10 @@ const appCl = SHARED; // cleanChecklist, clText, clNowText, clEvent, clState, CL
       say(closed, tick, rm) === "a,c" && say(closed, tick, rm, back(13, AU)) === "a,b+,c" && say(closed, tick, rm, back(13, MOD, true)) === "a,b+,c" && say(closed, tick, rm, back(13, B)) === "a,c" && say(open, tick, rm, back(13, B)) === "a,c"
         && say(closed, back(11, AU), rm) === "a,c" && say(closed, rm, back(13, AU), e(14, AU, { rm: ["1"] })) === "a,c"
         && say({ ...big, i: Array.from({ length: 30 }, (_, i) => "i" + i) }, rm, e(13, B, { add: ["new"] }), back(14, AU)).split(",").length === 30);
+    const by = (rid, who, mm) => e(rid, who, { rm: ["1"] }, mm);
+    check("checklists (app.js rules): what someone with Manage messages took off, its author can't bring back; others with Manage messages can, and what the author took off themselves too",
+      say(closed, tick, by(12, MOD, true), back(13, AU)) === "a,c" && say(closed, tick, by(12, MOD, true), back(13, MOD, true)) === "a,b+,c" && say(closed, tick, by(12, MOD, true), back(13, C, true)) === "a,b+,c"
+        && say(closed, tick, by(12, MOD, true), back(13, MOD)) === "a,c" && say(closed, tick, by(12, AU), by(13, MOD, true), back(14, AU)) === "a,b+,c" && say(closed, tick, by(12, AU), back(13, AU), by(14, MOD, true), back(15, AU)) === "a,c");
   }
   { // which events count when there are very many
     let x = 7;

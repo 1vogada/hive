@@ -258,7 +258,7 @@ export function topBarMenu(target, at) {
   if (!p) return openMenu(at, [TOP_TUNE], { kind: "top", label: "The buttons up here" });
   const quick = menuQuick("top");
   return openMenu(at, [...(p.ways ? p.ways(here()) : []), "-",
-    { label: "Only in the ⋯ menu", icon: "eye-off", run: () => { menuHide("top", p.id, true); toast(`${p.name} is in the ⋯ menu now`, { action: "Undo", run: () => { menuHide("top", p.id, false); menuSetQuick("top", quick); } }); } },
+    { label: "Only in the ⋯ menu", icon: "eye-off", run: () => { menuHide("top", p.id, true); toast(`${p.name} is in the ⋯ menu now`, { action: "Undo", undo: true, run: () => { menuHide("top", p.id, false); menuSetQuick("top", quick); } }); } },
     TOP_TUNE], { kind: "top", label: p.name, align: "end", head: { title: p.name, icon: p.icon } });
 }
 // the way to the settings, for the menu of the name beside them

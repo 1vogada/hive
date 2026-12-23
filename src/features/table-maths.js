@@ -119,7 +119,7 @@ export function tableDialog(k, arg = "", old = null) {
   const drop = (kind, i) => {
     const row = kind === "row", was = row ? t.rows.splice(i, 1)[0] : t.rows.map((r) => r.splice(i, 1)[0]), al = row ? "" : t.al.splice(i, 1)[0];
     draw(row ? Math.min(i, t.rows.length - 1) : 0, row ? 0 : Math.min(i, t.al.length - 1));
-    if (was.some((x) => x.trim())) toast(row ? "Row taken out" : "Column taken out", { action: "Undo", run: () => {
+    if (was.some((x) => x.trim())) toast(row ? "Row taken out" : "Column taken out", { action: "Undo", undo: true, run: () => {
       if (row) t.rows.splice(i, 0, was); else { t.al.splice(i, 0, al); t.rows.forEach((r, n) => r.splice(i, 0, was[n] || "")); }
       draw(row ? i : 0, row ? 0 : i);
     } });

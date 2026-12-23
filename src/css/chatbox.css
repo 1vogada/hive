@@ -35,3 +35,9 @@
 /* a toast with a button (reminders: Jump) takes clicks */
 .toast.act.show { pointer-events: auto; }
 .toast-act { margin-left: 8px; background: none; border: 0; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; padding: 0; }
+.toast-act kbd { margin-left: 6px; padding: 0 5px; }
+.toast:not(.show) .toast-act { visibility: hidden; transition: visibility 0s .4s; } /* (out of sight: Tab doesn't stop there and Enter does nothing) */
+@media (hover: none) {
+  .toast.act { display: flex; align-items: center; text-align: left; }
+  .toast-act { flex: none; min-width: 44px; min-height: 44px; margin: -6px -10px -6px 0; padding: 0 10px; }
+}

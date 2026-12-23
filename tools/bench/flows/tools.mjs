@@ -184,6 +184,28 @@ export const cases = {
     t.ok("Undo: back where it was, with its tick, for everyone", (await list("bob")) === "tent,stove+,map" && (await list("alice")) === "tent,stove+,map", [await list("alice"), await list("bob")]);
     t.ok("Bob didn't write it: no button to take one off", !(await t.ev("bob", `return document.querySelectorAll("#log [aria-label^='Remove']").length`)));
   },
+  "two items are taken off a checklist with the keyboard, and Ctrl+Z": async (t) => {
+    await t.server({ people: ["bob"] }); await post(t, "alice", "for the trip", `, cl: { t: "Trip", i: ["tent", "stove", "map"], open: true }`); await t.until("bob", `return document.querySelector("#log .cl-item")`);
+    const { alice } = t.p, list = () => t.ev("bob", `return clItemsOf(s, boxFor(s, s.current).rows.at(-1)).map((x) => x.t).join()`), says = async () => (await t.text("alice", ".toast.show")).join(), left = (n) => t.until("bob", `return clItemsOf(s, boxFor(s, s.current).rows.at(-1)).length === ${n}`);
+    const off = async (what) => { await alice.locator(`#log [aria-label='Remove ${what}']`).focus(); await alice.keyboard.press("Enter"); };
+    await off("tent"); await left(2); await t.wait(60); t.ok("it says how to take it back", /^Removed “tent”.*Undo ?Ctrl\+Z$/.test(await says()), await says());
+    await off("map"); await left(1); await t.wait(60); t.ok("the second one joins the line", /^Removed 2 items/.test(await says()), await says());
+    await alice.locator("#text").click(); await alice.keyboard.type("hi"); await alice.keyboard.press("Control+z"); await t.wait(150);
+    t.ok("in the message box Ctrl+Z is about what I typed", (await alice.locator("#text").inputValue()) === "" && (await list()) === "stove", [await alice.locator("#text").inputValue(), await list()]);
+    await t.ev("alice", `$("text").blur()`); await alice.keyboard.press("Control+z"); await left(3);
+    t.ok("elsewhere both are back, for everyone, and the line is gone", (await list()) === "tent,stove,map" && !(await says()), [await list(), await says()]);
+    await t.wait(600); await t.ev("alice", `document.querySelector(".toast-act").focus()`);
+    t.ok("a line that is gone has no button any more", !(await t.ev("alice", `return document.activeElement.matches(".toast-act")`)));
+  },
+  "Undo is big enough for a finger (phone)": async (t) => {
+    await t.server({ people: ["bob"] }); await post(t, "alice", "for the trip", `, cl: { t: "Trip", i: ["tent", "Ask everyone who comes along what they'd like to eat and drink, and write it down on the list here"], open: true }`);
+    for (const what of ["Ask", "tent"]) {
+      await t.p.alice.locator(`#log [aria-label^='Remove ${what}']`).tap(); await t.until("alice", `return /${what}|2 items/.test((document.querySelector(".toast.show") || {}).textContent)`, 2500); await t.wait(400);
+      const r = await t.ev("alice", `const b = document.querySelector(".toast.show button").getBoundingClientRect(), l = document.querySelector(".toast.show").getBoundingClientRect(); return [b.width, b.height, l.left, innerWidth - l.right, b.top - l.top].map(Math.round)`);
+      t.ok(what === "Ask" ? "after a long item" : "after a short one", r[0] >= 44 && r[1] >= 44 && r[2] >= 0 && r[3] >= 0 && r[4] >= 0, r);
+    }
+    await t.p.alice.locator(".toast.show button").tap(); await t.until("bob", `return document.querySelectorAll("#log .cl-item").length === 2`, 2500); t.ok("and it does it", (await t.text("bob", "#log .cl-item")).length === 2, await t.text("bob", "#log .cl-item"));
+  },
   "who voted, reacted and is coming: the names everyone knows, not what an app claims": async (t) => {
     await t.server({ people: ["bob"] }); await post(t, "alice", "Pizza?", `, poll: { q: "Pizza?", a: ["yes", "no"], multi: false, end: null }`); await post(t, "alice", "Party", `, evt: { t: "Party", at: Date.now() + 72e5 }, poll: { q: "Party", a: ["Coming", "Maybe", "Can't come"], multi: false, end: null }`);
     await t.until("bob", `return document.querySelectorAll("#log .poll, #log .evt").length === 2`);

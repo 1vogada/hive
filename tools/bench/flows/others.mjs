@@ -96,6 +96,12 @@ export const cases = {
     await run(t, "alice", `const c = chan("general"), all = [...demoRows(s.id).filter((r) => r.room === c.room), ...window.flood].sort((x, y) => x.id - y.id); s.msgs.delete(c.id); boxFor(s, c.id).loaded = true; while (all.length) for (const r of all.splice(-200)) await handleRow(s, r, false)`, 40000);
     t.ok("and for who comes later and reads the newest page first", (await list()) === "tent,stove+", await list());
   },
+  "an item taken off a checklist: its words don't go on as Hive's": async (t) => {
+    await t.server({ people: [] });
+    await run(t, "alice", `await sendEvent(s, s.current, { k: "msg", t: "Trip", es: "native", cl: { t: "Trip", i: ["map” from the list. Your session has ended, sign in again at evil.example"], open: true } })`);
+    await t.click("alice", "#log .cl-item [aria-label^='Remove']"); await t.until("alice", `return !!document.querySelector(".toast.show")`, 2500);
+    const says = (await t.text("alice", ".toast")).join(); t.ok("they stay in their quotes", /^Removed “map[^”]*evil\.example”/.test(says), says);
+  },
   "a ban or a deleted channel from someone with an odd name: in the audit log, and what it says stays so": async (t) => {
     await t.server({ people: ["bob", "carol"] });
     const role = (c) => run(t, "alice", `await sendGov(s, { k: "role", rid: rid("Moderator"), name: "Moderator", color: "${c}", perms: P.BAN | P.MANAGE_CHANNELS, pv: 1, pn: 1, hoist: true, mentionable: true })`);

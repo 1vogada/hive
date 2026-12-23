@@ -138,7 +138,7 @@ export function clKeep(l, e) {
 //   task: {u, d, s, n, at, rid} (who it is for, its day, and who said so) | null}]
 export function clState(msg, cl, evs) {
   const items = cl.i.map((t, j) => ({ key: String(j), t, done: false, by: null, add: null, task: null }));
-  const byKey = new Map(items.map((x) => [x.key, x])), gone = new Set();
+  const byKey = new Map(items.map((x) => [x.key, x])), gone = new Map(); // gone: item -> who took it off
   let live = items.length;
   for (const e of [...evs].sort((a, b) => a.rid - b.rid)) {
     if (e.op === "tick") {
@@ -155,9 +155,9 @@ export function clState(msg, cl, evs) {
         items.push(x); byKey.set(x.key, x); live++;
       });
     } else if (e.op === "rm" && mayDelete(msg, e)) {
-      for (const k of e.rm) if (byKey.has(k) && !gone.has(k)) { gone.add(k); live--; }
-    } else if (e.op === "back" && mayDelete(msg, e)) { // where it was, with its tick and whose it is
-      for (const k of e.rm) if (gone.has(k) && live < CL_MAX) { gone.delete(k); live++; }
+      for (const k of e.rm) if (byKey.has(k) && !gone.has(k)) { gone.set(k, e.s); live--; }
+    } else if (e.op === "back" && mayDelete(msg, e)) { // where it was, with its tick and whose it is: by who took it off, or with Manage messages
+      for (const k of e.rm) if (gone.has(k) && (gone.get(k) === e.s || (e.sec && e.v && e.mm)) && live < CL_MAX) { gone.delete(k); live++; }
     }
   }
   return items.filter((x) => !gone.has(x.key));
