@@ -1,5 +1,5 @@
 import { $ } from "../core/constants.js";
-import { toast } from "../core/helpers.js";
+import { isTouch, toast } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
 import { floatHost } from "../kit/float.js";
 import { closeMenu, menuEl, openMenu } from "../kit/menu.js";
@@ -302,8 +302,18 @@ export function wireComposerDrawer() {
       ], { kind: "slot", side: "top", owner: chev, head: { title: "Message box buttons", icon: "grip" } });
     });
     dr.addEventListener("keydown", (e) => cbDrawerKeys(e, k));
-    // a pick closes it (the click that ends a drag never gets here: cbDragWire eats it)
-    dr.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && dr.contains(b)) setTimeout(() => cbDrawerShow(k, false)); });
+    // a pick closes it (the click that ends a drag never gets here: cbDragWire eats it). The window that a pick opened would
+    // give the focus back to a button that is out of sight by then: so it goes to the text (on a touch screen, where that
+    // brings the keyboard up, to the ^)
+    dr.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b || !dr.contains(b)) return;
+      setTimeout(() => {
+        cbDrawerShow(k, false);
+        const d = [...document.querySelectorAll("dialog[open]")].pop();
+        if (d) d.addEventListener("close", () => { const at = document.activeElement; if (at === document.body || d.contains(at)) (isTouch ? chev : ta).focus({ preventScroll: true }); }, { once: true });
+      });
+    });
     dr.addEventListener("focusout", (e) => {
       const t = e.relatedTarget;
       if (t && !dr.contains(t) && t !== chev && !(t.closest && t.closest(".ctx")) && !CBD.drag) cbDrawerShow(k, false);

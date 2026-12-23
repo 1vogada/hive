@@ -212,6 +212,14 @@ export const cases = {
     const cl = await t.ev("alice", `const m = boxFor(s, s.current).rows.find((m) => m.cl); return m && [m.cl.t, ...m.cl.i.map((x) => x.t || x)].join("|")`);
     t.ok("Ctrl+Enter posts it", cl === "For the trip|Tent|Map", cl);
   },
+  "a window that a button behind the ^ opened gives the focus to the text again": async (t) => {
+    await t.server({ people: [] });
+    const p = await t.page("alice"), at = () => t.ev("alice", `return document.activeElement.id || document.activeElement.tagName`);
+    await t.click("alice", "#cbChev"); await t.click("alice", "#eventBtn"); await t.wait(200); await p.keyboard.press("Escape"); await t.wait(200);
+    t.ok("with the mouse", (await at()) === "text", await at());
+    await p.locator("#cbChev").focus(); await p.keyboard.press("Enter"); await t.wait(100); await p.locator("#pollBtn").focus(); await p.keyboard.press("Enter"); await t.wait(200); await p.keyboard.press("Escape"); await t.wait(200);
+    t.ok("with the keyboard", (await at()) === "text", await at());
+  },
   "a poll, a checklist and an event where I may not write": async (t) => {
     await t.server({ people: ["bob"] });
     await t.ev("alice", `await sendGov(s, { k: "channel", id: rand(12), name: "news", ann: true })`);
