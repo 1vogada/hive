@@ -98,6 +98,7 @@ const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", 
   keys. `lsSort` lets rows be dragged, also with the keyboard. `lsLines` is a list of short texts to type.
 - `sidePanel` with `pnItem` for messages, tasks, events: who, where, when, the text, badges, and small buttons that show
   up with the mouse. `draw` is called again with `p.draw()`; it keeps the scroll place and the focus.
+- Names are sorted with `nameOrder` (kit/list.js): "Room 2" before "Room 10".
 - On its way: `lsWait()`. Never an empty box.
 
 ## The look
