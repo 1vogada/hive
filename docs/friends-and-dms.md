@@ -1,13 +1,22 @@
 # Friends and direct messages
 
-The 💬 button at the top of the server list opens **Home**: the friends page (Online, All, Pending, Blocked, Add friend) and your direct messages on the left. A direct message (DM) works like a channel: replies, edits, reactions, files, GIFs, polls, pins, search, typing, receipts, disappearing messages, view-once mode and notifications (DMs notify for every message unless you mute them in the conversation's ⋯ menu). Ctrl+K finds them too (`@` for DMs only).
+The 💬 button at the top of the server list opens **Home**: your conversations and [Notes to self](notes-to-self.md) on the left, and the friends page. A direct message (DM) works like a channel: replies, edits, reactions, files, GIFs, polls, pins, search, typing, receipts, disappearing messages, view-once mode and notifications (DMs notify for every message unless you mute them in the conversation's ⋯ menu). Ctrl+K finds them too (`@` for people only).
 
-- **Add a friend** by their Hive account username (Home → Add friend; needs an account on both sides and `setup-friends.sql`), or from any server you share: click their name or right-click them → Add friend. That second way needs no account.
-- **Message someone**: their profile card or right-click → Message, or 💬 on the friends page. Anyone you share a server with, unless their privacy setting says no.
+The friends page has a tab for each question:
+
+- **Online** and **All**: your friends with their status, and how much they wrote since you looked. Click one to open the conversation; the buttons in the row message or [call](calls.md) them, ⋯ (or a right-click) has the rest. The box finds a friend by name, **New group** starts a group.
+- **Requests**: who asked you (with where they know you from, and what they wrote) and who you asked. **Accept** leaves the row there with **Message** in it; **Ignore** tells them nothing; **Cancel** takes yours back.
+- **Blocked**: since when, and **Unblock**.
+- **Add friend**: everything for finding someone, on a page of its own.
+
+What you can do:
+
+- **Add a friend** by their Hive account username (Home → **Add friend** → By their Hive username; needs an account on both sides and `setup-friends.sql`), or from any server you share: the same page lists the people in your servers (**Add**), or click their name in a server, or right-click them → Add friend. That second way needs no account. Your own username is on that page too, with **Copy**.
+- **Message someone**: their profile card or right-click → Message, or the row on the friends page. Anyone you share a server with, unless their privacy setting says no.
 - **Unread DMs as bubbles** under the 💬 button, like Discord: one picture per DM or group with new messages (newest first, at most 5, then "+N" which opens Home), with the count. Click opens the conversation; right-click / long-press: Mark as read, Mute, Close conversation (Leave group for a group). Muted DMs only get a bubble for an @mention; blocked people never.
-- **Group DMs** (up to 10 people, from your friends): + next to "Direct messages". The creator can rename the group, add and remove people; anyone can leave (when the creator leaves, the member who joined first owns it).
-- **Block**: they stop being your friend and **are told** ("<name> blocked you. You can't send messages here." in your DM, once per block). While you block them, **the database refuses every message in your 1-on-1 DM, from them and from you**; their friend requests and DM starts are dropped (their Hive says the request couldn't be sent). Nothing they tried to send meanwhile shows up after you unblock. In group DMs blocking only hides their messages from you. Works on all your devices (with an account).
-- **Privacy** (Settings → Privacy & Safety): who can DM you (friends and people in your servers / friends only / nobody) and who can send friend requests (everyone / friends of friends / people in your servers / nobody). Your own Hive enforces these and ignores what they refuse, without telling the sender. Only "everyone" and "friends of friends" keep your username findable in the directory, which the database enforces.
+- **Group DMs** (up to 10 people, from your friends): the + next to "Direct messages", or **New group** on the friends page. The creator can rename the group, add and remove people (the ⋯ at the top of the group); anyone can leave. When the creator leaves, the member who joined first owns it, and the question says who that is.
+- **Block** (their profile, or right-click them): they stop being your friend and **are told** ("<name> blocked you. You can't send messages here." in your DM, once per block). While you block them, **the database refuses every message in your 1-on-1 DM, from them and from you**; their friend requests and DM starts are dropped (their Hive says the request couldn't be sent). Nothing they tried to send meanwhile shows up after you unblock. In group DMs blocking only hides their messages from you. Works on all your devices (with an account).
+- **Privacy** (Settings → Privacy & Safety; Requests and Add friend show how it is set, a click goes there): who can DM you (friends and people in your servers / friends only / nobody) and who can send friend requests (everyone / friends of friends / people in your servers / nobody). Your own Hive enforces these and ignores what they refuse, without telling the sender. Only "everyone" and "friends of friends" keep your username findable in the directory, which the database enforces.
 
 How it works:
 

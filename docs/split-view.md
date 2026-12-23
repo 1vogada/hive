@@ -4,7 +4,8 @@ One channel, direct message or group stays open on the right while you go around
 server. On a computer; a phone has no room for it.
 
 - The button with two halves at the top of the chat (next to the member button): **Keep #channel open beside**, then open
-  another chat, or **Open another chat beside…** and pick one. Or right-click a channel or DM → **Open beside this chat**.
+  another chat, or **Open another chat beside…** and pick one. Or right-click a channel or DM → **Open beside this chat**,
+  or Alt+Enter on one in the [quick switcher](shortcuts.md#the-quick-switcher).
 - In it you can read, scroll back, reply, react, edit, attach files and use a message's whole menu. Commands, polls, GIFs, voice
   and video messages work in the main chat: **⇄** swaps the two. Opening the side's chat in the main chat swaps them too.
 - What you see there counts as read. Unsent text stays with its chat.

@@ -282,10 +282,10 @@ export function setupWizard({ again = false, step = "how", signin = false, signu
     } }];
     const link = fmField({ id: "setupLink", label: "An invite link from a friend", icon: "link", placeholder: "https://…#…", max: 500, spellcheck: false, enter: "go", check: (v) => (good(v.trim()) ? "" : "That doesn't look like a full invite link."), input: (v) => { if (!!v.trim() !== typed) { typed = !typed; w.set({ acts: end() }); } } });
     focus = link.input;
-    return { icon: "users", title: S.order.length ? "A server to talk in" : "Your first server", lead: "A server is where you and your friends talk. Whoever has its invite link can join.", body: [link,
+    return { icon: "users", title: S.order.length ? "A server to talk in" : "Your first server", lead: "A server is where you and your friends talk. People join it with an invite link.", body: [link,
       lsList({ label: "Or", rows: [
-        lsRow({ icon: "plus", title: "Create a server", sub: "Your own, with its own channels and roles. Then invite people.", run: () => finish("create"), go: true }),
-        account.token && lsRow({ icon: "user-plus", title: "Add a friend", sub: "By their Hive username, to write to each other directly.", run: () => finish("friend"), go: true }),
+        lsRow({ icon: "plus", title: "Create a server", sub: "With its own channels and roles. Then invite people.", run: () => finish("create"), go: true }),
+        account.token && lsRow({ icon: "user-plus", title: "Add a friend", sub: "By their Hive username, to write or call.", run: () => finish("friend"), go: true }),
       ] }),
     ], acts: end() };
   };

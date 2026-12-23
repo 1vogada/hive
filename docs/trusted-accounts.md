@@ -3,7 +3,7 @@
 Some limits keep one person from wrecking a Hive (thousands of huge uploads, endless notes). A **Hive manager** can lift most of them for people they trust:
 
 - **Make yourself a manager** in the Supabase SQL editor (no app function can do it): `update public.hive_users set manager = true where username = 'your-username';` Reload Hive afterwards.
-- **Trust someone**: Settings menu → **Trusted accounts** (managers only). Type the start of a username, press Trust or Remove trust. The empty search lists every trusted account. Every change is logged in `hive_trust_log`. Managers are always trusted.
+- **Trust someone**: click your picture at the bottom left → **Account** → **Trusted accounts**, or Settings → My Account → **Trusted accounts** (managers only). It lists the accounts that have it; type the start of a username to find another, then **Trust**, or **Take away** (that asks first). Every change is logged in `hive_trust_log`. Managers are always trusted.
 - **What trusted accounts get** (all enforced by the database, `setup-trusted.sql`; nothing is unlimited):
 
   | | normal | trusted |

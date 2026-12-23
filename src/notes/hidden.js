@@ -1,9 +1,10 @@
 import { enc } from "../shared/basics.js";
 import { b64u, store, toast, unb64u } from "../core/helpers.js";
 import { seal, unseal } from "../core/crypto.js";
-import { fmField } from "../kit/form.js";
+import { fmBtn, fmField } from "../kit/form.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { idVault } from "../account/vault.js";
+import { quietError } from "../server/role-picker.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
 import { keyHit } from "../settings/shortcuts.js";
 import {
@@ -53,10 +54,11 @@ export async function hidUnlock() {
     return;
   }
   const it = Math.min(Math.max(rec.it | 0, 100000), 5000000);
-  await ask({ title: "Unlock hidden notes", hint: "With the password you set for them.", label: "Password", password: "off", max: 200, ok: "Unlock",
+  const forgot = fmBtn({ label: "Forgot the password?", ghost: true, small: true, cls: "acc-forgot", fb: false, run: async (e, b) => { const d = b.closest("dialog"); if (await hidReset()) d.close(); } });
+  await ask({ title: "Unlock hidden notes", hint: "With the password you set for them.", label: "Password", password: "off", max: 200, ok: "Unlock", extra: forgot,
     run: async (pw) => {
       const key = await hidKey(pw, unb64u(rec.salt), it);
-      try { await unseal(key, HID_CHK, rec.chk.iv, rec.chk.ct); } catch { throw new Error("Wrong password"); }
+      try { await unseal(key, HID_CHK, rec.chk.iv, rec.chk.ct); } catch { throw quietError("Wrong password"); }
       // a password change that stopped halfway: the old key comes with the new password (hidFinish moves the rest)
       let old = null;
       if (rec.old) try { old = await crypto.subtle.importKey("raw", unb64u((await unseal(key, HID_OLD, rec.old.iv, rec.old.ct)).k), "AES-GCM", true, ["encrypt", "decrypt"]); } catch {}
@@ -144,7 +146,7 @@ export async function hidChangePw() {
 }
 export async function hidReset() {
   const gone = [...NV.rows.values()].filter((r) => r.t == null || r.h);
-  await confirmBox({ title: "Delete all hidden notes?", ok: "Delete them and the password",
+  return confirmBox({ title: "Delete all hidden notes?", ok: "Delete them and the password",
     text: `For a forgotten password: this deletes every hidden note${NV.hk ? "" : " (the notes your account can't open without it)"} and the password, for good. Then /unlock sets a new password.`,
     run: async () => {
       for (let i = 0; i < gone.length; i += 1000) await accountRpc("hive_note_del", { p_token: account.token, p_ids: gone.slice(i, i + 1000).map((r) => r.id) });

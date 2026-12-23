@@ -4,6 +4,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 
 ## Servers, channels and people
 
+- [Making servers and channels](servers-and-channels.md): a new server, joining one, new channels and categories, folders in the server list
 - [Protected servers](protected-servers.md): a server key that changes when someone is kicked or banned, invites with limits, a database that refuses posts without the key
 - [Copy a server's layout](copy-layout.md): a new server with the same channels and roles
 - [Your profile](profile.md): a picture per server, local time and birthday, private notes about people
@@ -13,7 +14,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Mini games](games.md): chess, four in a row and quizzes in a channel (the Games plugin)
 - [Custom commands](commands.md): a server's own /commands with a fixed answer
 - [Invites that give a role](invites.md): a role and a label on an invite link
-- [Friends and direct messages](friends-and-dms.md): Home, friends, DMs and group DMs, blocking
+- [Friends and direct messages](friends-and-dms.md): Home, friends and their requests, DMs and group DMs, blocking
 - [Role picker](role-picker.md): members give themselves roles
 - [Nicknames](nicknames.md): a name for one server, and who may set it
 - [Panic button](panic-button.md): one click against a raid: no new members, slowmode on, links off
@@ -66,14 +67,14 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Plugins](plugins.md): finding and turning on plugins, their permissions, server plugins (the API: [PLUGINS.md](../PLUGINS.md))
 - [What's new](whats-new.md): the list after an update, and how to add to it
 - [Where settings are](settings.md): the Settings groups and their pages
-- [Changing the shortcuts](shortcuts.md): your own keys for the quick switcher and the rest
+- [Changing the shortcuts](shortcuts.md): your own keys, and what the quick switcher (Ctrl+K) finds
 - [Chat box settings](chat-box-settings.md): greentext, preview before sending and the other message box options
 - [Menus](menus.md): hide and move entries, quick buttons, sections, smaller menus
 - [Building menus, windows, settings and panels](menu-style.md): the parts they are all made of, and how they look
 
 ## Accounts, security and running a Hive
 
-- [Accounts](accounts.md): your identity, servers and settings on every device, and what the database can see
+- [Accounts](accounts.md): your identity, servers and settings on every device, the first visit, and what the database can see
 - [Security model](security-model.md): what protects what, and the security notes
 - [Hidden message sizes](hidden-sizes.md): why every message looks about as long as the next
 - [Setup](setup.md): your own Hive: Supabase, the setup files in order, and the state of each
