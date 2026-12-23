@@ -84,7 +84,9 @@ export async function catchUp(s) {
   s.catching = true;
   s.caughtAt = Date.now(); // (catchUpDue)
   try {
-    await readSync.fresh(); // read on another device while this one slept: no unread, no notification
+    // read on another device while this one slept: no unread, no notification. (While Hive starts no chat is loaded yet, and the start
+    // asks for that itself: twice would hold it up, one waits for the other)
+    if ([...s.msgs.values()].some((box) => box.lastId != null)) await readSync.fresh();
     await readMeta(s, true);
     for (const [chId, box] of s.msgs) {
       if (box.lastId == null || !s.channels.has(chId)) continue; // not loaded (yet)

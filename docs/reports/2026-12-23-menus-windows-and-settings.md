@@ -23,7 +23,10 @@ How to build with it: [menu-style.md](../menu-style.md). What people see: [What'
   messages, message tools, settings, keyboard and screen reader, look, security. About 130 findings, each with a script or a
   picture that shows it.
 - **Then the fixes**, ten branches at once. A fault that people could meet became a case that fails before its fix and
-  passes after it (`tools/bench/flows/`, over 240 cases with more than 600 checks).
+  passes after it (`tools/bench/flows/`).
+- **Then four more**, for what would hurt most: updating from today's Hive with two devices or two tabs open, who may do
+  what, what a stranger can send, and a fresh pair of eyes on every kind of screen. Some 110 changes came of it, most of them
+  to faults that are older than this work. `flows/` has over 370 cases with more than 1,000 checks now.
 - **Last the old parts out:** 24 builders of rows, cards and windows and some 130 style rules that nothing uses any more. The
   computed look of 78 windows and pages, on a computer and a phone, is the same before and after.
 
@@ -79,6 +82,20 @@ Older than this work:
   (`postNo`, `lockNo` in `src/chat/extras.js`).
 - **A new post in a forum** and a forwarded message didn't ring people who have Hive closed.
 - Dropping a file beside the message box made the browser leave Hive and open the file.
+- **Two tabs or two devices open at once** put each other's things back: settings, themes, folders, friends, notes, saved
+  messages, reminders, a plugin that had been removed. A draft was lost. Each of them is put together piece by piece now, and
+  a tab whose account was removed elsewhere stops and loads again.
+- **One message that can't be read** hid everything after it, and one broken "I'm online" froze who is online. Only that one
+  is left out now. A channel whose newest 200 rows show nothing opened empty.
+- **A deleted message** came back when enough was sent about it, and its words stayed in the pins.
+- **Someone you blocked** could still ring you and put their words in your inbox.
+- **A computer with a wrong clock** couldn't join, write or make a server, and saw bans and timeouts end at another time than
+  everybody else. The database's time counts now, and a clock that is far off is named as the reason.
+- **Coming back** with an invite link after a kick, or after leaving without internet, didn't work.
+- **A message that waited** for the internet or for a key went out also where its writer may not write any more.
+- **On a phone**, back changed the channel behind what was open, or left Hive. It closes what is open first now, also a
+  mouse's side button does. A message tapped in a side panel was hidden under it.
+- **A view-once picture** was gone after a double click on its card.
 
 New in this work, and gone before it went live:
 
@@ -94,6 +111,8 @@ New in this work, and gone before it went live:
   "see you at :30" Enter put a clock there instead of sending.
 - Words, icons and edges were too faint in some themes, some places couldn't be reached with the keyboard or weren't said by
   a screen reader, and side panels had no size on Home.
+- A browser that still has the page from before with today's code beside it would have stood still. The page asks for its
+  files by a number now (`?v=`, [when to raise it](../../src/README.md)), and one that doesn't fit loads itself again.
 
 Decided once for all pages, in the guide: the button that makes something stands in the middle of an empty list, and beside the
 title once there is one; deleting is one red row at the very end of a page; a window with nothing to save has only its ✕.
