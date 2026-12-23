@@ -1,7 +1,7 @@
 import { chanOf } from "../shared/gov-rules.js";
 import { slowExemptAt } from "../shared/rows.js";
 import { $ } from "../core/constants.js";
-import { isTouch, toast } from "../core/helpers.js";
+import { toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojify, msgPack } from "../ui/emoji-packs.js";
 import { icon, iconGlyph } from "../ui/icons.js";
@@ -31,15 +31,16 @@ import { seenDraw, seenSoon } from "../chat/seen-heads.js";
 import { lenCount, postNo } from "../chat/extras.js";
 import { draftCtx, restoreDraft, stashDraft } from "../composer/drafts.js";
 import { voiceSync } from "../features/voice.js";
+import { useBox } from "../chat/type-on.js";
 import { topBarDraw } from "../ui/top-bar.js";
 
 // ---- panel
-export async function openThread(s, id) {
+export async function openThread(s, id, to = "box") { // (to: see openChannel)
   const t = s.thr && s.thr.byId.get(id);
   if (!t || t.stub || t.lost || !s.channels.has(t.chId)) return toast("That thread isn't loaded");
   if (t.gone) return toast("That thread disappeared");
-  if (S.current !== s.id) await openServer(s.id, t.chId);
-  else if (s.current !== t.chId) await openChannel(s, t.chId);
+  if (S.current !== s.id) await openServer(s.id, t.chId, to);
+  else if (s.current !== t.chId) await openChannel(s, t.chId, to);
   if (curThread() !== t) { closeThread(); $("tText").value = ""; }
   T.s = s; T.id = id;
   restoreDraft("thread");
@@ -49,8 +50,9 @@ export async function openThread(s, id) {
   $("threadPane").hidden = false;
   renderThread();
   renderSide(); renderThreadsBtn(s); refreshThreadBar(s, t);
+  const again = useBox($("tText"), to === "box");
   await loadThread(s, t);
-  if (curThread() === t && !isTouch && !$("tComposer").hidden) $("tText").focus();
+  if (curThread() === t) again();
 }
 export async function openThreadIn(serverId, id) { const s = S.servers.get(serverId); if (s) await openThread(s, id); }
 export function closeThread() {

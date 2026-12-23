@@ -28,7 +28,7 @@ import { renderRail, renderSide, unreadDrawn } from "../render/render.js";
 import { renderHead, renderLog, scheduleRender } from "../render/log.js";
 import { dropMessage, patchMessage, refDrawn, renderMessage } from "../render/message.js";
 import { renderTyping } from "../render/members.js";
-import { openChannel, pickChannel } from "../ui/navigation.js";
+import { channelGone, openChannel, pickChannel } from "../ui/navigation.js";
 import { rowLost } from "./actions.js";
 import { shouldNotify } from "../channels/notify-types.js";
 import { threadEvent, threadRow } from "../threads/rules.js";
@@ -53,7 +53,7 @@ import { pluginMsgLive } from "../plugins/rpc.js";
 import { onGame } from "../plugins/games.js";
 import { issueChanged, issueModeAt, issueRow } from "../features/issues.js";
 import { taskRow } from "../features/tasks.js";
-import { heardMsg } from "./row-keys.js";
+import { heardMsg, unheard } from "./row-says.js";
 import { splitSees } from "../features/split.js";
 
 // ---------- incoming rows ----------
@@ -78,7 +78,7 @@ export function applyFx(msg, f) {
     ehKeep(msg, f); // (edit history)
     if (!msg.editAt || f.at >= msg.editAt) { msg.t = f.t; msg.gt = f.gt === true; msg.edited = true; msg.editAt = f.at; } // an edit brings its own greentext flag
   } else if (f.k === "del") {
-    if (mayDelete(msg, f)) { msg.deleted = true; msg.eds = null; } // (edit history: none for deleted messages)
+    if (mayDelete(msg, f)) { msg.deleted = true; msg.eds = null; unheard(msg.id); } // (edit history: none for deleted messages)
   } else if (f.k === "react") {
     if (!f.e) return;
     // a signed reaction: they've seen this message (kept after they take it back; receipts and seen heads)
@@ -123,6 +123,7 @@ export async function handleRowInner(s, row, live) {
     // waiting for it go after this one
     s.keyGot = false;
     const ck = !!m && m.k === "chan-keys" && o.L !== "x"; // a private channel's key (channel features)
+    const open = S.current === s.id && s.channels.get(s.current); // (this may delete it)
     let got = ck && await absorbChanKeys(s, m);
     await metaArrived(s, row, m, o.L);
     if (s.keyGot) { got = true; s.keyGot = false; }
@@ -135,7 +136,9 @@ export async function handleRowInner(s, row, live) {
         const before = s.current;
         pickChannel(s);
         renderSide(); renderHead();
-        if (s.current !== before) { if (s.current) openChannel(s, s.current); else renderLog(); }
+        if (s.current === before) { /* still there */ }
+        else if (open && !(m && m.s === s.me)) channelGone(s, open.name, s.channels.has(open.id));
+        else if (s.current) openChannel(s, s.current, "here"); else renderLog();
       }
       govChanged(s);
     }

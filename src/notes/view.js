@@ -26,6 +26,7 @@ import {
 } from "./hidden.js";
 import { openHome } from "../dm/home.js";
 import { wireChat } from "../chat/row-keys.js";
+import { useBox } from "../chat/type-on.js";
 
 // ---- the view (in #homePage while Notes to self is open)
 function notesHead() {
@@ -214,6 +215,7 @@ export function notesDraw(toBottom = false) {
     log.append(rows);
     form.hidden = false;
     ta.placeholder = NV.hid ? "Hidden note" : "Note to self";
+    if (NV.again) { NV.again(); NV.again = null; }
   }
   const e = NV.edit && NV.rows.get(NV.edit);
   bar.hidden = !e;
@@ -236,6 +238,7 @@ export function openNotes() {
   DM.view = "notes";
   openHome();
   $("app").classList.remove("show-side");
-  setTimeout(() => { const ta = NV.el && NV.el.querySelector("textarea"); if (ta && !ta.closest("[hidden]") && matchMedia("(hover: hover)").matches) ta.focus(); }, 0);
+  // (the box is only there once the notes are loaded)
+  setTimeout(() => { const ta = NV.el && NV.el.querySelector("textarea"); if (!ta || !notesOn()) return; const again = useBox(ta); NV.again = ta.form.hidden ? again : null; }, 0);
 }
 if (DEMO) window.hiveNotes = { NV, hidRecord, openNotes, notesLoad }; // test handle (hidden notes password change)

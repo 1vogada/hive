@@ -45,6 +45,7 @@ import { sgClose, sgWire } from "../composer/suggest.js";
 import { draftIn, draftKeep } from "../composer/drafts.js";
 import { flashTo, olderTo } from "../chat/message-links.js";
 import { dmTitle } from "../dm/names.js";
+import { boxAgain } from "../chat/type-on.js";
 
 // ---------- two chats side by side ----------
 // A second pane next to the chat (#splitPane): one channel, DM or group that stays open while the main chat goes
@@ -341,7 +342,8 @@ async function submitSplit(text) {
       await sendCheck(s, "split", { payload: ev, box, chId, edit: m });
       await sendEvent(s, chId, ev);
     }
-    return splitCompose(null);
+    if (SP.compose === c) splitCompose(null);
+    return;
   }
   const payload = { k: "msg", t: text };
   if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
@@ -398,9 +400,10 @@ export function wireSplit() {
     if (text.length > lim) return toast(tooLongText(s, lim));
     if (!(await ensureName())) return;
     sending = true;
-    try { await submitSplit(text); if (!editing) ta.value = ""; else if (!SP.compose) ta.value = ""; growTa(ta); setLastTyping(0); splitStash(); }
+    const chId = SP.chId;
+    try { await submitSplit(text); if (splitS() !== s || SP.chId !== chId) return; /* (another chat by now) */ if (!editing) ta.value = ""; else if (!SP.compose) ta.value = ""; growTa(ta); setLastTyping(0); splitStash(); }
     catch (err) { if (err.keep) return; if (!err.quiet) console.error(err); toast(err.quiet || /upload|set up|slowmode|permission|disappear|too long/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
-    finally { sending = false; ta.focus(); }
+    finally { sending = false; boxAgain(ta); }
   };
   const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
   pane.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });

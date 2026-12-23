@@ -160,7 +160,7 @@ export function leaveServer(s, at) { // at: when I left it (another device of mi
   if (S.current === s.id) {
     S.current = null;
     clearHash();
-    if (s.dm) openHome(); else if (S.order.length) openServer(S.order[0]); else renderAll();
+    if (s.dm) openHome(); else if (S.order.length) openServer(S.order[0], null, s.gone ? "nowhere" : "here"); else renderAll(); // (gone: thrown out, or deleted by its owner)
   } else renderRail();
 }
 

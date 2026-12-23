@@ -11,8 +11,7 @@ import { firstHelper } from "../protected/invite-dialog.js";
 import { canSee } from "./private.js";
 import { updateTitle } from "../chat/notifications.js";
 import { renderRail, renderSide } from "../render/render.js";
-import { renderHead, renderLog } from "../render/log.js";
-import { openChannel, pickChannel } from "../ui/navigation.js";
+import { channelGone, pickChannel } from "../ui/navigation.js";
 import { curThread, T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
 
@@ -160,9 +159,10 @@ export function chanSeeChanged(s) {
     }
   }
   if (S.current === s.id && hidCur) {
+    const was = s.channels.get(s.current);
     s.current = null; pickChannel(s);
     renderSide();
-    if (s.current) openChannel(s, s.current); else { renderHead(); renderLog(); }
+    channelGone(s, was ? was.name : "", true);
   } else if (changed) { renderRail(); if (S.current === s.id) renderSide(); updateTitle(); }
   if (s.g && s.g.prot) ckSoon(s);
 }

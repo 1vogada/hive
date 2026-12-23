@@ -56,6 +56,7 @@ import { cbAnchor } from "./composer/drawer.js";
 import { growTa } from "./composer/box.js";
 import { boxOff, boxShut } from "./chat/extras.js";
 import { sgWire } from "./composer/suggest.js";
+import { draftCtx } from "./composer/drafts.js";
 import { jumpToLink, msgLinkFromHash } from "./chat/message-links.js";
 import { wireMsgExtras } from "./chat/extras-wiring.js";
 import { DM, friendsList } from "./dm/friends.js";
@@ -72,6 +73,7 @@ import { resetBoot, resetRecheck } from "./account/resets.js";
 import { devicesStart } from "./account/devices.js";
 import { exportsStart } from "./account/backup.js";
 import { wireRowKeys } from "./chat/row-keys.js";
+import { boxAgain } from "./chat/type-on.js";
 import { splitBoot, splitSeen, wireSplit } from "./features/split.js";
 import { topBarDraw, wireTopBar } from "./ui/top-bar.js";
 import { wireInstall } from "./ui/install-app.js";
@@ -210,7 +212,7 @@ export async function main() {
       if (!m) return;
       sending = true;
       try { if (await deleteMessage(s, m)) { ta.value = prev || ""; ta.dispatchEvent(new Event("input")); } }
-      finally { sending = false; ta.focus(); }
+      finally { sending = false; boxAgain(ta); }
       return;
     }
     if (sending || (!text && (editing || !S.attach.length))) return;
@@ -218,12 +220,12 @@ export async function main() {
     if (text.length > lim) return toast(tooLongText(cur(), lim));
     if (!(await ensureName())) return;
     sending = true;
-    const btn = $("composer").querySelector(".send");
+    const btn = $("composer").querySelector(".send"), here = draftCtx.main;
     btn.disabled = true;
     if (S.attach.length && !editing) btn.classList.add("busy");
-    try { await submitComposer(text); ta.value = ""; grow(); setLastTyping(0); ta.closest(".input-box").classList.remove("silent", "important"); if (!editing) plActSent(text); /* (plugins) */ }
+    try { await submitComposer(text); if (draftCtx.main !== here) return; /* (another channel by now, with its own words in the box) */ ta.value = ""; grow(); setLastTyping(0); ta.closest(".input-box").classList.remove("silent", "important"); if (!editing) plActSent(text); /* (plugins) */ }
     catch (err) { if (err.keep) return; plActErr(); /* (plugins) */ if (!err.quiet) console.error(err); toast(err.quiet || /upload|set up|too many messages|slowmode|permission|disappear|too long|send later/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
-    finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); ta.focus(); }
+    finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); boxAgain(ta); }
   };
   wireRowKeys(); // the messages with the keyboard, F6, typing with nothing focused
   wireMsgExtras(); // after both composers: slash commands, preview, drafts, saved, inbox, message links

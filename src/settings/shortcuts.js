@@ -23,7 +23,7 @@ import { quickSwitcher } from "../ui/quick-switcher.js";
 import { closeUserSettings, openUserSettings, usGo, usRenderSection } from "./page.js";
 import { sgOpen } from "../composer/suggest.js";
 import { NV } from "../notes/notes.js";
-import { areaStep } from "../chat/row-keys.js";
+import { areasFree, areaStep } from "../chat/areas.js";
 
 // ---------- keyboard shortcuts ----------
 function stepChannel(dir) {
@@ -68,7 +68,9 @@ function escMarkRead(e) {
 // ---- which keys do what: the defaults and what may be one are in settings/keys.js, my changes in prefs.keys
 const KEY_MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
 export const MOD_KEY = KEY_MAC ? "⌘" : "Ctrl"; // as it is called on this device
-const keyAct = (id) => (id === KEY_HIDDEN[0] ? KEY_HIDDEN : KEY_ACTS.find((a) => a[0] === id)), keyOf = (id) => prefs.keys[id] ?? keyAct(id)[1];
+const keyAct = (id) => (id === KEY_HIDDEN[0] ? KEY_HIDDEN : KEY_ACTS.find((a) => a[0] === id));
+// its keys now: the ones I gave it, else its own, unless something else has those from me (a shortcut that came later than my choice)
+const keyOf = (id) => prefs.keys[id] ?? (Object.values(prefs.keys).includes(keyAct(id)[1]) ? "" : keyAct(id)[1]);
 const keyActs = () => (NV.hk ? [...KEY_ACTS, KEY_HIDDEN] : KEY_ACTS); // those to show right now
 const keysMine = () => keyActs().filter(([id]) => id in prefs.keys).map(([id]) => id); // which of them I changed
 // is this key press the shortcut for id?
@@ -95,12 +97,15 @@ export function keysFixed() {
     [["Esc"], "Cancel a reply, an edit or a popup", "Nothing to cancel: it marks the channel as read"],
   ]], ["In the messages", [
     [["↑", "↓"], "Go from message to message", `${areaKeys()}. ↑ on the first one loads older ones`],
+    [["Page up", "Page down"], "A screen further"],
+    [["Home", "End"], "The first message, the newest one"],
     [["Tab"], "Go to the links and buttons in a message"],
     [["Enter"], "Open the message's menu"],
     [["Esc"], "Back to the message box", "So does any letter you type"],
   ]], ["Everywhere", [
     [["Esc"], "Close what is on top", "A menu, a window, a picture"],
     [[mod, "Enter"], "Press a window's main button", "Also from a box with several lines"],
+    [[mod, "Z"], "Undo", "While the line at the bottom of the window offers it"],
     ...(KEY_MAC ? [] : [[["Shift", "F10"], "Open the menu of what has the focus", "The same as a right-click"]]),
   ]]];
 }
@@ -232,7 +237,7 @@ export function wireShortcuts() {
       chUp: () => !open && (() => stepChannel(-1)), chDown: () => !open && (() => stepChannel(1)),
       unUp: () => !open && (() => stepUnread(-1)), unDown: () => !open && (() => stepUnread(1)),
       srvUp: () => !open && (() => stepServer(-1)), srvDown: () => !open && (() => stepServer(1)),
-      areaNext: () => !open && (() => areaStep(1)), areaPrev: () => !open && (() => areaStep(-1)),
+      areaNext: () => !open && areasFree() && (() => areaStep(1)), areaPrev: () => !open && areasFree() && (() => areaStep(-1)),
     }[act[0]]; // ("flash" is notes/hidden.js's)
     const go = run && run();
     if (!go) return;

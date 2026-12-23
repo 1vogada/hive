@@ -25,6 +25,8 @@ import { laterDraw } from "../features/send-later.js";
 import { EH_EDIT_NOTE } from "../features/edit-history.js";
 import { growTa } from "../composer/box.js";
 import { sgWire } from "../composer/suggest.js";
+import { draftCtx } from "../composer/drafts.js";
+import { boxAgain } from "../chat/type-on.js";
 
 // ---- the panel's composer
 export function setThreadCompose(state) {
@@ -119,7 +121,7 @@ export function wireThreads() {
       if (!m) return;
       sending = true;
       try { if (await deleteMessage(T.s, m)) { ta.value = prev || ""; ta.dispatchEvent(new Event("input")); } }
-      finally { sending = false; if (!$("tComposer").hidden) ta.focus(); }
+      finally { sending = false; boxAgain(ta); }
       return;
     }
     if (!text && (editing || !T.attach.length)) return;
@@ -127,16 +129,16 @@ export function wireThreads() {
     if (text.length > lim) return toast(tooLongText(T.s, lim));
     if (!(await ensureName())) return;
     sending = true;
-    const btn = $("tComposer").querySelector(".send");
+    const btn = $("tComposer").querySelector(".send"), here = draftCtx.thread;
     btn.disabled = true;
     if (T.attach.length && !editing) btn.classList.add("busy");
-    try { await submitThread(text); ta.value = ""; grow(); ta.closest(".input-box").classList.remove("silent", "important"); }
+    try { await submitThread(text); if (draftCtx.thread !== here) return; /* (another thread by now) */ ta.value = ""; grow(); ta.closest(".input-box").classList.remove("silent", "important"); }
     catch (err) {
       if (err.keep) return; // not sent after the preview (chat box settings)
       if (!err.quiet) console.error(err);
       toast(err.quiet || /upload|set up|disappear|too long/i.test(err.message || "") ? err.message : "Couldn't send, check your connection");
     }
-    finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); if (!$("tComposer").hidden) ta.focus(); }
+    finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); boxAgain(ta); }
   };
 
   // files dropped on the panel go into the thread's composer

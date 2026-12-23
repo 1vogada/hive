@@ -1,4 +1,5 @@
 import { icon, iconText } from "../ui/icons.js";
+import { walked } from "./float.js";
 
 // ---------- the kit ----------
 // src/kit/ is what every menu, dialog, settings page and panel in Hive is built from (docs/menu-style.md):
@@ -30,11 +31,12 @@ export function mkEl(tag, props = {}, ...kids) {
   return n;
 }
 // something that isn't a button but works like one (a spoiler in the middle of a line, the quote above a reply): the keys can go to
-// it, and Enter is a click on it. role "button": Space too; "link": it leads somewhere
+// it, and Enter is a click on it. role "button": Space too; "link": it leads somewhere. (One in a chat that was only clicked: Space goes
+// on scrolling the messages)
 export function actsAs(role, el) {
   el.setAttribute("role", role); el.tabIndex = 0;
   el.onkeydown = (e) => {
-    if (e.target !== el || !(e.key === "Enter" || (e.key === " " && role === "button")) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target !== el || (!walked() && el.closest(".log")) || !(e.key === "Enter" || (e.key === " " && role === "button")) || e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault(); e.stopPropagation();
     if (!e.repeat) el.click();
   };

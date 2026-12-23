@@ -46,7 +46,7 @@ import { encHold } from "../channels/encrypt.js";
 import { cemoTok } from "../server/emoji.js";
 import { onGame } from "../plugins/games.js";
 import { taskRow } from "../features/tasks.js";
-import { heardMsg } from "../chat/row-keys.js";
+import { heardMsg } from "../chat/row-says.js";
 
 // ---------- threads ----------
 // A thread hangs off one message. Its lifecycle events go in the parent channel's room:
