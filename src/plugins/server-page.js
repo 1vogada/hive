@@ -19,7 +19,7 @@ import { plSource } from "./source.js";
 import { plForgetBuilt, plLoadBuiltin, plName, plRegEntry } from "./pictures.js";
 import { plPermText } from "./runtime.js";
 import { PL_USER_ONLY } from "./overlay.js";
-import { plByRisk, plFace, plFrom, plPermRow, plWords } from "./parts.js";
+import { plAboutSay, plByRisk, plFace, plFrom, plNamed, plPermRow, plWords } from "./parts.js";
 import { plUpdatesPart } from "./updates.js";
 import {
   plServerable, splAllow, splAsks, splKey, splList, splMarkSeen, splMine, splNewPerms, splSetAsked, splSetMine,
@@ -35,7 +35,7 @@ import { plGallery, splTurnOffFlow, splTurnOnFlow } from "./gallery.js";
 //   splDialog(s)                 "Plugins in this server" in the server's menu: what is on here, as it is for me
 //   splMineRow(s, e, ...)        one of them as a row with my own switch (also in Settings → Plugins)
 const spgAgain = () => renderServerSettings();
-const SPG = { off: false, log: false }; // (what is unfolded)
+const SPG = { off: false, log: false, rows: {} }; // (what is unfolded, and how much of the history was there)
 // what one can and can't do in a server: the same words in all three places
 const splRules = () => fmMore({ label: "What a plugin can and can't do here", icon: "shield" }, fmPoints([
   { icon: "users", title: "Nobody installs anything", text: "It comes with Hive. Each member's Hive runs it on their own device." },
@@ -75,7 +75,7 @@ export function srvPlugins(s, el, sub) {
     off.length > 0 && fmMore({ label: "Turned off", desc: "They were on here before. Turning one on starts with what it was allowed then.", icon: "moon", badge: String(off.length), open: SPG.off, toggle: (v) => { SPG.off = v; } }, lsList({ label: "Plugins that were on", cls: "pl-rows", plain: true, rows: off.map((e) => srvPluginRow(s, e)) })),
     on.length > 0 && plUpdatesPart("server"),
     splRules(),
-    log && log.length > 0 && fmMore({ label: "What was changed", desc: `Last on ${fmtDate(log[log.length - 1].at)}`, icon: "history", open: SPG.log, toggle: (v) => { SPG.log = v; } }, changeRows(s, log, { kind: "server-plugin" }))].filter(Boolean));
+    log && log.length > 0 && fmMore({ label: "What was changed", desc: `Last on ${fmtDate(log[log.length - 1].at)}`, icon: "history", open: SPG.log, toggle: (v) => { SPG.log = v; } }, changeRows(s, log, { kind: "server-plugin", seen: SPG.rows }))].filter(Boolean));
 }
 // one of them for its admins: the switch is for everyone
 function srvPluginRow(s, e) {
@@ -107,7 +107,7 @@ function srvPluginPage(s, id, may) {
   if (perms.rows) out.push(...perms.rows);
   if (t) out.push(fmGroup({}, fmRow({ icon: "user", title: "What it may do for you", desc: "Your own choices, inside what is allowed here.", go: () => { splDialog(s, id); } })));
   if (man) out.push(fmMore({ label: "About it", desc: ["Version ", man.version, man.author && ", by ", man.author && plWords(man.author)], icon: "info" },
-    plFrom({ man, hash: b.hash, src: "builtin", url: (b.src || plSource().url || "") && (b.src || plSource().url) + id + "/" }), plRegEntry(id) && fmRow({ icon: "search", title: "See it in Browse plugins", desc: "What's new, earlier versions, its home page.", go: () => { plGallery({ s, id }); } })));
+    plAboutSay(man), plFrom({ man, hash: b.hash, src: "builtin", url: (b.src || plSource().url || "") && (b.src || plSource().url) + id + "/" }), plRegEntry(id) && fmRow({ icon: "search", title: "See it in Browse plugins", desc: "What's new, earlier versions, its home page.", go: () => { plGallery({ s, id }); } })));
   if (perms.bar) out.push(perms.bar); // (last: it stays in view at the bottom)
   return out;
 }
@@ -121,7 +121,7 @@ function srvPluginPerms(s, e, man) {
     const item = plPermRow({ p, man, srv: true, id: fid, badges: [opt && fmPill("Optional")], say: [careful && "Each member also has to say yes for themselves."], on: e.perms.includes(p), sub: must || undefined, set: (v) => show(v) });
     const show = (v) => { if (must) { item.lastChild.hidden = !v; if (!v) must.querySelector("input").checked = false; } };
     on.set(p, item.querySelector("input"));
-    if (must) { const c = must.querySelector("input"); c.dataset.splReq = p; req.set(p, c); }
+    if (must) { const c = plNamed(must, `Required here: ${PLUGIN_PERMS[p].label}`).querySelector("input"); c.dataset.splReq = p; req.set(p, c); }
     show(e.perms.includes(p));
     return item;
   });

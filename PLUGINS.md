@@ -59,8 +59,9 @@ in Hive's CSP); styles in `src/css/plugins.css`, `plugin-gallery.css` and `plugi
   that draw on the chat, each with a switch, then **Your plugins** and **Browse plugins**. The puzzle button in the message
   box lists the message box entries; plugin entries in a message's menu say which plugin they belong to.
 - Every plugin window has Hive's own title bar: a puzzle piece, "Plugin" (or "Server plugin") and its name, a gear that opens
-  its page, and ✕. So plugin content can't pass for Hive's. The bar above the messages begins with the plugin's name, on a
-  phone too, and so do its notices.
+  its page, and ✕. So plugin content can't pass for Hive's. The bar above the messages begins with the plugin's icon and
+  name (Hive's own puzzle piece for one from outside), then the emoji and the text it chose, on a phone too. Its notices
+  begin with its name.
 - **Developer mode off** stops every plugin from a link or a file (they stay in the list). **Remove** deletes
   the plugin, its permissions and its data. **Check** (on the page of a plugin from a link, under "About it") downloads the manifest and code again; a different
   fingerprint opens the review again and nothing changes without your OK.
@@ -598,7 +599,7 @@ plugin's own frame is the plugin's problem, but it's good manners.
 - **From a link**: host `manifest.json` and the script over https and paste the manifest's link. Hive's
   security policy only lets it download from its own site and `cdn.jsdelivr.net`, so publish on GitHub or npm
   and use a jsDelivr link, for example `https://cdn.jsdelivr.net/gh/<user>/<repo>@<tag>/manifest.json`.
-  Pin a tag or commit: Hive pins the code it downloaded anyway, and only updates on "Check for update".
+  Pin a tag or commit: Hive pins the code it downloaded anyway, and only updates on **Check** (its page, "About it").
 - **From a file**: one JSON bundle, `{"manifest": {...}, "code": "...the script as a string..."}`, up to 512 KB
   of code. For example:
   `node -e "const fs=require('fs');console.log(JSON.stringify({manifest:JSON.parse(fs.readFileSync('manifest.json')),code:fs.readFileSync('plugin.js','utf8')}))" > hello.hiveplugin.json`

@@ -12,14 +12,14 @@ import { lsBar, lsEmpty, lsFind, lsList } from "../kit/list.js";
 import { fmChoose, pickBox } from "../kit/choose.js";
 import { iCan, rolesOf } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
-import { fmtDate, memberAvatar, renderServerSettings, SD, srvGo, uidTag } from "../server/settings-dialog.js";
+import { fmtDate, renderServerSettings, SD, srvGo, uidTag } from "../server/settings-dialog.js";
 import { canSee } from "../channels/private.js";
 import { openProfile } from "../people/profile-card.js";
 import { aiBots, chanAi } from "../server/ai-modes.js";
 import {
   BOT_ABL_INFO, BOT_ASKS, BOT_AT, BOT_CMD_INFO, botAsks, botCfgOf, botClone, botDefaults, botEvent, botSame, botWordFor,
 } from "./settings.js";
-import { changeRows } from "./changes.js";
+import { changeRows, faceBy } from "./changes.js";
 import { baWaits } from "./approvals.js";
 import { srvName } from "../people/profiles.js";
 import { confirmBox } from "../ui/dialogs.js";
@@ -34,7 +34,7 @@ import { plCareful, plLines } from "../plugins/parts.js";
 // commands, where and how much; all of that is saved together, as one signed event (bots/settings.js botEvent). Everyone can
 // look. Manage server changes a bot below the own top role; for anyone else its page says what to ask it and what it may do.
 // What isn't saved yet waits in BD.drafts while the page is drawn again, or while someone looks at another page.
-export const BD = { drafts: new Map(), q: "", of: "", log: false }; // drafts: "<server id>|<uid>" -> unsaved settings; q: the filter on the page of the bot "of"
+export const BD = { drafts: new Map(), q: "", of: "", log: false, rows: {} }; // drafts: "<server id>|<uid>" -> unsaved settings; q: the filter on the page of the bot "of"; log, rows: is its history open, and how much of it
 const BOT_CH_MAX = 200; // (channels in one list: src/shared/bots.js botChOk)
 const botKey = (s, uid) => s.id + "|" + uid;
 const botName = (s, r) => srvName(s, r.uid, r.name);
@@ -51,7 +51,7 @@ function botHere(s, uid) {
   return { st: on ? on.st || (on.idle ? "idle" : "online") : "", text: on ? (cs && [cs.e, cs.t].filter(Boolean).join(" ")) || STATUSES[on.st] || "Online" : "Offline" };
 }
 function botFace(s, r) {
-  const here = botHere(s, r.uid), pic = memberAvatar(botName(s, r), r.uid, "avatar", s);
+  const here = botHere(s, r.uid), pic = faceBy(s, r.uid, botName(s, r));
   if (here.st) pic.dataset.st = here.st;
   pic.title = here.text;
   return pic;
@@ -125,7 +125,7 @@ const BOT_CMD_MORE = ["What Hive's Claude bot (tools/claude-bot.mjs) answers to;
 // the end of its page, for everyone
 function botEnd(s, r, c) {
   const uid = r.uid, g = s.g, log = iCan(s, P.VIEW_AUDIT_LOG) ? g.audit.filter((a) => a.k === "bot-config" && a.target === uid) : [], mark = g.botMark.get(uid), self = g.botSelf.has(uid) || !mark;
-  return [log.length > 0 && fmMore({ label: "What was changed", desc: `Last on ${fmtDate(log[log.length - 1].at)}`, icon: "history", open: BD.log, toggle: (v) => { BD.log = v; } }, changeRows(s, log, { kind: "bot-config" })),
+  return [log.length > 0 && fmMore({ label: "What was changed", desc: `Last on ${fmtDate(log[log.length - 1].at)}`, icon: "history", open: BD.log, toggle: (v) => { BD.log = v; } }, changeRows(s, log, { kind: "bot-config", seen: BD.rows })),
     fmMore({ label: "About it", desc: self ? "It says that it is a bot" : `Marked as a bot by ${nameOf(s, mark)}`, icon: "info" }, fmFacts([
       { label: "Its id in this server", value: uidTag(uid), copy: uid, mono: true }, self && mark && { label: "Also marked as a bot by", value: nameOf(s, mark) }, r.joined && { label: "Here since", value: fmtDate(r.joined) },
       c && { label: "Settings saved", value: `${c.by ? nameOf(s, c.by) : "someone"}, ${fmtDate(c.at)}` }])),

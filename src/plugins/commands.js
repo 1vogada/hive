@@ -4,7 +4,7 @@ import { rand, toast } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
 import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
-import { memberAvatar } from "../server/settings-dialog.js";
+import { faceBy } from "../bots/changes.js";
 import { cur } from "../render/render.js";
 import { setCompose } from "../chat/actions.js";
 import { curThread, T } from "../threads/rules.js";
@@ -158,9 +158,12 @@ export function plRunCommand(r, name, k, arg) {
 // "Don't send" has the focus and Send can't be pressed for a moment, so a plugin can't time a click of yours onto it.
 export function plAskSend(r, fr, s, c, text, re) {
   const me = nameOf(s, s.me), where = s.dm ? dmTitle(s) : `#${c.name} in ${s.name}`;
+  const box = mkEl("div", { class: "pl-ask-text", tabindex: "0", role: "group", "aria-label": "The message", text }), more = mkEl("p", { class: "pl-ask-more", "aria-hidden": "true", hidden: true, text: "There is more below: scroll to read all of it." });
+  const see = () => { const left = box.scrollHeight - box.clientHeight; if (left > 4) more.hidden = false; more.classList.toggle("done", box.scrollTop > left - 4); };
+  box.onscroll = see; setTimeout(see, 0);
   const q = plQuestion(r, fr, {
     head: `${r.man.name}${r.sid ? " (server plugin)" : ""} wants to send this as you to ${where}`, sub: re ? "As a reply to a message there" : "", cls: "pl-send-ask",
-    body: [mkEl("div", { class: "pl-ask-msg" }, memberAvatar(me, s.me, "avatar", s), mkEl("div", {}, mkEl("b", { text: me }), mkEl("div", { class: "pl-ask-text", tabindex: "0", role: "group", "aria-label": "The message", text })))],
+    body: [mkEl("div", { class: "pl-ask-msg" }, faceBy(s, s.me, me), mkEl("div", {}, mkEl("b", { text: me }), box, more))],
     acts: [{ v: "no", label: "Don't send", focus: true }, { v: "send", label: "Send", wait: true }] });
   r.askClose = q.close; // (the plugin stops: the question goes)
   return q.done.then((v) => v === "send");

@@ -3,7 +3,7 @@
 .pl-banners[hidden] { display: none; }
 .pl-banner { display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 14px; background: var(--accent-soft); font-size: var(--fs-help); min-width: 0; }
 .pl-banner + .pl-banner { border-top: 1px solid var(--line); }
-.pl-banner-ico { color: var(--accent); display: inline-flex; flex: none; }
+.pl-banner > .pl-gicon { width: 22px; height: 22px; background: var(--panel); } .pl-banner-ico { margin-inline-end: 5px; color: var(--accent); }
 .pl-banner-say { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; } .pl-banner-who { color: var(--muted); }
 .pl-banner-btn { flex: none; padding: 3px 10px; font-size: var(--fs-cap); font-weight: 600; border-radius: 999px; border: 1px solid var(--accent); background: var(--panel); color: var(--text); cursor: pointer; }
 .pl-banner-btn:hover, .pl-banner-btn:focus-visible { background: var(--accent); color: var(--on-accent); }

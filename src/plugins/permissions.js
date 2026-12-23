@@ -310,19 +310,21 @@ export const plUseList = (key) => mkEl("ul", { class: "plm-log" }, plUseLines(ke
 // ---- the permission manager: "Permissions" in Settings → Plugins, the privacy light's menu
 // Its tabs: Plugins, Permissions ("Read the channel you have open": who has it), Recent use, and Never: what no plugin can ever get.
 const PLM = { tab: "plugin", open: new Set(), q: "", used: false };
+const PLM_TABS = [{ id: "plugin", label: "Plugins" }, { id: "perm", label: "Permissions" }, { id: "use", label: "Recent use" }, { id: "never", label: "Never" }];
 function plmRedraw() { const d = document.querySelector("dialog.plm-dlg"); if (d && d.redraw) d.redraw(); }
 export function plPermManager({ key = "", tab = "" } = {}) {
   Object.assign(PLM, { tab: tab || (key ? "plugin" : PLM.tab), q: "", used: false });
   if (key) PLM.open = new Set([key]);
-  const body = mkEl("div", { class: "plm-body", role: "tabpanel", "aria-label": "Permissions" });
+  const body = mkEl("div", { class: "plm-body", role: "tabpanel" });
   const draw = () => {
     const ts = plTargets(), spot = focusSpot(body);
     if (!key && ts.length === 1) PLM.open.add(ts[0].key);
+    body.setAttribute("aria-label", PLM_TABS.find((t) => t.id === PLM.tab).label);
     body.replaceChildren(...(PLM.tab === "plugin" ? plmByPlugin(ts, draw) : PLM.tab === "perm" ? plmByPerm(ts, draw) : PLM.tab === "use" ? plmRecent(ts, draw) : plmNever()));
     emojify(body);
     if (spot) focusBack(body, spot);
   };
-  const tabs = lsTabs({ label: "Show permissions", on: PLM.tab, set: (id) => { PLM.tab = id; draw(); }, tabs: [{ id: "plugin", label: "Plugins" }, { id: "perm", label: "Permissions" }, { id: "use", label: "Recent use" }, { id: "never", label: "Never" }] });
+  const tabs = lsTabs({ label: "Show permissions", on: PLM.tab, set: (id) => { PLM.tab = id; draw(); }, tabs: PLM_TABS });
   for (const b of tabs.children) b.dataset.plmTab = b.dataset.id;
   const w = dialogBox({ id: "dlgPlPerms", cls: "plm-dlg", title: "Plugin permissions", sub: "What each plugin may do, and what it used lately.", icon: "shield", size: "lg", focus: "none", body: [tabs, body] });
   w.el.redraw = draw;

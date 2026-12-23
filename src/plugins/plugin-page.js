@@ -14,7 +14,7 @@ import { plSource } from "./source.js";
 import { plRegEntry } from "./pictures.js";
 import { plPermText, plStart, plStop } from "./runtime.js";
 import { plOvSetOff } from "./overlay.js";
-import { plFrom, plWaysList, plWords } from "./parts.js";
+import { plAboutSay, plFrom, plWaysList, plWords } from "./parts.js";
 import { plCheckUpdate, plRemove, plRestart, plSetOn } from "./install.js";
 import { plPermLine, plPermParts, plTargets, plUseForget, plUseLines, plUseList } from "./permissions.js";
 import { plApplyUpdate, plDevFlow, plUpdateInfo } from "./updates.js";
@@ -95,7 +95,7 @@ function plAbout(t, again, { rec, b, entry }) {
     again();
   };
   return fmMore({ label: "About it", desc: ["Version ", man.version, man.author && ", by ", man.author && plWords(man.author)], icon: "info", badge: rec && out && fmPill(rec.src === "url" ? "From a link" : "From a file", "warn") },
-    plFrom({ man, hash: rec ? rec.hash : b && b.hash, src: rec ? rec.src : "builtin", url: rec && out ? rec.url : src && src + t.id + "/", file: rec && rec.file,
+    plAboutSay(man, out), plFrom({ man, hash: rec ? rec.hash : b && b.hash, src: rec ? rec.src : "builtin", url: rec && out ? rec.url : src && src + t.id + "/", file: rec && rec.file,
       more: [e && { label: "Turned on by", value: `${e.by ? nameOf(t.s, e.by) : "someone"}${e.since ? ", " + fmtDate(e.since) : ""}` }, rec && rec.at && { label: "Added", value: fmtDate(rec.at) }] }),
     plDeclared(man).includes("storage") && fmRow({ title: "What it saved on this device", desc: `${size > 2 ? fmtSize(size) : "Nothing yet"}, at most ${fmtSize(PLUGIN_MAX_DATA)}`, ctl: size > 2 && fmBtn({ label: "Clear…", small: true, run: () => { clear(); } }) }),
     rec && rec.src === "url" && fmRow({ title: "Newer code at its link", desc: "It never updates by itself: new code shows you its fingerprint first.", ctl: fmBtn({ label: "Check", icon: "refresh", small: true, fbKey: "pl-chk-" + t.id, fb: { busy: "Checking…", fail: "Couldn't check" }, run: () => plCheckUpdate(t.id) }) }),

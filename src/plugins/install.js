@@ -9,7 +9,7 @@ import {
 import { plSource } from "./source.js";
 import { plFromUrl, plLoadBuiltin } from "./pictures.js";
 import { plMayRun, plSalt, plStart, plStop } from "./runtime.js";
-import { plByRisk, plFace, plFrom, plNamed, plPermRow, plStep } from "./parts.js";
+import { plByRisk, plFace, plFrom, plNamed, plPermRow, plSays, plStep } from "./parts.js";
 import { plPermManager, plUseForget } from "./permissions.js";
 
 // ---- adding, permissions, removing
@@ -31,7 +31,8 @@ export function plReview(info, { title, ok, old = null, w = null } = {}) {
   });
   const askSend = plDeclared(man).includes("messages:send") && fmSwitch({ icon: "hand", title: "Ask me before each message it sends", id: "plp-asksend", desc: "Recommended. Without it, it can post up to 10 messages a minute under your name.", on: !(old && old.sendOk), set: () => {} });
   const src = plSource().url || "";
-  return plStep(w, { title, sub: man.description, pic: plFace(man.id, outside), ok, cls: "pl-review", body: [
+  return plStep(w, { title, sub: outside ? `${info.src === "url" ? "From a link" : "From a file"}, not checked by Hive` : man.description, pic: plFace(man.id, outside), ok, cls: "pl-review", body: [
+    outside && man.description && fmText(plSays(man.description), "muted"),
     outside && fmNote({ tone: "warn", title: "Its code doesn't come from Hive, and nobody checked it", text: "It runs walled off from your keys, your account and the rest of Hive, and can only use what you allow here. Still, it could try to pass on anything you let it read. Only add plugins from people you trust." }),
     changed && outside && fmNote({ icon: "refresh", title: "This is other code than you have now", text: "Its fingerprint is new. Hive keeps running the code you approved until you say yes here." }),
     man.permissions.length > 0 && fmGroup({ title: "It can't work without", desc: "To say no to one of these, cancel. You can turn the plugin off or remove it at any time." }, plByRisk(man.permissions).map((p) => plPermRow({ p, man, open: true, badges: badges(p) }))),

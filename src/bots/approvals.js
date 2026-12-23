@@ -25,14 +25,13 @@ import { fmtSlow } from "../server/legacy-claim.js";
 import { rotateKey } from "../protected/wraps.js";
 import { banInvNote, banRevokeInvites, createInvite, revokeInvite } from "../protected/invites.js";
 import { quietError } from "../server/role-picker.js";
-import {
-  fmtDate, memberAvatar, openServerSettings, renderServerSettings, SD, srvGo,
-} from "../server/settings-dialog.js";
+import { fmtDate, openServerSettings, renderServerSettings, SD, srvGo } from "../server/settings-dialog.js";
 import { canSee } from "../channels/private.js";
 import { ckSoon } from "../channels/keys.js";
 import { openProfile } from "../people/profile-card.js";
 import { aiBots, chanAi } from "../server/ai-modes.js";
 import { botAsks, botCfgOf, botCmdMissing, botDefaults, botEvent, botSlash, botSummary } from "./settings.js";
+import { faceBy } from "./changes.js";
 import { BD } from "./settings-page.js";
 import { dispName } from "../people/profiles.js";
 import { cur } from "../render/render.js";
@@ -235,14 +234,14 @@ async function baReject(s, p) {
 }
 const baAgo = (ms) => { const d = Math.round((ms - baNow()) / 3600e3); return d >= 48 ? `in ${Math.round(d / 24)} days` : d >= 1 ? `in ${d} hours` : "within the hour"; };
 // ---- the page
-const BA = { ids: "", at: 0, said: null }; // ids, at: which requests wait, and since when the list looks like this; said: {s, text}: what an approval left to do
+const BA = { ids: "", at: 0, said: null, past: {} }; // ids, at: which requests wait, and since when the list looks like this; said: {s, text}: what an approval left to do; past: how much of the history was there
 const BA_WAIT = 700;
 const BA_STATE = { pending: ["Waiting", "warn"], approved: ["Approved", "ok"], rejected: ["Rejected", "bad"], withdrawn: ["Withdrawn", ""], expired: ["Expired", ""] };
 const BA_ICON = { channel: "hash", "delete-channel": "trash", "channel-category": "folder", "channel-mode": "bell", "channel-settings": "gear", "channel-perms": "shield", category: "folder", "delete-category": "trash", order: "list", "category-order": "list", "role-order": "list",
   role: "tag", "role-delete": "trash", "member-roles": "tag", "role-pick": "tag", timeout: "timer", kick: "user-x", ban: "hammer", unban: "user-plus", invite: "link", "invite-revoke": "link", "server-setting": "gear", welcome: "hand" };
 const baMyTime = (ms) => ms - CLOCK.off; // (a request's times are the database's)
 const baName = (s, uid) => dispName(s, uid, nameOf(s, uid));
-const baFace = (s, uid) => memberAvatar(baName(s, uid), uid, "avatar", s);
+const baFace = (s, uid) => faceBy(s, uid, baName(s, uid));
 const baAgain = (s) => { if (SD.s === s && SD.tab === "approvals") renderServerSettings(); };
 // the steps as rows, in the order they run. now: what each one would replace
 const baRows = (s, acts, now = false) => baSteps(s, acts).map((x, i, all) => { const is = now && baIsNow(s, acts[i]); return fmRow({ icon: BA_ICON[acts[i].k] || "edit", title: mkEl("span", { text: (all.length > 1 ? `${i + 1}. ` : "") + x.text }), badge: x.danger && plCareful(), desc: is && mkEl("span", { text: "Now: " + is }), cls: "ba-step" }); });
@@ -292,7 +291,7 @@ function baPast(s, now) {
     const steps = baSteps(s, p.acts), [state, tone] = BA_STATE[propState(p, now)], id = String(p.id);
     return { pic: baFace(s, p.by), title: mkEl("span", { text: steps[0].text + (steps.length > 1 ? ` (and ${steps.length - 1} more)` : "") }), badges: [{ text: state, tone }], sub: baEnded(s, p) + (p.done && p.done.note ? ` · “${p.done.note}”` : ""), when, page: id, run: () => srvGo("approvals", id) };
   };
-  return lsLong({ label: "History", cls: "ba-past", items: list.sort((x, y) => y.at - x.at), row, group: (x) => dayText(dayValue(new Date(x.at))), empty: { small: true, icon: "history", title: "Nothing yet", text: "What was approved, rejected or done by a bot shows here." } });
+  return lsLong({ label: "History", cls: "ba-past", seen: BA.past, items: list.sort((x, y) => y.at - x.at), row, group: (x) => dayText(dayValue(new Date(x.at))), empty: { small: true, icon: "history", title: "Nothing yet", text: "What was approved, rejected or done by a bot shows here." } });
 }
 export function srvApprovals(s, el, sub) {
   const now = baNow(), open = sub && baAll(s).find((x) => String(x.id) === sub);

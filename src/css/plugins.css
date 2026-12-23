@@ -32,6 +32,7 @@
 .pl-ask > .pl-ask-means { margin-top: 10px; }
 .pl-ask-msg { display: flex; align-items: flex-start; gap: 10px; } .pl-ask-msg > div:last-child { flex: 1; min-width: 0; } .pl-ask-msg b { font-size: var(--fs-row); }
 .pl-ask-text { max-height: 30vh; margin-top: 4px; padding: 8px 10px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); font-size: var(--fs-row); }
+:is(dialog, .pl-ask) .pl-ask-more { margin: 6px 0 0; font-size: var(--fs-cap); color: var(--warn); } .pl-ask-more.done { visibility: hidden; }
 .pl-ask-btns { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; padding: 8px 0 12px; background: var(--panel); }
 .pl-ask-btns > button { flex: 1 1 0; min-height: 34px; padding: 5px 12px; font-size: var(--fs-row); } [data-pl-ask]:disabled { opacity: .55; cursor: default; }
 .pl-ask .fm-tick { display: flex; align-items: flex-start; gap: 10px; font-size: var(--fs-row); cursor: pointer; } .pl-ask .fm-tick .fm-d { display: block; font-size: var(--fs-cap); color: var(--muted); }
@@ -43,6 +44,7 @@
 .pl-pip-body .pl-win { height: 100vh; }
 /* what the pages and windows about plugins share (plugins/parts.js, plugin-page.js) */
 .pl-line { display: block; } .pl-line + .pl-line { margin-top: 3px; } .pl-says { font-style: italic; }
+.pl-about { display: none; } @media (max-width: 680px) { .us-col .pl-about { display: block; } } /* (the line under the title says it, but is cut there) */
 .pl-ver { font-size: var(--fs-cap); color: var(--muted); }
 .pl-rows .ls-s { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } /* (its page has all of it) */
 .plm-row > .fm-ico:not(.pic) { align-self: flex-start; }

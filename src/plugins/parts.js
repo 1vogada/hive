@@ -1,6 +1,6 @@
 import { mkEl } from "../kit/el.js";
 import { cameUp } from "../kit/float.js";
-import { fmFacts, fmPoints, fmRow, fmSwitch, named } from "../kit/form.js";
+import { fmFacts, fmPoints, fmRow, fmSwitch, fmText, named } from "../kit/form.js";
 import { dialogBox } from "../kit/dialog.js";
 import { PL_PERM_UI, plDeclared, PLUGIN_PERMS } from "./plugins.js";
 import { plFp } from "./manifests.js";
@@ -24,6 +24,8 @@ export const plWords = (text, cls = "pl-w") => mkEl("span", { class: cls, text }
 export const plFace = (id, own = false) => plIconEl(own ? null : plRegEntry(id)); // (own: from a link or a file, never another one's icon)
 export const plCareful = () => mkEl("span", { class: "fm-pill bad pl-risk r2", ico: "warn", text: "careful" });
 export const plSays = (text) => mkEl("span", { class: "pl-says" }, "It says: “", text, "”");
+// what it says about itself, in full, in "About it": the line under a page's title is cut on a phone (only shown there)
+export const plAboutSay = (man, own = false) => man.description && fmText(own ? plSays(man.description) : plWords(man.description), "pl-about");
 const PL_RISK_SAYS = ["Harmless. ", "It sees some of your things. ", "Careful, it can read a lot or act as you. "];
 // what p means, in full (srv: as it reads for a server plugin), with how much there is to it first
 export const plMeans = (p, srv = false) => PL_RISK_SAYS[PLUGIN_PERMS[p].risk] + (srv ? splDescOf(p) : PLUGIN_PERMS[p].desc);
