@@ -265,8 +265,7 @@ function backupInside(o) {
     fmFacts([o.acct && { icon: "user", label: "Account", value: "@" + clean(o.acct, 24) }, { icon: "home", label: "Servers", value: String(Array.isArray(servers) ? servers.length : 0) },
       { icon: "chat", label: "Messages", value: n ? `${n.toLocaleString()} in ${chats.length} chat${chats.length === 1 ? "" : "s"}` : "None" }, notes > 0 && { icon: "edit", label: "Notes to self", value: notes.toLocaleString() }]),
     fmGroup({ foot: "Restoring doesn't bring back a deleted account, or messages that are gone from the database. Those you can read here." }, fmRow({ title: "Read the chats", icon: "chat", desc: "From the file: nothing goes online.", off: !n && !notes ? "Only the keys are in this one." : "", go: () => backupRead(o) }),
-      fmRow({ title: "Restore on this device…", icon: "upload", desc: "Puts its identity, servers and settings in place of the ones in this browser.", go: () => { backupRestore(o); } }))],
-    acts: [{ label: "Close", close: true }] });
+      fmRow({ title: "Restore on this device…", icon: "upload", desc: "Puts its identity, servers and settings in place of the ones in this browser.", go: () => { backupRestore(o); } }))] });
 }
 async function backupRestore(o) {
   const has = !!store.get("hive-identity") && (S.servers.size > 0 || !!account.token);

@@ -199,9 +199,10 @@ dialog input.acc-who.acc-who { position: absolute; width: 1px; height: 1px; marg
 .cf-dlg button:disabled:not(.busy) { opacity: .45; cursor: not-allowed; }
 /* installing (ui/install-app.js): the steps, each with what to look for */
 .in-steps { margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; list-style: none; counter-reset: step; }
-.in-steps li { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; padding-left: 38px; font-size: var(--fs-row); min-height: 26px; line-height: 1.45; } .in-steps li > span:first-child { padding-top: 3px; }
-.in-steps li::before { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font-size: var(--fs-help); font-weight: 700; color: var(--link); background: color-mix(in srgb, var(--accent) 16%, transparent); }
-ol.in-steps li { counter-increment: step; } ol.in-steps li::before { content: counter(step); } ul.in-steps li::before { content: "•"; }
+.in-steps li { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; font-size: var(--fs-row); line-height: 1.45; } .in-steps li::before { position: absolute; left: 0; border-radius: 50%; }
+ol.in-steps li { min-height: 26px; padding-left: 38px; counter-increment: step; } ol.in-steps li > span:first-child { padding-top: 3px; }
+ol.in-steps li::before { content: counter(step); top: 0; display: grid; place-items: center; width: 26px; height: 26px; font-size: var(--fs-help); font-weight: 700; color: var(--link); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+ul.in-steps { gap: 8px; } ul.in-steps li { padding-left: 18px; } ul.in-steps li::before { content: ""; top: calc(.725em - 3px); left: 2px; width: 6px; height: 6px; background: var(--muted); } /* (no steps: one or the other) */
 .in-path { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--muted); font-size: var(--fs-cap); }
 .in-key { display: grid; place-items: center; min-width: 32px; min-height: 30px; padding: 3px 11px; border: 1px solid var(--btn-line); border-bottom-width: 2px; border-radius: var(--r-md); background: var(--btn); color: var(--text); font-size: var(--fs-help); font-weight: 550; } .in-key .ui-ico { font-size: 16px; }
 .in-bar { display: flex; align-items: center; gap: 8px; width: min(300px, 100%); padding: 4px 4px 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--muted); font-size: var(--fs-help); } .in-bar > span:nth-child(2) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

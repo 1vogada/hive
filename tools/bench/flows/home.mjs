@@ -195,6 +195,13 @@ export const cases = {
     const e = await add(); t.ok("without a server the button to add one stands where they would be, once", e.length === 1 && !e[0][0] && e[0][2], e);
   },
 
+  "nothing to save: no buttons at the bottom": async (t) => {
+    await t.server({ people: [] });
+    const v = await t.ev("alice", `const foot = (id) => { const d = $(id), v = [...d.querySelectorAll(".dlg-foot button")].map((b) => b.innerText); d._w.close(); return v; }; installHere = () => "other"; installHelp(); const dot = getComputedStyle(document.querySelector("#dlgInstall ul.in-steps li"), "::before").width, a = foot("dlgInstall"); backupInside({ name: "Alice", at: Date.now(), chats: [], notes: [], keys: {} }); return { install: a, backup: foot("dlgBackup"), dot };`);
+    t.ok("installing Hive and an opened backup have only the ✕", v.install.length === 0 && v.backup.length === 0, v);
+    t.ok("what is no step stands behind a dot, without a circle", parseFloat(v.dot) < 10, v.dot);
+  },
+
   "signed out: the password was changed on another device": async (t) => {
     await kim(t, ["alice", "bob"]); await hear(t, "bob");
     await t.ev("alice", `await accountRpc("hive_change_auth", { p_token: account.token, p_old_auth: "${AUTH}", p_new_auth: "${"cd".repeat(32)}", p_vault: null });`);
