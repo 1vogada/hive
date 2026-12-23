@@ -123,6 +123,25 @@ export const cases = {
     await p.locator(`${dlg} .fm-group`).filter({ hasText: "Message box buttons" }).getByRole("button", { name: "Reset" }).click(); await t.wait(100);
     t.ok("the focus goes to the first button", (await t.ev("alice", "return prefs.chat.cbLay")) === "" && /cb-tile/.test(await at()), await at());
   },
+  "theme editor: undo and redo by keys": async (t) => {
+    const p = await t.page("alice"), bg = () => t.ev("alice", "return ED.st.c.bg");
+    await t.ev("alice", `openUserSettings("appearance"); openThemeEditor()`);
+    const was = await bg();
+    await t.ev("alice", `const w = document.querySelector("#dlgUser .te-main .fm-well"); w.value = "#102030"; w.dispatchEvent(new Event("input", { bubbles: true })); w.dispatchEvent(new Event("change", { bubbles: true }))`); await t.wait(500);
+    await p.locator(`${dlg} .te-tool[aria-label=Undo]`).click();
+    const first = await bg(); await p.keyboard.press("Control+Shift+Z");
+    t.ok("Undo back to the start, then Ctrl+Shift+Z", first === was && was !== "#102030" && (await bg()) === "#102030", [was, first, await bg()]);
+    await p.locator(`${dlg} .us-head h2`).click(); await p.keyboard.press("Control+z");
+    t.ok("Ctrl+Z after a click beside everything", (await bg()) === was, await bg());
+  },
+  "theme editor: the floating preview's old place": async (t) => {
+    const p = await t.page("alice");
+    await t.ev("alice", `store.set("hive-ted-layout", JSON.stringify({ split: 0.3, h: 400, float: true, x: 340, y: 90, w: 500, open: {} })); openUserSettings("appearance"); openThemeEditor()`); await t.wait(500);
+    const lies = await p.evaluate(() => { const r = document.querySelector("#dlgUser .te-pv.float").getBoundingClientRect(); return [...document.querySelectorAll("#dlgUser .te-main > .fm-field, #dlgUser .te-main [role=tab]")].filter((x) => { const q = x.getBoundingClientRect(); return q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top; }).map((x) => x.innerText); });
+    t.ok("isn't over the name and the tabs", !lies.length, lies);
+    const under = await p.evaluate(() => [...document.querySelectorAll("#dlgUser .save-bar button")].filter((x) => { const q = x.getBoundingClientRect(); return !x.contains(document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)); }).map((x) => x.innerText));
+    t.ok("nor over the buttons that save", !under.length, under);
+  },
   "buttons that did nothing don't say Saved": async (t) => {
     const p = await t.page("alice"), says = (b) => b.evaluate(async (x) => { const seen = new Set(), t0 = Date.now(); x.click(); while (Date.now() - t0 < 500) { seen.add(x.textContent.trim()); await new Promise((r) => setTimeout(r, 20)); } return [...seen].join("|"); });
     await p.evaluate(() => { navigator.clipboard.read = async () => []; class N { static permission = "granted"; } window.Notification = N; });

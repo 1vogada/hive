@@ -3,7 +3,8 @@ import { copy, store, toast } from "../core/helpers.js";
 import { saveBar } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
-import { openMenu } from "../kit/menu.js";
+import { topDialog } from "../kit/float.js";
+import { menuEl, openMenu } from "../kit/menu.js";
 import { fmBtn, fmField, fmGroup, fmMore, fmNote, focusBack, focusSpot } from "../kit/form.js";
 import { lsTabs } from "../kit/list.js";
 import { account } from "../account/accounts.js";
@@ -73,7 +74,12 @@ function tedStart(id) {
   // ---- undo: the draft after each change; changes that follow each other quickly (a slider on its way) are one
   const keep = () => { clearTimeout(wait); wait = 0; const j = JSON.stringify(ed.st); if (j === ed.past[ed.at]) return; ed.past.length = ed.at + 1; ed.past.push(j); if (ed.past.length > 100) ed.past.shift(); ed.at = ed.past.length - 1; ed.buttons(); };
   const load = (j) => { Object.assign(ed.st, JSON.parse(j)); if (ed.name) ed.name.value = ed.st.name; ed.again(); ed.changed(false); ed.buttons(); };
-  ed.buttons = () => { if (ed.undoBtn) ed.undoBtn.disabled = !ed.at && !wait; if (ed.redoBtn) ed.redoBtn.disabled = ed.at >= ed.past.length - 1; };
+  ed.buttons = () => {
+    const pair = [ed.undoBtn, ed.redoBtn].filter(Boolean), at = document.activeElement;
+    if (ed.undoBtn) ed.undoBtn.disabled = !ed.at && !wait;
+    if (ed.redoBtn) ed.redoBtn.disabled = ed.at >= ed.past.length - 1;
+    if (pair.includes(at) && at.disabled) { const b = pair.find((x) => !x.disabled); if (b) b.focus(); } // (that was the last step: the focus goes to the other one)
+  };
   ed.undo = () => { keep(); if (ed.at) load(ed.past[--ed.at]); };
   ed.redoLast = () => { keep(); if (ed.at < ed.past.length - 1) load(ed.past[++ed.at]); };
   ed.put = (j) => { load(j); keep(); };
@@ -99,20 +105,20 @@ function tedStart(id) {
   };
   return ed;
 }
-// Ctrl+Z and Ctrl+Shift+Z anywhere on the page, except in a text box (that undoes its own typing)
-function tedKeys(e) {
-  const k = e.key.toLowerCase();
-  if (!ED || !ED.el.isConnected || !(e.ctrlKey || e.metaKey) || e.altKey || (k !== "z" && k !== "y")) return;
+// Ctrl+Z and Ctrl+Shift+Z anywhere on the page, also when nothing on it has the focus (after a click beside everything), except
+// in a text box (that undoes its own typing)
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented || !/^[zy]$/i.test(e.key)) return;
+  if (!ED || !ED.el || !ED.el.getClientRects().length || topDialog() !== $("dlgUser") || menuEl) return;
   if (e.target.matches("textarea, input:not([type=checkbox], [type=radio], [type=range], [type=color])")) return;
   e.preventDefault();
-  if (k === "y" || e.shiftKey) ED.redoLast(); else ED.undo();
-}
+  if (e.shiftKey || /y/i.test(e.key)) ED.redoLast(); else ED.undo();
+});
 
 export function usThemeEditor(el, id) {
-  const dlg = $("dlgUser");
-  if (!dlg.dataset.tedKeys) { dlg.dataset.tedKeys = "1"; dlg.addEventListener("keydown", tedKeys); }
   // the same page drawn again: what isn't saved yet stays
-  if (!(ED && ED.id === id && ED.el && ED.el.isConnected && usIsOpen() && ED.dirty())) ED = tedStart(id);
+  const same = !!(ED && ED.id === id && ED.el && ED.el.isConnected && usIsOpen());
+  if (!same || !ED.dirty()) ED = tedStart(id);
   const ed = ED, st = ed.st, isNew = id === "new";
   ed.el = el;
   const page = mkEl("div", { class: "te-page" });
@@ -139,6 +145,7 @@ export function usThemeEditor(el, id) {
   el.append(grid, bar);
   ed.again(); ed.draw();
   pane.place();
+  if (!same) Promise.resolve().then(pane.opened); // (it is in the window then)
 }
 async function tedSave(ed) {
   const st = ed.st, isNew = ed.id === "new", id = saveCustomTheme({ id: isNew ? "" : ed.id, name: st.name, c: st.c, scroll: st.scroll, fx: st.fx, keep: st.keep, ms: st.ms });
@@ -233,9 +240,25 @@ function tedPreview() {
     const first = lay.x < 0 || lay.y < 0;
     if (first && grid) lay.w = Math.round(Math.min(460, Math.max(300, innerWidth - grid.querySelector(".te-main").getBoundingClientRect().right - 40)));
     const w = Math.min(lay.w, innerWidth - 16);
-    if (first) { lay.x = innerWidth - w - 24; lay.y = 108; }
+    if (first) {
+      lay.x = innerWidth - w - 24;
+      const last = grid && grid.querySelector(".te-main > .ls-tabs > :last-child"), q = last && last.getBoundingClientRect();
+      lay.y = q && q.right > lay.x ? Math.round(q.bottom) + 8 : 108; // (a narrow window has no room beside them: then under the tabs)
+    }
     lay.x = Math.round(Math.min(Math.max(8, lay.x), innerWidth - w - 8)); lay.y = Math.round(Math.min(Math.max(8, lay.y), innerHeight - 80));
-    el.style.left = lay.x + "px"; el.style.top = lay.y + "px"; el.style.width = w + "px";
+    el.style.left = lay.x + "px"; el.style.top = lay.y + "px"; el.style.width = w + "px"; el.style.setProperty("--te-y", lay.y + "px");
+  };
+  // the editor was just opened. A page (or a window) on its way in moves what floats in it along, so that waits until it stands.
+  // The place kept from last time may lie over the name and the tabs now (in another window size, or it is from when the editor
+  // was a window of its own): then it is found anew
+  el.opened = async () => {
+    if (!el.classList.contains("float")) return;
+    const moves = [el.closest("dialog"), el.closest(".us-content")].flatMap((x) => (x ? x.getAnimations() : [])).filter((a) => a.effect && a.effect.getComputedTiming().endTime < 1000);
+    if (moves.length) el.style.visibility = "hidden";
+    await Promise.allSettled(moves.map((a) => a.finished));
+    el.style.visibility = "";
+    const r = el.getBoundingClientRect(), over = (x) => { const q = x.getBoundingClientRect(); return q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top; };
+    if ([...el.closest(".te").querySelectorAll(".te-main > .fm-field, .te-main > .ls-tabs > *")].some(over)) { lay.x = lay.y = -1; el.place(); }
   };
   return el;
 }
