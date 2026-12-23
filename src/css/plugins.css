@@ -124,5 +124,4 @@ button.iss-pill:hover { border-color: var(--c); background: color-mix(in srgb, v
 .fm-pill.iss-tag { background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); }
 .iss-arch-btn { margin-left: auto; }
 .iss-arch-btn:hover { text-decoration: underline; }
-.iss-settings { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
 @media (max-width: 680px) { .iss-bar { padding: 3px 4px; gap: 4px; } .iss-chips { gap: 4px; } .iss-chip { padding: 3px 8px; } }

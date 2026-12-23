@@ -85,14 +85,6 @@ dialog.pcard-dlg .pcard { box-shadow: var(--menu-shadow); max-height: calc(100dv
 .slow-info { padding: 2px 16px 4px; font-size: var(--fs-cap); color: var(--muted); }
 .slow-info.waiting { color: var(--warn); font-weight: 600; }
 
-/* channel permission overrides: deny / default / allow */
-.perm > span.tri-group, .tri-group { display: inline-flex; flex-direction: row; border: 1px solid var(--btn-line); border-radius: var(--r-md); overflow: hidden; flex: none; }
-.tri-group .tri { border: 0; border-radius: 0; padding: 4px 11px; background: transparent; color: var(--muted); font-weight: 700; }
-.tri-group .tri + .tri { border-left: 1px solid var(--line); }
-.tri-group .tri.on.deny { background: var(--bad); color: var(--on-bad); }
-.tri-group .tri.on.allow { background: var(--ok); color: var(--on-ok); }
-.tri-group .tri.on.inherit { background: var(--active); color: var(--text); }
-.tri-group .tri:disabled { opacity: .45; cursor: not-allowed; }
 .role-list li .avatar.xs { margin-left: -2px; }
 
 /* server icon, banner, invite cards */
