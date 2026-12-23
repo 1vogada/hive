@@ -35,7 +35,6 @@ import { T, threadMsg } from "../threads/rules.js";
 import { sendOptimistic } from "../chat/delivery.js";
 import { readSoon } from "../chat/acks.js";
 import { seenDraw, seenSoon } from "../chat/seen-heads.js";
-import { prefs } from "../settings/prefs.js";
 import { quickSwitcher } from "../ui/quick-switcher.js";
 import { cbOut, gtMark, sendCheck, sendKey } from "../settings/chatbox.js";
 import { appendTtlNote, replyExp, replyGone, ttlNotes } from "./disappearing.js";
@@ -44,6 +43,7 @@ import { growTa } from "../composer/box.js";
 import { boxOff } from "../chat/extras.js";
 import { SLASH } from "../composer/slash.js";
 import { sgClose, sgWire } from "../composer/suggest.js";
+import { draftIn, draftKeep } from "../composer/drafts.js";
 import { dmTitle } from "../dm/names.js";
 
 // ---------- two chats side by side ----------
@@ -58,7 +58,7 @@ import { dmTitle } from "../dm/names.js";
 // - Its log is drawn whole after a change, except for a new last message (appended) and my own message the server took
 //   (adoptLocal). Hooks: splitRow (every row handled), splitDirty (whatever redraws the main log).
 // Kept in this browser: "hive-split" {sv, ch}, "hive-split-w" (width in px). Needs SPLIT_ROOM px, so not on a phone.
-export const SP = { sid: "", chId: "", main: null, compose: null, attach: [], n: 0, full: false, timer: 0, adopted: "", draftT: 0 };
+export const SP = { sid: "", chId: "", main: null, compose: null, attach: [], n: 0, full: false, timer: 0, adopted: "", draftT: 0, draftWas: "" };
 const SPLIT_ROOM = 600, SPLIT_MIN = 280;
 
 const splitS = () => (SP.sid && S.servers.get(SP.sid)) || null;
@@ -308,16 +308,14 @@ const splitDraftKey = () => "hive-draft-" + SP.sid + "-" + SP.chId;
 function splitStash() {
   clearTimeout(SP.draftT);
   if (!SP.sid || splitSame() && $("splitForm").hidden) return; // the main box has it
-  const st = SP.compose, t = st && st.mode === "edit" ? st.prev || "" : $("splitText").value;
-  const re = st && st.mode === "reply" ? { id: st.id, n: st.n, ...(st.x ? { x: st.x } : {}) } : null;
-  if (!prefs.chat.drafts || (!t.trim() && !re)) store.del(splitDraftKey());
-  else store.set(splitDraftKey(), JSON.stringify({ t: t.slice(0, LONG_MAX), re, at: Date.now() }));
+  SP.draftWas = draftKeep(splitDraftKey(), { st: SP.compose, ta: $("splitText") }, SP.draftWas);
 }
 function splitDraft() {
   const d = store.json(splitDraftKey(), null), ta = $("splitText");
   ta.value = d && typeof d.t === "string" ? d.t.slice(0, LONG_MAX) : "";
   const re = d && d.re && typeof d.re.id === "string" && /^\d{1,18}$/.test(d.re.id) ? { mode: "reply", id: d.re.id, n: clean(d.re.n, 30) || "someone", x: Number(d.re.x) || 0 } : null;
   splitCompose(re && !replyGone(splitS(), re) ? re : null);
+  SP.draftWas = draftIn({ st: SP.compose, ta });
   sgClose("split");
   growTa(ta);
 }

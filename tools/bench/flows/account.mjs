@@ -430,6 +430,19 @@ export const cases = {
     const n = await posts(t, "alice"); await quit(t, "bob"); await gone(t, "bob"); await t.wait(600);
     t.ok("the other tab doesn't join again", (await seen(t, "alice")).left && (await posts(t, "alice")) === n + 1 && !(await p.evaluate((id) => __e(`S.servers.has("${id}")`), t.srv)), [await seen(t, "alice"), n, await posts(t, "alice")]);
   },
+  "a draft, with its channel open in another tab too": async (t) => {
+    await t.server({ people: [] }); await t.ev("alice", `await sendMeta(s, { k: "channel", id: rand(12), name: "second" });`); await t.until("alice", `return s.channels.size > 1`);
+    const p = await tab(t, "alice"), two = (code) => p.evaluate((c) => __e(`(async () => { const s = cur(); ${c} })()`), code), box = () => p.evaluate(() => document.querySelector("#text").value);
+    const [here, there] = await t.ev("alice", `return [s.current, [...s.channels.keys()].find((c) => c !== s.current)]`), away = `await openChannel(s, "${there}"); await openChannel(s, "${here}");`;
+    const first = await t.page("alice"); await first.click("#text"); await first.keyboard.type("half a message"); await t.wait(400); // (kept 300 ms after the last key)
+    await two(away);
+    t.ok("the other tab's empty box doesn't throw it away, and has it the next time", (await box()) === "half a message", await box());
+    await first.keyboard.press("Enter"); await t.until("alice", `return boxFor(s, s.current).rows.some((m) => m.t === "half a message" && m.id)`); await t.wait(100);
+    await two(away);
+    t.ok("and doesn't bring it back once it is sent", (await box()) === "", await box());
+    await p.click("#text"); await p.keyboard.type("more"); await two(away);
+    t.ok("what is written there is kept", (await box()) === "more", await box());
+  },
   "friends, groups, nicknames and notes in two tabs, without an account": async (t) => {
     await t.server({ people: ["bob"] }); await befriend(t, "bob"); await t.until("alice", `return pendingIn().length === 1`);
     const uid = await t.ev("alice", `const [r] = pendingIn(); await friendAccept(r.uid); pnote(r.uid); return r.uid;`); await t.until("alice", `return !!dmServerOf("${uid}")`);

@@ -26,15 +26,21 @@ export function draftHere(k) {
   const s = cur();
   return s && s.current ? s.id + "-" + s.current : null;
 }
+// box: {st: its reply or edit, ta}. was: what the last draftKeep or draftIn gave for it. A box that nobody has written in since
+// has nothing to keep: another tab of this browser may have kept something for this chat meanwhile, or sent it
+export const draftIn = ({ st, ta }) => JSON.stringify([st && st.mode === "edit" ? st.prev || "" : ta.value, st && st.mode === "reply" ? { id: st.id, n: st.n, ...(st.x ? { x: st.x } : {}) } : null]);
+export function draftKeep(key, box, was) {
+  if (!prefs.chat.drafts) { store.del(key); return ""; } // drafts off: nothing kept, the box empties on a switch (chat box settings)
+  const now = draftIn(box), [t, re] = JSON.parse(now);
+  if (now === was) return was;
+  if (!t.trim() && !re) store.del(key);
+  else store.set(key, JSON.stringify({ t: t.slice(0, LONG_MAX), re, at: Date.now() }));
+  return now;
+}
+const draftWas = { main: "", thread: "" }, draftBox = (k) => ({ st: composeOf(k), ta: $(CMP[k].ta) });
 export function stashDraft(k) {
   const ctx = draftCtx[k];
-  if (!ctx) return;
-  if (!prefs.chat.drafts) { store.del(draftKey(k, ctx)); return; } // drafts off: nothing kept, the box empties on a switch (chat box settings)
-  const st = composeOf(k), ta = $(CMP[k].ta);
-  const t = st && st.mode === "edit" ? st.prev || "" : ta.value;
-  const re = st && st.mode === "reply" ? { id: st.id, n: st.n, ...(st.x ? { x: st.x } : {}) } : null;
-  if (!t.trim() && !re) store.del(draftKey(k, ctx));
-  else store.set(draftKey(k, ctx), JSON.stringify({ t: t.slice(0, LONG_MAX), re, at: Date.now() }));
+  if (ctx) draftWas[k] = draftKeep(draftKey(k, ctx), draftBox(k), draftWas[k]);
 }
 export function restoreDraft(k) {
   const here = draftHere(k);
@@ -48,6 +54,7 @@ export function restoreDraft(k) {
   if (re && replyGone(k === "thread" ? T.s : cur(), re)) re = null; // replying to a message that has disappeared since
   if (re && re.x) expTrack(re.x);
   if (k === "thread") setThreadCompose(re); else setCompose(re);
+  draftWas[k] = draftIn(draftBox(k));
   refreshComposer(k);
 }
 
