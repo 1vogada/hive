@@ -16,7 +16,7 @@ import { postRow, PROT, protInit, sendSealed, serverRpc } from "../protected/key
 import { postKeyRows } from "../protected/wraps.js";
 import { canSee } from "../channels/private.js";
 import { copyLayout, copyMissed, layoutJob } from "./copy-layout.js";
-import { readMeta } from "./settings-logs.js";
+import { catchUp, readMeta } from "./settings-logs.js";
 import { onPresence, onTyping, trackMe } from "../chat/live.js";
 import { renderAll, renderRail } from "../render/render.js";
 import { closedKey } from "../render/sidebar.js";
@@ -80,6 +80,7 @@ export async function addServer(secret, cachedName, at = Date.now(), opts = {}) 
   s.ready = true;
   trackMe(s); // after the settings log: a protected server's presence is sealed with its current key
   await govAfterLoad(s);
+  if (s.status === "SUBSCRIBED") catchUp(s); // (the live feed was there before the log was read: what came between the two. Else it does this when it comes, connStatus)
   obFlush(s); // messages that waited for the internet
   renderRail();
   return s;

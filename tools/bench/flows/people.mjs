@@ -247,6 +247,14 @@ export const cases = {
     t.ok("then everything is there", made === "Bench 2 | 2 | general,design | true", made);
     meant(t, /Failed to fetch/);
   },
+  // not in the log that was on its way, and the live feed came a moment later: that Hive had other roles, members or keys than everybody else until it was opened again
+  "a setting that changes while someone's Hive is opening the server": async (t) => {
+    const made = await t.server({ people: ["bob"] });
+    await t.ev("alice", 'await sendGov(s, { k: "topic", id: chan("design").id, topic: "Changed just then" })');
+    await t.ev("bob", `leaveServer(s); const old = demoConn; demoConn = (...a) => { const c = old(...a), read = c.history; let first = true; c.history = async (...b) => { const l = await read(...b); if (!first) return l; first = false; await sleep(80); return l.slice(0, -1); }; return c; };
+      await addServer(${JSON.stringify(made.secret)}); demoConn = old; return 0`);
+    t.ok("he has it too", (await t.until("bob", 'return (chan("design") || {}).topic === "Changed just then"', 2500)) === true);
+  },
   // its first row was refused, and there it was: a server that nobody owns
   "a new server on a computer whose clock is an hour off": async (t) => {
     await t.server({ people: [] });
