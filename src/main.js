@@ -186,6 +186,7 @@ import "./notes/notes.js";
 import "./notes/hidden.js";
 import "./notes/view.js";
 import "./dm/home.js";
+import "./dm/friends-page.js";
 import "./calls/core.js";
 import "./calls/room.js";
 import "./calls/board.js";

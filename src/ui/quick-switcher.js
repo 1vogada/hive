@@ -28,7 +28,8 @@ import { openSearchPanel } from "../chat/search.js";
 import { DM, peerOf } from "../dm/friends.js";
 import { groupCreateFlow } from "../dm/groups.js";
 import { openNotes } from "../notes/view.js";
-import { dmMarkRead, dmQuickItems, homeDraw, openHome } from "../dm/home.js";
+import { dmMarkRead, dmQuickItems, openHome } from "../dm/home.js";
+import { homeDraw } from "../dm/friends-page.js";
 import { openSplit } from "../features/split.js";
 
 // ---------- quick switcher (Ctrl+K) ----------

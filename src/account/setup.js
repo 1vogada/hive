@@ -25,7 +25,8 @@ import { prefs } from "../settings/prefs.js";
 import { settingsSync } from "../settings/sync.js";
 import { FX_LITE_DESC, usFxBadge, usPresetSwatch } from "../settings/tab-appearance.js";
 import { DM } from "../dm/friends.js";
-import { homeDraw, openHome } from "../dm/home.js";
+import { openHome } from "../dm/home.js";
+import { homeDraw } from "../dm/friends-page.js";
 import { backupPick } from "./backup.js";
 
 // ---------- guest mode and the setup wizard ----------
