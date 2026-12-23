@@ -1,7 +1,7 @@
 import { isTouch } from "../core/helpers.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
-import { mkEl } from "./el.js";
+import { apart, mkEl } from "./el.js";
 import { heard } from "./float.js";
 import { menuEl, menuJustOpened, openMenu } from "./menu.js";
 import { fmBtn, fmPill, kitId } from "./form.js";
@@ -53,7 +53,7 @@ export function lsRow(o) {
   row.append(...some(
     o.grip && mkEl("button", { type: "button", class: "icon-btn ls-grip", ico: "grip", title: "Drag to move (or focus it and use ↑ ↓)", "aria-label": `Move ${name || "this"}` }),
     tick, (o.pic || o.icon) && mkEl("span", { class: clsOf("ls-pic", !o.pic && "sym") }, o.pic || icon(o.icon)),
-    mkEl("div", { class: "ls-text" }, mkEl("div", { class: "ls-th" }, title, some(o.badges || []).map((b) => (b.nodeType ? b : typeof b === "string" ? fmPill(b) : fmPill(b.text, b.tone)))), o.sub && mkEl("div", { class: "ls-s" }, o.sub), some(o.body)),
+    mkEl("div", { class: "ls-text" }, mkEl("div", { class: "ls-th" }, title, some(o.badges || []).map((b) => (b.nodeType ? b : typeof b === "string" ? fmPill(b) : fmPill(b.text, b.tone)))), o.sub && mkEl("div", { class: "ls-s" }, apart(o.sub)), some(o.body)),
     (o.value !== undefined && o.value !== "" || o.when) && mkEl("span", { class: "ls-v" }, o.when || String(o.value)),
     acts.length > 0 && mkEl("span", { class: "ls-acts" }, acts),
     o.run && o.go && mkEl("span", { class: "fm-go", "aria-hidden": "true" })));
@@ -230,7 +230,7 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
       const yes = on ? on.has(it.value) : it.on;
       into.push(mkEl("div", { class: clsOf("ls-o", yes && "on", it.off && "off"), id: `${lid}-${i}`, role: "option", "aria-selected": String(!!yes), "aria-disabled": it.off ? "true" : null, title: typeof it.off === "string" ? it.off : null, onclick: (e) => choose(it, e), onpointermove: (e) => { if ((e.movementX || e.movementY) && at !== i) mark(i, false); } },
         on && mkEl("span", { class: "ls-box" }, yes && icon("check")), it.pic ? mkEl("span", { class: "ls-pic" }, it.pic()) : it.color ? mkEl("span", { class: "ls-pic" }, mkEl("i", { class: "fm-ch-dot", style: `background:${it.color}` })) : it.icon && mkEl("span", { class: "ls-pic sym" }, icon(it.icon)),
-        mkEl("span", { class: "ls-text" }, mkEl("span", { class: "ls-t" }, hit && typeof it.label === "string" ? hitText(it.label, hit, it.whole) : it.label), (it.sub || (w && !grouped && it.group)) && mkEl("span", { class: "ls-s" }, hit && typeof it.sub === "string" && fuzzy(hit, typeof it.label === "string" ? it.label : "") < 0 ? hitText(it.sub, hit, true) : it.sub || it.group)), it.note && mkEl("span", { class: "ls-v" }, it.note), it.badge > 0 && mkEl("span", { class: "ls-n hot", text: it.badge > 99 ? "99+" : String(it.badge) }), !on && yes && icon("check")));
+        mkEl("span", { class: "ls-text" }, mkEl("span", { class: "ls-t" }, hit && typeof it.label === "string" ? hitText(it.label, hit, it.whole) : it.label), (it.sub || (w && !grouped && it.group)) && mkEl("span", { class: "ls-s" }, hit && typeof it.sub === "string" && fuzzy(hit, typeof it.label === "string" ? it.label : "") < 0 ? hitText(it.sub, hit, true) : apart(it.sub || it.group))), it.note && mkEl("span", { class: "ls-v" }, it.note), it.badge > 0 && mkEl("span", { class: "ls-n hot", text: it.badge > 99 ? "99+" : String(it.badge) }), !on && yes && icon("check")));
     });
     if (all.length > max) out.push(mkEl("p", { class: "ls-more", text: `${all.length - max} more. Type to find them.` }));
     list.replaceChildren(...(out.length ? out.map((x) => (Array.isArray(x) ? mkEl("div", { class: "ls-ob", role: "group", "aria-label": x[0] }, mkEl("div", { class: "ls-og", "aria-hidden": "true", text: x[0] }), x[1]) : x)) : [lsEmpty({ small: true, ...(w || !empty ? { icon: "search", title: "Nothing found", text: "Try another word." } : empty) })]));

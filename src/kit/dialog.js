@@ -2,7 +2,7 @@ import { withFeedback } from "../ui/feedback.js";
 import { fbText } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
-import { mkEl } from "./el.js";
+import { apart, mkEl } from "./el.js";
 import { aboveKeys, cameUp, dragDown, moreMarks, placeFloat } from "./float.js";
 import { closeMenu, menuEl } from "./menu.js";
 import { fieldState, focusBack, focusSpot } from "./form.js";
@@ -96,7 +96,7 @@ export function dialogBox(o) {
     head.classList.toggle("own", !!o.head);
     head.replaceChildren(...[
       o.back && mkEl("button", { type: "button", class: "icon-btn dlg-tool dlg-back", ico: "back", title: "Back", "aria-label": "Back", onclick: () => o.back(w) }),
-      ...(o.head ? partsOf(o.head, w) : [pic, mkEl("div", { class: "dlg-t" }, mkEl("h3", { id: name + "Title" }, o.title), o.sub && mkEl(o.sub.nodeType ? "div" : "p", { class: "dlg-sub", id: name + "Text" }, o.sub))]),
+      ...(o.head ? partsOf(o.head, w) : [pic, mkEl("div", { class: "dlg-t" }, mkEl("h3", { id: name + "Title" }, o.title), o.sub && mkEl(o.sub.nodeType ? "div" : "p", { class: "dlg-sub", id: name + "Text" }, apart(o.sub)))]),
       (tools.length || o.shut) && mkEl("div", { class: "dlg-tools" }, tools, o.shut && mkEl("button", { type: "button", class: "icon-btn dlg-tool dlg-x", ico: "x", title: "Close (Esc)", "aria-label": "Close", onclick: () => (own() ? leave(true) : w.close()) })),
       o.step && mkEl("div", { class: "dlg-steps", role: "img", "aria-label": `Step ${o.step[0]} of ${o.step[1]}` }, Array.from({ length: o.step[1] }, (_, i) => mkEl("i", { class: i < o.step[0] ? "on" : "" }))),
     ].filter(Boolean));

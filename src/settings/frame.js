@@ -2,7 +2,7 @@ import { $ } from "../core/constants.js";
 import { saveHolds, unsaved } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
-import { mkEl } from "../kit/el.js";
+import { apart, mkEl } from "../kit/el.js";
 import { menuEl } from "../kit/menu.js";
 import { fmBtns, fmLive, focusBack, focusSpot } from "../kit/form.js";
 import { phoneLayout } from "../render/panes.js";
@@ -132,8 +132,8 @@ export function drawFrame(dlg, o) {
   if (none && tools.length) none.append(fmBtns(...tools));
   const scroller = mkEl("div", { class: "us-scroll" },
     mkEl("div", { class: "us-col" + (show.wide ? " wide" : "") }, mkEl("header", { class: "us-head" }, back, face && mkEl("span", { class: show.pic ? "us-head-i us-head-p" : "dlg-ico us-head-i" }, face),
-      mkEl("div", { class: "us-head-t" }, mkEl("h2", { id: dlg.id + "Title", tabindex: "-1", text: show.label }), show.lead && mkEl("p", { class: "us-lead", text: show.lead })), !none && tools.length > 0 && mkEl("div", { class: "us-head-b" }, tools)),
-      show.lead && mkEl("p", { class: "us-lead us-lead-in", text: show.lead }), content), // (a phone's bar has room for the name alone: the line comes under it, in the page)
+      mkEl("div", { class: "us-head-t" }, mkEl("h2", { id: dlg.id + "Title", tabindex: "-1", text: show.label }), show.lead && mkEl("p", { class: "us-lead" }, apart(show.lead))), !none && tools.length > 0 && mkEl("div", { class: "us-head-b" }, tools)),
+      show.lead && mkEl("p", { class: "us-lead us-lead-in" }, apart(show.lead)), content), // (a phone's bar has room for the name alone: the line comes under it, in the page)
     mkEl("div", { class: "us-tools" }, frameClose(() => { if (!saveHolds(dlg)) o.close(); })));
   if (o.emoji) emojify(content);
   f.body.replaceChildren(scroller);

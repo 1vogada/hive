@@ -275,6 +275,15 @@ export const cases = {
     const rows = (await t.text("alice", ".ls-o")).filter((x) => /Sam/.test(x));
     t.ok("the list tells them apart", rows.length === 2 && rows.some((x) => x.includes(a)) && rows.some((x) => x.includes(b)), rows);
   },
+  "a name in Arabic leaves the #tag and the time after it as they are": async (t) => {
+    const line = (sel) => t.ev("alice", `const el = [...document.querySelectorAll(${JSON.stringify(sel)})].pop(), tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), r = document.createRange(), out = [];
+      while (tw.nextNode()) for (let i = 0; i < tw.currentNode.length; i++) { r.setStart(tw.currentNode, i); r.setEnd(tw.currentNode, i + 1); const b = r.getBoundingClientRect(); if (b.width) out.push([b.left + b.width / 2, tw.currentNode.data[i]]); }
+      return out.sort((a, b) => a[0] - b[0]).map((x) => x[1]).join("")`); // (its letters from left to right, as they are on the screen)
+    await t.ev("alice", `const sub = "المشرفون · #3a2b4c"; window.__w = dialogBox({ title: "Try", sub: "محمد · 11:04 AM", body: [lsList({ rows: [{ title: "Bob", sub }] }), lsPick({ items: [{ value: "a", label: "Carol", sub }], set: () => {} }), mkEl("p", { id: "tryTag" }, "محمد ", mkEl("span", { class: "uid", text: "#3a2b4c" }))] })`);
+    for (const [what, sel, end] of [["under a window's title", `${top} .dlg-sub`, "11:04 AM"], ["in a list", `${top} .ls-row .ls-s`, "#3a2b4c"], ["in a list to choose from", `${top} .ls-o .ls-s`, "#3a2b4c"], ["behind a name", "#tryTag", "#3a2b4c"]]) { const l = await line(sel); t.ok(what, l.endsWith(end), l); }
+    await t.ev("alice", `__w.close(); openMenu({ x: 300, y: 200 }, [{ label: "One", run: () => {} }], { label: "Try", head: { title: "محمد", sub: "المشرفون · #3a2b4c" } })`);
+    const l = await line(".mn-hd-s"); t.ok("on top of a menu", l.endsWith("#3a2b4c"), l);
+  },
   "people's words stay as they wrote them": async (t) => {
     const r = await t.ev("alice", `const w = dialogBox({ title: "x", body: ["crown Alice", "constructor", "🔒 Bob", "T Rex", "# general"].map((x) => fmRow({ title: x })) }); const got = [...w.el.querySelectorAll(".fm-t")].map((e) => e.textContent.trim() + (e.querySelector(".ui-ico") ? "*" : "")); w.close(); return got`);
     t.ok("only a glyph of ours becomes an icon", JSON.stringify(r) === JSON.stringify(["crown Alice", "constructor", "Bob*", "T Rex", "# general"]), r);

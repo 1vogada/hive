@@ -1,7 +1,7 @@
 import { isTouch, rangeFill, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { icon } from "../ui/icons.js";
-import { mkEl } from "./el.js";
+import { apart, mkEl } from "./el.js";
 import { byKeys } from "./float.js";
 
 // ---------- what a menu can hold ----------
@@ -192,7 +192,7 @@ export function menuHead(h, lv) {
   const go = h.run && ((e) => { lv.close(); h.run(e); });
   const main = mkEl(go ? "button" : "div", { class: "mn-hd-main", ...(go ? { type: "button", tabindex: "-1", role: "menuitem", title: h.tip || null, onclick: go } : {}) },
     h.pic ? mkEl("span", { class: "mn-hd-pic" }, h.pic()) : h.icon && mkEl("span", { class: "mn-hd-pic sym", style: h.color ? `--c:${h.color}` : null }, icon(h.icon)),
-    mkEl("span", { class: "mn-hd-text" }, mkEl("span", { class: "mn-hd-t", text: h.title }), h.sub && mkEl("span", { class: "mn-hd-s", text: h.sub })));
+    mkEl("span", { class: "mn-hd-text" }, mkEl("span", { class: "mn-hd-t", text: h.title }), h.sub && mkEl("span", { class: "mn-hd-s" }, apart(h.sub))));
   return mkEl("div", { class: "mn-head" }, main,
     ...(h.side || []).filter(Boolean).map((x) => wireItem(mkEl("button", { type: "button", tabindex: "-1", role: "menuitem", class: cls("icon-btn mn-hd-b", x.cls), ico: x.icon, "aria-label": x.label, title: x.label }), { ...x, tip: x.label }, lv)));
 }

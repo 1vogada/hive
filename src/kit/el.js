@@ -29,3 +29,7 @@ export function mkEl(tag, props = {}, ...kids) {
   if (props.ico) n.prepend(icon(props.ico), ...(n.textContent ? [" "] : []));
   return n;
 }
+// a line of pieces ("role · #tag"), as kids for mkEl. One in Arabic or Hebrew would turn the number after it round ("3# · role"
+// and the rest of the tag somewhere else), so there each piece is set apart
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/;
+export const apart = (t) => [t].flat().flatMap((x) => (typeof x === "string" && RTL.test(x) ? x.split(" · ").flatMap((p, i) => [i > 0 && " · ", mkEl("bdi", {}, p)]) : [x]));
