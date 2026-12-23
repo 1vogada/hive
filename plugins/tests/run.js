@@ -1273,7 +1273,10 @@ export async function runPerms({ check = null, until = null, log = true } = {}) 
     const c1 = await call(ID, "messages.list", { limit: 3 });
     ck("\"only while its window is open\": refused while it has none", !c1.ok && c1.code === "permission", JSON.stringify(c1));
     H.plOpenPanel(H.PL.run.get(ID), "panel");
+    const takes = () => getComputedStyle(H.PL.run.get(ID).panel.body).pointerEvents;
+    ck("a window that just came up takes no click (the second half of a double click isn't meant for it)", takes() === "none", takes());
     await until(() => got(ID, "ready", "panel").length > 0, 6000);
+    ck("... a moment later it does", await until(() => takes() === "auto", 2000), takes());
     const c2 = await call(ID, "messages.list", { limit: 3 });
     const c2p = await call(ID, "messages.list", { limit: 3 }, "panel");
     ck("... allowed while its panel is open (background and panel)", c2.ok && c2p.ok, JSON.stringify([c2.code, c2p.code]));

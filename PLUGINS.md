@@ -57,8 +57,9 @@ in Hive's CSP); styles in `src/css/plugins.css`, `plugin-gallery.css` and `plugi
   "Ask me before each message it sends" on its page turns the question off; it can then post at most 10 messages a minute.
 - **Opening a window**: the puzzle button in the channel header lists the plugins that have a floating window or a panel, or
   that draw on the chat, each with a switch, then **Your plugins** and **Browse plugins**. **Open** under "Where to find it"
-  on a plugin's page and in Browse plugins does the same: the settings close, its window opens. The puzzle button in the
-  message box lists the message box entries; plugin entries in a message's menu say which plugin they belong to.
+  on a plugin's page and in Browse plugins does the same: the settings close, its window opens. For its first half second a
+  window takes no clicks, so the second half of a double click never lands in the plugin. The puzzle button in the message
+  box lists the message box entries; plugin entries in a message's menu say which plugin they belong to.
 - Every plugin window has Hive's own title bar: a puzzle piece, "Plugin" (or "Server plugin") and its name, a gear that opens
   its page, and ✕. So plugin content can't pass for Hive's. The bar above the messages begins with the plugin's icon and
   name (Hive's own puzzle piece for one from outside), then the emoji and the text it chose, on a phone too. Its notices
