@@ -7,9 +7,9 @@ import { mkEl } from "../kit/el.js";
 import { fmBtn, fmField, fmGroup, fmNote, fmPick, fmPoints, fmRow, fmSwitch } from "../kit/form.js";
 import { lsList, lsRow } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
-import { account, accountRpc } from "./accounts.js";
+import { account } from "./accounts.js";
 import { afterSignIn, idVault } from "./vault.js";
-import { accountDialog, hiveMark, serverSync } from "./server-list.js";
+import { accountDialog, hiveMark, serverSync, signOutRun } from "./server-list.js";
 import { gifFavs } from "../features/gifs.js";
 import { inviteFrom } from "../protected/invites.js";
 import { inviteAsk, inviteDrop } from "../protected/joins.js";
@@ -55,11 +55,7 @@ function guestEnter() {
   location.reload(); // keeps an invite link in the address: the guest tab gets it
 }
 // then: "signin" opens Sign in after the reload
-export async function guestWipe(then = "") {
-  if (account.token) {
-    await Promise.allSettled([settingsSync.flush(), serverSync.flush(), gifFavs.flush()]);
-    try { await accountRpc("hive_logout", { p_token: account.token }); } catch (e) { console.error(e); }
-  }
+export function guestWipe(then = "") {
   store.frozen = true; // nothing (drafts on pagehide...) writes guest keys back
   try {
     for (let i = sessionStorage.length - 1; i >= 0; i--) { const k = sessionStorage.key(i); if (k && k.startsWith(GUEST_PRE)) sessionStorage.removeItem(k); }
@@ -73,8 +69,8 @@ export async function guestLeave() {
     text: (kept ? `This guest is saved in your account ${account.user}: sign in to it to get its identity and servers back. `
       : "This guest's identity, servers and settings are deleted for good. To keep them, make an account first. ")
       + "The tab goes back to this browser's own Hive.",
-    ok: "Leave guest mode" });
-  if (ok) await guestWipe();
+    ok: "Leave guest mode", run: account.token ? signOutRun(() => true) : null, fb: { busy: "Leaving…", done: "Left", fail: "Not left" } });
+  if (ok) guestWipe();
 }
 // this browser's own Hive (outside guest mode): only whether there is one, nothing of it is used
 function deviceHasHive() {

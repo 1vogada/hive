@@ -6,7 +6,7 @@ import { withFeedback } from "../ui/feedback.js";
 import { refusalText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { menuAdd } from "../kit/menu-parts.js";
-import { account, accountRpc } from "../account/accounts.js";
+import { account, accountRpc, worked } from "../account/accounts.js";
 import { accOwnsDevice, idVault } from "../account/vault.js";
 import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
@@ -114,7 +114,7 @@ export const myNickSync = {
   flush() { return this.timer ? this.sync() : this.busy; },
   sync() {
     clearTimeout(this.timer); this.timer = 0;
-    this.busy = this.busy.then(() => this.run()).catch((e) => console.error(e));
+    this.busy = worked(this.busy.then(() => this.run()));
     return this.busy;
   },
   async run() {

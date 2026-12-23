@@ -8,7 +8,7 @@ import { fmBtn, fmBtns, fmCopy, fmGroup, fmNote, fmPill, fmPoints, fmRow, fmTick
 import { account } from "../account/accounts.js";
 import { ACCF, trustDialog } from "../account/trusted.js";
 import { idVault } from "../account/vault.js";
-import { accountDialog, signOut } from "../account/server-list.js";
+import { accountDialog, signOutRun } from "../account/server-list.js";
 import { safetyNumber } from "../server/settings-dialog.js";
 import { profileLocal } from "../people/profiles.js";
 import { paintNs } from "../people/name-style.js";
@@ -40,7 +40,7 @@ export async function usLogout() {
   const all = inAccount() && !GUEST ? fmTick({ id: "logoutAll", title: "Remove everything from this device too", desc: "For a computer other people use. Signing in again brings it back, except unsent drafts, plugins and AI keys." }) : null;
   if (!(await confirmBox({ title: "Sign out?", ok: "Sign out", extra: () => all,
     text: "Your identity, servers and settings stay on this device: whoever uses it can still open Hive and read your messages.",
-    run: signOut, fb: { busy: "Signing out…", done: "Signed out", fail: "Not signed out" } }))) return;
+    run: signOutRun(() => !!all && all.input.checked), fb: { busy: "Signing out…", done: "Signed out", fail: "Not signed out" } }))) return;
   if (all && all.input.checked) return wipeDevice();
   usRefresh({ nav: true });
 }

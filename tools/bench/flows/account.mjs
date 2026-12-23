@@ -47,6 +47,7 @@ const SLOW = `for (const v of S.servers.values()) { const send = v.conn.send; v.
 const quit = async (t, who, words = "Leave server") => { await t.ev(who, words === "Leave server" ? "leaveFlow(s); await sleep(50);" : "groupLeave(s); await sleep(50);"); await t.click(who, "dialog[open] button", words); };
 // Hive open in a second tab of that person's browser, once it has the server
 const tab = async (t, who, id = t.srv) => { const p = await t.p[who].context().newPage(); await p.goto(t.p[who].url()); await p.waitForFunction(READY); for (let i = 0; i < 60 && !(await p.evaluate((v) => __e(`!!(S.servers.get("${v}") || {}).ready`), id)); i++) await t.wait(100); await t.wait(300); return p; };
+const befriend = (t, who) => t.ev(who, `const r = [...s.g.roster.values()].find((x) => x.name === "Alice"); await friendAdd(r.uid, r.ek, r.name); return r.uid;`);
 const gone = (t, who, id = t.srv) => t.until(who, `return !S.servers.has("${id}")`);
 const IMG = (n) => `({ p: "${"0123456789abcdef"[n].repeat(64)}/${"abcdefgh"}${n}", iv: "${"i".repeat(16)}", k: "${"k".repeat(43)}" })`;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -361,5 +362,25 @@ export const cases = {
     t.ok("out of it, in the other tab too", (await seen(t, "alice")).left && (await posts(t, "alice")) === n + 1 && !(await p.evaluate((v) => __e(`S.servers.has("${v}")`), id)), [await seen(t, "alice"), n, await posts(t, "alice")]);
     await t.ev("alice", `await groupInvite(s, peerOf("${ids.bob}"));`); await t.until("bob", `const v = S.servers.get("${id}"); return !!v && inRoster(v)`); await t.wait(300);
     t.ok("and in it once someone adds you", !(await seen(t, "alice")).left && (await t.ev("bob", `return S.servers.has("${id}")`)), await seen(t, "alice"));
+  },
+  "signing out: right after you asked someone to be your friend": async (t) => {
+    await t.server({ people: ["bob"] }); await first(t, "bob"); const p = await t.page("bob"), al = await befriend(t, "bob");
+    await t.ev("bob", "usLogout(); await sleep(50);"); await p.check("#logoutAll"); const load = p.waitForEvent("load"); await p.click("#dlgConfirmOk"); await load; await p.waitForFunction(READY); await t.wait(200);
+    t.ok("this device forgets them", !(await t.ev("bob", `return !!peerOf("${al}")`)));
+    await signIn(t, "bob");
+    t.ok("your account knows them", (await t.ev("bob", `return (peerOf("${al}") || {}).st`)) === "out", await t.ev("bob", `return peerOf("${al}")`));
+  },
+  "signing out: while the account can't be reached": async (t) => {
+    await t.server({ people: ["bob"] }); await first(t, "bob"); const p = await t.page("bob"), al = await befriend(t, "bob"), says = async () => (await t.text("bob", "#dlgConfirm .fb-status"))[0] || "";
+    await cut(t, "bob"); await t.ev("bob", "usLogout(); await sleep(50);"); await p.check("#logoutAll"); await p.click("#dlgConfirmOk"); await t.until("bob", `return !!document.querySelector("#dlgConfirm .fb-status.err")`);
+    t.ok("it first says what would be lost", /^Not signed out: your latest changes to friends aren't in your account yet, and would be lost here\./.test(await says()) && (await t.ev("bob", `return !!account.token && !!peerOf("${al}")`)), await says());
+    await back(t, "bob"); await p.uncheck("#logoutAll"); await cut(t, "bob"); await p.click("#dlgConfirmOk"); await t.until("bob", "return !account.token");
+    t.ok("kept on this device, nothing is", /Your latest changes to friends aren't in your account yet: they stay on this device/.test((await t.text("bob", "#toast"))[0]) && (await t.ev("bob", `return !!peerOf("${al}")`)), await t.text("bob", "#toast"));
+    calm(t);
+  },
+  "signing out: while the account can't be reached, with nothing new": async (t) => {
+    await t.server({ people: ["bob"] }); await first(t, "bob"); const p = await t.page("bob"); await t.ev("bob", "await socialSync.sync(); await dmkSync(); await myNickSync.sync(); await pnoteSync.sync(); await settingsSync.flush();");
+    await cut(t, "bob"); await t.ev("bob", "usLogout(); await sleep(50);"); await p.check("#logoutAll"); const load = p.waitForEvent("load"); await p.click("#dlgConfirmOk"); await load; calm(t);
+    t.ok("it doesn't ask", true);
   },
 };

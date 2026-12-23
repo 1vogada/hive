@@ -7,7 +7,7 @@ import { mkEl } from "../kit/el.js";
 import { fmBtn, fmBtns, fmCopyBtn, fmField, fmNote, fmPoints, fmProgress, fmTick } from "../kit/form.js";
 import { lsTabs } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
-import { account, accountRpc } from "./accounts.js";
+import { account, accountRpc, worked } from "./accounts.js";
 import { ACCF, accFlagsLoad, trustDialog } from "./trusted.js";
 import {
   accOwnsDevice, afterSignIn, idVault, newRecoveryCode, normCode, pwKeys, rcKeys, unwrapVault, wrapVault,
@@ -15,6 +15,8 @@ import {
 import { gifFavs } from "../features/gifs.js";
 import { addServer } from "../server/lifecycle.js";
 import { rosterStart } from "../server/rekey.js";
+import { sleep } from "../protected/keys.js";
+import { quietError } from "../server/role-picker.js";
 import { uidTag } from "../server/settings-dialog.js";
 import { welcomeDraw } from "../server/new-server.js";
 import { pnoteSync } from "../people/private-notes.js";
@@ -27,6 +29,8 @@ import { nameFromAccount } from "../chat/flows.js";
 import { settingsSync } from "../settings/sync.js";
 import { openUserSettings } from "../settings/page.js";
 import { usLogout } from "../settings/tab-account.js";
+import { socialSync } from "../dm/friends.js";
+import { dmkFlush, dmkSync } from "../dm/turns.js";
 import { guestKeep, guestLeave } from "./setup.js";
 import { sessionEnded } from "./devices.js";
 
@@ -56,7 +60,7 @@ export const serverSync = {
   sync(opts) {
     clearTimeout(this.timer); this.timer = 0;
     const g = this.gen;
-    this.busy = this.busy.then(() => (g === this.gen ? this.run(opts) : null)).catch((e) => console.error(e));
+    this.busy = worked(this.busy.then(() => (g === this.gen ? this.run(opts) : null)));
     return this.busy;
   },
   // device: false: this device's servers and leaves aren't merged in (identitySync: they were another account's)
@@ -131,17 +135,31 @@ export async function accountAfterServers() {
   await afterSignIn();
   rosterStart(); // every server had its chance to say who I am: my name and profile go where they are missing
 }
-export async function signOut() {
-  const t = account.token;
-  await gifFavs.flush();
-  await settingsSync.flush();
-  await serverSync.flush();
-  await readSync.flush();
-  await myNickSync.flush();
-  await pnoteSync.flush();
-  account.clear(); // keeps this device's identity and servers
-  toast("Signed out");
-  try { await accountRpc("hive_logout", { p_token: t }); } catch (e) { console.error(e); }
+// What is still on its way to my account gets there first, in at most 6 s (a line that hangs). Gives back what didn't, in words
+async function accountSave() {
+  const last = async (x) => (await x.flush()) === true || x.sync(); // (one that failed, or that never ran since Hive started: once more)
+  const all = [["friends", last(socialSync)], ["servers", last(serverSync)], ["settings", settingsSync.flush().then(() => !settingsSync.dirty())], ["direct messages", last({ flush: dmkFlush, sync: dmkSync })],
+    ["private nicknames", last(myNickSync)], ["notes about people", last(pnoteSync)], ["GIF favourites", gifFavs.flush().then(() => !gifFavs.dirty)], ["", readSync.flush()]]; // (what I've read is no loss)
+  const ok = await Promise.all(all.map(([, job]) => Promise.race([job, sleep(6000).then(() => false)])));
+  return all.map(([what], i) => (ok[i] ? "" : what)).filter(Boolean);
+}
+// What the button of a window runs that signs out. wipe(): everything here goes too, so what didn't get to the account would be
+// lost. The window says so once; pressed again, it goes on
+export function signOutRun(wipe = () => false) {
+  let told = false;
+  return async () => {
+    const left = await accountSave(), lost = left.filter((x) => wipe() || x === "GIF favourites"), t = account.token; // (GIF favourites are only on the account)
+    const changes = (l) => "Your latest changes to " + l.join(", ").replace(/, ([^,]*)$/, " and $1");
+    if (lost.length && !told) {
+      told = true;
+      if (toast.el) toast.el.classList.remove("show"); // (one of them said it for itself, on a phone right over these words)
+      throw Object.assign(quietError(changes(lost) + " aren't in your account yet, and would be lost here. Check your connection, or press the button again to go on anyway."), { plain: true });
+    }
+    account.clear(); // keeps this device's identity and servers
+    const kept = left.filter((x) => !lost.includes(x));
+    toast(kept.length ? `Signed out. ${changes(kept)} aren't in your account yet: they stay on this device until you sign in here again` : "Signed out", kept.length ? { ms: 12000 } : {});
+    if (t) await Promise.race([worked(accountRpc("hive_logout", { p_token: t })), sleep(left.length ? 1000 : 4000)]);
+  };
 }
 // in my own menu (menus/me.js): Account ▸
 const myIdItem = () => !!ID.uid && { label: "Copy my user id", icon: "key", value: uidTag(ID.uid), run: () => copy(ID.uid, "User id copied") };
