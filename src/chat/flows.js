@@ -6,9 +6,9 @@ import { fmGroup } from "../kit/form.js";
 import { lsList } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
 import { account } from "../account/accounts.js";
-import { addServer, catOf, leaveServer, sendMeta } from "../server/lifecycle.js";
+import { addServer, catOf, leaveServer } from "../server/lifecycle.js";
 import { isOwner } from "../server/governance.js";
-import { joiningNow, rosterToAll } from "../server/rekey.js";
+import { joiningNow, rosterToAll, sendLeave } from "../server/rekey.js";
 import { gated, locked, sleep } from "../protected/keys.js";
 import { inRoster } from "../protected/wraps.js";
 import { quietError } from "../server/role-picker.js";
@@ -107,7 +107,7 @@ export async function leaveFlow(s) {
       own && others > 0 && { icon: "crown", title: "Make someone else the owner", sub: "As long as you own it, nobody else can protect it, hand it over or delete it.", go: true, run: (e) => { transferFlow(s, e.currentTarget.closest(".ls-row")); } },
       own && !others && { icon: "trash", title: "Delete it instead", sub: "Nobody else is in it.", go: true, run: () => { deleteServerFlow(s); } },
       !gated(s) && { icon: "link", title: "Copy its invite link", sub: "To come back later.", run: () => copy(inviteUrl(s.secret), "Invite link copied. Keep it private: whoever has it can read everything") }),
-    run: () => Promise.race([sleep(8000), sendMeta(s, { k: "leave" }).catch((e) => console.error(e))]), fb: { busy: "Leaving…", done: "You left" } }))) return; // (off the member list; without internet I leave all the same)
+    run: () => Promise.race([sleep(8000), sendLeave(s).catch((e) => console.error(e))]), fb: { busy: "Leaving…", done: "You left" } }))) return; // (off the member list; without internet I leave all the same)
   leaveServer(s);
 }
 export async function renameChannel(s, chId) {

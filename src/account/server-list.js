@@ -34,13 +34,14 @@ import { sessionEnded } from "./devices.js";
 // One entry per server {id, secret, name, at: when I joined}, and gone {id: when I left}. Merging is
 // last-writer-wins per server: an entry counts while it is newer than its "gone" time. So joining
 // (anywhere) adds a server, leaving (anywhere) removes it, and two devices never undo each other.
-// A server I left elsewhere stays on a device that still has it, it just isn't re-added to the account.
+// A device that still has a server I left elsewhere leaves it too once it reads that I did (rosterLeft); until then it
+// isn't re-added to the account.
 // Each sync reads the account's list, joins what this device is missing, and writes the union back
 // when it changed. saveServers() calls touch(): writes are 2 s apart at most once.
 const SERVERS_GONE = "hive-servers-gone"; // this device's leaves {server id: ms}
-export function noteLeft(id) {
+export function noteLeft(id, at = Date.now()) {
   const gone = store.json(SERVERS_GONE, {});
-  gone[id] = Date.now();
+  gone[id] = at;
   store.set(SERVERS_GONE, JSON.stringify(Object.fromEntries(Object.entries(gone).sort((a, b) => b[1] - a[1]).slice(0, 500))));
 }
 export const serverSync = {

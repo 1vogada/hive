@@ -269,6 +269,8 @@ async function backupRestore(o) {
   for (const k of usLocalKeys()) if (!/^hive-(reset-|demo|kdf2)/.test(k)) store.del(k); // (which resets this browser knows of stays: an older backup isn't from before the last one)
   try { if (window.indexedDB && !DEMO_USER) indexedDB.deleteDatabase("hive-meta"); } catch {}
   for (const [k, v] of Object.entries(o.keys)) if (/^hive-[\w-]/.test(k) && typeof v === "string" && !BK_SKIP.test(k)) store.set(k, v);
+  const back = store.json("hive-servers", []); // joined now, not then: one that I left since the backup takes me back in (rosterLeft)
+  if (Array.isArray(back)) store.set("hive-servers", JSON.stringify(back.map((x) => ({ ...x, at: Date.now() }))));
   const id = store.json("hive-identity", null);
   if (id && id.acct) { delete id.acct; store.set("hive-identity", JSON.stringify(id)); } // no account has it here yet: the next sign-in decides
   store.set(SETUP_DONE, "1");

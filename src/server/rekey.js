@@ -33,6 +33,7 @@ import { nameIs } from "../chat/flows.js";
 import { MODE_INFO } from "../channels/notify-types.js";
 import { fmtTtl } from "../features/disappearing.js";
 import { voNorm, voRecheck } from "../features/view-once.js";
+import { DM } from "../dm/friends.js";
 import { dmGovChanged } from "../dm/groups.js";
 import { clearPurge } from "../channels/clear.js";
 import { encPurge } from "../channels/encrypt.js";
@@ -311,6 +312,12 @@ function rosterLearn(s, r) {
   else if (!m.sav[s.id]) { if (there) store.set(key, JSON.stringify(there)); else store.del(key); }
   if (canon(m) !== was) myCopySave();
 }
+// I left with another device of mine (or this page was reloaded in the middle of leaving), and didn't come back since. For a
+// group: since I was added (friends.js); others keep the time I joined with the saved servers
+function rosterLeft(s, r) {
+  if (!r || !r.left || !r.leftAt || s.joining || (s.dm && s.dm.kind === "dm")) return false;
+  return Date.parse(r.leftAt) > (s.dm ? DM.social?.g[s.id]?.at || 0 : s.joinedAt);
+}
 // what to post about me in s now; null: nothing. Runs between two rows (enqueue), so it never sees half of a change
 function rosterNext(s) {
   const g = s.g, me = myCopy();
@@ -319,6 +326,13 @@ function rosterNext(s) {
   if (locked(s)) return null; // protected, and I don't have its key (yet): nothing I post would count
   const r = g.roster.get(s.me);
   if (r) rosterLearn(s, r);
+  if (rosterLeft(s, r)) { // off the member list, so off this device too: it would only join me again
+    s.gone = true;
+    if (SD.s === s) closeServerSettings();
+    leaveServer(s, Date.parse(r.leftAt)); // (then, not now: I may have come back since, or been added to the group again, without having said so there yet)
+    toast(`You left "${s.name}"`);
+    return null;
+  }
   const name = clean(S.name, 30), mine = myProfile(s), heard = (x) => x.at || x.own;
   if (!name) return null;
   if (!r || r.left) {

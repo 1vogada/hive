@@ -9,8 +9,8 @@ import { dialogBox } from "../kit/dialog.js";
 import { account, accountRpc } from "./accounts.js";
 import { idVault, pwKeys } from "./vault.js";
 import { accountDialog } from "./server-list.js";
-import { sendMeta } from "../server/lifecycle.js";
 import { isOwner } from "../server/governance.js";
+import { sendLeave } from "../server/rekey.js";
 import { sleep } from "../protected/keys.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { usRefresh } from "../settings/page.js";
@@ -212,7 +212,7 @@ export function deleteAccountFlow() {
     account.clear();
     if (leave && leave.input.checked) {
       w.say("Leaving your servers…", "ok");
-      await Promise.race([sleep(8000), Promise.allSettled(servers.filter((s) => !isOwner(s)).map((s) => sendMeta(s, { k: "leave" })))]);
+      await Promise.race([sleep(8000), Promise.allSettled(servers.filter((s) => !isOwner(s)).map(sendLeave))]);
     }
     return true;
   };

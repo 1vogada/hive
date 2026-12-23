@@ -38,6 +38,16 @@ const typed = async (t, who, label, text) => {
   const r = await t.ev(who, `const ed = profileEditor(), i = [...ed.el.querySelectorAll(".fm-field")].find((x) => x.textContent.startsWith("${label}")).querySelector("input, textarea"); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event("input", { bubbles: true })); await ed.save(); await sleep(400);`);
   if (r) throw new Error(r);
 };
+// whose entry seen, has and posts are about: the first one's
+const mark = async (t, ...who) => { const uid = await t.ev(who[0], "return ID.uid"); for (const w of who) await t.ev(w, `window.__kim = "${uid}"`); };
+// Hive starts again there
+const anew = async (t, who) => { const p = await t.page(who); await p.reload(); await p.waitForFunction(READY); await t.ev(who, SETTLED); };
+// a line that takes its time, both ways; leaving through the window
+const SLOW = `for (const v of S.servers.values()) { const send = v.conn.send; v.conn.send = async (...a) => { await sleep(60); const r = await send(...a); await sleep(60); return r; }; }`;
+const quit = async (t, who, words = "Leave server") => { await t.ev(who, words === "Leave server" ? "leaveFlow(s); await sleep(50);" : "groupLeave(s); await sleep(50);"); await t.click(who, "dialog[open] button", words); };
+// Hive open in a second tab of that person's browser, once it has the server
+const tab = async (t, who, id = t.srv) => { const p = await t.p[who].context().newPage(); await p.goto(t.p[who].url()); await p.waitForFunction(READY); for (let i = 0; i < 60 && !(await p.evaluate((v) => __e(`!!(S.servers.get("${v}") || {}).ready`), id)); i++) await t.wait(100); await t.wait(300); return p; };
+const gone = (t, who, id = t.srv) => t.until(who, `return !S.servers.has("${id}")`);
 const IMG = (n) => `({ p: "${"0123456789abcdef"[n].repeat(64)}/${"abcdefgh"}${n}", iv: "${"i".repeat(16)}", k: "${"k".repeat(43)}" })`;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const SRV = "a".repeat(64), MINE = `({ theme: v.theme, words: v.prefs.keywords, dm: v.prefs.dmFrom })`, NOW = `return { theme: S.theme, words: prefs.keywords, dm: prefs.dmFrom };`;
@@ -178,7 +188,7 @@ export const cases = {
     await t.ev("dave", `await saveProfile({ name: "Kim", about: "", pr: "", av: null, bn: null, ac: null }); await sleep(400);`);
     const none = { name: "Kim", about: "", pr: "", av: "", sav: "", left: false }, n = await posts(t, "bob");
     t.ok("the others see nothing of it any more", same(await seen(t, "bob"), none), await seen(t, "bob"));
-    for (const w of ["alice", "dave"]) { const p = await t.page(w); await p.reload(); await p.waitForFunction(READY); await t.ev(w, SETTLED); }
+    await anew(t, "alice"); await anew(t, "dave");
     t.ok("also not after both devices started again", same(await seen(t, "bob"), none) && (await posts(t, "bob")) === n, [await seen(t, "bob"), n, await posts(t, "bob")]);
     t.ok("and it is gone on both", same([await has(t, "alice"), await has(t, "dave")], [none, none]), [await has(t, "alice"), await has(t, "dave")]);
   },
@@ -257,6 +267,8 @@ export const cases = {
     await typed(t, "alice", "Pronouns", "she/her");
     const v = [await seen(t, "alice", bench), await seen(t, "alice", two)].map((x) => [x.name, x.about, x.pr]);
     t.ok("and only what was typed changes", same(v, [["Kim Now", "new", "she/her"], ["Kim Now", "new", "she/her"]]), v);
+    await t.ev("alice", `const ed = profileEditor(), type = async (x) => { ed.name.value = x; ed.name.dispatchEvent(new Event("input", { bubbles: true })); await ed.save(); await sleep(150); }; await type("Kim Then"); await type("Kim Now");`);
+    t.ok("saved twice in the same form, back to the first name", (await seen(t, "alice", two)).name === "Kim Now" && (await has(t, "alice", two)).name === "Kim Now", await seen(t, "alice", two));
   },
   "profile: changed without internet": async (t) => {
     await t.server({ people: ["bob"] });
@@ -284,5 +296,70 @@ export const cases = {
     t.ok("also when it is the one from before", (await seen(t, "bob")).name === "Alice Three", await seen(t, "bob"));
     const m = await posts(t, "bob"); await t.wait(700);
     t.ok("and then it is quiet", (await posts(t, "bob")) === m, [m, await posts(t, "bob")]);
+  },
+  "leaving: a server, and nothing puts you back": async (t) => {
+    await t.server({ people: ["bob"] }); await mark(t, "bob", "alice"); await anew(t, "bob"); await t.ev("bob", SLOW); // (joined a while ago)
+    const n = await posts(t, "alice"); await quit(t, "bob"); await gone(t, "bob"); await t.wait(500);
+    t.ok("off its member list for good", (await seen(t, "alice")).left && (await posts(t, "alice")) === n + 1, [await seen(t, "alice"), n, await posts(t, "alice")]);
+    await t.ev("alice", `await sendGov(s, { k: "rename-server", name: "Bench two" });`); await t.wait(300);
+    t.ok("also when something happens there later", (await seen(t, "alice")).left && (await posts(t, "alice")) === n + 1, [await seen(t, "alice"), n, await posts(t, "alice")]);
+  },
+  "leaving: a protected server gives you no new key": async (t) => {
+    await t.server({ protect: true, people: ["bob"] }); await mark(t, "bob", "alice");
+    const has = () => t.ev("alice", "return keyMembers(s).has(window.__kim)"), was = await has();
+    await anew(t, "bob"); await quit(t, "bob"); await gone(t, "bob"); await t.wait(400);
+    t.ok("off the key list too", was && !(await has()), [was, await has()]);
+  },
+  "leaving: on one device, and with it on the others": async (t) => {
+    await t.server({ people: ["bob"] }); await first(t, "bob"); await empty(t, "dave"); await signIn(t, "dave"); await mark(t, "bob", "alice", "dave");
+    const n = await posts(t, "alice"), secret = await t.ev("bob", "return s.secret");
+    await quit(t, "bob"); await gone(t, "bob"); await gone(t, "dave"); await t.wait(300);
+    t.ok("both are out, and say so once", (await seen(t, "alice")).left && (await posts(t, "alice")) === n + 1 && !(await t.ev("dave", `return S.servers.has("${t.srv}")`)), [await seen(t, "alice"), n, await posts(t, "alice")]);
+    t.ok("the other device says why", (await t.text("dave", "#toast"))[0] === 'You left "Bench"', await t.text("dave", "#toast"));
+    await t.ev("bob", `await serverSync.sync(); await joinSecret("${secret}"); await sleep(200); await serverSync.sync();`); await t.ev("dave", "await serverSync.sync(); await sleep(300);");
+    t.ok("coming back on one brings it back on both", !(await seen(t, "alice")).left && (await posts(t, "alice")) === n + 2 && (await t.ev("dave", `return S.servers.has("${t.srv}")`)) && (await t.ev("bob", `return S.servers.has("${t.srv}")`)), [await seen(t, "alice"), n, await posts(t, "alice")]);
+  },
+  "leaving: with Hive open in two tabs": async (t) => {
+    await t.server({ people: ["bob"] }); await mark(t, "bob", "alice");
+    const p = await tab(t, "bob");
+    const n = await posts(t, "alice"); await quit(t, "bob"); await gone(t, "bob"); await t.wait(600);
+    t.ok("the other tab doesn't join again", (await seen(t, "alice")).left && (await posts(t, "alice")) === n + 1 && !(await p.evaluate((id) => __e(`S.servers.has("${id}")`), t.srv)), [await seen(t, "alice"), n, await posts(t, "alice")]);
+  },
+  "leaving: and the page closes in the middle": async (t) => {
+    await t.server({ people: ["bob"] }); await mark(t, "bob", "alice");
+    const n = await posts(t, "alice"); await t.ev("bob", "leaveServer = () => {};"); await quit(t, "bob"); await t.wait(300);
+    await anew(t, "bob");
+    t.ok("the next start leaves it, and doesn't join", (await seen(t, "alice")).left && (await posts(t, "alice")) === n + 1 && !(await t.ev("bob", `return S.servers.has("${t.srv}")`)), [await seen(t, "alice"), n, await posts(t, "alice")]);
+  },
+  "leaving: and coming back with the invite link": async (t) => {
+    await t.server({ people: ["bob"] }); await mark(t, "bob", "alice"); const secret = await t.ev("bob", "return s.secret");
+    await quit(t, "bob"); await gone(t, "bob"); await t.ev("bob", `await joinSecret("${secret}"); await sleep(200);`); const n = await posts(t, "alice");
+    await anew(t, "bob");
+    t.ok("is in it again, and stays", !(await seen(t, "alice")).left && (await posts(t, "alice")) === n && (await t.ev("bob", `return S.servers.has("${t.srv}")`)), [await seen(t, "alice"), n, await posts(t, "alice")]);
+  },
+  "leaving: every server, together with the account": async (t) => {
+    await t.server({ people: ["bob"] }); await first(t, "bob"); await mark(t, "bob", "alice"); await anew(t, "bob"); await t.ev("bob", QUICK + SLOW);
+    const n = await posts(t, "alice"), p = await t.page("bob"); await t.ev("bob", "deleteAccountFlow(); await sleep(50);");
+    await t.click("bob", "#dlgDelAcc button", "Go on"); await p.fill("#delPw", PW); const load = p.waitForEvent("load"); await t.click("bob", "#dlgDelAcc button", "Delete my account"); await load; await t.wait(500);
+    t.ok("off the member lists", (await seen(t, "alice")).left && (await posts(t, "alice")) === n + 1, [await seen(t, "alice"), n, await posts(t, "alice")]);
+  },
+  "leaving: a backup from before takes you back in": async (t) => {
+    await t.server({ people: ["bob"] }); await mark(t, "bob", "alice");
+    const keys = await t.ev("bob", `return Object.fromEntries(usLocalKeys().filter((k) => !BK_SKIP.test(k)).map((k) => [k, store.get(k)]));`);
+    await quit(t, "bob"); await gone(t, "bob"); const p = await t.page("bob"), out = (await seen(t, "alice")).left;
+    await t.ev("bob", `backupRestore({ keys: ${JSON.stringify(keys)} }); await sleep(50);`); const load = p.waitForEvent("load"); await t.click("bob", "dialog[open] button", "Restore"); await load; await p.waitForFunction(READY); await t.ev("bob", SETTLED);
+    t.ok("into the servers that are in it", out && !(await seen(t, "alice")).left && (await t.ev("bob", `return S.servers.has("${t.srv}")`)), [out, await seen(t, "alice")]);
+  },
+  "leaving: a group, and being added again": async (t) => {
+    await t.server({ people: ["bob"] }); await mark(t, "bob", "alice"); const ids = { alice: await t.ev("alice", "return ID.uid"), bob: await t.ev("bob", "return ID.uid") };
+    for (const [w, u] of [["alice", ids.bob], ["bob", ids.alice]]) await t.ev(w, `const r = s.g.roster.get("${u}"); await friendAdd("${u}", r.ek, r.name);`);
+    await t.until("bob", `return friendsList().length`); await t.until("alice", `return friendsList().length`);
+    const id = t.srv = await t.ev("alice", `await groupCreate(["${ids.bob}"], "Trio"); return [...S.servers.values()].find((v) => v.dm && v.dm.kind === "group").id;`);
+    await t.until("bob", `const v = S.servers.get("${id}"); return !!v && inRoster(v)`);
+    const p = await tab(t, "bob");
+    const n = await posts(t, "alice"); await t.ev("bob", `await openServer("${id}")`); await quit(t, "bob", "Leave group"); await gone(t, "bob"); await t.wait(400);
+    t.ok("out of it, in the other tab too", (await seen(t, "alice")).left && (await posts(t, "alice")) === n + 1 && !(await p.evaluate((v) => __e(`S.servers.has("${v}")`), id)), [await seen(t, "alice"), n, await posts(t, "alice")]);
+    await t.ev("alice", `await groupInvite(s, peerOf("${ids.bob}"));`); await t.until("bob", `const v = S.servers.get("${id}"); return !!v && inRoster(v)`); await t.wait(300);
+    t.ok("and in it once someone adds you", !(await seen(t, "alice")).left && (await t.ev("bob", `return S.servers.has("${id}")`)), await seen(t, "alice"));
   },
 };

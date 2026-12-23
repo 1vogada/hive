@@ -18,7 +18,7 @@ The **+** → **Join with an invite** and paste the link. The window says at onc
 
 ## Leaving, renaming, deleting
 
-- **Leaving**: right-click the server → **Leave server**. The question says what coming back takes (a new invite, or its link when it isn't protected). If you own it, it offers to make someone else the owner first, or to delete it when nobody else is in it.
+- **Leaving**: right-click the server → **Leave server**. The question says what coming back takes (a new invite, or its link when it isn't protected). If you own it, it offers to make someone else the owner first, or to delete it when nobody else is in it. You're off its member list then, and your other devices leave it too: the ones that are open at once, the others when Hive starts there. Without a connection you only leave it on this device, and its people still see you in the list.
 - **Renaming**: right-click a server or a channel → **Rename server**, **Rename channel**, **Change topic**.
 - **Deleting a channel** takes it away for everyone, but its messages stay in the database, encrypted. The question offers to export them first, or to [clear the channel](clearing-a-channel.md), which takes them off the database too. Deleting a category keeps its channels.
 

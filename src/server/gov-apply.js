@@ -168,7 +168,7 @@ export function applyGov(s, e, actor) {
     case "bot-mark": if (m.on) g.botMark.set(m.uid, actor); else g.botMark.delete(m.uid); break; // (AI modes)
     case "bot-config": g.botCfg.set(m.uid, { ...botCfgNorm(m), by: actor, at: e.at, id: e.id }); break; // (bot settings)
     case "bot-proposal": case "bot-proposal-done": propApply(g, e, actor); break; // (bot approvals)
-    case "leave": { const old = g.roster.get(actor); if (old) g.roster.set(actor, { ...old, left: true }); break; }
+    case "leave": { const old = g.roster.get(actor); if (old) g.roster.set(actor, { ...old, left: true, leftAt: e.at }); break; } // (leftAt: on their own)
     case "rekey": rekeyState(g, actor, e.rk); break;
     case "protect": case "keys": case "invite": case "invite-revoke": case "join-deny": applyProt(g, e, actor); break;
     case "chan-keys": applyChanKeys(g, e, actor); break;
