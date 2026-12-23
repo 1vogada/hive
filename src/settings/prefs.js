@@ -191,7 +191,7 @@ export function applyIcons() {
 export function setIconMode(m) { prefs.icons = m === "emoji" ? "emoji" : "hive"; savePrefs(); applyIcons(); }
 if (DEMO) window.hiveIcons = { icon, iconName, setMode: setIconMode, ICON_SVG, ICON_EMOJI, setTheme: (v) => setTheme(v), setEmojiStyle: (k) => setEmojiStyle(k) };
 // the dialogs of this section: <dialog class="acc-dlg cf-dlg">, made on first use
-export function cfDialog(id) {
+function cfDialog(id) {
   let dlg = $(id);
   if (!dlg) { dlg = document.createElement("dialog"); dlg.id = id; dlg.className = "acc-dlg cf-dlg"; document.body.append(dlg); }
   if (dlg.open) dlg.close();

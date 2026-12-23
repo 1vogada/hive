@@ -88,19 +88,10 @@ button.task-chip:hover { color: var(--text); border-color: var(--muted); }
 .task-chip.late .task-day { color: var(--bad); }
 .task-chip.done { opacity: .6; }
 .meta .task-chip { align-self: center; }
-.task-dlg select, .task-dlg input[type="date"] { width: 100%; box-sizing: border-box; }
-.task-dlg .task-text { overflow-wrap: anywhere; }
-.task-dlg .acc-field { margin-bottom: 10px; }
-.task-quick { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 8px; }
-.task-quick button { padding: 3px 9px; min-height: 0; font-size: var(--fs-help); }
+.task-pick { display: flex; gap: 8px; } dialog .task-pick > button.fm-choose { flex: 1; width: 0; min-height: 38px; }
 .task-item.done .pn-text { color: var(--muted); text-decoration: line-through; }
-.task-of { display: block; font-size: var(--fs-cap); color: var(--muted); }
-.task-more { align-self: center; margin: 4px 0; }
 .cl-empty { font-size: var(--fs-help); color: var(--muted); }
 .checklist .poll-foot .link-btn { font-size: var(--fs-cap); }
-.cl-dlg .cl-hint { font-size: var(--fs-cap); margin: 4px 0 8px; }
-.cl-dlg .cl-add-ta { width: 100%; box-sizing: border-box; resize: vertical; margin-bottom: 8px; }
-.mf-select { width: 100%; }
 
 /* YouTube and videos */
 .embeds { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 2px; }
@@ -123,13 +114,8 @@ button.task-chip:hover { color: var(--text); border-color: var(--muted); }
 .inbox-btn { position: relative; }
 .mf-badge { position: absolute; right: 0; top: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-md); background: var(--badge); color: var(--on-bad); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
 
-/* forward: channel picker */
-.pick-dlg .pick-list { max-height: min(50vh, 420px); overflow-y: auto; margin: 0 0 12px; display: flex; flex-direction: column; }
-.pick-server { font-size: var(--fs-cap); font-weight: 700; color: var(--muted); padding: 8px 6px 2px; }
-.pick-ch { display: flex; align-items: center; gap: 6px; border: 0; background: transparent; text-align: left; padding: 6px 8px; border-radius: var(--r-sm); }
-.pick-ch:hover, .pick-ch:focus-visible { background: var(--accent); color: var(--on-accent); }
-.pick-ch .hash { color: inherit; opacity: .7; }
-.pick-ch small { opacity: .7; }
+/* forward: why it didn't go to a place, in full */
+.fwd-dlg .ls-o .ls-s { white-space: normal; }
 
 /* events and the calendar (src/features/events.js) */
 .evt { display: flex; gap: 12px; max-width: min(100%, 460px); margin: 4px 0 2px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
@@ -147,9 +133,6 @@ button.task-chip:hover { color: var(--text); border-color: var(--muted); }
 .evt-btn.mine { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .evt-n { font-size: var(--fs-cap); font-variant-numeric: tabular-nums; opacity: .75; }
 .evt-who { font-size: var(--fs-cap); overflow-wrap: anywhere; }
-.evt-times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.evt-dlg input, .evt-dlg textarea { width: 100%; box-sizing: border-box; }
-.evt-dlg .acc-field { margin-bottom: 10px; }
 
 /* ---------- name styles and badges (people/name-style.js, server/badges.js) ---------- */
 .ns { color: var(--ns-a); }

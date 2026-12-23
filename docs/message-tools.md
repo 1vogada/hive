@@ -1,20 +1,50 @@
 # Small message tools
 
-Times, jumping to a date, message effects and swipe to reply. None of them needs anything in the database.
+Forwarding, reminders, checklists, times, jumping to a date, exporting, message effects and swipe to reply. None of them needs anything in the database.
+
+## Forward a message
+
+- Right-click a message (or long-press it) → **Forward…**. Tick up to five places: the ones you wrote in last are on top, then your DMs, then every server with the channels you can write in. Type to find one (`#gen`, a server's name, a friend).
+- **Your own words** go as a message of yours right after the copy. Not in a channel with slowmode, which lets one message through at a time; the window says so.
+- The copy says where it came from and who wrote it; in the same server a click on that jumps to the original. Out of a DM it only says "a direct message". Attachments are downloaded, decrypted and encrypted again for each place.
+- From an encrypted channel into one that isn't, the window warns and the button says **Forward anyway**. A disappearing message's copy disappears at the same time as the original; a view-once message can't be forwarded.
+- A poll goes as text without the voting, an event as text with its time, a checklist as it is now.
+- When it doesn't get through somewhere, the window stays open and says why: that place is still ticked, so **Forward** tries it again. Closing the window halfway stops it.
+- Forums and media channels aren't in the list (a message there needs a post of its own). Code: `src/chat/forwarding.js`.
+
+## Remind me about a message
+
+- Right-click a message (or long-press it) → **Remind me** → in 20 minutes, 1 hour, 3 hours, tomorrow morning, Monday morning, or **Pick a time…** (up to a year ahead).
+- It pops up on whichever device has Hive open at that time, with a notification when you allowed those. Nothing wakes a closed Hive.
+- The message goes into Saved messages (the bookmark at the top right) with the time on it; the alarm button there changes the reminder, and also adds one to a message you saved before. **Remove reminder** is in the same window and in the message's menu.
+- Not for view-once messages: a copy would outlive them. Code: `src/chat/saved.js`.
+
+## Checklists
+
+- In the message box: **^ → the checklist button**, or `/checklist Before the release`. A title and 1 to 30 items: Enter goes to the next one, a list pasted from somewhere else becomes one item per line (its bullets, numbers and boxes are taken off), the dots at the end of a line move it. **Post checklist**.
+- Everyone who can post there can tick and untick items. **Everyone here can add items** (on by default) decides whether they can add some too: **+ Add items** under the list. You, and people with Manage messages in a server with an owner, can always add and remove items.
+- An item can be given to someone, with a day: [Tasks](tasks.md). Code: `src/features/checklists.js`.
 
 ## Times in everyone's own time zone
 
-- In the message box: **^ → 🕒**, pick a date and a time in your own time zone and how it is written, **Add to message**. Or type `/time tomorrow 20:00 Game night` (the same ways of writing a moment as [/later](send-later.md)).
+- In the message box: **^ → 🕒**, pick a day and a time in your own time zone, and one of six ways to write it (each card shows how it will look), **Add to message**. It goes in where the caret is. Or type `/time tomorrow 20:00 Game night` (the same ways of writing a moment as [/later](send-later.md)).
 - Everyone reads it on their own clock. Point at it for the full date and how long it still is.
 - In the text it is `<t:1798056000:F>`: seconds since 1970 and how to write it, the format Discord uses, so a tag copied from there works. `t` 20:00, `T` with seconds, `d` and `D` a date, `f` date and time, `F` with the weekday, `R` "in 3 hours" (keeps counting). Your time zone is not sent. An app from before this shows the tag as typed.
 - Code: `src/features/times.js`.
 
 ## Jump to a date
 
-- **Click a day line** in the chat ("Today", "21 December"), or right-click a channel → **Jump to a date…**, or the button in the search panel (🔍). Pick a day, or Yesterday, A week ago, A month ago, A year ago, The very start.
+- **Click a day line** in the chat ("Today", "21 December"), or right-click a channel → **Jump to a date…**, or the button in the search panel (🔍). Click a day in the month (a dot: there are messages; days further back than what is loaded have no dots yet), or Yesterday, A week ago, A month ago, A year ago, The very start.
 - The channel scrolls to the first message of that day. When nobody wrote that day, to the next message after it, and it says so.
-- Everything between that day and what is loaded is read in one go, so there is no gap. Over about 10,000 messages back it asks for a later day first. Forums, post channels and the issue board don't have it.
+- Everything between that day and what is loaded is read in one go, so there is no gap; the window stays open with a bar until it is there. Over about 10,000 messages back it asks for a later day first. Forums, post channels and the issue board don't have it.
 - Code: `src/chat/jump-date.js`, `loadBackTo` in `src/chat/incoming.js`, `idAt` in `src/core/transport.js`.
+
+## Export messages
+
+- Right-click a channel or a DM → **Export messages**. As **Text (.txt)**, easy to read, or **Data (.json)**, for programs; everything, or the last 7 days, 30 days or year.
+- Hive reads the history down to there (the bar says how far it is; closing the window stops it) and saves the file on your device, **decrypted**: anyone who gets the file can read it.
+- Not in it: threads, and deleted, view-once or disappearing messages. Attachments are only named. A very long channel gives its newest messages, and says so.
+- Code: `src/chat/export.js`.
 
 ## Message effects
 

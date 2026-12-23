@@ -61,6 +61,11 @@ const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", 
 - Better still, keep what was written for the next time (a new post in a forum does): then nothing has to ask, ✕ is the way
   out, and no Cancel is needed. A long text that may be pasted takes `over: true`, so nothing of it is cut off silently.
 - A window that shows something in the middle of its work gets `fmProgress`, not a line of text that changes.
+- What isn't typed (a drawing, a recording) is guarded too: `guard: () => "Your recording isn't sent."`, or `""` while nothing
+  would be lost. Then ✕ and Cancel ask once more as well.
+- A window about a message or a task has it on top as it was written: `msgQuote(s, m)`, or `fmQuote`.
+- Something to draw on (a picture, a board) is `drawView` with `drawBar` (`src/composer/drawing.js`) in a `full` window with
+  `cls: "dr-dlg"`: the tools, their keys, zoom and fingers are the same everywhere.
 - Several steps are one window: `w.set({ title, body, acts, back, step: [2, 3], dir: 1 })`.
 - Nothing to save in it: no buttons at the bottom, ✕ is the way out. Only when someone has to have read it: one primary
   button that says so ("I understand").
@@ -141,6 +146,7 @@ The parts do this by themselves; a hand-built control has to do all of it, which
   panel take the screen, rows are at least 44 px high, and text boxes are 16 px so the page doesn't zoom.
 - Every menu, list, tab bar and grid moves with the arrow keys; Esc closes the topmost thing and the focus goes back to
   where it was.
+- A bar or a grid of buttons (tools, symbols) is one stop of Tab, and the arrows move in it: `lsKeys(el)`.
 - An icon-only button has a `label` (its tooltip and its name).
 
 ## The theme editor

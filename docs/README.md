@@ -36,7 +36,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Disappearing messages](disappearing-messages.md): a channel timer, or one message at a time
 - [View-once mode and attachments](view-once.md): messages that go once everyone has seen them; pictures and files that open once
 - [Send later](send-later.md): scheduled messages
-- [Editing a picture before sending](picture-editor.md): crop, draw, arrows, text, blur, cover
+- [Editing a picture before sending](picture-editor.md): crop, turn, draw, arrows, text, blur, cover
 - [Sending when back online](outbox.md): messages written without internet wait and go out by themselves
 - [Two chats side by side](split-view.md): one chat stays open while you're in another
 - [Video messages](video-messages.md): a short clip from your camera

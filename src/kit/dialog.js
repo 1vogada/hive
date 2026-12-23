@@ -98,7 +98,7 @@ export function dialogBox(o) {
     emojify(head);
   };
   const press = async (a, b) => {
-    if (work || b.disabled || b.getAttribute("aria-busy") === "true") return;
+    if ((work && a.run) || b.disabled || b.getAttribute("aria-busy") === "true") return; // (Cancel closes it while something runs, like ✕)
     if (!a.run) { if (a.close && own()) leave(true); else w.close(a.close ? null : a.value === undefined ? true : a.value); return; }
     w.say("");
     const out = (v) => { if (!a.keep && v !== false) w.close(v === undefined ? true : v); };

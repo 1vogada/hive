@@ -39,12 +39,14 @@ dialog.dlg-top { margin-top: min(12vh, 110px); max-height: min(calc(100dvh - 24v
 .dlg-body[hidden] { display: none; }
 .dlg-body > * { flex-shrink: 0; margin: 0; }
 .dlg-body:has(+ .dlg-foot[hidden]) { padding-bottom: 20px; }
+/* a list to pick from gives way, so what is under it (a note, a field, a bar) stays in view */
+.dlg-pick .dlg-body > .ls-pick { flex-shrink: 1; min-height: 120px; } .dlg-pick .dlg-body > .ls-pick:has(> .ls-find) { min-height: 172px; }
 .dlg-head:has(+ .dlg-body.up) { padding-bottom: 14px; margin-bottom: -15px; background: var(--panel); border-bottom-color: var(--line); z-index: 1; }
 .dlg-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 16px 20px 18px; border-top: 1px solid transparent; }
 .dlg-foot[hidden] { display: none; }
 .dlg-body.down + .dlg-foot { border-top-color: var(--line); } /* (only its colour: another height here could make room for all of it, which takes the line away again, and so on) */
 dialog.dlg .dlg-foot > button { min-height: 36px; padding: 6px 16px; font-size: var(--fs-row); } dialog.dlg .dlg-foot > button.us-danger { color: var(--bad); }
-.dlg-foot > .dlg-l { margin-right: auto; } .dlg-foot > .dlg-l:empty { position: absolute; } /* (words that come later take no room yet) */
+.dlg-foot > .dlg-l.dlg-l { margin-right: auto; } .dlg-foot > .dlg-l:empty { position: absolute; } /* (words that come later take no room yet) */
 .dlg .dlg-say { flex: 1 1 100%; margin: 0; font-size: var(--fs-help); font-weight: 600; line-height: 1.4; color: var(--bad); }
 .dlg-say[data-tone="warn"] { color: var(--warn); } .dlg-say[data-tone="ok"] { color: var(--ok); } .dlg-say[data-tone="note"] { color: var(--muted); font-weight: 400; }
 /* a question: its words line up with the title, past the icon */
@@ -71,7 +73,7 @@ dialog.dlg-at::backdrop { background: transparent; }
   .dlg-sm .dlg-head:has(> :is(.dlg-ico, .dlg-pic)) + .dlg-body { padding-left: 18px; }
   .dlg-foot { padding: 14px 18px calc(14px + env(safe-area-inset-bottom)); }
   dialog.dlg .dlg-foot > button { flex: 1 1 min(130px, 100%); min-width: fit-content; min-height: 46px; font-size: 16px; border-radius: var(--r-lg); } /* (side by side, but words too long for that get a line of their own) */
-  .dlg-foot > .dlg-l { margin-right: 0; }
+  .dlg-foot > .dlg-l.dlg-l { margin-right: 0; } .dlg-foot > span.dlg-l { flex: 1 0 100%; }
   dialog.dlg .dlg-foot > button.ghost { background: var(--btn); } dialog.dlg .dlg-foot > button.ghost:not(.us-danger) { color: var(--text); }
 }
 /* a phone on its side: the whole height for what is in it */

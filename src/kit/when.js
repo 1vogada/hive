@@ -19,7 +19,7 @@ export const dayStr = (add = 0) => { const d = new Date(); d.setDate(d.getDate()
 const dayDate = (v) => { const [y, m, n] = String(v).split("-").map(Number), d = new Date(2000, 0, 1); d.setFullYear(y, m - 1, n); return d; }; // (years before 100 too)
 const clockValue = (d) => two(d.getHours()) + ":" + two(d.getMinutes());
 const daysTo = (d) => Math.round((dayDate(dayValue(d)) - dayDate(dayStr())) / 864e5);
-const shortDay = (d) => d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+export const shortDay = (d) => d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
 export function dayText(v) { const d = dayDate(v), n = daysTo(d); return n === 0 ? "Today" : n === 1 ? "Tomorrow" : n === -1 ? "Yesterday" : shortDay(d); }
 // "today at 20:00", "tomorrow at 9:00", "Thursday at 20:00" (this week), "Thu, 24 Dec at 20:00"
 export function whenText(ms, time = true) {
@@ -100,7 +100,7 @@ export function calMonth(o) {
 // ---- a day, a time. Typed as the browser does it; the button in the box opens Hive's own month or list. A phone keeps its
 // own wheel, and Firefox its own calendar (it can't be switched off there)
 const ownPicker = () => !isTouch && !("MozAppearance" in document.documentElement.style);
-function fmDate(o) {
+export function fmDate(o) {
   const f = fmField({ ...o, type: "date", cls: "fm-date" + (o.cls ? " " + o.cls : ""), tool: ownPicker() && { icon: "calendar", label: "Pick a day", run: (b) => openPop(b, (lv) => calMonth({ value: f.value, min: o.min, max: o.max, marks: o.marks, pick: (d) => { lv.close(); f.put(d); } }), { label: "Pick a day", align: "end", cls: "mn-cal", focus: () => document.querySelector(".mn-cal .cal-day[tabindex='0']") }) } });
   return f;
 }
@@ -135,7 +135,7 @@ export function fmWhen({ title, desc, label, options = [], none, own = "Pick a d
   const tell = () => { box.hidden = on !== "own"; show(on === "own"); if (set && !why()) set(get()); };
   const at = (x) => (look === "rows" ? { ...x, extra: mkEl("span", { class: "fm-v", text: capital(whenText(x.at() - off())) }) } : x);
   const el = mkEl("div", { class: "fm-when" + (cls ? " " + cls : "") },
-    (opts.length > 0 || none) && fmPick({ title, desc, label: label || title, look, value: on, options: [none && { value: "none", label: none }, ...opts.map(at), own && { value: "own", label: own, icon: look === "rows" ? "calendar" : null }].filter(Boolean), set: (v) => { on = v; tell(); if (v === "own" && !isTouch) day.input.focus(); } }), box, out);
+    (opts.length > 0 || none) && fmPick({ title, desc, label: label || title, look, value: on, options: [none && { value: "none", label: none }, ...opts.map(at), own && { value: "own", label: own, icon: look === "rows" && opts.some((x) => x.icon) ? "calendar" : null }].filter(Boolean), set: (v) => { on = v; tell(); if (v === "own" && !isTouch) day.input.focus(); } }), box, out);
   box.hidden = on !== "own";
   Object.defineProperty(el, "value", { get });
   el.ok = () => { const w = why(); show(true); if (w) (on === "own" ? day.input : out).focus(); return !w; };
