@@ -90,11 +90,8 @@ button.task-chip:hover { color: var(--text); border-color: var(--muted); }
 .meta .task-chip { align-self: center; }
 .task-pick { display: flex; gap: 8px; } dialog .task-pick > button.fm-choose { flex: 1; width: 0; min-height: 38px; }
 .task-item.done .pn-text { color: var(--muted); text-decoration: line-through; }
-.task-of { display: block; font-size: var(--fs-cap); color: var(--muted); }
-.task-more { align-self: center; margin: 4px 0; }
 .cl-empty { font-size: var(--fs-help); color: var(--muted); }
 .checklist .poll-foot .link-btn { font-size: var(--fs-cap); }
-.mf-select { width: 100%; }
 
 /* YouTube and videos */
 .embeds { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 2px; }
