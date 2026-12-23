@@ -429,7 +429,7 @@ function laterList(k) {
     if (spot) focusBack(box, spot);
   };
   // (what is scheduled elsewhere is in messages that may not be loaded yet: the newest ones of every channel are fetched)
-  const tabs = lsTabs({ label: "Where", look: "seg", tabs: [{ id: "here", label: here }, { id: "all", label: "Everywhere" }], on: "here", set: (id) => { all = id === "all"; draw(); if (all) boxScan(box, 0, () => false, draw, draw); } });
+  const tabs = lsTabs({ label: "Where", look: "seg", cls: "later-where", tabs: [{ id: "here", label: here }, { id: "all", label: "Everywhere" }], on: "here", set: (id) => { all = id === "all"; draw(); if (all) boxScan(box, 0, () => false, draw, draw); } });
   const w = dialogBox({ id: "dlgLaterList", title: "Scheduled messages", sub: "Stored already: they show on time even if you're offline.", icon: "alarm", size: "md", focus: "none", onclose: () => clearInterval(timer),
     body: [tabs, box, mkEl("span", { class: "fm-hint" }, "Your time zone: " + laterTz())] });
   const timer = setInterval(() => { if (!menuEl) draw(); }, 15000); // (the time passes, and one of them goes out)

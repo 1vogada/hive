@@ -31,7 +31,7 @@
 :is(dialog, .pl-ask) .pl-ask-says p { margin: 2px 0 0; }
 :is(dialog, .pl-ask) .pl-ask-means { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: var(--fs-help); line-height: 1.45; color: var(--muted); } .pl-ask-means > .ui-ico { flex: none; margin-top: 3px; } .pl-ask-means.careful > .ui-ico, .pl-ask-means b { color: var(--bad); }
 .pl-ask > .pl-ask-means { margin-top: 10px; }
-.pl-ask-msg { display: flex; align-items: flex-start; gap: 10px; } .pl-ask-msg > div:last-child { flex: 1; min-width: 0; } .pl-ask-msg b { font-size: var(--fs-row); }
+.pl-ask-msg { display: flex; align-items: flex-start; gap: 10px; } .pl-ask-msg > div:last-child { flex: 1; min-width: 0; } .pl-ask-msg b { font-size: var(--fs-row); overflow-wrap: anywhere; }
 .pl-ask-text { max-height: 30vh; margin-top: 4px; padding: 8px 10px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); font-size: var(--fs-row); }
 :is(dialog, .pl-ask) .pl-ask-more { margin: 6px 0 0; font-size: var(--fs-cap); color: var(--warn); } .pl-ask-more.done { visibility: hidden; }
 .pl-ask-btns { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; padding: 8px 0 12px; background: var(--panel); }

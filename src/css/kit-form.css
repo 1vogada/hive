@@ -48,7 +48,7 @@ label.fm-row.off, button.fm-row.off { cursor: not-allowed; }
 .fm-row.busy { cursor: progress; }
 .fm-row.wide > .fm-ctl > select { width: var(--ctl-w); }
 .fm-flip { flex: none; display: grid; place-items: center; min-width: 48px; min-height: 36px; cursor: pointer; } .fm-flip.busy { cursor: progress; } .fm-flip:has(> :disabled) { cursor: not-allowed; }
-.fm-row.stack { flex-wrap: wrap; } .fm-row.stack > .fm-ctl { flex: 1 1 100%; justify-content: flex-start; margin: 0; }
+.fm-row.stack { flex-wrap: wrap; } .fm-row.stack > .fm-ctl { flex: 1 1 100%; justify-content: flex-start; margin: 0; } .fm-ctl > .chips { min-width: 0; }
 @container (max-width: 460px) {
   .fm-row.wide { flex-wrap: wrap; } .fm-row.wide > .fm-text { flex-basis: 60%; }
   .fm-row.wide > .fm-ctl { flex: 1 1 100%; margin: 0; } .fm-row.wide > .fm-ctl > :is(select, .fm-slide, .fm-choose) { flex: 1; width: 100%; }

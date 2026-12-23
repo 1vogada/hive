@@ -21,7 +21,7 @@ dialog .srv-hero-d { grid-column: 1 / -1; margin: 12px 0 0; font-size: var(--fs-
 .own-veil { position: absolute; inset: 0; z-index: 5; display: grid; padding: 16px; background: color-mix(in srgb, var(--bg) 92%, transparent); pointer-events: none; } .own-veil > div { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; border: 2px dashed var(--accent); border-radius: var(--r-pop); font-size: var(--fs-sec); font-weight: 600; text-align: center; } .own-veil .ui-ico { font-size: 32px; color: var(--link); }
 
 /* a preview under what it shows: a command's answer, a badge */
-.own-look > .fm-preview { margin: 0; } .fm-card > .own-look { padding: 0 var(--sp-4) var(--sp-4); border: 0; } .fm-preview > .log { flex: none; overflow: hidden; padding: 0; background: none; } .fm-preview > .log > .msg { margin: 0; padding: 0; background: none; }
+.own-look > .fm-preview { margin: 0; } .fm-card > .own-look { padding: 0 var(--sp-4) var(--sp-4); border: 0; } .fm-preview > .log { flex: none; max-width: 100%; overflow: hidden; padding: 0; background: none; } .fm-preview > .log > .msg { margin: 0; padding: 0; background: none; }
 
 /* commands (server/commands.js): what one is for beside its name, who made it, and the message it sends in its window */
 .scmd-d { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-help); color: var(--muted); }

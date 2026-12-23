@@ -10,6 +10,7 @@
 .later-bar .link-btn { font-size: var(--fs-cap); font-weight: 600; color: var(--link); }
 /* the list: a day, and its messages with the time on top, like the day of a calendar */
 .later-days { display: flex; flex-direction: column; gap: 16px; } .later-days > .fm-group { margin: 0; }
+.later-where > .ls-tab:first-child { flex: 0 1 auto; min-width: 0; } .later-where > .ls-tab:first-child > span { overflow: hidden; text-overflow: ellipsis; } /* (a long channel name leaves room for "Everywhere") */
 .later-row { align-items: flex-start; } .later-row > .ls-acts { margin-top: -4px; }
 dialog .later-row p { margin: 1px 0 0; font-size: var(--fs-row); line-height: 1.42; white-space: pre-line; overflow-wrap: anywhere; } .later-row .ls-s > .ui-ico { margin-right: 5px; vertical-align: -2px; }
 @media (max-width: 900px) { .later-btn .later-at { display: none; } } /* the box needs the room; the button's colour says it's on */

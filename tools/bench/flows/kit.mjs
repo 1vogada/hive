@@ -6,6 +6,20 @@ const FOCUS = `(() => { const a = document.activeElement; return !a || a === doc
 const focus = (t, who = "alice") => t.ev(who, `return ${FOCUS}`);
 // failures that a case makes on purpose are written to the console: not a fault then
 const meant = (t, re) => { for (let i = t.errors.length; i--;) if (re.test(t.errors[i])) t.errors.splice(i, 1); };
+// words that run out of the window or are cut off without a "…": the names of a server whose names are all as long and as wide as they can be
+const LONG = `const out = async (open) => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); Promise.resolve(open()).catch(() => {}); await new Promise((r) => setTimeout(r, 350));
+  const d = [...document.querySelectorAll("dialog[open]")].pop(), tw = document.createTreeWalker(d.querySelector(".us-col") || d, NodeFilter.SHOW_TEXT), r = document.createRange(), bad = []; let seen = 0;
+  while (tw.nextNode()) { const n = tw.currentNode; if (!/w{30}/i.test(n.data) || !n.parentElement.getClientRects().length) continue; seen++; r.selectNodeContents(n); const q = r.getBoundingClientRect();
+    let e = n.parentElement; while (e !== d && getComputedStyle(e).overflowX === "visible" && !e.matches(".us-col, .dlg-foot")) e = e.parentElement; const b = e.getBoundingClientRect();
+    if (getComputedStyle(e).textOverflow !== "ellipsis" && (q.left < b.left - 1 || q.right > b.right + 1)) bad.push((n.parentElement.className || n.parentElement.tagName) + " " + Math.round(q.right - b.right)); }
+  return seen ? bad : "no such name here"; };`;
+const longNames = async (t) => {
+  await t.server({ people: [], name: "W".repeat(32) });
+  await t.ev("alice", `await sendGov(s, { k: "channel", id: rand(12), name: "w".repeat(40) }); await sendGov(s, { k: "role", rid: rand(9), name: "W".repeat(30), color: "#3498db", perms: 0, pv: 1, pn: 1 }); await sendGov(s, { k: "server-setting", key: "badge", value: { id: "badge-wide", e: "🏆", n: "W".repeat(30) } }); s.g.roster.get(s.me).name = "W".repeat(32); openChannel(s, chan("w".repeat(40)).id)`);
+  const plug = `{ key: "counter", sid: null, rec: { src: "url" }, man: { id: "counter", name: "Word counter", reasons: {} }, frames: new Set() }`;
+  for (const [what, open] of [["a role's page", `openServerSettings(s, "roles", rid("W".repeat(30)))`], ["a badge's page", `openServerSettings(s, "badges", "badge-wide")`], ["the quick switcher", "quickSwitcher()"], ["scheduled messages", `laterList("main")`], ["a plugin in the gallery", `plGallery({ s, id: "dice" })`],
+    ["a plugin sends as me", `plAskSend(${plug}, { surface: "background" }, s, s.channels.get(s.current), "Hello", null)`]]) { const bad = await t.ev("alice", `${LONG} return out(() => ${open})`); t.ok(what, Array.isArray(bad) && !bad.length, bad); }
+};
 const mid = async (l) => { const b = await l.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
 
 export const cases = {
@@ -325,4 +339,6 @@ export const cases = {
       const got = [...w.el.querySelectorAll(".fm-row")].map((x) => { const [n, v] = [x.querySelector(".fm-text"), x.querySelector(".fm-ctl")].map((e) => e.getBoundingClientRect()); return { under: v.top >= n.bottom - 1, words: Math.round(n.width) }; }); w.close(); return got`);
     t.ok("its words have the width, the drop-down stands under them", r[0].under && r[0].words > 300, r); t.ok("with little to read it stays beside", !r[1].under, r);
   },
+  "the longest names stay inside": longNames,
+  "the longest names stay inside (phone)": longNames,
 };
