@@ -274,4 +274,9 @@ export const cases = {
     const boxes = await t.ev("alice", `return [...document.querySelectorAll("#dlgInput input[type=password]")].map((i) => i.autocomplete)`);
     t.ok("no password manager is asked to keep their password", boxes.length === 2 && boxes.every((x) => x === "off"), boxes);
   },
+  "without a server nothing promises a menu that isn't there": async (t) => {
+    await t.page("alice"); const seen = () => t.ev("alice", `const on = (e) => !!e && e.getClientRects().length > 0; return { arrow: on(document.querySelector("#serverMenu .chev")), lines: [...document.querySelectorAll("#rail > .rail-sep")].filter(on).length }`);
+    const none = await seen(); t.ok("no arrow beside No server, one line in the rail", !none.arrow && none.lines === 1, none);
+    await t.server({ people: [] }); const one = await seen(); t.ok("with a server both are there", one.arrow && one.lines === 2, one);
+  },
 };

@@ -219,7 +219,7 @@ export function paintMe(el) {
   return el;
 }
 export function renderMe() {
-  $("meName").textContent = S.name || "set your name";
+  $("meName").textContent = S.name || "Set your name";
   paintMe($("meAvatar"));
   renderBell();
   renderMyStatus();
