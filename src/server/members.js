@@ -78,7 +78,7 @@ export function srvMembers(s, el) {
     empty: () => (all.length ? { icon: "search", title: "Nobody found", text: "Nobody here fits what you picked.", act: { label: "Show everyone", run: () => { SD.memberQ = memOnly = ""; find.input.value = ""; if (only) only.put(""); show(); } } } : { icon: "users", title: "Nobody here yet", text: "People show up once they join with this version of Hive." }) });
   const show = () => { const l = shown(); list.items(l); said(l.length); };
   said(shown().length);
-  el.append(...[all.length > 5 && lsBar(find, only, fmDrop({ label: "Order", options: g.secured ? MEM_SORTS : MEM_SORTS.slice(0, 3), value: memSort, set: (v) => { memSort = v; show(); } })),
+  el.append(...[(all.length > 5 || SD.memberQ || memOnly) && lsBar(find, only, fmDrop({ label: "Order", options: g.secured ? MEM_SORTS : MEM_SORTS.slice(0, 3), value: memSort, set: (v) => { memSort = v; show(); } })),
     fmGroup({ title: count, more: "Everyone who joined with this version of Hive, online or not. People with an older version only show while they're online.", bare: true }, list)].filter(Boolean));
 }
 // a member's menu, with what only fits here (the owner hands the server over)

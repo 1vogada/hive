@@ -77,4 +77,11 @@ export const cases = {
     await kept("someone's card, Open in Server settings");
     await t.ev("alice", "SD.draft = null");
   },
+  "one person of a small server in Server settings, and back to everyone": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `openMemberRoles(s, uid("Bob")); closeMenu()`);
+    t.ok("only Bob", (await t.text("alice", `${page} .ls-row`)).length === 1);
+    await t.click("alice", `${page} .ls-find button`);
+    t.ok("everyone after the search is cleared", (await t.text("alice", `${page} .ls-row`)).length === 2, await t.text("alice", page));
+  },
 };
