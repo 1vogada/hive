@@ -43,17 +43,15 @@ button.post-tag { cursor: pointer; }
   .post-list, .post-grid, .post-bar, .post-filter { padding-left: 8px; padding-right: 8px; }
   .post-grid { grid-template-columns: repeat(2, 1fr); }
 }
-.chan-guide { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); margin: 8px 16px; padding: 6px 12px; font-size: var(--fs-row); }
-.chan-guide.banner { margin: 6px 12px 0; max-height: 40vh; overflow: auto; }
-.chan-guide summary { cursor: pointer; font-weight: 600; }
-.chan-guide .guide-body { padding: 6px 0 2px; }
+/* the guidelines, a fold: above the messages (flatter there, and only the text scrolls) and in Channel info */
+.chan-guide { font-size: var(--fs-row); } .chan-guide > summary > .ui-ico { font-size: 16px; }
+.chan-guide.banner { flex: none; margin: 6px 12px 0; padding: 0; border-bottom: 1px solid var(--line); background: var(--panel); color: inherit; } .chan-guide.banner > summary { gap: 8px; min-height: 36px; padding: 6px 12px; } .chan-guide.banner > .fm-fold-in { max-height: 34vh; overflow: auto; border-top: 1px solid var(--line); } .chan-guide.banner > .fm-fold-in > .text { border: 0; padding: var(--sp-2) 12px; }
 /* Channel info (a side panel) */
 .info { display: flex; flex-direction: column; gap: 12px; padding: 8px; }
 .info-about { padding: 10px 12px; border-radius: var(--r-md); background: var(--tile); } .info-about > * + * { margin-top: 6px; }
 .info-topic { margin: 0; font-size: var(--fs-row); font-weight: 550; overflow-wrap: anywhere; }
 .info-desc { font-size: var(--fs-row); }
-.info .chan-guide { margin: 0; }
 .info .ls-stats { grid-template-columns: repeat(3, 1fr); gap: 8px; } .info .ls-stat { padding: 9px 11px; }
-@media (max-width: 680px) { .chan-guide.banner { margin: 4px 6px 0; } }
+@media (max-width: 680px) { .chan-guide.banner { margin: 4px 6px 0; } .chan-guide.banner > summary { min-height: 44px; } }
 .chan-head .info-link { cursor: pointer; }
 .chan-head h1.info-link:hover, .chan-head .topic.info-link:hover { text-decoration: underline; }

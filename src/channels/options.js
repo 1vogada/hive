@@ -10,7 +10,7 @@ import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
-import { fmFacts } from "../kit/form.js";
+import { fmFacts, fmMore } from "../kit/form.js";
 import { lsEmpty, lsStats } from "../kit/list.js";
 import { closePanel, panelOf, sidePanel } from "../kit/panel.js";
 import { muted } from "../features/gifs.js";
@@ -77,10 +77,8 @@ function chanGuideEl(s, c, banner = false) {
   const t = s && s.g ? (chanOf(s.g, c.id) || {}).guide : "";
   if (!t) return null;
   const k = guideKey(c.id), sig = guideSig(t);
-  const d = mkEl("details", { class: "chan-guide" + (banner ? " banner" : "") }, mkEl("summary", { itext: "📜 Channel guidelines" }));
-  d.append(chSaid(t, "guide-body"));
-  d.open = !banner || store.get(k) !== sig;
-  if (banner) d.ontoggle = () => { if (d.open) store.del(k); else store.set(k, sig); };
+  const d = fmMore({ label: s.dm ? "Guidelines" : "Channel guidelines", icon: "rules", open: !banner || store.get(k) !== sig, toggle: banner && ((on) => { if (on) store.del(k); else store.set(k, sig); }) }, chSaid(t));
+  d.classList.add("chan-guide"); d.classList.toggle("banner", banner);
   emojify(d);
   return d;
 }
