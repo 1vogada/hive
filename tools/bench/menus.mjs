@@ -51,6 +51,7 @@ const OLD = ".us-row, .us-h, .us-desc:not(.us-lead), .us-hr, .us-radios, .us-ran
 const faults = (p, phone) => p.evaluate(async ([phone, OLD]) => {
   const d = [...document.querySelectorAll("dialog[open]")].pop(), out = [], seen = (x) => { const c = x.getBoundingClientRect(); return c.width > 0 && c.height > 0; }, name = (x) => `${x.tagName.toLowerCase()}.${String(x.className).split(" ").slice(0, 2).join(".")}`;
   if (!d) return ["nothing open"];
+  const junk = /\[object \w+\]|\bundefined\b|\bNaN\b/.exec(d.innerText); if (junk) out.push(`not words: ${junk[0]}`);
   await Promise.all(d.getAnimations().map((a) => a.finished.catch(() => {}))); // (it has come in)
   const box = d.getBoundingClientRect();
   if (box.left < -1 || box.top < -1 || box.right > innerWidth + 1 || box.bottom > innerHeight + 1) out.push(`off the screen: ${[box.left, box.top, box.right, box.bottom].map(Math.round)}`);
