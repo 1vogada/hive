@@ -1,4 +1,6 @@
 // plugins and bots: what several admins do at the same time, what is slow, and what leaves the plugin list
+// t.ev for the steps up to a case: what goes wrong there ends it
+const run = async (t, who, code) => { const v = await t.ev(who, code); if (typeof v === "string" && v.startsWith("ERR")) throw new Error(v); return v; };
 // a plugin of the list that is mine already (what "Add it" does, without the review)
 const mine = (id) => `const b = await plLoadBuiltin("${id}"); plReg().list["${id}"] = { id: "${id}", src: "builtin", manifest: b.man, hash: b.hash, code: b.code, granted: [...b.man.permissions], states: {}, seen: [...b.man.permissions, ...(b.man.optional || [])], on: true, sendOk: false, salt: plSalt(), at: Date.now(), ver: b.man.version, files: { ...b.files } }; plSave(); plStart("${id}");`;
 // the plugin site gives another list: change(plugins) → plugins
@@ -10,13 +12,28 @@ const seen = (t, who = "alice") => t.ev(who, `const d = document.querySelector("
 const gallery = async (t, args = "{}") => { await t.ev("alice", `plGallery(${args}); 0`); await t.until("alice", `return !!document.querySelector("dialog.pl-gallery .pl-g-card")`); };
 const card = (id) => `.pl-g-card[data-plg="${id}"]`;
 const FOOT = "dialog.pl-gallery .dlg-foot button";
+// Alice's server with Carol as an admin and Dave, who is a bot: what it may ask for is saved, abl on top of the defaults
+const bots = async (t, abl = "{ channels: true }") => {
+  await t.server({ people: ["carol", "dave"] });
+  await run(t, "dave", "await hiveApprovals.beBot(s)");
+  await run(t, "alice", `await sendGov(s, { k: "role", rid: rand(9), name: "Admin", color: "#2ecc71", perms: P.ADMIN, pv: 1, pn: 1 }); await sendGov(s, { k: "member-roles", uid: uid("Carol"), roles: [rid("Admin")] })`);
+  await t.until("alice", `return isBotIn(s.g, uid("Dave"))`);
+  await run(t, "alice", `const d = botDefaults(); Object.assign(d.abl, ${abl}); await sendGov(s, botEvent(uid("Dave"), d))`);
+  for (const who of ["carol", "dave"]) await t.until(who, `return s.g.botCfg.has(uid("Dave")) && iCan({ ...s, me: uid("Carol") }, P.MANAGE_SERVER)`);
+};
+// the bot asks for acts ("$design": the channel's id); both admins have it. Gives back its id
+const asks = async (t, acts) => {
+  const ref = await run(t, "dave", `const r = await hiveApprovals.propose(JSON.parse(JSON.stringify(${acts}).replaceAll("$design", chan("design").id)), "", s); return Number(r.id)`);
+  for (const who of ["alice", "carol"]) await t.until(who, `return s.g.props.has(${ref})`);
+  return ref;
+};
 
 export const cases = {
   "a plugin of mine that left the plugin list": async (t) => {
     const p = await t.page("alice");
-    await t.ev("alice", mine("dice"));
+    await run(t, "alice", mine("dice"));
     await list(p, (l) => l.filter((x) => x.id !== "dice"));
-    await t.ev("alice", "await plCheckUpdates({ manual: true })");
+    await run(t, "alice", "await plCheckUpdates({ manual: true })");
     p.evaluate(() => { __e("openUserSettings('plugins')"); }).catch(() => {});
     const alive = await Promise.race([p.evaluate(() => true), t.wait(2500).then(() => false)]);
     t.ok("Settings, Plugins opens and Hive still answers", alive);
@@ -51,7 +68,7 @@ export const cases = {
   },
   "browse plugins: an update that is done late leaves the page alone": async (t) => {
     const p = await t.page("alice");
-    await t.ev("alice", `${mine("dice")} Object.assign(plReg().list.dice, { ver: "0.9.0", hash: "0".repeat(64) }); plSave(); plForgetBuilt("dice"); store.del(PLUGIN_CODE + "dice")`);
+    await run(t, "alice", `${mine("dice")} Object.assign(plReg().list.dice, { ver: "0.9.0", hash: "0".repeat(64) }); plSave(); plForgetBuilt("dice"); store.del(PLUGIN_CODE + "dice")`);
     await slow(p, "dice", 300);
     await gallery(t);
     await t.click("alice", card("dice") + " button", "Update");
@@ -64,14 +81,14 @@ export const cases = {
   },
   "browse plugins: Cancel while it is being turned on": async (t) => {
     await t.server({ people: [] });
-    await t.ev("alice", `const real = sendSealed; sendSealed = async (...a) => { await new Promise((r) => setTimeout(r, window.__slow || 0)); return real(...a); }`);
+    await run(t, "alice", `const real = sendSealed; sendSealed = async (...a) => { await new Promise((r) => setTimeout(r, window.__slow || 0)); return real(...a); }`);
     await gallery(t, "{ s }");
     await t.click("alice", card("dice") + " button", "Add");
     await t.click("alice", FOOT, "Turn on for everyone"); // (waits until it can be pressed)
     let now = await t.until("alice", `return !document.querySelector(".pl-step") && s.g.plugins.has("dice")`);
     now = await seen(t);
     t.ok("without a hurry: it is on, and its page says so", /is on for everyone in Bench/.test(now.say), now);
-    await t.ev("alice", `await sendGov(s, { k: "server-plugin", id: "dice", on: false, perms: [] }); window.__slow = 500; const x = document.querySelector("dialog.pl-gallery"); x._w.close(); 0`);
+    await run(t, "alice", `await sendGov(s, { k: "server-plugin", id: "dice", on: false, perms: [] }); window.__slow = 500; const x = document.querySelector("dialog.pl-gallery"); x._w.close(); 0`);
     await gallery(t, "{ s }");
     await t.click("alice", card("dice") + " button", "Add");
     await t.click("alice", FOOT, "Turn on for everyone");
@@ -104,5 +121,35 @@ export const cases = {
     await t.p.alice.keyboard.press("Enter");
     await t.wait(300);
     t.ok("turns nothing on for everyone", (await t.ev("alice", `return !s.g.plugins.has("dice") && !!document.querySelector(".pl-step")`)) === true, await seen(t));
+  },
+  "approvals: yes to what someone turned down a moment ago": async (t) => {
+    await bots(t);
+    const ref = await asks(t, `[{ k: "delete-channel", id: "$design" }]`);
+    await run(t, "carol", `openServerSettings(s, "approvals")`);
+    await t.wait(800); // (a list that just moved takes no yes: BA_WAIT)
+    await t.click("carol", "#dlgServer .ba-card button", "Approve");
+    await t.until("carol", `return !!document.querySelector("#dlgConfirm[open]")`);
+    await run(t, "alice", `await sendGov(s, { k: "bot-proposal-done", ref: ${ref}, ok: false, note: "We need it" })`);
+    await t.until("carol", `return !!s.g.props.get(${ref}).done`);
+    await t.click("carol", "#dlgConfirm button", "Approve");
+    const said = await t.until("carol", `return (document.querySelector("#toast.show") || {}).textContent`);
+    await t.wait(300);
+    t.ok("does nothing", (await t.ev("alice", `return !!chan("design")`)) === true);
+    t.ok("and says who turned it down", /^Alice turned it down a moment ago/.test(said || ""), said);
+  },
+  "approvals: someone decides between two steps": async (t) => {
+    await bots(t);
+    const ref = await asks(t, `[{ k: "topic", id: "$design", topic: "one" }, { k: "topic", id: "$design", topic: "two" }]`);
+    await run(t, "carol", `const real = sendGov; sendGov = async (...a) => { const r = await real(...a); if (a[1].k === "topic") await new Promise((go) => { window.__go = go; }); return r; }; openServerSettings(s, "approvals")`);
+    await t.wait(800);
+    await t.click("carol", "#dlgServer .ba-card button", "Approve");
+    await t.until("carol", "return !!window.__go");
+    await run(t, "alice", `await sendGov(s, { k: "bot-proposal-done", ref: ${ref}, ok: false })`);
+    await t.until("carol", `return !!s.g.props.get(${ref}).done`);
+    await t.ev("carol", "__go(); await new Promise((r) => setTimeout(r, 300)); if (window.__go) __go()");
+    await t.wait(300);
+    t.ok("the second step isn't done", (await t.ev("alice", `return chan("design").topic`)) === "one", await t.ev("alice", `return chan("design").topic`));
+    const note = (await t.text("carol", "#dlgServer .fm-note")).join();
+    t.ok("and the page says what was done", /Alice turned it down.*step 1 of 2/.test(note), note);
   },
 };

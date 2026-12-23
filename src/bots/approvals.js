@@ -38,6 +38,7 @@ import { cur } from "../render/render.js";
 import { fmtTime } from "../render/message.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
 import { channelMode, MODE_INFO } from "../channels/notify-types.js";
+import { fmtAgo } from "../threads/rules.js";
 import { fmtTtl } from "../features/disappearing.js";
 import { plCareful, plSays } from "../plugins/parts.js";
 
@@ -202,15 +203,24 @@ function baDryAll(s, p) {
   }
   return null;
 }
-const BA_DONE = "Approved and applied.";
-// Approve: each step as me (sendGov waits until the replay took it), then the decision with the steps' row ids
+// what became of a request that someone still has on their screen, as of right now: "" while it waits, else "Alice turned it down
+// a moment ago"
+function baLate(s, p) {
+  const now = s.g.props.get(p.id), state = now ? propState(now, baNow()) : "gone", d = now && now.done, at = d ? baMyTime(d.at) : 0;
+  const who = d && (d.by === s.me ? "You" : baName(s, d.by)), when = Date.now() - at < 120e3 ? "a moment ago" : fmtAgo(at);
+  return state === "pending" ? "" : state === "gone" ? "This request isn't there any more" : state === "expired" ? "It expired: nobody decided in 7 days"
+    : `${who} ${{ approved: "approved it", rejected: "turned it down", withdrawn: "took it back" }[state]} ${when}`;
+}
+// Approve: each step as me (sendGov waits until the replay took it), then the decision with the steps' row ids. Others may decide
+// at the same time, also between two steps: a request that doesn't wait any more gets nothing done.
+// Gives back null, or what to look at: {title, text, half: it wasn't me who decided}
 async function baApprove(s, p) {
   const self = propSelfWhy(s.g, p.by, p.acts); // never more rights for the bot, also when its request looked harmless when it was made
-  if (self) throw Object.assign(new Error("Can't be approved: " + self), { quiet: true });
-  const rows = [];
-  let stop = null, keyNote = "";
-  for (let i = 0; i < p.acts.length && !stop; i++) {
-    const a = p.acts[i];
+  if (self) throw quietError("Can't be approved: " + self);
+  const rows = [], n = p.acts.length;
+  let done = 0, stop = "", keyNote = "", late = baLate(s, p);
+  if (late) throw quietError(late);
+  for (const a of p.acts) {
     try {
       if (a.k === "invite") { const out = {}; await createInvite(s, a.exp, a.max, a.ch && s.channels.has(a.ch) ? a.ch : null, out); if (out.row) rows.push(Number(out.row.id)); }
       else if (a.k === "invite-revoke") { const inv = s.g.invites.get(a.id); if (!inv) throw quietError("that invite is gone"); await revokeInvite(s, inv); }
@@ -221,20 +231,24 @@ async function baApprove(s, p) {
         if ((a.k === "kick" || a.k === "ban") && s.g.prot) { try { await rotateKey(s); } catch (e) { console.error(e); keyNote += ` The server key didn't change (${e.message}): Server settings → Overview → Reset server key.`; } }
         if (a.k === "channel-settings" && "ai" in a) ckSoon(s, 300); // a new channel key for the new AI mode (AI modes)
       }
-    } catch (e) { stop = { i, why: e.refusal ? refusalText(e.refusal) : e.message || String(e) }; }
+    } catch (e) { stop = e.refusal ? refusalText(e.refusal) : e.message || String(e); break; }
+    done++;
+    late = baLate(s, p);
+    if (late) break;
   }
-  if (stop && !rows.length && stop.i === 0) throw Object.assign(new Error(stop.why), { quiet: true }); // nothing happened: it stays pending
-  const note = stop ? `Partly applied: step ${stop.i + 1} of ${p.acts.length} failed (${stop.why}).` : "";
-  await sendGov(s, { k: "bot-proposal-done", ref: p.id, ok: true, rows, ...(note ? { note: note.slice(0, PROP_WHY) } : {}) });
-  return (note || BA_DONE) + keyNote;
+  if (stop && !done && !rows.length) throw quietError(stop); // nothing happened: it stays pending
+  const failed = stop ? `Partly applied: step ${done + 1} of ${n} failed (${stop}).` : "";
+  if (late || (late = baLate(s, p))) return { half: true, title: "Someone decided while you approved it", text: `${late}. ${failed || `Already done by then, and it stays: ${done === n ? "all of it" : done === 1 ? `step 1 of ${n}` : `steps 1 to ${done} of ${n}`}.`}${keyNote}` };
+  await sendGov(s, { k: "bot-proposal-done", ref: p.id, ok: true, rows, ...(failed ? { note: failed.slice(0, PROP_WHY) } : {}) });
+  return failed || keyNote ? { title: "Approved, but look at this", text: (failed || "Approved and applied.") + keyNote } : null;
 }
 async function baReject(s, p) {
   await ask({ title: `Reject ${baName(s, p.by)}'s request?`, hint: "The bot sees that it was rejected, and your note.", placeholder: "Note for the bot (optional)", ok: "Reject", max: PROP_WHY, danger: true,
-    run: (v) => sendGov(s, { k: "bot-proposal-done", ref: p.id, ok: false, ...(clean(v, PROP_WHY) ? { note: clean(v, PROP_WHY) } : {}) }), fb: { busy: "Rejecting…", done: "Rejected", fail: "Not rejected" } });
+    run: async (v) => { const late = baLate(s, p); if (late) throw quietError(late); return sendGov(s, { k: "bot-proposal-done", ref: p.id, ok: false, ...(clean(v, PROP_WHY) ? { note: clean(v, PROP_WHY) } : {}) }); }, fb: { busy: "Rejecting…", done: "Rejected", fail: "Not rejected" } });
 }
 const baAgo = (ms) => { const d = Math.round((ms - baNow()) / 3600e3); return d >= 48 ? `in ${Math.round(d / 24)} days` : d >= 1 ? `in ${d} hours` : "within the hour"; };
 // ---- the page
-const BA = { ids: "", at: 0, said: null, past: {} }; // ids, at: which requests wait, and since when the list looks like this; said: {s, text}: what an approval left to do; past: how much of the history was there
+const BA = { ids: "", at: 0, said: null, past: {} }; // ids, at: which requests wait, and since when the list looks like this; said: {s, title, text}: what an approval left to look at; past: how much of the history was there
 const BA_WAIT = 700;
 const BA_STATE = { pending: ["Waiting", "warn"], approved: ["Approved", "ok"], rejected: ["Rejected", "bad"], withdrawn: ["Withdrawn", ""], expired: ["Expired", ""] };
 const BA_ICON = { channel: "hash", "delete-channel": "trash", "channel-category": "folder", "channel-mode": "bell", "channel-settings": "gear", "channel-perms": "shield", category: "folder", "delete-category": "trash", order: "list", "category-order": "list", "role-order": "list",
@@ -248,10 +262,11 @@ const baRows = (s, acts, now = false) => baSteps(s, acts).map((x, i, all) => { c
 async function baYes(s, p, btn) {
   if (Date.now() - BA.at < BA_WAIT) return;
   if (baSteps(s, p.acts).some((x) => x.danger) && !(await confirmBox({ title: `Approve ${baName(s, p.by)}'s request?`, text: "This happens as you, with your permissions.", ok: "Approve", icon: "shield", danger: true, size: "md", extra: () => mkEl("div", { class: "fm-card" }, baRows(s, p.acts)) }))) return;
-  let said = "";
-  if (await withFeedback(btn, async () => { said = await baApprove(s, p); return "Approved"; }, { busy: "Applying…", fail: "Not approved" })) {
-    if (said === BA_DONE) toast("Approved and applied"); else BA.said = { s, text: said };
-  }
+  const late = baLate(s, p); // (while the question was open: its card is gone by now, so this isn't said there)
+  if (late) { toast(`${late}. Nothing was done now.`, { ms: 5000 }); return void baAgain(s); }
+  let look = null;
+  if (await withFeedback(btn, async () => { look = await baApprove(s, p); return look && look.half ? false : "Approved"; }, { busy: "Applying…", fail: "Not approved" }) && !look) toast("Approved and applied");
+  if (look) BA.said = { s, ...look };
   baAgain(s);
 }
 async function baNo(s, p) { await baReject(s, p); baAgain(s); }
@@ -298,9 +313,9 @@ export function srvApprovals(s, el, sub) {
   const wait = baPending(s).reverse().sort((a, b) => !!baDecideWhy(s, a) - !!baDecideWhy(s, b)), ids = wait.map((p) => p.id).join(); // (mine to decide first, then newest first)
   if (ids !== BA.ids) { BA.ids = ids; BA.at = Date.now(); } // (the list moved: a click on Approve now may be meant for another request)
   if (open) return el.append(...(propState(open, now) === "pending" ? [baCard(s, open)] : baPage(s, open)));
-  const direct = aiBots(s).filter((r) => { const c = botCfgOf(s, r.uid); return c && c.on && c.direct && botAsks(c); }), said = BA.said && BA.said.s === s && BA.said.text;
+  const direct = aiBots(s).filter((r) => { const c = botCfgOf(s, r.uid); return c && c.on && c.direct && botAsks(c); }), said = BA.said && BA.said.s === s && BA.said;
   return el.append(...[
-    said && fmNote({ tone: "warn", title: "Approved, but look at this", text: said, act: { label: "Got it", run: () => { BA.said = null; baAgain(s); } } }),
+    said && fmNote({ tone: "warn", title: said.title, text: said.text, act: { label: "Got it", run: () => { BA.said = null; baAgain(s); } } }),
     direct.length > 0 && fmNote({ tone: "warn", title: `${direct.map((r) => baName(s, r.uid)).join(" and ")} ${direct.length === 1 ? "changes" : "change"} things without approval`, text: "That happens at once, as far as its own roles allow, and only shows in the history below.", act: { label: "See its settings", run: () => srvGo("bots", direct[0].uid) } }),
     fmGroup({ title: "Waiting for approval", badge: wait.length > 0 && String(wait.length), bare: true },
       wait.length ? mkEl("div", { class: "ba-list" }, wait.map((p) => baCard(s, p))) : lsEmpty({ icon: "check", title: "Nothing is waiting", text: "When a bot asks to change something in this server, it shows here.", act: { label: "What bots may ask for", icon: "bot", run: () => srvGo("bots") } })),

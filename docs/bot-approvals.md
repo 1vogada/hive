@@ -19,7 +19,9 @@ Timeout members, or when requests are waiting; otherwise it is left out of the s
     you, and protected-server work (a new server key after a kick or ban, a new channel key after an AI mode change)
     happens in your app. With a careful step in it, it shows the steps and asks once more. If something is left to do
     after it (the server key didn't change, say), a note says so until you press **Got it**. For a moment after the list
-    has changed Approve does nothing, so a click can't land on another request than the one you read.
+    has changed Approve does nothing, so a click can't land on another request than the one you read. If someone else
+    decides before you press it, nothing is done and you read who did ("Alice turned it down a moment ago"); if they do
+    while your app is at it, it stops before the next step, and a note says which steps were done by then.
   - **Reject…** asks for a note, which the bot sees. You can leave it empty.
   - Without the permission every step needs (Manage channels, Manage roles, Kick / Ban / Timeout members, Manage
     nicknames, Manage server, Create invite) the card says which one is missing instead of the buttons. When a step would
