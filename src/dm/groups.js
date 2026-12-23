@@ -23,7 +23,7 @@ import { DM, DM_GROUP_MAX, friendsList, nowMs, peerOf, socialSave } from "./frie
 import { dmChan, dmLoad } from "./direct.js";
 import { groupMembers, peerAvatarEl, peerName } from "./names.js";
 import { inboxSend } from "./inbox.js";
-import { homeSoon } from "./home.js";
+import { homeSoon, openHome } from "./home.js";
 
 // --- group DMs
 export async function groupCreate(uids, name) {
@@ -99,18 +99,20 @@ export async function groupAddFlow(s) {
 export async function groupRemove(s, uid) {
   const n = nameOf(s, uid);
   await confirmBox({
-    title: `Remove ${n} from ${s.name}?`, ok: "Remove", fb: { busy: "Removing…", done: "Removed", fail: "Not removed" },
+    title: `Remove ${n} from ${s.name}?`, ok: "Remove", icon: "user-minus", fb: { busy: "Removing…", done: "Removed", fail: "Not removed" },
     text: s.g.prot ? "The group gets a new key: they can't read or post anything new." : "setup-servers.sql isn't run here, so they keep the key: only honest apps stop showing them.",
     run: async () => { await sendGov(s, { k: "kick", uid }); if (s.g.prot) await rotateKey(s); },
   });
 }
+// the owner leaves and the group goes on: the member who joined first owns it ("": I'm not its owner, or I'm alone in it)
+const groupHeir = (s) => { const l = isOwner(s) ? groupMembers(s).filter((r) => r.uid !== s.me).sort((a, b) => String(a.joined).localeCompare(String(b.joined))) : []; return l.length ? l[0].uid : ""; };
 export async function groupLeave(s) {
+  const next = groupHeir(s);
   await confirmBox({
-    title: `Leave ${s.name}?`, text: "You only get back in when its owner adds you again.", ok: "Leave group", fb: { busy: "Leaving…", done: "Left", fail: "Not left" },
+    title: `Leave ${s.name}?`, text: next ? `The group goes on, and ${nameOf(s, next)} owns it then. You only get back in when they add you again.` : isOwner(s) ? "You are the last one in it, so nobody can add you again." : "You only get back in when its owner adds you again.", ok: "Leave group", fb: { busy: "Leaving…", done: "Left", fail: "Not left" },
     run: async () => {
-      const others = groupMembers(s).filter((r) => r.uid !== s.me);
-      if (isOwner(s) && others.length) { // the group goes on: the member who joined first owns it
-        const to = others.sort((a, b) => String(a.joined).localeCompare(String(b.joined)))[0].uid;
+      const to = groupHeir(s);
+      if (to) {
         if (s.g.prot) await protTransfer(s, to);
         await sendGov(s, { k: "owner", uid: to });
       }
@@ -121,7 +123,7 @@ export async function groupLeave(s) {
   });
 }
 export async function groupRename(s) {
-  await ask({ title: "Rename group", value: s.name, ok: "Save", max: 60, fb: { busy: "Saving…", done: "Renamed", fail: "Not renamed" },
+  await ask({ title: "Rename group", label: "Name", hint: "Everyone in the group sees it.", value: s.name, ok: "Save", max: 60, need: true, fb: { busy: "Saving…", done: "Renamed", fail: "Not renamed" },
     run: async (v) => { const n = clean(v, 60); if (n && n !== s.name) await sendGov(s, { k: "rename-server", name: n }); } });
 }
 // govChanged's hook: the list and the header follow names; the owner changes the key after someone left
@@ -143,12 +145,13 @@ function groupLeftWithKey(s) {
   if (!g || !g.prot || !isOwner(s) || s.rotating || !s.ready || s.gone || !hasKey(s, g.epoch)) return false;
   return [...g.roster.values()].some((r) => r.left && !r.kicked && r.uid !== s.me && !g.moved.has(r.uid) && (g.access.get(r.uid) ?? -1) >= g.epoch);
 }
-// pick friends (at most max, not the excluded); run(res) does the work with the OK button's feedback
-// friends to add to a group, or to start one with. run({uids, name}) does it; what it gives back is on the button
+// friends (at most max) to add to a group, or to start one with; exclude: who is in it already. run({uids, name}) does it;
+// what it gives back is on the button
 function pickFriendsDialog({ title, sub, icon, ok, max, exclude = new Set(), name = false, run, fb = {} }) {
   const on = new Set(), list = friendsList().filter((r) => !exclude.has(r.uid)).sort((a, b) => peerName(a.uid).localeCompare(peerName(b.uid)));
-  const nameIn = name && fmField({ label: "Group name", optional: true, max: 60, placeholder: "Everyone sees it" });
-  const pick = lsPick({ on, search: "Find a friend", label: "Friends", empty: { icon: "users", title: "No friends to pick yet", text: "Add some first: Home → Friends → Add friend." },
+  const none = !friendsList().length ? { title: "No friends yet", text: "A group is made of friends, so add someone first." } : { title: "All your friends are in it already", text: "Add someone new as a friend first." };
+  const nameIn = name && list.length > 0 && fmField({ label: "Group name", optional: true, max: 60, placeholder: "Everyone sees it" });
+  const pick = lsPick({ on, search: list.length > 0 && "Find a friend", label: "Friends", empty: { icon: "users", ...none, act: { label: "Add a friend", icon: "user-plus", run: () => { w.close(null); DM.tab = "add"; openHome(); } } },
     items: list.map((r) => ({ value: r.uid, label: peerName(r.uid), pic: () => peerAvatarEl(r.uid) })),
     pick: (it) => {
       if (on.has(it.value)) on.delete(it.value); else if (on.size >= max) return toast(`At most ${max}`); else on.add(it.value);
