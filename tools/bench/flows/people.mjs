@@ -339,4 +339,11 @@ export const cases = {
     await t.ev("alice", `await sendGov(s, { k: "delete-channel", id: chan("three").id })`); await t.wait(1300);
     t.ok("it gets to the end", !(await t.ev("alice", "return ST.busy")) && !/Stop/.test((await t.text("alice", `${page} .st-run:not(.done)`)).join()), await t.text("alice", `${page} .st-run`));
   },
+  "whom a role may rename is asked once, also with Administrator on": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `await sendGov(s, { k: "role", rid: rid("Artist"), name: "Artist", color: null, perms: P.ADMIN | P.MANAGE_NICKNAMES, pv: 1, pn: 1, hoist: false, mentionable: false }); roleTabGo("perms"); openServerSettings(s, "roles", rid("Artist"))`);
+    const n = async () => (await t.text("alice", `${page} label.fm-row`)).filter((x) => /^Also rename people with the same/.test(x)).length;
+    await t.click("alice", `${page} .fm-fold > summary`, "One by one"); const both = await n(); await t.click("alice", `${page} label.fm-row`, "Administrator"); const nick = await n(); await t.click("alice", `${page} label.fm-row`, "Manage nicknames");
+    t.ok("once with both on, once with Manage nicknames alone, not without it", [both, nick, await n()].join() === "1,1,0", [both, nick, await n()]);
+  },
 };

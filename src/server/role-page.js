@@ -119,13 +119,13 @@ const LACK = "You can't give what you don't have yourself";
 function rolePerms(s, d, may, again) {
   const g = s.g, owner = isOwner(s), mine = permsIn(g, s.me), scope = nickScope(g, s.me), every = d.id === "everyone", all = g.roles.get("everyone").perms;
   const rows = []; // [row, words] for the search box
-  // Manage nicknames' reach (nickSame, nickHigher): part of that permission, and of Administrator
+  // Manage nicknames' reach (nickSame, nickHigher): part of that permission, and of Administrator. Both on: it stands under that one alone
   const reach = () => [["nickSame", scope.same, "Also rename people with the same top role"], ["nickHigher", scope.higher, "Also rename people with a higher role"]]
     .map(([k, ok, title]) => fmSwitch({ title, on: d[k], off: may && !ok && !d.was[k] ? LACK : !may, set: (on) => { d[k] = on; } }));
   const perm = (key) => {
     const [, title, desc, more] = PERM_INFO.find((x) => x[0] === key), bit = P[key], on = !!(d.perms & bit), wide = key === "ADMIN" || key === "MANAGE_NICKNAMES";
     const row = fmSwitch({ title, desc, more, badge: bit & PERM_STRONG ? { text: "Powerful", tone: "warn" } : null, value: !every && all & bit ? "Everyone can" : "", on, off: may && !owner && !(mine & bit) && !(d.was.perms & bit) ? LACK : !may,
-      set: (x) => { d.perms = x ? d.perms | bit : d.perms & ~bit; if (wide) again(); }, sub: wide && on ? reach() : undefined });
+      set: (x) => { d.perms = x ? d.perms | bit : d.perms & ~bit; if (wide) again(); }, sub: wide && on && (key === "ADMIN" || !(d.perms & P.ADMIN)) ? reach() : undefined });
     rows.push([row, `${title} ${desc}`.toLowerCase()]);
     return row;
   };
