@@ -68,7 +68,7 @@ function herePart() {
   const box = fmFacts(facts);
   HiveTheme.listImgs().then((l) => { if (l.length) box.replaceWith(fmFacts([...facts, { icon: "image", label: "Background pictures", value: `${l.length}, only in this browser` }])); }).catch(() => {});
   return fmGroup({ title: "This device" }, box, usesBar(),
-    !isInstalledApp() && fmRow({ title: "Install Hive as an app", icon: "download", desc: "Its own window and icon, and notifications on more phones.", ctl: fmBtn({ label: "Install…", aria: "Install Hive as an app", run: () => { installApp(); } }) }));
+    !isInstalledApp() && fmRow({ title: "Install Hive as an app", icon: "install", desc: "Its own window and icon, and notifications on more phones.", ctl: fmBtn({ label: "Install…", aria: "Install Hive as an app", run: () => { installApp(); } }) }));
 }
 
 // --- settings as a file
