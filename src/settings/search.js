@@ -5,6 +5,7 @@ import { mkEl } from "../kit/el.js";
 import { lsEmpty, lsFind } from "../kit/list.js";
 import { openServerSettings, SD, SRV_TABS, srvGo } from "../server/settings-dialog.js";
 import { CH_TABS, chGo, CS, openChannelSettings } from "../channels/settings.js";
+import { isPostChan } from "../channels/forums.js";
 import { cur, curChannel } from "../render/render.js";
 import { closeUserSettings, US_TABS, usGo, usId, usTabOf } from "./page.js";
 
@@ -122,8 +123,11 @@ export const SRV_FIND = [
   ["overview", "Protection", "protect protected secure kicks"],
   ["roles", "", "role roles permissions colour color admin moderator self-assignable"],
   ["members", "", "members people kick nickname timeout"],
-  ["invites", "Create an invite", "invite link qr expire"],
-  ["invites", "Join requests", "join approval approve manual automatic let in"],
+  ["invites", "Invites", "invite link qr code expire share one link for everyone"],
+  ["invites", "Asking to join", "join requests waiting let in turn down"],
+  ["invites", "Links that work", "invites list revoke"],
+  ["invites", "Links that stopped working", "expired used up revoked invites"],
+  ["invites", "Who lets people in", "join approval approve manual automatic moderator"],
   ["emoji", "Custom emoji", "emoji upload server emoji"],
   ["sounds", "Soundboard", "sound sounds soundboard upload call voice"],
   ["welcome", "Welcome screen", "rules welcome new members onboarding"],
@@ -134,34 +138,50 @@ export const SRV_FIND = [
   ["stats", "Statistics", "statistics stats busy hours active channels messages per day insights"],
   ["bans", "", "ban unban banned"],
   ["audit", "", "audit log history who changed"],
-  ["receipts", "Read receipts", "receipts read seen delivered"],
-  ["viewonce", "Disappear after seen", "view-once view once disappear ephemeral"],
-  ["edithist", "Edit history", "edits edited old versions history"],
+  ["receipts", "Read receipts", "receipts read seen delivered ticks"],
+  ["receipts", "What is told to whom", "who sees that i read it stored"],
+  ["viewonce", "View-once mode", "view once disappear after seen ephemeral"],
+  ["viewonce", "Goes away", "view-once disappear seconds after everyone saw it"],
+  ["viewonce", "At the latest", "view-once longest days"],
+  ["edithist", "Edit history", "edits edited old earlier versions history"],
   ["plugins", "Plugins", "server plugins turn on for everyone"],
   ["bots", "Bots", "bot claude mcp commands what bots may do"],
   ["approvals", "Bot approvals", "approve bot proposals approvals"],
 ];
+// (a fourth: only in channels of that kind)
+const onlyPosts = (s, c) => isPostChan(s, c.id), onlyTalk = (s, c) => !isPostChan(s, c.id);
 export const CH_FIND = [
-  ["overview", "Name", "channel name rename"],
+  ["overview", "Name", "channel name rename icon emoji"],
   ["overview", "Topic", "channel topic"],
-  ["overview", "Slowmode", "slow mode rate limit"],
-  ["overview", "Announcement channel", "announcement read-only"],
-  ["overview", "Disappearing messages", "disappear timer expire ephemeral self-destruct ttl"],
-  ["overview", "Issue mode", "issues bugs ideas tracker triage"],
+  ["overview", "Description", "channel description info"],
+  ["overview", "Guidelines", "rules guidelines read first"],
+  ["overview", "Category", "move channel list group"],
+  ["overview", "Make a copy", "duplicate clone channel"],
+  ["overview", "Export the messages", "save download transcript archive", onlyTalk],
   ["overview", "Clear channel", "clear delete all messages wipe purge"],
-  ["options", "Slowmode in its threads", "thread slowmode exempt roles"],
-  ["options", "Type: text, forum or media", "forum media gallery tags posts channel type"],
-  ["options", "Icon (an emoji instead of #)", "channel icon emoji"],
-  ["options", "Age-restricted channel", "nsfw age 18+ adult"],
-  ["options", "Archive threads after no messages for", "auto-archive threads archive"],
-  ["options", "Default notifications", "channel default notifications"],
-  ["options", "Description", "channel description info"],
-  ["options", "Guidelines", "rules guidelines pinned"],
-  ["access", "Who can see", "private channel minimum role visibility"],
-  ["access", "Who can post", "posting requires a role read-only"],
-  ["perms", "", "permissions overrides role permissions member override"],
-  ["ai", "Who can read", "ai claude bots read user-only"],
+  ["overview", "Delete channel", "remove channel"],
+  ["options", "Type", "text announcements forum media gallery posts channel type"],
+  ["options", "Sorted by", "sort order of posts", onlyPosts],
+  ["options", "Tags", "post tags", onlyPosts],
+  ["options", "Slow mode", "slowmode rate limit wait"],
+  ["options", "Slow mode in threads", "slowmode thread", onlyTalk],
+  ["options", "Slow mode for replies", "slowmode post", onlyPosts],
+  ["options", "Roles that don't wait", "slowmode exempt roles"],
+  ["options", "Disappearing messages", "disappear timer expire ephemeral self-destruct ttl"],
+  ["options", "Notifications", "silent important mute channel"],
+  ["options", "To begin with", "default notifications mentions everything"],
+  ["options", "Close quiet threads", "auto-archive threads archive", onlyTalk],
+  ["options", "Close quiet posts", "auto-archive posts archive", onlyPosts],
+  ["options", "Issue mode", "issues bugs ideas tracker triage"],
+  ["options", "Age-restricted", "nsfw age 18+ adult"],
+  ["access", "Private channel", "who can see hidden visibility"],
+  ["access", "Limit it further", "minimum lowest role keep out"],
+  ["access", "Its own key", "truly private channel key encryption"],
+  ["perms", "Permissions", "permissions overrides role permissions member override allow deny"],
+  ["perms", "Read only", "who can write post announcement", onlyTalk],
+  ["ai", "Who can read it", "ai claude bots read user-only"],
   ["ai", "AI helper", "allow ai helper plugin"],
+  ["ai", "AI members in this server", "bots claude"],
 ];
 export const setNorm = (t) => String(t || "").toLowerCase().replace(/[\s ]+/g, " ").replace(/^[^\p{L}\p{N}@:>/]+/u, "").trim();
 // words: the typed words; entries: [{label, path, words, run}] → the matches, best first (a label that starts with
@@ -253,8 +273,9 @@ export function chFindEntries(s, c, prefix = "") {
   const tabs = CH_TABS.filter((t) => !t.show || t.show(s));
   const out = [];
   for (const t of tabs) out.push({ label: t.label, icon: t.icon, path: prefix + (t.grp || ""), words: "", run: () => setOpenCh(s, c.id, t.id, "") });
-  for (const [id, title, words] of CH_FIND) {
+  for (const [id, title, words, when] of CH_FIND) {
     const t = tabs.find((x) => x.id === id);
+    if (when && !when(s, c)) continue;
     if (t && title && title !== t.label) out.push({ label: title, icon: t.icon, path: prefix + (t.grp ? t.grp + " › " : "") + t.label, words, run: () => setOpenCh(s, c.id, id, title) });
     else if (t) out[tabs.indexOf(t)].words += " " + words;
   }
