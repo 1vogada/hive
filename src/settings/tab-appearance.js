@@ -251,7 +251,7 @@ function background(redraw, taken) {
           menu: () => [{ label: "Remove this picture", icon: "trash", danger: true, run: () => remove(im.id) }] }))] });
     const gone = w.k === "img" && pictures && !pictures.some((x) => x.id === w.img);
     return mkEl("div", { class: "fm-group" }, fmGroup({ title: "Background", desc: "Behind your messages, with a layer of the theme's own colour over it so text stays readable.", bare: true },
-      grid, mkEl("div", { class: "ap-add" }, fmBtns(fmBtn({ label: "Add a picture…", icon: "image", small: true, run: () => file.click() }), fmBtn({ label: "Paste", icon: "copy", small: true, tip: "The picture on your clipboard (Ctrl+V works here too)", run: () => pasteWall() })), file,
+      grid, mkEl("div", { class: "ap-add" }, fmBtns(fmBtn({ label: "Add a picture…", icon: "image", small: true, run: () => file.click() }), fmBtn({ label: "Paste", icon: "copy", small: true, tip: "The picture on your clipboard (Ctrl+V works here too)", run: async () => { await pasteWall(); return false; } })), file,
         mkEl("p", { class: "fm-hint" }, HiveTheme.guest ? "Pictures stay in this tab only: they're gone when you close or reload it." : `Up to ${HiveTheme.MAX_IMGS} pictures. They stay on this device: never uploaded, never synced.`)),
       gone && fmNote({ text: "The picture you picked is on another device. Pictures stay where they were added, so nothing shows here." })),
     w.k !== "none" && fmGroup({ cls: "ap-wall" },

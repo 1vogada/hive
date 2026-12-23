@@ -88,4 +88,14 @@ export const cases = {
     await card("bell").getByRole("button").click();
     t.ok("its play button only plays it", same(await state(), [["chime", "pop", "bell"], "pop"]), await state());
   },
+  "buttons that did nothing don't say Saved": async (t) => {
+    const p = await t.page("alice"), says = (b) => b.evaluate(async (x) => { const seen = new Set(), t0 = Date.now(); x.click(); while (Date.now() - t0 < 500) { seen.add(x.textContent.trim()); await new Promise((r) => setTimeout(r, 20)); } return [...seen].join("|"); });
+    await p.evaluate(() => { navigator.clipboard.read = async () => []; class N { static permission = "granted"; } window.Notification = N; });
+    await t.ev("alice", `ding = () => {}; openUserSettings("appearance")`);
+    const paste = await says(p.locator(`${dlg} .ap-add`).getByRole("button", { name: "Paste" }));
+    t.ok("Paste with no picture on the clipboard", !/✓|Saved/.test(paste), paste);
+    await t.ev("alice", `S.swReg = null; usGo("notifications")`);
+    const one = await says(row(p, "Popups are on").getByRole("button", { name: "Show me one" }));
+    t.ok("Show me one", !/✓|Saved/.test(one), one);
+  },
 };

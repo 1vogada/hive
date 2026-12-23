@@ -41,7 +41,7 @@ const popupsAre = () => ("Notification" in window ? Notification.permission : "n
 function devicePart(again) {
   const p = popupsAre(), ios = /iPhone|iPad/.test(navigator.userAgent) && !isInstalledApp();
   const now = {
-    granted: { title: "Popups are on", icon: "bell", desc: "You get one for new messages while Hive isn't in front.", ctl: fmBtn({ label: "Show me one", tip: "A popup and your sound, as a new message would do it", run: samplePopup }) },
+    granted: { title: "Popups are on", icon: "bell", desc: "You get one for new messages while Hive isn't in front.", ctl: fmBtn({ label: "Show me one", tip: "A popup and your sound, as a new message would do it", fb: false, run: samplePopup }) },
     denied: { title: "Your browser blocks popups", icon: "bell-off", tone: "danger", desc: "Click the icon left of the address and allow notifications for Hive. This page changes by itself then." },
     none: { title: ios ? "Add Hive to your home screen first" : "This browser can't show popups", icon: "bell-off", desc: ios ? "An iPhone or iPad only lets installed apps notify you: tap Share, then Add to Home Screen, and open Hive from there." : "Sounds still play while Hive is open." },
   }[p] || { title: "Popups are off", icon: "bell-off", desc: "Get one for new messages while Hive isn't in front. Your browser asks you once.", ctl: fmBtn({ label: "Turn on", primary: true, fb: false, run: async () => { await askNotify(); again(); } }) };
