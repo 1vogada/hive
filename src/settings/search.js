@@ -268,10 +268,10 @@ export const setNorm = (t) => String(t || "").toLowerCase().replace(/[\s ]+/g, 
 const setWords = (t) => " " + setNorm(t).replace(/[^\p{L}\p{N}@>/+]+/gu, " ") + " "; // ":emoji:" is the word emoji
 // When nothing has them all, the words that only say what somebody wants to do with it are left out: "turn off notifications".
 const FILL = new Set("a an the my me i in on off of to do does how can turn switch disable enable change set make with for is stop".split(" "));
-export function setFind(entries, words) {
+export function setFind(entries, words, whole = false) {
   words = words.map((w) => setWords(w).trim()).join(" ").split(" ").filter(Boolean);
   const hits = findAll(entries, words), main = words.filter((w) => !FILL.has(w));
-  return hits.length || main.length === words.length ? hits : findAll(entries, main);
+  return whole || hits.length || main.length === words.length ? hits : findAll(entries, main);
 }
 function findAll(entries, words) {
   const out = [], has = (hay, w) => hay.includes(" " + w);

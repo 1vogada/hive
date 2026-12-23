@@ -288,4 +288,12 @@ export const cases = {
     const home = await t.ev("alice", `return ["poll", "scheduled"].map((q) => quickResults(q).some((x) => /^New poll|^Scheduled/.test(x.name)))`);
     t.ok("on Home there is nowhere for them: they aren't offered", home.join() === "false,false", home);
   },
+  "Ctrl+K: muting for an hour, my name, and what was done is said": async (t) => {
+    await t.server({ people: [], name: "Garden club" }); const p = await t.page("alice"), go = async (q) => { await p.keyboard.press("Control+k"); await t.wait(100); await p.keyboard.type(q); await t.wait(60); await p.keyboard.press("Enter"); await t.wait(150); };
+    const said = () => t.ev("alice", `return $("toast").innerText`), left = (key) => t.ev("alice", `return Math.round(((prefs.notif.u[${JSON.stringify(key)}] || [0])[0] - Date.now()) / 60e3)`), ids = await t.ev("alice", `return ["s-" + s.id, "c-" + s.current]`);
+    await go("mute server for an hour"); t.ok("the server, for an hour", (await left(ids[0])) === 60 && /^Garden club › .*1 hour/.test(await said()), [await left(ids[0]), await said()]);
+    await go("mute for an hour"); t.ok("the channel, for an hour", (await left(ids[1])) === 60 && /^#general › .*1 hour/.test(await said()), [await left(ids[1]), await said()]);
+    await go("mute channel"); t.ok("a switch says what it is now", (await said()) === "#general › Mute: off", await said());
+    const name = await t.ev("alice", `return quickResults("change my name")[0].name`); t.ok("my name: the setting, not Copy name", name === "Display name", name);
+  },
 };
