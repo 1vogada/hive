@@ -59,7 +59,7 @@ menuKind("message", {
   quick: ["reply", "edit", "thread", "forward", "copy"], open: ["main", "edit", "share"],
   owner: (c) => c.row,
   // on a phone the sheet covers the message: say which one it is
-  head: (c) => menuAsSheet() && { title: c.m.v ? dispName(c.s, c.m.s, c.m.n) : c.m.n, sub: snippet(c.m, 90).replace(/\|\|.+?\|\|/g, "▒▒▒") || "Message", pic: () => memberAvatar(c.m.n, c.m.s, "avatar", c.s) },
+  head: (c) => menuAsSheet() && { title: c.m.v ? dispName(c.s, c.m.s, c.m.n) : c.m.n, sub: snippet(c.m, 90) || "Message", pic: () => memberAvatar(c.m.n, c.m.s, "avatar", c.s) },
   // Settings → Messages → Quick reactions
   top: ({ s, m }) => [{ emojis: [...quickRow(s), "…"], label: "Quick reactions", mine: new Set([...(m.reacts || [])].filter(([, who]) => who.has(s.me)).map(([e]) => e)), pick: (e) => {
     if (e !== "…") { react(s, m, e); return false; }

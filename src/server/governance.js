@@ -166,6 +166,8 @@ export const authAt = (s, rowId, at = null) => (s.g ? authPick(s.g, s.authHist, 
 // may uid do perm? While a row is being handled: as of that row; otherwise now
 export function can(s, uid, perm, ch = null) { return !s || !s.g ? true : (permsIn(authAt(s, s.evalAt, s.evalTs), uid, ch, s.evalTs ?? Date.now()) & perm) === perm; }
 export const iCan = (s, perm, ch = null) => !!s && !!s.g && (permsIn(s.g, s.me, ch, Date.now()) & perm) === perm; // me, now (for the UI)
+// a rule that goes by can(), asked for the screen: as things are now, also when a row is being handled just then
+export function asNow(s, fn) { const at = s.evalAt, ts = s.evalTs; s.evalAt = s.evalTs = undefined; try { return fn(); } finally { s.evalAt = at; s.evalTs = ts; } }
 export const securedAt = (s) => !!s.g && authAt(s, s.evalAt).secured;
 export const isOwner = (s, uid = s.me) => !!s.g && s.g.secured && s.g.owner === uid;
 export const rolesOf = (a, uid) => { const mine = new Set(a.memberRoles.get(uid) || []); return a.roleOrder.filter((rid) => mine.has(rid)); }; // top first

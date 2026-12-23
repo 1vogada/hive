@@ -9,7 +9,7 @@ import { canon } from "../core/identity.js";
 import { emojify, oneEmoji } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
-import { openMenu, redrawMenu } from "../kit/menu.js";
+import { redrawMenu } from "../kit/menu.js";
 import { fmField, fmFiles, fmMore, fmNote, fmPreview, fmTicks } from "../kit/form.js";
 import { lsEmpty, lsList, lsTabs, lsWait } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
@@ -17,6 +17,7 @@ import { maxFile } from "../account/trusted.js";
 import { iCan } from "../server/governance.js";
 import { myMaxLen, tooLongText } from "../server/row-gate.js";
 import { composerBlock, lastSent, slowLeft } from "../server/legacy-claim.js";
+import { needsWelcome } from "../server/welcome.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { chanIcon } from "./settings.js";
@@ -24,6 +25,7 @@ import { ckBeforeSend } from "./keys.js";
 import { archLabel, chSaid, guideRead, threadArchived } from "./options.js";
 import { dispName } from "../people/profiles.js";
 import { loadOlder } from "../chat/incoming.js";
+import { pushPing } from "../chat/push.js";
 import { fileUrl, fmtSize, IMG_TYPES, isImage, snippet } from "../chat/files.js";
 import { attachOf, uploadAttachments } from "../composer/attachments.js";
 import { cur } from "../render/render.js";
@@ -33,7 +35,7 @@ import { fmtTime } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { sendEvent } from "../chat/actions.js";
 import {
-  canCloseThread, canRenameThread, curThread, fmtAgo, loadThread, THREAD_NAME_MAX, threadCount, threadLastAt, threadsIn,
+  curThread, fmtAgo, loadThread, mayEditThread, THREAD_NAME_MAX, threadCount, threadLastAt, threadsIn,
 } from "../threads/rules.js";
 import { openThread, renderThread } from "../threads/panel.js";
 import { prefs } from "../settings/prefs.js";
@@ -191,6 +193,7 @@ async function npSend(s, c, d, x) {
   }
   await sendEvent(s, c.id, { k: "thread", id: h.id, ref: h.ref, name: x.name, ...(x.tags.length ? { tags: x.tags } : {}) });
   if (!(s.thr && s.thr.byId.get(h.id))) throw quietError("you can't start posts here");
+  pushPing(s, c.id, null, { k: "msg", t: npFirst(x) }); // (for whoever has Hive closed)
   return { id: h.id }; // (words alone would stand on the button: kit/dialog.js)
 }
 // how it will look when someone opens it, in this device's own message style. Nothing is loaded for it: the files are here
@@ -303,7 +306,7 @@ function newPostDialog(s, c) {
   if (was && composerBlock(s, c)) w.say(was + ".", "note");
 }
 // may I change this post's tags (whoever may rename it); its tags as tick boxes, for its menu and the 🏷 on top of it
-export const taggable = (s, t) => isPostChan(s, t.chId) && tagsOf(s, t.chId).length > 0 && canRenameThread(s, t, s.me);
+export const taggable = (s, t) => isPostChan(s, t.chId) && tagsOf(s, t.chId).length > 0 && mayEditThread(s, t);
 export const postTagsList = (s, t) => tagsOf(s, t.chId).map((x) => {
   const now = tagJobs.has(t) ? tagJobs.get(t).tags : new Set(t.tags || []), has = now.has(x.id);
   return { id: x.id, label: x.n, ...(x.e ? { pic: () => mkEl("span", { class: "mn-emo", text: x.e }) } : { icon: "tag" }), check: has, keep: true, off: !has && now.size >= 5 ? "A post can have 5 tags" : "", run: () => { tickTag(s, t, x.id, !has); } };
@@ -328,17 +331,14 @@ async function tickTag(s, t, id, on) {
   redrawMenu();
   if (curThread() === t) renderThread({ keep: true });
 }
-// the thread panel: archived threads say so (and reopen); a forum post's 🏷 button changes its tags
-// (whoever may rename it)
-export function postThreadHead(s, t) {
+// the thread panel: archived threads say so (and reopen). no: why I can't write in it (chat/extras.js postNo), said where the
+// message box was
+export function postThreadHead(s, t, no) {
   const arch = threadArchived(s, t), c = chanOf(s.g, t.chId) || {};
   const sp = $("tClosed").querySelector("span");
-  if (sp) setIconText(sp, arch ? `🗄 Archived: no messages for ${archLabel(c.arch)}` : "🔒 This thread is closed");
-  if (arch) { $("threadClosedTag").hidden = false; $("threadClosedTag").textContent = "archived"; $("tReopen").hidden = !canCloseThread(s, t, s.me); $("threadCloseBtn").hidden = true; }
+  if (sp) setIconText(sp, arch ? `🗄 Archived: no messages for ${archLabel(c.arch)}` : t.closed || !no ? "🔒 This thread is closed" : "🔒 " + no);
+  $("tRules").hidden = arch || t.closed || !needsWelcome(s);
+  if (arch) { $("threadClosedTag").hidden = false; $("threadClosedTag").textContent = "archived"; $("tReopen").hidden = !mayEditThread(s, t); }
   else $("threadClosedTag").textContent = "closed";
   emojify($("tClosed"));
-  let b = $("threadTags");
-  if (!b) { b = mkEl("button", { type: "button", id: "threadTags", class: "icon-btn", title: "Tags", "aria-label": "Change the tags" , ico: "tag" }); $("threadRename").after(b); }
-  b.hidden = !taggable(s, t);
-  b.onclick = () => openMenu(b, () => postTagsList(s, t), { kind: "tags", label: "Tags", align: "end", head: { title: "Tags", sub: "Up to 5", icon: "tag" } });
 }

@@ -217,6 +217,26 @@ export const cases = {
     await p.locator("#dlgServer .us-tab", { hasText: "Members" }).click(); await t.wait(150);
     t.ok("a bar that doesn't show holds nobody", /Members/.test((await t.text("alice", "#dlgServer .us-head h2")).join()), await t.text("alice", "#dlgServer .us-head h2"));
   },
+  "a button that leads to another page, while something isn't saved": async (t) => {
+    await t.server({ people: [] });
+    const p = await t.page("alice"), page = async (d) => (await t.text("alice", d + " .us-head h2")).join();
+    await t.ev("alice", `openServerSettings(s, "overview")`);
+    const i = p.locator("#dlgServer .us-content input[type=text], #dlgServer .us-content input:not([type])").first();
+    await i.fill("Another name"); await t.wait(80);
+    await t.ev("alice", `srvGo("roles")`); await t.wait(150);
+    t.ok("the page stays, with what was typed", /Overview/.test(await page("#dlgServer")) && (await i.inputValue()) === "Another name", await page("#dlgServer"));
+    await t.ev("alice", `document.querySelector("#dlgServer .save-bar.held").heldAt = 0; openServerSettings(s, "bans")`); await t.wait(150);
+    t.ok("also when something outside asks for another page", /Overview/.test(await page("#dlgServer")), await page("#dlgServer"));
+    await t.ev("alice", `srvGo("bans")`); await t.wait(150);
+    t.ok("asked for once more, it goes", /Bans/.test(await page("#dlgServer")), await page("#dlgServer"));
+    await t.ev("alice", `srvGo("overview")`); await i.fill("A third name"); await t.wait(80);
+    await t.ev("alice", `srvGo("roles", "", { sure: true })`); await t.wait(150);
+    t.ok("given up on purpose: it goes at once", /Roles/.test(await page("#dlgServer")), await page("#dlgServer"));
+    await t.ev("alice", `$("dlgServer").close(); openUserSettings("profile")`); await t.wait(200);
+    const bio = p.locator("#dlgUser .us-content textarea").first(); await bio.fill("something about me"); await t.wait(80);
+    await t.ev("alice", `usGo("notifs")`); await t.wait(150);
+    t.ok("User settings do the same", (await bio.count()) === 1 && (await bio.inputValue()) === "something about me", await page("#dlgUser"));
+  },
   "a word that is only half typed": async (t) => {
     const p = await t.page("alice");
     await t.ev("alice", `window.__words = []; window.__w = dialogBox({ title: "Words", size: "md", body: [fmWords({ label: "Words", set: (v) => { window.__words = v; } }), fmField({ label: "Other" })], acts: [{ label: "Done", primary: true, keep: true, run: () => {} }] })`);
@@ -272,6 +292,21 @@ export const cases = {
     const p = await t.page("alice"), first = p.locator(".mf-panel .pn-item").first(); await first.hover();
     const [x, y] = await mid(p.locator(".mf-panel .pn-act").first()); await p.mouse.dblclick(x, y); await t.wait(100);
     t.ok("a double click takes one away, not two", (await t.ev("alice", "return __n.length")) === 59, await t.ev("alice", "return __n.length"));
+  },
+  "the arrow keys in a side panel and in a list, from the search box and back": async (t) => {
+    await t.server({ people: [] });
+    const p = await t.page("alice"), at = async () => (await focus(t)).slice(0, 24);
+    await t.ev("alice", `window.__q = sidePanel("try", { title: "Try", top: lsFind({ placeholder: "Search here", input: () => {} }), draw: () => ["one", "two", "three"].map((n) => pnItem({ id: n, icon: "bookmark", who: "Alice", text: "Item " + n, run: () => {}, acts: [{ icon: "trash", label: "Remove", run: () => {} }] })) })`);
+    await p.locator(".mf-panel .ls-find input").focus();
+    const seen = [];
+    for (const k of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp", "ArrowUp"]) { await p.keyboard.press(k); seen.push(await at()); }
+    const n = seen.map((x) => (/one|two|three/.exec(x) || ["box"])[0]).join(" ");
+    t.ok("down through the rows, up again into the box", n === "one two three three two one box", seen);
+    await p.keyboard.type("ab"); await p.keyboard.press("ArrowUp");
+    t.ok("in the box ↑ stays a text box's own key", (await p.locator(".mf-panel .ls-find input").inputValue()) === "ab" && (await t.ev("alice", `return document.activeElement.matches(".ls-find input")`)));
+    await t.ev("alice", `closePanel(); openServerSettings(s, "roles")`); await t.wait(200);
+    await p.locator("#dlgServer .ls-row .ls-main").first().focus(); const a = await at(); await p.keyboard.press("ArrowDown"); const b = await at(); await p.keyboard.press("ArrowUp");
+    t.ok("the same in a list on a settings page", a !== b && (await at()) === a, [a, b, await at()]);
   },
   "less motion: what is measured right after a change": async (t) => {
     const r = await t.ev("alice", `const root = document.documentElement, d = document.createElement("div"); root.classList.add("reduce-motion"); d.style.cssText = "position:fixed;left:0;top:0;width:10px;height:10px"; document.body.append(d);

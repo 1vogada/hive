@@ -7,9 +7,9 @@ const size = async (t, w, h = 800) => { const p = await t.page("alice"); await p
 const LOOK = `const H = $("topBar"), R = H.getBoundingClientRect(), box = (e) => e.getBoundingClientRect(), seen = (e) => e.getClientRects().length > 0, more = $("dmMenuBtn"), h1 = $("chanName");
   const btns = [...$("topBtns").children].filter(seen), all = [...[...H.children].filter((e) => seen(e) && e !== $("topBtns")), ...btns], words = document.createRange(); words.selectNodeContents(h1);
   const bad = all.filter((e, i) => box(e).left < R.left - 1 || box(e).right > R.right + 1 || (i && box(e).left < box(all[i - 1]).right - 1)).map((e) => e.id || e.className);
-  const under = (px) => [...H.querySelectorAll("button")].filter((e) => seen(e) && (box(e).width < px || box(e).height < px)).map((e) => e.id), small = under(43.5), tiny = under(26);
+  const under = (px) => [...H.querySelectorAll("button")].filter((e) => seen(e) && e !== h1 && (box(e).width < px || box(e).height < px)).map((e) => e.id), small = under(43.5), tiny = under(26);
   const cut = btns.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.id);
-  return { ids: btns.map((e) => e.dataset.id || (e === more ? "more" : "light")).join(" "), bad, small, tiny, cut, name: Math.round(box(h1).width), whole: Math.round(box(words).width), step: H.dataset.fit,
+  return { ids: btns.map((e) => e.dataset.id || (e === more ? "more" : "light")).join(" "), bad, small, tiny, cut, name: Math.round(box(h1).width) - 8, whole: Math.round(box(words).width), step: H.dataset.fit,
     more: seen(more) && { n: more.lastChild.hidden ? 0 : +more.lastChild.textContent, dot: more.classList.contains("has-new"), label: more.getAttribute("aria-label") } };`;
 const bar = (t) => run(t, "alice", LOOK);
 const rows = (t) => t.text("alice", ".mn .mn-i .mn-t");
@@ -267,6 +267,10 @@ export const cases = {
     for (const w of [430, 390, 360, 320]) { await size(t, w, 780); const b = await bar(t); if (b.bad.length || b.small.length || b.cut.length || !b.ids.includes("search") || !b.ids.endsWith("more") || b.name < Math.min(b.whole, 84) - 1) odd.push([w, b]); }
     t.ok("from 430 to 320 px", !odd.length, odd);
     await size(t, 360, 780);
+    const at = await run(t, "alice", `const r = $("chanName").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]`), hit = await run(t, "alice", `return [-20, 0, 20].map((d) => { const e = document.elementFromPoint(${at[0]}, ${at[1]} + d); return !!e && !!e.closest("h1, #chanTopic"); })`);
+    await t.p.alice.touchscreen.tap(at[0], at[1] - 18); await t.wait(300);
+    t.ok("the channel's name: a tap beside it counts too, and opens Channel info", hit.every(Boolean) && (await run(t, "alice", `return !!panelOf("info")`)) === true, hit);
+    await run(t, "alice", "closePanel(); return 0");
     t.ok("the member count is whole", (await bar(t)).ids.includes("members") && (await t.text("alice", "#onlineCount")).join() === "2", [(await bar(t)).ids, await t.text("alice", "#onlineCount")]);
     const l = await more(t);
     t.ok("the ⋯ is a sheet with the rest", (await run(t, "alice", `return !!document.querySelector("dialog.mn-sheet[open]")`)) === true && l.includes("Saved messages") && l.includes("Invite people") && !l.includes("Two chats side by side"), l);

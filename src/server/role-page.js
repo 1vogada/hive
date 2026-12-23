@@ -52,7 +52,7 @@ const roleEdited = (d) => d.perms !== d.was.perms || ROLE_KEYS.some((k) => !alik
 async function saveRole(s, btn) {
   const rid = SD.draft && SD.draft.id;
   if (!rid) return;
-  if (!s.g.roles.has(rid)) { srvGo("roles"); toast("The role was deleted meanwhile"); return; } // (saving would make it again)
+  if (!s.g.roles.has(rid)) { srvGo("roles", "", { sure: true }); toast("The role was deleted meanwhile"); return; } // (saving would make it again)
   const d = roleDraft(s, rid), sent = { ...d, pk: { ...d.pk } }; // (the page isn't drawn again while something in it isn't saved: what someone else changed comes in here)
   const nk = { pn: 1, nickSame: !!d.nickSame, nickHigher: !!d.nickHigher }; // pn: 1 = this app knows Change nickname and the nickname scopes (normRole)
   const ev = d.id === "everyone" ? { k: "role", rid: "everyone", perms: d.perms, pv: 1, ...nk }

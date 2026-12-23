@@ -110,7 +110,7 @@ function badgePage(s, el, b) {
   const name = may && fmField({ aria: "Name of the badge", front: pic, value: d.n === undefined ? b.n : d.n, max: BADGE_NAME, placeholder: "Winner 2026", check: (v) => (clean(v, BADGE_NAME) ? "" : "Give it a name"), input: (v) => { d.n = v; draw(); } });
   const key = "badge-save:" + b.id, save = may && fmBtn({ label: "Save", primary: true, fbKey: key, fb: { busy: "Saving…", done: "Saved", fail: "Not saved" }, run: async () => {
     if (!name.ok()) return false;
-    if (!s.g.badges.has(b.id)) { srvGo("badges"); toast("The badge was deleted meanwhile"); return false; } // (saving would make it again)
+    if (!s.g.badges.has(b.id)) { srvGo("badges", "", { sure: true }); toast("The badge was deleted meanwhile"); return false; } // (saving would make it again)
     const was = { ...d };
     await badgeSend(s, "badge", { id: b.id, e: face(), n: word() });
     for (const k of ["e", "n"]) if (d[k] === was[k]) delete d[k]; // (not what was typed since)

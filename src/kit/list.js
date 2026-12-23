@@ -108,12 +108,19 @@ export function lsLong({ items = [], row, step = 60, empty, label, group, cls, s
   if (see) see.observe(end);
   return el;
 }
-// ↑ ↓ from one row to the next in a list whose rows open something
+// ↑ ↓ from one row to the next in a list whose rows open something, and in a side panel (kit/panel.js). In the search box over
+// them ↓ goes to the first one, and ↑ on that one goes back into the box
+const ROW_IN = ".ls-main, .ls-acts button, .pn-go, .pn-acts button, .pn-item > .ls-tick", ROW_GO = ".ls-main:not(:disabled), .pn-go, .pn-item > .ls-tick:not(:disabled), .pn-acts button:not(:disabled)";
 document.addEventListener("keydown", (e) => {
-  const d = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0, row = d && !e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey && e.target.closest && e.target.matches(".ls-main, .ls-acts button") && e.target.closest(".ls-row");
-  if (!row) return;
+  const d = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0, on = e.target;
+  if (!d || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !on.closest) return;
+  const find = d > 0 && on.matches(".ls-find input"), row = !find && on.matches(ROW_IN) && on.closest(".ls-row, .pn-item");
+  if (!find && !row) return;
+  const place = on.closest(".mf-panel, .us-body, dialog") || document.body;
   let to = row, b = null;
-  do { to = d > 0 ? to.nextElementSibling : to.previousElementSibling; b = to && to.querySelector(".ls-main:not(:disabled)"); } while (to && !b);
+  if (row) do { to = d > 0 ? to.nextElementSibling : to.previousElementSibling; b = to && to.matches(".ls-row, .pn-item") && to.querySelector(ROW_GO); } while (to && !b);
+  else for (to of place.querySelectorAll(".ls-row, .pn-item")) if (on.compareDocumentPosition(to) & Node.DOCUMENT_POSITION_FOLLOWING && to.getClientRects().length && (b = to.querySelector(ROW_GO))) break;
+  if (!b && row && d < 0) b = to = [...place.querySelectorAll(".ls-find input")].findLast((x) => x.getClientRects().length && x.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING);
   if (b) { e.preventDefault(); b.focus({ preventScroll: true }); to.scrollIntoView({ block: "nearest" }); }
 });
 export const lsBar = (...x) => mkEl("div", { class: "ls-bar" }, some(x));

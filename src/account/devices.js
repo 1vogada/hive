@@ -125,7 +125,7 @@ export async function sessionEnded(say = "") {
   resetRecheck(30000);
   let why = null;
   try { why = await accountRpc("hive_device_why", { p_token: token }); } catch {}
-  if (!why) { if (say) toast(say); return; }
+  if (!why) { usRefresh({ nav: true }); if (say) toast(say); return; }
   if (why.wipe && key && k && why.wipe.vid === vid) {
     let o = null;
     try { o = await unseal(key, "hive/wipe/v1", why.wipe.iv, why.wipe.ct); } catch {}

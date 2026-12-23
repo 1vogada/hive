@@ -171,6 +171,8 @@ export async function main() {
     e.preventDefault(); dragDepth = 0; $("drop").hidden = true;
     addFiles([...e.dataTransfer.files]);
   });
+  // anywhere else (Home, the lists beside the chat) nothing takes them: the browser would open the file instead of Hive
+  window.addEventListener("dragover", (e) => { if (hasFiles(e) && !e.defaultPrevented && !e.target.closest("input[type=file]")) { e.preventDefault(); e.dataTransfer.dropEffect = "none"; } });
   const app = $("app");
   if (store.get("hive-members") === "0") app.classList.add("no-members");
   wireSideLayout();

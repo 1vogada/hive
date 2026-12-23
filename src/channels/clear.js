@@ -150,7 +150,8 @@ export async function clearChannelFlow(s, chId) {
     : !auth ? "They are hidden in every Hive; this device doesn't have the moderator key, so their encrypted rows stay in the database."
     : CLR.sql === false ? "They are hidden in every Hive; their rows are only deleted from the database once setup-clear.sql is run."
     : "They are also deleted from the database.";
-  const text = `This removes every message in #${c.name} for everyone in ${where}: ${box.more ? "all of them" : n === 1 ? "1 message" : n + " messages"}${nt ? `, ${nt} thread${nt === 1 ? "" : "s"}` : ""}, pins, reactions and files. It can't be undone. ${db}`;
+  const files = c.plain ? "Its files weren't encrypted: they stay in the file storage, for whoever has their address." : "Files go from view: what stays of them in the file storage is encrypted, and nothing leads there any more."; // (the app may only add to it)
+  const text = `This removes every message in #${c.name} for everyone in ${where}: ${box.more ? "all of them" : n === 1 ? "1 message" : n + " messages"}${nt ? `, ${nt} thread${nt === 1 ? "" : "s"}` : ""}, with pins, reactions and files. It can't be undone. ${db} ${files}`;
   const fb = { busy: "Clearing…", done: "Cleared", fail: "Not cleared" };
   const run = () => clearChannel(s, chId);
   if (box.more || n >= CLEAR_TYPE_AT) {

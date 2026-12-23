@@ -42,6 +42,15 @@ const friends = async (t) => {
 };
 
 export const cases = {
+  "a file dropped where nothing takes it doesn't open instead of Hive": async (t) => {
+    await t.server({ people: [] });
+    const over = (sel) => t.ev("alice", `const d = new DataTransfer(); d.items.add(new File(["x"], "x.txt", { type: "text/plain" })); const e = new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: d }); document.querySelector(${JSON.stringify(sel)}).dispatchEvent(e); return e.defaultPrevented`);
+    t.ok("on the list of channels", await over("#channels"));
+    await t.ev("alice", "openHome()"); await t.wait(200);
+    t.ok("on Home", await over("#homePage"));
+    const text = await t.ev("alice", `const d = new DataTransfer(); d.setData("text/plain", "words"); const e = new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: d }); document.querySelector("#homePage").dispatchEvent(e); return e.defaultPrevented`);
+    t.ok("words dragged about are none of its business", text === false, text);
+  },
   "backup: stopped while it is being made": async (t) => {
     await t.server({ people: [] }); await kim(t); await t.ev("alice", SLOW);
     await backup(t); await hear(t, "alice");

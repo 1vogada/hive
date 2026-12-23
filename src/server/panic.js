@@ -38,15 +38,16 @@ function panicOn(s, btn = null) {
 }
 // join requests that came in while it was on
 const panicJoins = (s) => (s.g.panic && s.joinReqs ? openJoins(s).filter((r) => Date.parse(r.at) >= Date.parse(s.g.panic.at)) : []);
+const panicWho = (s) => [...new Map(panicJoins(s).map((r) => [r.uid, r.n])).values()]; // their names, once each (someone may ask with two links)
 async function panicOff(s, btn = null) {
-  const wait = panicJoins(s), n = wait.length;
+  const wait = panicWho(s), n = wait.length;
   const lift = () => sendGov(s, { k: "server-setting", key: "panic", value: "off" });
   const fb = { busy: "Lifting…", done: btn && !n ? "Lifted" : "Lifted: the server works as before", fail: "Not lifted" };
   if (!n) { if (await withFeedback(btn, lift, fb)) protSoon(s, 0); return; }
   const deny = fmTick({ title: n === 1 ? "Turn them down" : `Turn all ${n} down`, desc: "Otherwise they get in the usual way.", on: true }), bar = fmProgress({ label: "Turning them down" });
   bar.hidden = true;
   await confirmBox({ title: "Lift the panic button?", ok: "Lift it", icon: "shield",
-    text: `${n === 1 ? "One person" : n + " people"} asked to join while it was on: ${wait.slice(0, 5).map((r) => r.n).join(", ")}${n > 5 ? ` and ${n - 5} more` : ""}.`,
+    text: `${n === 1 ? "One person" : n + " people"} asked to join while it was on: ${wait.slice(0, 5).join(", ")}${n > 5 ? ` and ${n - 5} more` : ""}.`,
     extra: () => [deny, bar],
     run: async () => {
       fb.fail = ""; // (sendManyIn has words of its own)
@@ -69,7 +70,7 @@ export function panicLine(s) {
 }
 // --- Server settings → Panic button: how it is now and the button, then what it does
 export function srvPanic(s, el) {
-  const on = s.g.panic, n = panicJoins(s).length;
+  const on = s.g.panic, n = panicWho(s).length;
   const btn = fmBtn({ label: on ? "Lift it" : "Press the panic button", primary: true, danger: !on, fbKey: "panic:" + s.id, fb: false, run: async (e, b) => {
     await (on ? panicOff(s, b) : panicOn(s, b));
     if (SD.s !== s || SD.tab !== "panic") return;

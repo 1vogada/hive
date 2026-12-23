@@ -114,7 +114,7 @@ export function openServerSettings(s, tab = "", sub = "") {
   const now = $("dlgServer");
   if (now && now.open && saveHolds(now)) return false;
   const dlg = settingsDialog("dlgServer", "Server settings", (d) => {
-    d.addEventListener("close", () => { SD.s = null; });
+    d.addEventListener("close", () => { if (!d.open) SD.s = null; }); // (the event comes late: it may be open again)
   });
   if (!dlg.open || SD.s !== s) SD.q = ""; // the search box starts empty
   Object.assign(SD, { s, tab: tab || "overview", role: null, draft: null, auditUser: "", auditKind: "", auditQ: "", memberQ: "", banQ: "", people: null, pic: null, own: null, sub, inSection: !!tab || !phoneLayout() });
@@ -123,8 +123,10 @@ export function openServerSettings(s, tab = "", sub = "") {
   frameFocus(dlg);
   return true;
 }
-// another page of the open Server settings, or a page inside one
-export function srvGo(id, sub = "") {
+// another page of the open Server settings, or a page inside one. Not while something on this one isn't saved: asked for once
+// more, it goes (kit: saveHolds). sure: it goes at once (what the page was about is gone, or was given up on purpose)
+export function srvGo(id, sub = "", { sure = false } = {}) {
+  if (!sure && saveHolds($("dlgServer"))) return;
   Object.assign(SD, { tab: id, sub, inSection: true, own: null });
   renderServerSettings();
   if (phoneLayout()) frameFocus($("dlgServer"));

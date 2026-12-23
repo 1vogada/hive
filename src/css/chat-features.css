@@ -63,7 +63,6 @@ img.emoji { width: 1.375em; height: 1.375em; vertical-align: -0.3em; object-fit:
 .thread-title h2 { font-size: var(--fs-body); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-chan { font-size: var(--fs-cap); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-closed-tag { flex: none; font-size: var(--fs-cap); font-weight: 700; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
-.thread-close-btn { font-size: var(--fs-help); }
 .thread-intro h2 { font-size: 20px; }
 .thread-intro .thread-parent { margin-top: 10px; padding: 6px 10px; background: var(--side); border-radius: var(--r-md); }
 .thread-pane .compose-bar, .thread-pane .tray, .thread-pane .composer { margin-top: 6px; }

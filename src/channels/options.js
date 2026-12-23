@@ -92,7 +92,9 @@ export function chanHeadExtras(s, c) {
   for (const id of ["chanName", "chanTopic", "chanIcon"]) { // click the channel's name or topic: Channel info (the header has no room for one more button)
     const x = $(id);
     x.classList.toggle("info-link", !!c);
-    x.onclick = c ? () => openChanInfo() : null;
+    // (the name is the button for the keyboard, in a heading that reaches further for a finger: top-bar.css; the other two only make the target bigger)
+    (id === "chanName" ? x.parentElement : x).onclick = c ? () => openChanInfo() : null;
+    if (id === "chanName") x.tabIndex = c ? 0 : -1;
     if (c) x.title = id === "chanTopic" && c.topic ? c.topic + " · click for channel info" : "Channel info";
   }
   const p = panelOf("info");

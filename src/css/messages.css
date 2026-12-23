@@ -128,7 +128,7 @@
 .drop div { border: 2px dashed var(--accent); border-radius: 14px; padding: 32px 24px; color: #fff; font-weight: 600; text-align: center; }
 
 /* attachments in messages */
-.files { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
+.files { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin: 4px 0 2px; }
 .files .img {
   display: block; padding: 0; border: 0; border-radius: 8px; overflow: hidden; max-width: 100%; width: 240px; aspect-ratio: 4 / 3;
   background: var(--code); cursor: zoom-in;

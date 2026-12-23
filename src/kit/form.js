@@ -486,7 +486,9 @@ export function focusBack(content, spot) {
   const near = (fits) => list.filter((x) => !x.disabled && fits(x)).sort((a, b) => far(a) - far(b)).find((x) => x.getClientRects().length > 0 && getComputedStyle(x).visibility === "visible");
   // (gone, with its row: the nearest button there is now that takes nothing away)
   const el = at && ctlSays(at) === spot.says ? at : near((x) => ctlSays(x) === spot.says) || near((x) => x.tagName === "BUTTON" && !takesAway(x));
-  if (el && !el.disabled) el.focus({ preventScroll: true });
+  // (none at all: what the page is called, or the box it is in, so that the keys still go there)
+  const to = el && !el.disabled ? el : content.querySelector("h2[tabindex]") || content.closest("[tabindex='-1']");
+  if (to) to.focus({ preventScroll: true });
 }
 // a part of a page that draws itself again after a change: fmLive((again) => element). The focus stays where it was
 export function fmLive(make) {

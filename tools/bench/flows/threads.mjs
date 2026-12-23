@@ -1,0 +1,91 @@
+// the thread beside the chat: its box, its ⋯ menu; what a message is in one line (a reply, a list); who gets rung
+
+const run = async (t, who, code) => { const v = await t.ev(who, code); if (typeof v === "string" && v.startsWith("ERR")) throw new Error(v); return v; };
+const says = async (t, who, text) => { await run(t, who, `sendOptimistic(s, { chId: s.current }, { k: "msg", t: ${JSON.stringify(text)} }); return 0`); return t.until(who, `const m = boxFor(s, s.current).rows.at(-1); return m && !m.local && m.t === ${JSON.stringify(text)} && m.id`); };
+// a thread of Alice's in the open channel, and who opens it
+const thread = async (t, ...who) => {
+  const ref = await says(t, "alice", "about the trip");
+  await run(t, "alice", `await sendEvent(s, s.current, { k: "thread", id: "thr111111111", ref: ${JSON.stringify(ref)}, name: "The trip" }); return 0`);
+  for (const w of who) { await t.until(w, `return !!(s.thr && s.thr.byId.get("thr111111111"))`); await run(t, w, `await openThread(s, "thr111111111"); return 0`); await t.wait(200); }
+};
+// the thread's box as it is on the screen: can something be written, what does the strip say instead, its buttons
+const BOX = `const seen = (id) => $(id).getClientRects().length > 0; return { box: seen("tComposer"), strip: seen("tClosed") ? $("tClosed").querySelector("span").innerText.trim() : "", open: seen("tReopen"), rules: seen("tRules"), tag: seen("threadClosedTag") ? $("threadClosedTag").textContent : "" }`;
+const box = (t, who, want) => t.until(who, `const b = await (async () => { ${BOX} })(); return (${want}) && b`, 4000);
+const now = (t, who) => run(t, who, BOX);
+const rows = (t, who) => t.text(who, ".mn .mn-i .mn-t");
+const more = async (t, who) => { await t.click(who, "#threadMore"); await t.wait(120); return rows(t, who); };
+
+export const cases = {
+  "a thread's box locks and unlocks with the chat's": async (t) => {
+    await t.server({ people: ["bob"] }); await thread(t, "bob");
+    t.ok("open at first", (await now(t, "bob")).box);
+    await (await t.page("bob")).locator("#tText").fill("half a sentence");
+    await run(t, "alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: Date.now() + 36e5 }); return 0`);
+    const out = await box(t, "bob", "!b.box");
+    t.ok("timed out: no box, the strip says until when", out && /^You're timed out until /.test(out.strip) && !out.open && !out.rules, out || await now(t, "bob"));
+    const no = await run(t, "bob", `try { await submitThread("hello?"); return "sent"; } catch (e) { return e.message; }`);
+    t.ok("nothing goes out around it", /^You're timed out/.test(no), no);
+    t.ok("nor a voice message, nor a picture of a whiteboard", await run(t, "bob", `return voiceTarget("thread") === null && !!postNo(s, curThread(), curThread().chId)`));
+    await run(t, "alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: 0 }); return 0`);
+    const back = await box(t, "bob", "b.box");
+    t.ok("lifted: the box is back, with what stood in it", !!back && (await t.p.bob.locator("#tText").inputValue()) === "half a sentence", [back, await t.p.bob.locator("#tText").inputValue()]);
+    await run(t, "alice", `await sendGov(s, { k: "channel-perms", id: s.current, t: "r", tid: "everyone", a: 0, d: P.SEND }); return 0`);
+    const shut = await box(t, "bob", "!b.box");
+    t.ok("nobody may write in its channel: the same in the thread", shut && /permission/.test(shut.strip), shut || await now(t, "bob"));
+    t.ok("its owner still may", (await now(t, "alice")).tag === "");
+  },
+  "a thread, and rules that aren't accepted yet": async (t) => {
+    await t.server({ people: ["bob"] }); await thread(t, "bob");
+    await run(t, "bob", `store.del("hive-welcomed"); return 0`);
+    await run(t, "alice", `await sendGov(s, { k: "welcome", on: true, rules: "Be kind", roles: [] }); return 0`);
+    await t.until("bob", `return s.g.welcome.on`); await t.wait(300);
+    if (!(await run(t, "bob", `return needsWelcome(s)`))) return t.ok("someone who was here before isn't asked", (await now(t, "bob")).box);
+    const w = await box(t, "bob", "!b.box");
+    t.ok("the strip says so, with a button to them", w && /server rules/.test(w.strip) && w.rules && !w.open, w || await now(t, "bob"));
+  },
+  "the ⋯ on top of a thread": async (t) => {
+    await t.server({ people: ["bob"] }); await thread(t, "alice", "bob");
+    const l = await more(t, "alice");
+    t.ok("everything about it, and not the ✕ beside it once more", l.join() === "Rename,Close thread,Copy link,Copy name", l);
+    t.ok("the button says that its menu is open", (await t.p.alice.locator("#threadMore").getAttribute("aria-expanded")) === "true");
+    await t.click("alice", ".mn .mn-i", "Close thread");
+    const shut = await box(t, "bob", "!b.box");
+    t.ok("closed for the others too", shut && shut.strip === "This thread is closed" && shut.tag === "closed" && !shut.open, shut || await now(t, "bob"));
+    const own = await now(t, "alice"), again = await more(t, "alice");
+    t.ok("Alice may still write in it (she manages it), and open it again", own.box && own.tag === "closed" && again.includes("Reopen thread"), [own, again]);
+    await t.click("alice", ".mn .mn-i", "Reopen thread");
+    t.ok("open again", !!(await box(t, "bob", "b.box")));
+    const b = await more(t, "bob");
+    t.ok("Bob may only copy", b.join() === "Copy link,Copy name", b);
+    await t.p.bob.keyboard.press("Escape"); await t.wait(400);
+    const after = await run(t, "bob", `return { menu: !!document.querySelector(".mn"), thread: !!curThread(), focus: document.activeElement.id }`);
+    t.ok("Escape: the menu is gone, the thread stays, the button has the focus", !after.menu && after.thread && after.focus === "threadMore", after);
+  },
+  "a message in one line: a spoiler stays hidden, code comes without its fences": async (t) => {
+    await t.server({ people: [] });
+    const spoiler = await says(t, "alice", "In the end ||he dies||, sadly"), code = await says(t, "alice", "Look:\n```js\nconst x = 1;\n```");
+    const line = async (id, i) => { await run(t, "alice", `sendOptimistic(s, { chId: s.current }, { k: "msg", t: "answer ${i}", re: ${JSON.stringify(id)} }); return 0`); await t.wait(300); return (await t.text("alice", "#log .reply-line")).at(-1) || ""; };
+    const a = await line(spoiler, 1), b = await line(code, 2);
+    t.ok("over an answer", /In the end ▒▒▒, sadly/.test(a) && !/dies/.test(a), a);
+    t.ok("code", /Look: const x = 1;/.test(b) && !b.includes("`") && !/\bjs\b/.test(b), b);
+    await run(t, "alice", `await togglePin(s, boxFor(s, s.current).byId.get(${JSON.stringify(spoiler)})); return 0`); await t.wait(300);
+    const sys = (await t.text("alice", "#log .sys")).at(-1) || "";
+    t.ok("nor in the line that says it was pinned", !/dies/.test(sys), sys);
+  },
+  "a new post and a forwarded message ring devices where Hive is closed": async (t) => {
+    await t.server({ people: [] });
+    await run(t, "alice", `PUSH.pub = "a key"; await sendGov(s, { k: "channel", id: "forumchan001", name: "ideas", type: "forum" }); return 0`);
+    await t.until("alice", `return !!s.channels.get("forumchan001")`);
+    const id = await says(t, "alice", "take this along");
+    const rung = () => run(t, "alice", `return (window.hivePushed || []).length`), n0 = await rung();
+    await run(t, "alice", `await openChannel(s, "forumchan001"); return 0`); await t.click("alice", "#newPost");
+    await t.p.alice.locator("dialog[open] input").first().fill("A better door"); await t.p.alice.locator("dialog[open] textarea").first().fill("It squeaks.");
+    await t.click("alice", "dialog[open] .dlg-foot .primary");
+    await t.until("alice", `return threadsIn(s, "forumchan001").length === 1`); await t.wait(200);
+    const n1 = await rung();
+    t.ok("a post rings once", n1 === n0 + 1, [n0, n1]);
+    await run(t, "alice", `await openChannel(s, chan("general").id); forwardFlow(s, boxFor(s, s.current).byId.get(${JSON.stringify(id)})); return 0`);
+    await t.click("alice", "#dlgForward .ls-o", "design"); await t.click("alice", "#dlgForwardOk"); await t.wait(500);
+    t.ok("a forwarded message too", (await rung()) === n1 + 1, [n1, await rung()]);
+  },
+};

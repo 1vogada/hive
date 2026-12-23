@@ -151,7 +151,7 @@ function dmBubbles() {
     let b = old.get("+");
     old.delete("+");
     if (!b) {
-      b = mkEl("button", { type: "button", class: "rail-btn dm-bubble dmb-more dmb-in", onclick: () => { openHome(); $("app").classList.remove("show-side"); } });
+      b = mkEl("button", { type: "button", class: "rail-btn dm-bubble dmb-more dmb-in", onclick: () => openHome() }); // (the list of them is beside it: on a phone it stays open)
       b.addEventListener("animationend", () => b.classList.remove("dmb-in"), { once: true });
     }
     b.textContent = "+" + more;

@@ -20,9 +20,7 @@ import { renderTray } from "../composer/attachments.js";
 import { ask } from "../ui/dialogs.js";
 import { sendEvent } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
-import {
-  canCloseThread, canPostInThread, canRenameThread, canStartThread, curThread, T, THREAD_NAME_MAX, threadOf,
-} from "./rules.js";
+import { canStartThread, curThread, mayEditThread, T, THREAD_NAME_MAX, threadOf } from "./rules.js";
 import { openThread } from "./panel.js";
 import { setThreadCompose } from "./composer.js";
 import { sendOptimistic } from "../chat/delivery.js";
@@ -30,7 +28,7 @@ import { gtMark, sendCheck } from "../settings/chatbox.js";
 import { disappearCmd, outExp, replyExp } from "../features/disappearing.js";
 import { laterBase, laterCheck, laterCmd } from "../features/send-later.js";
 import { vofOut } from "../features/view-once-files.js";
-import { postTarget } from "../chat/extras.js";
+import { postNo, postTarget } from "../chat/extras.js";
 import { mfxCmd, mfxSet } from "../features/message-effects.js";
 import { msgGone } from "../chat/message-links.js";
 
@@ -55,7 +53,8 @@ export function sendFor(s, m, payload) {
 export async function submitThread(text) {
   const t = curThread(), s = T.s;
   if (!t) return;
-  if (!canPostInThread(s, t, s.me)) throw new Error("closed");
+  const no = postNo(s, t, t.chId);
+  if (no) throw quietError(no);
   const st = T.compose;
   if (st && st.mode === "edit") {
     const m = t.box.byId.get(st.id);
@@ -136,7 +135,7 @@ export async function startThreadFlow(s, m) {
   if (t) await openThread(s, t.id);
 }
 export async function renameThreadFlow(s, t) {
-  if (!t || !canRenameThread(s, t, s.me)) return;
+  if (!t || !mayEditThread(s, t)) return;
   await ask({ title: "Rename thread", value: t.name, ok: "Save", max: THREAD_NAME_MAX, run: async (n) => {
     const name = clean(n, THREAD_NAME_MAX);
     if (!name || name === t.name) return;
@@ -145,7 +144,7 @@ export async function renameThreadFlow(s, t) {
   }, fb: { done: "Renamed", fail: "Not renamed" } });
 }
 export function setThreadClosed(s, t, closed) {
-  if (!t || !canCloseThread(s, t, s.me) || (t.closed === closed && (closed || !threadArchived(s, t)))) return; // (reopen an archived one: channel features)
+  if (!t || !mayEditThread(s, t) || (t.closed === closed && (closed || !threadArchived(s, t)))) return; // (reopen an archived one: channel features)
   withFeedback(null, async () => {
     await sendEvent(s, t.chId, { k: "thread-state", id: t.id, closed });
     if (t.closed !== closed) throw quietError("you can't " + (closed ? "close" : "reopen") + " this thread");

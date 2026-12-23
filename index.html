@@ -61,7 +61,7 @@
       <button class="icon-btn side-toggle" id="openSide" aria-label="Show channels"><span class="ui-ico" data-ico="menu" aria-hidden="true"></span></button>
       <span class="nav-btns"><button class="icon-btn nav-btn" id="navBack" title="Back (Alt+←)" aria-label="Back" disabled><span class="ui-ico" data-ico="back" aria-hidden="true"></span></button><button class="icon-btn nav-btn" id="navFwd" title="Forward (Alt+→)" aria-label="Forward" disabled><span class="ui-ico" data-ico="next" aria-hidden="true"></span></button></span>
       <span class="hash" id="chanIcon"><span class="ui-ico" data-ico="hash" aria-hidden="true"></span></span>
-      <div class="tb-title"><div class="tb-name"><h1 id="chanName">welcome</h1><span class="chan-mode" id="chanMode" role="img" hidden></span></div><span class="topic" id="chanTopic"></span></div>
+      <div class="tb-title"><div class="tb-name"><h1><button type="button" id="chanName" tabindex="-1">welcome</button></h1><span class="chan-mode" id="chanMode" role="img" hidden></span></div><span class="topic" id="chanTopic"></span></div>
       <div class="tb-acts" id="topBtns" role="toolbar" aria-label="This chat's buttons"></div>
     </header>
     <div id="demo" class="banner warn" hidden>Demo mode: no Supabase set up in config.js, so this only works between tabs in this browser.</div>
@@ -150,8 +150,7 @@
       </div>
       <span class="thread-closed-tag" id="threadClosedTag" hidden>closed</span>
       <span class="spacer"></span>
-      <button class="icon-btn" id="threadRename" title="Rename thread" aria-label="Rename thread" hidden><span class="ui-ico" data-ico="edit" aria-hidden="true"></span></button>
-      <button class="icon-btn thread-close-btn" id="threadCloseBtn" hidden><span class="ui-ico" data-ico="lock" aria-hidden="true"></span> Close</button>
+      <button class="icon-btn" id="threadMore" title="Thread options" aria-label="Thread options" aria-haspopup="menu" aria-expanded="false"><span class="ui-ico" data-ico="more" aria-hidden="true"></span></button>
       <button class="icon-btn hide-sm" id="threadX" title="Close the panel" aria-label="Close the panel"><span class="ui-ico" data-ico="x" aria-hidden="true"></span></button>
     </header>
     <div id="threadPlain" class="banner warn" hidden><span class="ui-ico" data-ico="globe" aria-hidden="true"></span> Not encrypted, like its channel: anyone with the app's public key can read this.</div>
@@ -165,7 +164,7 @@
       <button class="icon-btn" id="tComposeBarCancel" title="Cancel (Esc)" aria-label="Cancel"><span class="ui-ico" data-ico="x" aria-hidden="true"></span></button>
     </div>
     <div id="tTray" class="tray" hidden></div>
-    <div id="tClosed" class="thread-closed" hidden><span><span class="ui-ico" data-ico="lock" aria-hidden="true"></span> This thread is closed</span><button id="tReopen" hidden>Reopen</button></div>
+    <div id="tClosed" class="thread-closed" hidden><span><span class="ui-ico" data-ico="lock" aria-hidden="true"></span> This thread is closed</span><button id="tReopen" hidden>Reopen</button><button id="tRules" hidden>Read and accept them</button></div>
     <form id="tComposer" class="composer">
       <div class="grip box-grip" data-for="tText" role="separator" aria-orientation="horizontal" aria-label="Message box height" title="Drag to resize the message box, double-click to reset" tabindex="0"></div>
       <div class="input-box">

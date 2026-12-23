@@ -4,21 +4,20 @@ import { toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
-import { composerBlock, lastSent, slowLeft } from "../server/legacy-claim.js";
+import { lastSent, slowLeft } from "../server/legacy-claim.js";
 import { canSee } from "../channels/private.js";
 import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
-import { isPostChan } from "../channels/forums.js";
 import { dispName, srvName } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
 import { away } from "../chat/notifications.js";
 import { ding } from "../settings/sound-theme.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { sendEvent } from "../chat/actions.js";
-import { canPostInThread } from "../threads/rules.js";
 import { sendFor } from "../threads/sending.js";
 import { sendOptimistic } from "../chat/delivery.js";
 import { inDnd } from "../settings/status.js";
 import { notifLevel } from "../settings/notify-levels.js";
+import { lockNo, postNo } from "../chat/extras.js";
 import { jumpToMessage } from "../chat/message-links.js";
 import { isBlocked } from "../dm/friends.js";
 import { PL, plErr, plGranted } from "./plugins.js";
@@ -70,9 +69,8 @@ function gameState(box, m) {
 }
 const gameBox = (s, m) => (m.th ? (s.thr && s.thr.byId.get(m.th) || {}).box : boxFor(s, m.vch));
 const gameMay = (s, m) => {
-  if (m.th) { const t = s.thr && s.thr.byId.get(m.th); return !!t && canPostInThread(s, t, s.me); }
-  const c = s.channels.get(m.vch);
-  return !!c && !composerBlock(s, c);
+  const t = m.th && s.thr && s.thr.byId.get(m.th);
+  return (!m.th || !!t) && !lockNo(s, t || null, t ? t.chId : m.vch);
 };
 // someone played in a game I have a seat in, and I don't have it open
 function gameTell(s, chId, t, box, m, by) {
@@ -147,7 +145,7 @@ export async function gameStart(r, a) {
   const g = cleanGame({ p: r.man.id, g: a.game, t: a.title, n: a.seats, d: a.setup });
   if (!g) throw plErr("bad_args");
   if ((r.sid && s.id !== r.sid) || !S.servers.has(s.id) || !c) throw plErr("no_channel");
-  if (t ? !(s.thr && s.thr.byId.get(t.id) === t) || !canPostInThread(s, t, s.me) : composerBlock(s, c) || isPostChan(s, chId)) throw plErr("cant_send");
+  if (postNo(s, t, chId)) throw plErr("cant_send");
   if (t ? threadSlowLeft(s, t) : slowLeft(s, chId)) throw plErr("slowmode");
   if (!S.name) throw plErr("no_name");
   if (!plEvery(r, "game", 3000)) throw plErr("rate_limited");

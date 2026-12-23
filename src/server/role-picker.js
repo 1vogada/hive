@@ -1,10 +1,10 @@
 import { clean } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { cleanRp, RP_GROUPS, rpGroups, rpSafe, rpWhy, rsWhy, SELF_SAFE } from "../shared/gov-rules.js";
-import { $, DEMO } from "../core/constants.js";
+import { DEMO } from "../core/constants.js";
 import { rand, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
-import { saveHolds, sendGov } from "../ui/save-bar.js";
+import { sendGov } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
@@ -201,7 +201,7 @@ export function rpRolePart(s, d, may, again) {
       set: (v) => { const x = groups.find((y) => y.id === v); if (x) into(x); else pk.group = ""; again(); } }),
     name, fmPick({ title: "How many of its roles can someone have?", desc: known && mates.length ? `The same for every role in ${known.name}: also ${mates.map((x) => x.name).join(", ")}.` : null, look: "seg", off: !may, value: pk.one ? "one" : "any", options: [["any", "As many as they like"], ["one", "Only one"]], set: (v) => { pk.one = v === "one"; } })];
   return [
-    legacy && !unsafe && fmNote({ text: "People pick it on the welcome screen, from its older list.", act: iCan(s, P.MANAGE_SERVER) ? { label: "Open Welcome", run: () => { if (!saveHolds($("dlgServer"))) srvGo("welcome"); } } : null }),
+    legacy && !unsafe && fmNote({ text: "People pick it on the welcome screen, from its older list.", act: iCan(s, P.MANAGE_SERVER) ? { label: "Open Welcome", run: () => srvGo("welcome") } : null }),
     fmGroup({}, fmSwitch({ title: "People can pick it themselves", desc: "Nobody has to give it to them, and they can drop it again.", on: (pk.on || legacy) && !unsafe, off: unsafe ? unsafe + (d.was.pk.on ? " Saving takes it out of the role picker." : "") : !may || legacy,
       more: `Only for a role that allows no more than ${selfSafeNames()}: so nobody can give themselves more rights.`,
       set: (v) => { pk.on = v; if (v && !pk.group && groups.length) into(groups[0]); again(); }, sub: on ? parts() : undefined })),

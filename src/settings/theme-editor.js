@@ -34,7 +34,7 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 export function openThemeEditor(id = "", as = "") {
   if (!id && prefs.themes.length >= HiveTheme.MAX_THEMES) { toast(`You have ${HiveTheme.MAX_THEMES} themes: delete one first`); return; }
   ED = null; from = as;
-  usGo("appearance", "", id || "new");
+  usGo("appearance", "", id || "new", { sure: true });
 }
 const ownTheme = (id) => prefs.themes.find((x) => x.id === id);
 // what the page is called, and the buttons beside its name; nothing when that theme is gone (deleted on another device)
@@ -98,7 +98,7 @@ function tedStart(id) {
     ed.buttons();
     const more = fmBtn({ icon: "more", aria: "More", tip: "More", cls: "te-tool", run: () => openMenu(more, () => [
       { label: "Share its code", hint: "A text a friend can add the theme with", icon: "link", run: () => copyThemeCode(ed.st) },
-      ...(ed.id === "new" ? [] : [{ label: "Make a copy", icon: "copy", run: () => openThemeEditor("", ed.dirty() ? ed.st : "c:" + ed.id) }, "-", { label: "Delete…", icon: "trash", danger: true, run: async () => { if (await deleteTheme(ed.id)) usGo("appearance"); } }]),
+      ...(ed.id === "new" ? [] : [{ label: "Make a copy", icon: "copy", run: () => openThemeEditor("", ed.dirty() ? ed.st : "c:" + ed.id) }, "-", { label: "Delete…", icon: "trash", danger: true, run: async () => { if (await deleteTheme(ed.id)) usGo("appearance", "", "", { sure: true }); } }]),
     ], { label: "This theme", align: "end" }) });
     more.setAttribute("aria-haspopup", "menu");
     return [ed.undoBtn, ed.redoBtn, more];
@@ -133,7 +133,7 @@ export function usThemeEditor(el, id) {
   ed.name = fmField({ label: "Name", value: st.name, max: 30, input: (v) => { st.name = v; ed.changed(); } });
   const pane = tedPreview();
   const bar = isNew
-    ? saveBar(fmBtn({ label: "Create and use", primary: true, fb: { busy: "Saving…" }, run: () => tedSave(ed) }), { before: [fmBtn({ label: "Cancel", ghost: true, run: () => usGo("appearance") })], dirty: () => "Not saved yet", holds: ed.dirty })
+    ? saveBar(fmBtn({ label: "Create and use", primary: true, fb: { busy: "Saving…" }, run: () => tedSave(ed) }), { before: [fmBtn({ label: "Cancel", ghost: true, run: () => usGo("appearance", "", "", { sure: true }) })], dirty: () => "Not saved yet", holds: ed.dirty })
     : saveBar(fmBtn({ label: S.theme === "c:" + id ? "Save" : "Save and use", primary: true, fb: { busy: "Saving…", done: "Saved" }, run: () => tedSave(ed) }), { dirty: () => ed.dirty() && "Not saved yet", discard: () => ed.put(ed.kept) }); // (short: one line on a phone)
   ed.draw = () => {
     const t = HiveTheme.derive(st.c, null, st.scroll), fx = HiveTheme.normFx(st.fx);
@@ -158,7 +158,7 @@ async function tedSave(ed) {
     return true;
   }
   toast(full ? "Not saved: " + why.charAt(0).toLowerCase() + why.slice(1) : `Theme "${ownTheme(id).name}" saved and in use`);
-  if (US.tab === "appearance") usGo("appearance");
+  if (US.tab === "appearance") usGo("appearance", "", "", { sure: true });
   return false;
 }
 

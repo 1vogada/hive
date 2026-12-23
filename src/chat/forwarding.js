@@ -19,6 +19,7 @@ import { fmtLeft, quietError } from "../server/role-picker.js";
 import { slowFor } from "../channels/slowmode.js";
 import { isPostChan } from "../channels/forums.js";
 import { panicCheck } from "../server/panic.js";
+import { pushPing } from "./push.js";
 import { decryptFile, encryptFile } from "./files.js";
 import { openServer } from "../ui/navigation.js";
 import { loadShortcodes, shortcodes, shortcodesWanted } from "../ui/shortcodes.js";
@@ -137,12 +138,14 @@ async function forwardTo(s, m, src, it, read, words) {
   still(); // (copying its files took a while)
   await sendEvent(dst, chId, payload);
   lastSent.set(chId, Date.now()); // (slowmode counts from here)
+  pushPing(dst, chId, null, payload);
   if (!words) return { lost, cut };
   try {
     if (oneAtATime(dst, chId)) throw quietError("slowmode");
     const own = gtMark({ k: "msg", t: words });
     panicCheck(dst, chId, own);
     await sendEvent(dst, chId, own);
+    pushPing(dst, chId, null, own);
   } catch (e) { if (!e.quiet) console.error(e); return { lost, cut, mute: true }; }
   return { lost, cut };
 }

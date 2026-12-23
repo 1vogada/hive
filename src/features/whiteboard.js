@@ -16,8 +16,8 @@ import { dispName } from "../people/profiles.js";
 import { markSeen } from "../chat/read-markers.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { ensureName } from "../chat/flows.js";
-import { canPostInThread } from "../threads/rules.js";
 import { sendOptimistic } from "../chat/delivery.js";
+import { postNo } from "../chat/extras.js";
 import { voiceTarget } from "./voice.js";
 import { dmBlockNote } from "../dm/direct.js";
 import { cmpButton } from "../composer/extra-buttons.js";
@@ -313,7 +313,7 @@ function wbOpen(s, chId, t, wb) {
     return blob;
   };
   const post = async () => {
-    const wait = t ? threadSlowLeft(s, t) : slowLeft(s, chId), no = wait ? `Slowmode: you can send again in ${fmtLeft(wait)}.` : !wbMay(b, s.me) || (s.g.secured && !iCan(s, P.ATTACH, chId)) || (t && !canPostInThread(s, t, s.me)) ? "You can't send pictures here. You can save it on this device instead." : "";
+    const wait = t ? threadSlowLeft(s, t) : slowLeft(s, chId), no = wait ? `Slowmode: you can send again in ${fmtLeft(wait)}.` : !wbMay(b, s.me) || (s.g.secured && !iCan(s, P.ATTACH, chId)) || postNo(s, t, chId) ? "You can't send pictures here. You can save it on this device instead." : "";
     if (no) { w.say(no); return false; }
     const blob = await picture();
     sendOptimistic(s, t ? { t } : { chId }, { k: "msg", t: "" }, [{ file: blob, name: "whiteboard.png", type: "image/png", size: blob.size, url: null, w: WB_W, h: WB_H }]);

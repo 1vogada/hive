@@ -24,8 +24,10 @@ export const IMG_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image
 export const isImage = (f) => IMG_TYPES.has(f.type);
 export const fmtSize = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(0) + " KB" : (n / 1048576).toFixed(1).replace(".0", "") + " MB";
 
+// a message in one line, for a list, a reply's line, a question, a notification
 export function snippet(m, max) {
-  let t = (m.t || "").replace(/\s+/g, " ").trim();
+  // code without its fences; a spoiler stays one (it would be read in a reply's line, a list or a notification)
+  let t = (m.t || "").replace(/```(?:[\w+#.-]+\n)?([\s\S]*?)```/g, " $1 ").replace(/\|\|[^|\n]+\|\|/g, "▒▒▒").replace(/\s+/g, " ").trim();
   t = timePlain(cemoPlain(t)); // <:name:id> → :name: (custom server emoji), <t:…> → the time
   if (!t && m.files && m.files.length === 1 && m.files[0].voice) t = "🎤 Voice message"; // (voice messages)
   if (!t && m.files && m.files.length === 1 && m.files[0].vmsg) t = "📹 Video message"; // (video messages)

@@ -337,6 +337,26 @@ const parts = {
           if (!(await e(`!!document.querySelector("#dlgChannel .set-flash")`))) lost.push(label);
         }
         check("... of the channel as well", lost.length === 0, lost);
+        // the other way round: every heading, setting and choice on a page is found by its own name. Not what people wrote
+        // or made (rows of a list), a row that only leads to another page, nor a choice that says nothing without its setting
+        // ("All", "1 day")
+        const unknown = [];
+        for (const [who, id] of list.filter((x) => !x[2])) {
+          await e(who === "user" ? `openUserSettings("${id}")` : who === "server" ? `openServerSettings(cur(), "${id}")` : `openChannelSettings(cur(), cur().current, "${id}")`);
+          unknown.push(...(await p.evaluate(([who, id]) => {
+            const d = document.querySelector({ user: "#dlgUser", server: "#dlgServer", channel: "#dlgChannel" }[who]), page = d.querySelector(".us-head h2").textContent, out = new Set();
+            const all = __e({ user: "usFindEntries()", server: "srvFindEntries(cur())", channel: "chFindEntries(cur(), curChannel())" }[who]), find = __e("setFind"), norm = __e("setNorm");
+            for (const n of d.querySelectorAll(".us-content :is(.fm-h, .fm-t, .fm-lab, legend)")) {
+              if (n.closest(".ls, [data-id], .fm-preview, .fm-note, .fm-points") || (n.closest(".fm-row") || n).querySelector(".fm-go")) continue;
+              const x = n.cloneNode(true); for (const y of x.querySelectorAll(".fm-pill, .fm-opt-l, button")) y.remove();
+              const t = x.textContent.replace(/\s+/g, " ").trim();
+              if (!t || /^(\d.*|All|None|Other|More|Normal|Everyone|Demo|Claude .*|Erin.*|.*\bHome|Interests)$/.test(t)) continue;
+              if (!find(all, norm(t).split(" ").filter(Boolean)).some((h) => h.label === page || h.path.includes(page) || h.label === t)) out.add(`${who}/${id}: ${t}`);
+            }
+            return [...out];
+          }, [who, id])));
+        }
+        check("... and it finds every setting by its own name", unknown.length === 0, unknown);
       }
       await done();
     }));

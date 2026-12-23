@@ -7,7 +7,7 @@ import { plainUnzip } from "../core/crypto.js";
 import { S } from "../core/state.js";
 import { oneEmoji, PACK_KEYS } from "../ui/emoji-packs.js";
 import { enqueue } from "../server/lifecycle.js";
-import { can, handleRow, securedAt } from "../server/governance.js";
+import { asNow, can, handleRow, securedAt } from "../server/governance.js";
 import { gateEvent, govMsg } from "../server/row-gate.js";
 import { openRow, rowAllowed } from "../protected/keys.js";
 import { canSee } from "../channels/private.js";
@@ -65,6 +65,7 @@ const THREADS_OPEN_TO_ALL = false;
 export function canStartThread(s, chId, senderId) { return can(s, senderId, P.SEND, chId); }
 export function canRenameThread(s, t, senderId) { return THREADS_OPEN_TO_ALL || (!!t && !!senderId && (t.starter === senderId || (securedAt(s) && can(s, senderId, P.MANAGE_THREADS)))); }
 export function canCloseThread(s, t, senderId) { return canRenameThread(s, t, senderId); }
+export const mayEditThread = (s, t) => asNow(s, () => canRenameThread(s, t, s.me)); // me, now: rename, close, reopen it, set its tags
 // closed threads: only for Manage threads (blocked in the UI; not enforced on receive, a later close
 // would hide messages written while it was open)
 export function canPostInThread(s, t, senderId) { return !!t && ((!t.closed && !threadArchived(s, t)) || (securedAt(s) && can(s, senderId, P.MANAGE_THREADS))) && can(s, senderId, P.SEND, t.chId); } // (archived: closed too, channel features)

@@ -13,11 +13,11 @@ import { insertAtCaret } from "../composer/mentions.js";
 import { renderLog } from "../render/log.js";
 import { jumpTo } from "../render/message.js";
 import { markRead } from "../ui/navigation.js";
-import { canPostInThread, curThread, T } from "../threads/rules.js";
+import { curThread, T } from "../threads/rules.js";
 import { sendOptimistic } from "../chat/delivery.js";
 import { openUserSettings } from "../settings/page.js";
 import { DIS, replyExp } from "../features/disappearing.js";
-import { CMP } from "../chat/extras.js";
+import { CMP, postNo } from "../chat/extras.js";
 import { draftHere } from "../composer/drafts.js";
 import { VTX_LANG, vtxInstall, vtxLangOf, vtxSoon, vtxStatus } from "../features/voice-transcripts.js";
 import { AI_MAX_IN, PL, plErr, plGranted, plLine, plText, PLUGIN_MAX_DATA, PLUGIN_MAX_MSG } from "./plugins.js";
@@ -280,7 +280,7 @@ export const PLUGIN_RPC = {
       // where the command was typed: still there, still allowed (a server plugin: its own server only)
       const { s, chId, t } = tk, c = s.channels.get(chId);
       if ((r.sid && s.id !== r.sid) || !S.servers.has(s.id) || !c) throw plErr("no_channel");
-      if (t ? !(s.thr && s.thr.byId.get(t.id) === t) || !canPostInThread(s, t, s.me) : composerBlock(s, c) || isPostChan(s, chId)) throw plErr("cant_send");
+      if (postNo(s, t, chId)) throw plErr("cant_send");
       if (t ? threadSlowLeft(s, t) : slowLeft(s, chId)) throw plErr("slowmode");
       if (!S.name) throw plErr("no_name");
       tk.used = true;

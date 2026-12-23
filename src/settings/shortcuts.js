@@ -82,7 +82,7 @@ const keyTitle = (id) => keyAct(id)[2].split(": ")[0];
 // the page and the sheet show them in the same groups
 const KEY_GROUPS = [["Moving around", ["quick", "chUp", "chDown", "unUp", "unDown", "srvUp", "srvDown"]], ["Windows and lists", ["side", "settings", "list", "flash"]]];
 // what is always the same: [group, [[keys, what, when]]]. What Enter does is a setting (Chat box)
-function keysFixed() {
+export function keysFixed() {
   const mod = MOD_KEY, ctrl = prefs.chat.enter === "ctrl";
   return [["In the message box", [
     [ctrl ? [mod, "Enter"] : ["Enter"], "Send"],
@@ -220,7 +220,7 @@ export function wireShortcuts() {
     if (!act) return;
     const run = {
       quick: () => { if (!open) return () => quickSwitcher(); return open.id === "dlgQuick" ? () => open.close() : null; },
-      list: () => { if (!open) return shortcutSheet; return open.id === "dlgKeys" ? () => open._w.close() : open.id === "dlgUser" ? () => { if (!saveHolds(open)) usGo("keybinds"); } : null; }, // the list is a section there
+      list: () => { if (!open) return shortcutSheet; return open.id === "dlgKeys" ? () => open._w.close() : open.id === "dlgUser" ? () => usGo("keybinds") : null; }, // the list is a section there
       settings: () => { if (!open) return () => openUserSettings(); return open.id === "dlgUser" ? () => { if (!saveHolds(open)) closeUserSettings(); } : null; },
       side: () => !open && toggleSide,
       chUp: () => !open && (() => stepChannel(-1)), chDown: () => !open && (() => stepChannel(1)),

@@ -1,6 +1,6 @@
 import { P } from "../shared/governance.js";
 import { copy, isTouch, toast } from "../core/helpers.js";
-import { fbText, sendGov } from "../ui/save-bar.js";
+import { sendGov } from "../ui/save-bar.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmBtn, fmGroup, fmMore, fmNote, fmPick, fmPoints, fmProgress, fmRow } from "../kit/form.js";
 import { lsEmpty, lsList } from "../kit/list.js";
@@ -14,6 +14,7 @@ import { grantJoin, joinWhy, openInviteDialog, openJoins } from "./invite-dialog
 import {
   memberAvatar, openServerSettings, refreshServerSettings, renderServerSettings, roleChip, SD, srvGo, uidTag,
 } from "../server/settings-dialog.js";
+import { sendManyIn } from "../server/send-many.js";
 import { confirmBox } from "../ui/dialogs.js";
 
 // ---- the page Invites (docs/invites.md): who asks to join, the links that work, who answers a request, and in a fold the
@@ -105,31 +106,23 @@ export function srvInvites(s, el) {
 // everyone who asks, at once: one after the other, as if the button beside each name was pressed. Closing the window stops it
 function joinsAll(s, asked, again) {
   const left = () => { const open = new Set(openJoins(s).map((r) => r.req)); return asked.filter((r) => open.has(r.req)); }, bar = fmProgress({ label: "How far it is" });
-  let stop = false;
   const look = () => {
     const all = left(), no = all.filter((r) => joinWhy(s, r)).length;
-    return { title: all.length === 1 ? "One person is asking to join" : `${all.length} people are asking to join`, body: fmPoints([
+    return { title: all.length === 1 ? "One person is asking to join" : `${all.length} people are asking to join`, body: [fmPoints([
       { icon: "check", title: "Let all in", text: `They are members right away${all.some((r) => (s.g.invites.get(r.inv) || {}).role) ? ", with the role their invite gives" : ""}.` },
       { icon: "x", title: "Turn all down", text: "They stay out, and nobody tells them. With a new link they can ask again." },
-      no > 0 && { icon: "warn", tone: "warn", title: no === all.length ? "Nobody can get in right now" : no === 1 ? "One of them can't get in" : `${no} of them can't get in`, text: "The list says why, beside each name. You can only turn them down." }].filter(Boolean)) };
+      no > 0 && { icon: "warn", tone: "warn", title: no === all.length ? "Nobody can get in right now" : no === 1 ? "One of them can't get in" : `${no} of them can't get in`, text: "The list says why, beside each name. You can only turn them down." }].filter(Boolean)), bar] };
   };
-  const each = (one, may, words) => async () => {
-    const list = left().filter(may);
-    let n = 0;
-    w.set({ body: bar });
+  const each = (one, may, say, fail) => async () => {
+    const list = left().filter(may), did = new Set();
     try {
-      for (const [i, r] of list.entries()) {
-        if (stop) break;
-        if (!may(r)) continue; // (their invite is used up by now)
-        bar.set(i / list.length, `${r.n}, ${i + 1} of ${list.length}`);
-        await one(r); n++;
-      }
-    } catch (e) { w.set(look()); throw n ? Object.assign(new Error(`${n} of ${list.length} ${words}. ${fbText(e, "")}`), { plain: true, refusal: e.refusal, quiet: e.quiet, cause: e }) : e; } finally { again(); }
-    return `${n} ${words}`;
+      return (await sendManyIn(bar, s, list, (r) => may(r) && (did.add(r.req), one(r)), { say, fail })) && `${did.size} ${say.toLowerCase()}`; // (may: their invite can be used up by now)
+    } catch (e) { w.set(look()); throw e; } finally { again(); }
   };
-  const w = dialogBox({ id: "dlgJoinAll", icon: "users", focus: "none", ...look(), onclose: () => { stop = true; },
-    acts: [{ label: "Turn all down", left: true, fb: { busy: "Turning down…", fail: "Stopped" }, run: each((r) => turnDown(s, r.uid), () => true, "turned down") }, { label: "Cancel", close: true },
-      { label: "Let all in", primary: true, off: left().every((r) => joinWhy(s, r)) && "Nobody can get in right now", fb: { busy: "Letting in…", fail: "Stopped" }, run: each((r) => grantJoin(s, r), (r) => !joinWhy(s, r), "let in") }] });
+  bar.hidden = true;
+  const w = dialogBox({ id: "dlgJoinAll", icon: "users", focus: "none", ...look(), // (sendManyIn has words of its own for what fails)
+    acts: [{ label: "Turn all down", left: true, fb: { busy: "Turning down…", fail: "" }, run: each((r) => turnDown(s, r.uid), () => true, "Turned down", "Not turned down") }, { label: "Cancel", close: true },
+      { label: "Let all in", primary: true, off: left().every((r) => joinWhy(s, r)) && "Nobody can get in right now", fb: { busy: "Letting in…", fail: "" }, run: each((r) => grantJoin(s, r), (r) => !joinWhy(s, r), "Let in", "Not let in") }] });
 }
 // a server without protection: the one link, and what that means
 function oneLink(s) {

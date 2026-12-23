@@ -1,5 +1,6 @@
 import { $ } from "../core/constants.js";
 import { copy, rangeFill, store } from "../core/helpers.js";
+import { saveHolds } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { closeMenu } from "../kit/menu.js";
@@ -68,6 +69,8 @@ export const usIsOpen = () => { const d = $("dlgUser"); return !!(d && d.open); 
 // section list). anchor: a heading or row title in it to scroll to and flash (setFlash). sub: a page inside that page
 export function openUserSettings(tab, anchor = "", sub = "") {
   closeMenu();
+  const now = $("dlgUser");
+  if (now && now.open && saveHolds(now)) return false; // (a button in a message over it: what isn't saved comes first)
   const dlg = settingsDialog("dlgUser", "User settings");
   const [t, a] = usResolve(typeof tab === "string" ? tab : "");
   if (t) US.tab = t;
@@ -81,9 +84,11 @@ export function openUserSettings(tab, anchor = "", sub = "") {
   if (t && (anchor || a)) usJump(anchor || a);
 }
 export function closeUserSettings() { const d = $("dlgUser"); if (d && d.open) d.close(); }
-export function usGo(id, anchor = "", sub = "") {
+// another page of the open settings, or a page inside one. Not while something on this one isn't saved: asked for once more, it
+// goes (kit: saveHolds). sure: it goes at once
+export function usGo(id, anchor = "", sub = "", { sure = false } = {}) {
   const [t, a] = usResolve(id);
-  if (!t) return;
+  if (!t || (!sure && saveHolds($("dlgUser")))) return;
   US.tab = t; US.sub = sub; US.inSection = true;
   store.set(US_TAB_KEY, t);
   usRenderSection();

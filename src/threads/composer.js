@@ -3,6 +3,7 @@ import { toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { openGifs } from "../features/gif-picker.js";
 import { myMaxLen, tooLongText } from "../server/row-gate.js";
+import { openWelcome } from "../server/welcome.js";
 import { IMPORTANT_RE, SILENT_RE } from "../chat/incoming.js";
 import { catchUpDue } from "../chat/live.js";
 import { away } from "../chat/notifications.js";
@@ -11,10 +12,11 @@ import { insertAtCaret } from "../composer/mentions.js";
 import { cur, renderSide } from "../render/render.js";
 import { openEmojiPicker } from "../ui/emoji-picker.js";
 import { loadShortcodes, shortcodes, shortcodesWanted } from "../ui/shortcodes.js";
+import { threadMenu } from "../menus/thread.js";
 import { deleteMessage, insertMention } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
 import { catchUpThreads, curThread, T, threadMsg } from "./rules.js";
-import { renameThreadFlow, setThreadClosed, submitThread } from "./sending.js";
+import { setThreadClosed, submitThread } from "./sending.js";
 import { closeThread, refreshThreadBar, renderThreadsBtn, threadBar } from "./panel.js";
 import { prefs } from "../settings/prefs.js";
 import { cbOut, sendKey } from "../settings/chatbox.js";
@@ -64,9 +66,9 @@ export function clearThreadAttach() {
 export function wireThreads() {
   $("threadX").onclick = closeThread;
   $("threadBack").onclick = closeThread;
-  $("threadCloseBtn").onclick = () => { const t = curThread(); if (t) setThreadClosed(T.s, t, !t.closed); };
+  $("threadMore").onclick = () => threadMenu(T.s, curThread(), $("threadMore"), { align: "end", skip: ["open"] }); // (✕ beside it closes the panel)
   $("tReopen").onclick = () => { const t = curThread(); if (t) setThreadClosed(T.s, t, false); };
-  $("threadRename").onclick = () => renameThreadFlow(T.s, curThread());
+  $("tRules").onclick = () => { if (T.s) openWelcome(T.s); };
   $("tComposeBarCancel").onclick = () => { cancelThreadCompose(); $("tText").focus(); };
   $("tAttachBtn").onclick = () => $("tFileInput").click();
   $("tFileInput").onchange = () => { addFiles([...$("tFileInput").files], true); $("tFileInput").value = ""; };
@@ -130,7 +132,7 @@ export function wireThreads() {
     catch (err) {
       if (err.keep) return; // not sent after the preview (chat box settings)
       if (!err.quiet) console.error(err);
-      toast(err.message === "closed" ? "This thread is closed" : err.quiet || /upload|set up|disappear|too long/i.test(err.message || "") ? err.message : "Couldn't send, check your connection");
+      toast(err.quiet || /upload|set up|disappear|too long/i.test(err.message || "") ? err.message : "Couldn't send, check your connection");
     }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); if (!$("tComposer").hidden) ta.focus(); }
   };

@@ -12,11 +12,11 @@ import { markSeen } from "../chat/read-markers.js";
 import { cur, curChannel } from "../render/render.js";
 import { setCompose } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
-import { canPostInThread, curThread, T } from "../threads/rules.js";
+import { curThread, T } from "../threads/rules.js";
 import { setThreadCompose } from "../threads/composer.js";
 import { sendOptimistic } from "../chat/delivery.js";
 import { replyExp } from "./disappearing.js";
-import { CMP, composeOf } from "../chat/extras.js";
+import { CMP, composeOf, postNo } from "../chat/extras.js";
 import { fileBytes } from "../chat/forwarding.js";
 import { vtxDraw, vtxRecEditor, vtxRecEnd, vtxRecStart, vtxRecVoice } from "./voice-transcripts.js";
 import { vmsgSync } from "./video-message.js";
@@ -69,7 +69,7 @@ export function voiceFile(s, f) {
 export function voiceTarget(k) {
   if (k === "thread") {
     const t = curThread(), s = T.s;
-    if (!t || !s || !canPostInThread(s, t, s.me)) return null;
+    if (!t || !s || postNo(s, t, t.chId)) return null;
     if (s.g && s.g.secured && !iCan(s, P.ATTACH, t.chId)) return null;
     return { s, chId: t.chId, t };
   }

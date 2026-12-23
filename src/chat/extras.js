@@ -3,6 +3,7 @@ import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
+import { asNow } from "../server/governance.js";
 import { myMaxLen, tooLongText } from "../server/row-gate.js";
 import { composerBlock, composerExtras, lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
@@ -47,14 +48,15 @@ export const boxShut = (ta) => ta.disabled || ta.closest("form").hidden;
 export const boxOff = (ta) => { const off = boxShut(ta), c = curChannel(); if (off) toast(ta.id === "text" && c && isPostChan(cur(), c.id) ? POSTS_ONLY : "You can't write here"); return off; };
 
 // ---- what else is posted from a message box: a poll, a checklist, an event
-// why nothing of mine would arrive in channel chId (or its thread t) right now, or be seen there; "" when it would. Every app
-// drops what comes in past a lock, so it would stay "sending" for good, and a plain message in a forum shows nowhere
-export function postNo(s, t, chId) {
+// why nothing of mine (a tick in a checklist, a move in a game) would arrive in channel chId, or in its thread t, right now; ""
+// when it would. Every app drops what comes in past a lock, so it would stay "sending" for good
+export function lockNo(s, t, chId) {
   const c = s.channels.get(chId), lock = c ? composerBlock(s, c) : "That channel is gone";
   if (lock) return lock.replace(/^[^\p{L}]+/u, ""); // (without its icon)
-  if (t) return canPostInThread(s, t, s.me) ? "" : "This thread is closed";
-  return isPostChan(s, chId) ? POSTS_ONLY : nsfwBlocked(s, c) ? "This channel is age-restricted: open it first" : "";
+  return !t ? "" : !(s.thr && s.thr.byId.get(t.id) === t) ? "That thread is gone" : asNow(s, () => canPostInThread(s, t, s.me)) ? "" : "This thread is closed";
 }
+// the same for a message, also when it would be seen nowhere (in a forum only posts show)
+export const postNo = (s, t, chId) => lockNo(s, t, chId) || (t ? "" : isPostChan(s, chId) ? POSTS_ONLY : nsfwBlocked(s, s.channels.get(chId)) ? "This channel is age-restricted: open it first" : "");
 // the chat of box k as it is now, for a window that posts into it: {s, post(payload)}, or null (why not is said then). post asks
 // all of it again, for the window may have been open for a while, and throws what is wrong
 export function postTarget(k) {

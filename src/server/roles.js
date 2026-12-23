@@ -149,7 +149,7 @@ export async function deleteRoleFlow(s, rid) {
   const r = s.g.roles.get(rid), n = r ? roleHolders(s, rid).length : 0;
   if (!r || !(await confirmBox({ title: `Delete the role ${r.name}?`, text: n ? `${peopleN(n)} ${n === 1 ? "loses" : "lose"} it, and what it lets them do. This can't be undone.` : "Nobody has it. This can't be undone.", ok: "Delete role",
     run: () => sendGov(s, { k: "role-delete", rid }), fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } }))) return;
-  if (SD.s === s) { SD.draft = null; srvGo("roles"); }
+  if (SD.s === s) { SD.draft = null; srvGo("roles", "", { sure: true }); }
 }
 
 // ---- giving and taking: from a menu or the role's page, at once; the outcome as a toast

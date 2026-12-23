@@ -1,9 +1,8 @@
 import { P, rolePos, topPos } from "../shared/governance.js";
 import { rpSafe, SELF_SAFE } from "../shared/gov-rules.js";
-import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { fbReset } from "../ui/feedback.js";
-import { saveBar, saveHolds, sendGov } from "../ui/save-bar.js";
+import { saveBar, sendGov } from "../ui/save-bar.js";
 import { mkEl } from "../kit/el.js";
 import { fmBtn, fmField, fmGroup, fmMore, fmNote, fmRow, fmSwitch, fmTicks } from "../kit/form.js";
 import { lsEmpty } from "../kit/list.js";
@@ -88,7 +87,7 @@ export function srvWelcome(s, el) {
     welOld(s),
     saveBar(save, { dirty: () => rules.value.trim() !== s.g.welcome.rules, discard: () => { d.rules = null; fbReset(key); renderServerSettings(); } })].filter(Boolean));
 }
-const welRoles = () => { if (!saveHolds($("dlgServer"))) srvGo("roles"); };
+const welRoles = () => srvGo("roles");
 // the list from before there were role groups: only while it has something in it
 function welOld(s) {
   const g = s.g, w = g.welcome, owner = isOwner(s), top = topPos(g, s.me), d = welDraft();

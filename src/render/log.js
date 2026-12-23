@@ -13,6 +13,7 @@ import { cur, curChannel } from "./render.js";
 import { appendMessage, pinDrop, pinWaits } from "./message.js";
 import { setCompose } from "../chat/actions.js";
 import { renderHeadExtras } from "../channels/notify-types.js";
+import { threadLock } from "../threads/panel.js";
 import { readSoon } from "../chat/acks.js";
 import { seenDraw } from "../chat/seen-heads.js";
 import { fxNewSeen, fxNewStart } from "../ui/channel-cards.js";
@@ -49,6 +50,7 @@ export function renderHead() {
   homeHead(s, c); // Home: the friends page, a DM's name (friends and direct messages)
   callHead(); // the call panel (calls)
   splitHead(); // (two chats side by side)
+  threadLock(); // (the thread beside)
   topBarDraw(); // the buttons beside the name
   updateTitle();
   pluginsView(); // (plugins)

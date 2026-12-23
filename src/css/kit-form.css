@@ -3,7 +3,7 @@
 .fm-group:last-child { margin-bottom: 0; }
 .dlg-body > .fm-group, .dlg-body > .fm-group:last-child { margin: 0; } .dlg-body > .fm-note { margin: 0; }
 .fm-gh { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 28px; margin: 0 0 var(--sp-2); } .fm-gh:has(+ .fm-gd) { margin-bottom: var(--sp-1); }
-.fm-gh > :is(button:not(.fm-q), .fm-btns) { margin: 0 0 0 auto; }
+.fm-gh > :is(button:not(.fm-q), .fm-btns) { margin: 0 0 0 auto; } .fm-gh:has(> button:not(.fm-q)) { flex-wrap: nowrap; } .fm-gh > .fm-h { min-width: 0; } .fm-gh > button { flex: none; }
 :is(dialog, .home-page, .mf-panel) .fm-h { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; font-size: var(--fs-sec); font-weight: 650; line-height: 1.3; color: var(--text); }
 .fm-h > .ui-ico { color: var(--muted); font-size: 16px; }
 .dlg .fm-h { font-size: var(--fs-body); }

@@ -9,17 +9,15 @@ import { fmField, fmGroup, fmQuote, fmSwitch } from "../kit/form.js";
 import { lsLines } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
 import { iCan } from "../server/governance.js";
-import { composerBlock } from "../server/legacy-claim.js";
 import { quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { dispName } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
 import { fillInline } from "../render/markdown.js";
 import { ensureName } from "../chat/flows.js";
-import { canPostInThread } from "../threads/rules.js";
 import { sendFor } from "../threads/sending.js";
 import { seenFmt } from "../chat/seen-heads.js";
-import { postTarget } from "../chat/extras.js";
+import { lockNo, postTarget } from "../chat/extras.js";
 import { msgGone } from "../chat/message-links.js";
 import { taskChip, taskDialog } from "./tasks.js";
 
@@ -68,9 +66,8 @@ function clMe(s, chId) {
 // may I post there now (the composer's rules: timeouts, rules to accept, a closed thread, a DM block…)
 export function clCanPost(s, m) {
   if (m.local) return false;
-  const { t, chId } = clWhere(s, m), c = s.channels.get(chId);
-  if (!c || composerBlock(s, c)) return false;
-  return m.th ? !!t && canPostInThread(s, t, s.me) : true;
+  const { t, chId } = clWhere(s, m);
+  return (!m.th || !!t) && !lockNo(s, t, chId);
 }
 export function renderChecklist(s, box, m, cl, body, text) {
   const items = clState(m, cl, (box.checks && box.checks.get(m.id)) || []);
