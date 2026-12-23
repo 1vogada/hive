@@ -155,9 +155,15 @@ const plHad = new Map(); // key: the list as this tab had it then
 export const plRead = (key, v) => { plHad.set(key, JSON.stringify(v)); return v; };
 export function plWrite(key, v) {
   const had = plHad.get(key), kept = store.get(key), mine = JSON.stringify(v);
-  const text = had && kept && kept !== had ? JSON.stringify(mergeSettings(JSON.parse(had), JSON.parse(mine), store.json(key, {}))) : mine;
+  const text = had && kept && kept !== had ? JSON.stringify(plMerged(JSON.parse(had), JSON.parse(mine), store.json(key, {}))) : mine;
   store.set(key, text);
   if (store.get(key) === text) plHad.set(key, mine); // (not while the storage is full: it goes in with the next one)
+}
+function plMerged(had, mine, now) {
+  const out = mergeSettings(had, mine, now);
+  // a plugin removed there may still run here, and be denied something or updated: it stays removed (added anew here, it has another time)
+  for (const [id, r] of Object.entries(out.list || {})) if (hasOwn(had.list, id) && !hasOwn(now.list, id) && (had.list[id] || {}).at === (r || {}).at) delete out.list[id];
+  return out;
 }
 export const plReg = () => {
   if (PL.reg) return PL.reg;
