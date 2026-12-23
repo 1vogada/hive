@@ -54,6 +54,7 @@ import { openUserSettings } from "./settings/page.js";
 import { cbOut, sendKey, wireChatbox } from "./settings/chatbox.js";
 import { cbAnchor } from "./composer/drawer.js";
 import { growTa } from "./composer/box.js";
+import { boxOff } from "./chat/extras.js";
 import { sgWire } from "./composer/suggest.js";
 import { jumpToLink, msgLinkFromHash } from "./chat/message-links.js";
 import { wireMsgExtras } from "./chat/extras-wiring.js";
@@ -143,7 +144,7 @@ export async function main() {
   $("attachBtn").onclick = () => $("fileInput").click();
   $("fileInput").onchange = () => { addFiles([...$("fileInput").files]); $("fileInput").value = ""; };
   $("gifBtn").onclick = () => openGifs();
-  $("emojiBtn").onclick = () => openEmojiPicker(cbAnchor($("emojiBtn")), { keep: true, ta: $("text"), side: "top", align: "end", pick: (e) => insertAtCaret(e) }); // (cbAnchor: composer drawer)
+  $("emojiBtn").onclick = () => boxOff($("text")) || openEmojiPicker(cbAnchor($("emojiBtn")), { keep: true, ta: $("text"), side: "top", align: "end", pick: (e) => insertAtCaret(e) }); // (cbAnchor: composer drawer)
   applyTheme();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
   document.addEventListener("pointerdown", unlockAudio, { once: true, capture: true });

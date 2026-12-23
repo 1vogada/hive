@@ -104,6 +104,22 @@ export const cases = {
     await t.click("alice", "#dlgChecklistAddOk"); await t.wait(200);
     t.ok("and again adds the rest", (await on()).length === 15, await on());
   },
+  "marked words, a reply and an emoji where I may not write": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `await sendGov(s, { k: "channel", id: rand(12), name: "news", ann: true }); await openChannel(s, chan("news").id)`);
+    await post(t, "alice", "big news for everyone");
+    await t.until("bob", `return chan("news")`); await t.ev("bob", `await openChannel(s, chan("news").id)`);
+    await t.until("bob", `return document.querySelector("#log .msg .text")`);
+    await t.ev("bob", `const r = document.createRange(); r.selectNodeContents([...document.querySelectorAll("#log .msg .text")].pop()); getSelection().removeAllRanges(); getSelection().addRange(r)`);
+    const page = await t.page("bob"); await page.locator("#log .msg .text").last().click({ button: "right" });
+    const l = await t.text("bob", ".ctx [role^=menuitem]");
+    t.ok("the menu has nothing for a box that is locked", l.some((x) => /^Copy the marked words/.test(x)) && !l.some((x) => /^(Quote|Reply)/.test(x)), l);
+    await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
+    await t.ev("bob", `startReply(boxFor(s, s.current).rows.at(-1))`); const said = await t.text("bob", "#toast");
+    await t.ev("bob", `$("toast").textContent = ""; $("emojiBtn").click()`);
+    const now = await t.ev("bob", `return [$("composeBar").hidden, $("text").value, !!document.querySelector(".flt, .emo-pop, #emojiPanel")]`);
+    t.ok("the ↩ of its row and the emoji button say so", /can't write here/.test(said.join()) && /can't write here/.test((await t.text("bob", "#toast")).join()) && now[0] && !now[1], [said, now]);
+  },
   "the + of the calendar is there where I can write, and only there": async (t) => {
     await t.server({ people: ["bob"] });
     await t.ev("alice", `for (const x of [{ name: "news", ann: true }, { name: "ideas", type: "forum" }]) await sendGov(s, { k: "channel", id: rand(12), ...x })`);

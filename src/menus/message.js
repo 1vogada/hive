@@ -1,6 +1,5 @@
 import { UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { $ } from "../core/constants.js";
 import { copy, toast } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
 import { menuAsSheet, menuEl, menuShift } from "../kit/menu.js";
@@ -27,6 +26,7 @@ import { localMenu } from "../chat/delivery.js";
 import { prefs } from "../settings/prefs.js";
 import { gtQuote } from "../settings/chatbox.js";
 import { ehOpen, ehVersions } from "../features/edit-history.js";
+import { answerBox, boxOff, boxShut } from "../chat/extras.js";
 import { crOf } from "../calls/record.js";
 import { diceOf } from "../features/dice.js";
 import { inSplit, logFor } from "../features/split.js";
@@ -35,6 +35,7 @@ import { inSplit, logFor } from "../features/split.js";
 // Right-click a message (a long press on a phone), or the ⋯ in its buttons. c: {s, m, ch: its channel, mine, mod (may I
 // delete and pin others' messages here), thread, row, link and gif and file: what was clicked in it, sel: the words of it
 // that are marked}. Other features' entries: menuAdd("message", ...) in features/issues.js, plugins/activity.js...
+const canAnswer = ({ m }) => !boxShut(answerBox(m)); // (else its box couldn't take what the entry puts there)
 const quotable = (c) => c.m.t && !c.m.wb && !diceOf(c.m) && !crOf(c.m) && !rpOf(c.m);
 function messageCtx(s, m, target) {
   const ch = m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : m.vch || s.current;
@@ -69,11 +70,11 @@ menuKind("message", {
 });
 
 menuAdd("message", "main", [
-  { id: "reply", name: "Reply", icon: "reply", at: 10, make: ({ m }) => ({ run: () => startReply(m) }) },
+  { id: "reply", name: "Reply", icon: "reply", at: 10, make: (c) => canAnswer(c) && { run: () => startReply(c.m) } },
   { id: "thread", name: "Start a thread", short: "Thread", icon: "thread", at: 20, make: ({ s, m, thread, ch }) => (thread ? { label: "Open thread", value: thread.name, run: () => openThread(s, thread.id) }
     : !m.th && canStartThread(s, ch, s.me) && { run: () => startThreadFlow(s, m) }) },
-  { id: "quote", name: "Quote the marked words", short: "Quote", icon: "quote", at: 30, make: (c) => c.sel && { hint: c.sel.length > 60 ? c.sel.slice(0, 60) + "…" : c.sel, run: () => quoteIn(c, c.sel) } },
-  { id: "gt", name: "Quote as >>number", short: ">>No.", icon: "quote", at: 40, make: ({ m }) => prefs.chat.gt && { label: "Quote as >>" + m.id, run: () => gtQuote(m) } }, // greentext post link (chat box settings)
+  { id: "quote", name: "Quote the marked words", short: "Quote", icon: "quote", at: 30, make: (c) => c.sel && canAnswer(c) && { hint: c.sel.length > 60 ? c.sel.slice(0, 60) + "…" : c.sel, run: () => quoteIn(c.m, c.sel) } },
+  { id: "gt", name: "Quote as >>number", short: ">>No.", icon: "quote", at: 40, make: (c) => prefs.chat.gt && canAnswer(c) && { label: "Quote as >>" + c.m.id, run: () => gtQuote(c.m) } }, // greentext post link (chat box settings)
   { id: "person", name: "The person who wrote it", short: "Person", icon: "user", at: 50, make: (c) => {
     const into = inSplit(c.s, c.m) ? "split" : !!c.m.th;
     if (!c.m.v) return [!c.mine && { label: "Mention " + c.m.n, icon: "at", run: () => insertMention(c.m.n, into) }, UID_RE.test(c.m.s || "") && { label: "View profile", run: () => openProfile(c.s, c.m.s, c.m.n) }]; // (not signed: only a name)
@@ -92,7 +93,7 @@ menuAdd("message", "org", [
   } },
 ]);
 menuAdd("message", "edit", [
-  { id: "edit", name: "Edit message", short: "Edit", icon: "edit", at: 10, make: (c) => c.mine && quotable(c) && { run: () => startEdit(c.m) } },
+  { id: "edit", name: "Edit message", short: "Edit", icon: "edit", at: 10, make: (c) => c.mine && quotable(c) && canAnswer(c) && { run: () => startEdit(c.m) } },
   { id: "history", name: "Edit history", short: "History", icon: "history", at: 20, make: ({ s, m }) => m.edited && ehVersions(s, m).length > 0 && { value: String(ehVersions(s, m).length), run: () => ehOpen(s, m, m.th ? (curThread() || {}).box : null) } },
 ]);
 menuAdd("message", "share", [
@@ -117,9 +118,9 @@ async function gifFav(u, row) {
   if (now != null) toast(now ? "Added to your GIF favourites" : "Removed from your GIF favourites");
 }
 // what was marked, as "> " lines in the message box it would be answered in
-function quoteIn({ s, m }, text) {
-  const ta = $(m.th ? "tText" : inSplit(s, m) ? "splitText" : "text");
-  if (ta.closest("form").hidden) return;
+function quoteIn(m, text) {
+  const ta = answerBox(m);
+  if (boxOff(ta)) return;
   const before = ta.value.slice(0, ta.selectionStart ?? ta.value.length);
   insertAtCaret((before && !before.endsWith("\n") ? "\n" : "") + text.split("\n").map((l) => "> " + l).join("\n") + "\n", ta);
 }

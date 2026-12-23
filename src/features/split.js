@@ -40,6 +40,7 @@ import { cbOut, gtMark, sendCheck, sendKey } from "../settings/chatbox.js";
 import { appendTtlNote, replyExp, replyGone, ttlNotes } from "./disappearing.js";
 import { vofOut } from "./view-once-files.js";
 import { growTa } from "../composer/box.js";
+import { boxOff } from "../chat/extras.js";
 import { SLASH } from "../composer/slash.js";
 import { sgClose, sgWire } from "../composer/suggest.js";
 import { dmTitle } from "../dm/names.js";
@@ -358,7 +359,7 @@ export function wireSplit() {
   $("splitBarCancel").onclick = () => { cancelSplitCompose(); ta.focus(); };
   $("splitAttach").onclick = () => $("splitFile").click();
   $("splitFile").onchange = () => { addFiles([...$("splitFile").files], "split"); $("splitFile").value = ""; };
-  $("splitEmoji").onclick = () => openEmojiPicker($("splitEmoji"), { keep: true, ta, s: splitS(), side: "top", align: "end", pick: (e) => insertAtCaret(e, ta) });
+  $("splitEmoji").onclick = () => boxOff(ta) || openEmojiPicker($("splitEmoji"), { keep: true, ta, s: splitS(), side: "top", align: "end", pick: (e) => insertAtCaret(e, ta) });
   sgWire("split", { ta, form, edit: () => !!SP.compose && SP.compose.mode === "edit", at: () => { const s = splitS(); return { s, chId: SP.chId, rows: s && SP.chId ? boxFor(s, SP.chId).rows : [] }; } });
   ta.addEventListener("input", () => {
     growTa(ta);

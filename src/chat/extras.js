@@ -21,6 +21,7 @@ import { growTa } from "../composer/box.js";
 import { EFFECT_RE } from "../features/message-effects.js";
 import { slashCommand, slashStarts } from "../composer/slash.js";
 import { sgClose } from "../composer/suggest.js";
+import { inSplit, SP } from "../features/split.js";
 
 // ---------- messaging extras ----------
 // Composer extras (formatting preview, slash commands, drafts), message links, forwarding, polls,
@@ -38,6 +39,11 @@ export const CMP = {
 };
 export const composeOf = (k) => (k === "thread" ? T.compose : S.compose);
 export const editingIn = (k) => { const c = composeOf(k); return !!(c && c.mode === "edit"); };
+// the message box that m is answered in: the thread's, the one of the chat beside, or the main one
+export const answerBox = (m) => $(m.th ? "tText" : inSplit(S.servers.get(SP.sid), m) ? "splitText" : "text");
+// I can't write in it: it is locked, or not there at all. boxOff says so too, for what would put something in it
+export const boxShut = (ta) => ta.disabled || ta.closest("form").hidden;
+export const boxOff = (ta) => { const off = boxShut(ta); if (off) toast("You can't write here"); return off; };
 
 // ---- what else is posted from a message box: a poll, a checklist, an event
 // why nothing of mine would arrive in channel chId (or its thread t) right now, or be seen there; "" when it would. Every app
