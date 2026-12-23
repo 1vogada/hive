@@ -17,7 +17,7 @@ import { plCurrent, plViewNow } from "./rpc.js";
 import { mkElIn } from "./commands.js";
 import { plOvOff, plOvSetOff } from "./overlay.js";
 import { plComposerMenu } from "./activity.js";
-import { plFace } from "./parts.js";
+import { plCalm, plFace } from "./parts.js";
 import { plPermsChanged, plPrivacySoon } from "./permissions.js";
 import { splDialog } from "./server-page.js";
 import { plGallery, plgOpenUser } from "./gallery.js";
@@ -34,9 +34,7 @@ function plChrome(doc, r, surface, onClose) {
     mkElIn(doc, "span", { class: "pl-badge", ico: "puzzle", text: r.sid ? "Server plugin" : "Plugin" }), mkElIn(doc, "span", { class: "pl-name", text: r.man.name }), ...(page ? [page] : []), close);
   const ask = mkElIn(doc, "div", { class: "pl-ask", role: "alertdialog", "aria-label": "A plugin wants to send a message", hidden: true });
   const body = mkElIn(doc, "div", { class: "pl-body" });
-  // it may come up right under the pointer: the second half of a double click isn't meant for the plugin (and would count as a
-  // click on something of its own, plGesture). cameUp can't see into its frame. Only the pointer waits, not the keyboard
-  body.style.pointerEvents = "none"; setTimeout(() => { body.style.pointerEvents = ""; }, 500);
+  plCalm(body);
   const wrap = mkElIn(doc, "div", { class: "pl-win pl-win-" + surface }, head, ask, body);
   return { wrap, head, ask, body };
 }

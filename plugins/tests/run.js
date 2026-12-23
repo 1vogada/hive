@@ -1277,6 +1277,13 @@ export async function runPerms({ check = null, until = null, log = true } = {}) 
     ck("a window that just came up takes no click (the second half of a double click isn't meant for it)", takes() === "none", takes());
     await until(() => got(ID, "ready", "panel").length > 0, 6000);
     ck("... a moment later it does", await until(() => takes() === "auto", 2000), takes());
+    const rp = H.PL.run.get(ID), box = rp.panel.ask;
+    rp.prompts.length = 0; gesture(ID);
+    const pQ = ask(ID, { what: "request", name: "presence:read" }, "panel");
+    ck("a question from its panel is asked in its panel", await until(() => !box.hidden, 4000) && /Allow Perm probe/.test(box.textContent), box.textContent.slice(0, 80));
+    box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    ck("... and once that is gone its window takes no click for a moment either", box.hidden && takes() === "none", takes());
+    await pQ; rp.prompts.length = 0;
     const c2 = await call(ID, "messages.list", { limit: 3 });
     const c2p = await call(ID, "messages.list", { limit: 3 }, "panel");
     ck("... allowed while its panel is open (background and panel)", c2.ok && c2p.ok, JSON.stringify([c2.code, c2p.code]));

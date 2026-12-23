@@ -58,7 +58,8 @@ in Hive's CSP); styles in `src/css/plugins.css`, `plugin-gallery.css` and `plugi
 - **Opening a window**: the puzzle button in the channel header lists the plugins that have a floating window or a panel, or
   that draw on the chat, each with a switch, then **Your plugins** and **Browse plugins**. **Open** under "Where to find it"
   on a plugin's page and in Browse plugins does the same: the settings close, its window opens. For its first half second a
-  window takes no clicks, so the second half of a double click never lands in the plugin. The puzzle button in the message
+  window takes no clicks (nor for half a second after Hive's question in it is gone), so the second half of a double click
+  never lands in the plugin. The puzzle button in the message
   box lists the message box entries; plugin entries in a message's menu say which plugin they belong to.
 - Every plugin window has Hive's own title bar: a puzzle piece, "Plugin" (or "Server plugin") and its name, a gear that opens
   its page, and ✕. So plugin content can't pass for Hive's. The bar above the messages begins with the plugin's icon and

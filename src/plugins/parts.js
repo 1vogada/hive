@@ -93,6 +93,14 @@ export function plStep(w, { title, sub, pic, body, ok, run, fb, cls }) {
   });
 }
 
+// a plugin's window came up, or Hive's question in it went away: its frame may be right under the pointer now. The second half of
+// a double click isn't meant for it, and would count as a click on something of the plugin's own (plGesture); cameUp can't see
+// into a frame. So it takes no clicks for half a second. Only the pointer waits, not the keyboard
+export function plCalm(body) {
+  body.style.pointerEvents = "none"; clearTimeout(body.calmT);
+  body.calmT = setTimeout(() => { body.style.pointerEvents = ""; }, 500);
+}
+
 // ---- Hive's own question about what a plugin wants to do now: in the plugin's window when it came from there, else in a
 // window on the page. Who asks is always on it. A button with wait can't be pressed for the first 0.7 s and never has the
 // focus, so a plugin can't time one of your clicks or keys onto it.
@@ -115,7 +123,7 @@ export function plQuestion(r, fr, { head, sub, body, acts, cls, ends }) {
     box.hidden = false; box.tabIndex = -1;
     box.onkeydown = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); q.close(); } };
     at.onClose = () => { q.close(); if (was) was(); };
-    tidy = () => { box.hidden = true; box.textContent = ""; at.onClose = was || null; };
+    tidy = () => { box.hidden = true; box.textContent = ""; at.onClose = was || null; plCalm(at.body); };
     (first || box).focus();
   } else {
     const w = dialogBox({ title: mkEl("span", { class: "pl-ask-head", text: head }), sub: sub && plWords(sub), pic: face(), size: "sm", cls: named("pl-ask-dlg", cls), body, acts: btns, focus: first || "none", onclose: () => q.close() });
