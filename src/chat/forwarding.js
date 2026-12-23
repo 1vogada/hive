@@ -4,6 +4,7 @@ import { clNowText } from "../shared/messages.js";
 import { channelSlug, isTouch, rand, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmField, fmNote, fmProgress } from "../kit/form.js";
 import { lsPick } from "../kit/list.js";
@@ -26,7 +27,6 @@ import { ensureName } from "./flows.js";
 import { prefs } from "../settings/prefs.js";
 import { placeItems } from "../ui/choosers.js";
 import { cbOut, gtMark } from "../settings/chatbox.js";
-import { mfEl } from "./extras.js";
 import { ID_RE, jumpToMessage, whereOf } from "./message-links.js";
 import { clItemsOf } from "../features/checklists.js";
 import { msgQuote } from "./saved.js";
@@ -50,10 +50,10 @@ export function cleanFw(f) {
 }
 export function renderFwHead(s, m, body, text) {
   const f = m.fw;
-  const head = mfEl("div", { className: "fwd-head" }, mfEl("span", { className: "fwd-ico", textContent: "↪" }), "Forwarded from ",
-    mfEl("b", { textContent: f.dm ? "a direct message" : "#" + f.ch + (f.tn ? " › " + f.tn : "") }), " · " + f.n + (f.at && !isNaN(new Date(f.at)) ? " · " + new Date(f.at).toLocaleDateString() : ""));
+  const head = mkEl("div", { class: "fwd-head" }, mkEl("span", { class: "fwd-ico", text: "↪" }), "Forwarded from ",
+    mkEl("b", { text: f.dm ? "a direct message" : "#" + f.ch + (f.tn ? " › " + f.tn : "") }), " · " + f.n + (f.at && !isNaN(new Date(f.at)) ? " · " + new Date(f.at).toLocaleDateString() : ""));
   if (f.cid && f.id) { head.classList.add("link"); head.title = "Jump to the original"; head.onclick = (e) => { e.stopPropagation(); jumpToMessage(s.id, f.cid, f.id, f.tid); }; }
-  if (f.lost) head.append(mfEl("span", { className: "fwd-lost", textContent: ` · ${f.lost} attachment${f.lost > 1 ? "s" : ""} couldn't be forwarded` }));
+  if (f.lost) head.append(mkEl("span", { class: "fwd-lost", text: ` · ${f.lost} attachment${f.lost > 1 ? "s" : ""} couldn't be forwarded` }));
   const meta = body.querySelector(":scope > .meta");
   body.insertBefore(head, meta ? meta.nextSibling : body.firstChild);
   if (text) text.classList.add("fwd-text");

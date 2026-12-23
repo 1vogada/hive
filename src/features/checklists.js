@@ -20,7 +20,6 @@ import { canPostInThread, curThread, T } from "../threads/rules.js";
 import { sendFor } from "../threads/sending.js";
 import { sendOptimistic } from "../chat/delivery.js";
 import { seenFmt } from "../chat/seen-heads.js";
-import { mfEl } from "../chat/extras.js";
 import { taskChip, taskDialog } from "./tasks.js";
 
 // ---- 5b. checklists (Telegram-style): {k:"msg", t: clText(cl), cl:{t: title, i: [1-30 item texts], open: true|false}}
@@ -77,16 +76,16 @@ export function renderChecklist(s, box, m, cl, body, text) {
   const me = clMe(s, clWhere(s, m).chId), post = clCanPost(s, m);
   const mayAdd = post && (cl.open || mayDelete(m, me)), mayRm = post && mayDelete(m, me);
   const done = items.filter((x) => x.done).length;
-  const card = mfEl("div", { className: "checklist" + (items.length && done === items.length ? " all-done" : "") });
-  const title = mfEl("div", { className: "cl-title" });
+  const card = mkEl("div", { class: "checklist" + (items.length && done === items.length ? " all-done" : "") });
+  const title = mkEl("div", { class: "cl-title" });
   fillInline(title, cl.t);
-  card.append(mfEl("div", { className: "poll-tag" }, icon("checklist"), " Checklist"), title);
-  const list = mfEl("div", { className: "cl-items" });
+  card.append(mkEl("div", { class: "poll-tag" }, icon("checklist"), " Checklist"), title);
+  const list = mkEl("div", { class: "cl-items" });
   list.setAttribute("role", "list");
   for (const x of items) {
-    const row = mfEl("div", { className: "cl-item" + (x.done ? " done" : "") });
+    const row = mkEl("div", { class: "cl-item" + (x.done ? " done" : "") });
     row.setAttribute("role", "listitem");
-    const cb = mfEl("button", { type: "button", className: "cl-check", disabled: !post && !m.local }, icon("check"));
+    const cb = mkEl("button", { type: "button", class: "cl-check", disabled: !post && !m.local }, icon("check"));
     cb.setAttribute("role", "checkbox");
     cb.setAttribute("aria-checked", String(x.done));
     cb.setAttribute("aria-label", x.t);
@@ -96,35 +95,35 @@ export function renderChecklist(s, box, m, cl, body, text) {
       if (m.local) return toast("The checklist is still being sent"); // the local copy turns into the real one in place
       clSend(s, m, { i: x.key, on: !x.done }, cb);
     };
-    const lab = mfEl("span", { className: "cl-label" });
+    const lab = mkEl("span", { class: "cl-label" });
     fillInline(lab, x.t);
     if (x.add) lab.title = "Added by " + dispName(s, x.add.s, x.add.n) + " · " + seenFmt(x.add.at);
     row.append(cb, lab);
     if (x.by) {
       const nm = dispName(s, x.by.s, x.by.n);
-      row.append(mfEl("span", { className: "cl-by", title: "Ticked by " + nm + " · " + seenFmt(x.by.at) },
-        memberAvatar(nm, x.by.s, "avatar cl-av", s), mfEl("span", { className: "cl-by-name", textContent: nm })));
+      row.append(mkEl("span", { class: "cl-by", title: "Ticked by " + nm + " · " + seenFmt(x.by.at) },
+        memberAvatar(nm, x.by.s, "avatar cl-av", s), mkEl("span", { class: "cl-by-name", text: nm })));
     }
     if (x.task) row.append(taskChip(s, x.task, x.done, post && !m.local ? () => taskDialog(s, { m, key: x.key, text: x.t, task: x.task }) : null));
     else if (post && !m.local && !x.done) {
-      const give = mfEl("button", { type: "button", className: "icon-btn cl-rm cl-give", title: "Give it to someone, or set a day" }, icon("user-plus"));
+      const give = mkEl("button", { type: "button", class: "icon-btn cl-rm cl-give", title: "Give it to someone, or set a day" }, icon("user-plus"));
       give.setAttribute("aria-label", "Give to someone: " + x.t);
       give.onclick = (e) => { e.stopPropagation(); taskDialog(s, { m, key: x.key, text: x.t, task: null }); };
       row.append(give);
     }
     if (mayRm) {
-      const rm = mfEl("button", { type: "button", className: "icon-btn cl-rm", title: "Remove this item" }, icon("x"));
+      const rm = mkEl("button", { type: "button", class: "icon-btn cl-rm", title: "Remove this item" }, icon("x"));
       rm.setAttribute("aria-label", "Remove " + x.t);
       rm.onclick = (e) => { e.stopPropagation(); clSend(s, m, { rm: [x.key] }, rm); };
       row.append(rm);
     }
     list.append(row);
   }
-  if (!items.length) list.append(mfEl("div", { className: "cl-empty", textContent: "No items left" }));
+  if (!items.length) list.append(mkEl("div", { class: "cl-empty", text: "No items left" }));
   card.append(list);
-  const foot = mfEl("div", { className: "poll-foot", textContent: `${done} of ${items.length} done` });
+  const foot = mkEl("div", { class: "poll-foot", text: `${done} of ${items.length} done` });
   if (mayAdd && items.length < CL_MAX) {
-    const add = mfEl("button", { type: "button", className: "link-btn cl-add", textContent: "+ Add items" });
+    const add = mkEl("button", { type: "button", class: "link-btn cl-add", text: "+ Add items" });
     add.onclick = (e) => { e.stopPropagation(); openChecklistAdd(s, m, CL_MAX - items.length); };
     foot.append(" · ", add);
   }
