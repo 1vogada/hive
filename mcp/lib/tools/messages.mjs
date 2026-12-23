@@ -6,7 +6,7 @@ import { fail } from "../core.mjs";
 import { iCan } from "../gov.mjs";
 import { anonVoteKey, nowSrv, signEvent, voNow } from "../identity.mjs";
 import { isoOf } from "../manage.mjs";
-import { buildChannel, fetchMessage, loadHistory, snippet } from "../messages.mjs";
+import { buildChannel, fetchMessage, loadHistory, messageNow, snippet } from "../messages.mjs";
 import { ensureMember, insert, mayWrite, needPerm, postEvent } from "../posting.mjs";
 import { resolve } from "../servers.mjs";
 import { sameExp } from "../tool-args.mjs";
@@ -23,7 +23,7 @@ export const MESSAGE_TOOLS = [
     async run(ctx, a, { signal }) {
       const { srv, ch } = await resolve(ctx, a, signal);
       botRefuse(srv, "pin", ch);
-      const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
+      const m = await messageNow(ctx, srv, ch, a.message_id, signal); // (its words go into the pin: as they are now)
       await mayWrite(ctx, srv, signal);
       if (srv.g.secured) needPerm(srv, ch, P.MANAGE_MESSAGES, "pin messages");
       const on = a.on !== false;

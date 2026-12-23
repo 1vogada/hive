@@ -1,9 +1,9 @@
 import { channelSlug, clean } from "../../src/shared/basics.js";
 import { context, readJsonFile, writeConfig } from "./config.mjs";
-import { fail, log } from "./core.mjs";
+import { fail, log, nameKey } from "./core.mjs";
 import { deriveServer, senderId } from "./crypto.mjs";
 import { brakeAfter, brakeCheck, withTimeout } from "./db.mjs";
-import { aiRefuse, govDefaults } from "./gov.mjs";
+import { chanRefuse, govDefaults } from "./gov.mjs";
 import { myIdentity } from "./identity.mjs";
 import { refreshMeta } from "./meta.mjs";
 
@@ -96,6 +96,7 @@ export function serverState(ctx, secret) {
         metaRows: new Map(), metaOpen: new Map(), metaLastId: 0, metaAt: 0, metaHeld: 0,
         g: govDefaults(), authHist: [], voLog: [], unwraps: new Map(),
         cursors: new Map(), cursorAll: null, rosterTry: null, knockAt: 0, knockE: -1,
+        madeAt: Date.now(), sentAt: new Map(), // (slowLeft)
         feed: null, metaPeriod: -1, metaDirty: false, metaSave: false, metaQ: null, // live rows (Realtime): see feedOf
         // protected servers: server key versions (b64), private channels' keys {chId: {kid: b64}}, AES keys
         // by version (0: the secret's), prev chains of authorized rotations, the knock/lobby signing context
@@ -133,11 +134,10 @@ export async function findServer(ctx, spec, signal, { cached = false } = {}) {
     if (list.length === 1) return fresh(list[0]);
     fail("Say which server. Configured: " + names());
   }
-  const want = String(spec).trim().toLowerCase();
+  const want = nameKey(spec);
   const match = () => {
-    let hits = list.filter((s) => (s.name || "").toLowerCase() === want);
-    if (!hits.length && /^[0-9a-f]{6,64}$/.test(want)) hits = list.filter((s) => s.id.startsWith(want));
-    if (!hits.length) hits = list.filter((s) => (s.name || "").toLowerCase().startsWith(want));
+    let hits = list.filter((s) => nameKey(s.name) === want || (/^[0-9a-f]{6,64}$/.test(want) && s.id.startsWith(want))); // (a server's owner can name it like the id of another one)
+    if (!hits.length) hits = list.filter((s) => nameKey(s.name).startsWith(want));
     return hits;
   };
   let hits = match();
@@ -147,24 +147,33 @@ export async function findServer(ctx, spec, signal, { cached = false } = {}) {
   fail(`No server "${spec}". Configured: ${names()}`);
 }
 
+// the one of hits (what goes by the name spec, and what has it as its id), undefined for none. An id is whatever the settings event says, so
+// somebody can make one that is another one's name. Then none is taken: what was meant for one would go to the other
+export function onlyOne(srv, spec, what, hits, say) {
+  hits = [...new Set(hits)];
+  if (hits.length > 1) fail(`More than one ${what} in "${label(srv)}" goes by "${spec}": ${hits.map(say).join(", ")}. Use a name or an id that only one of them has.`);
+  return hits[0];
+}
+// a channel's id as the tools give and take it. One that no Hive makes could be a message to whoever reads it: the start of its room (a hash)
+export const PLAIN_ID = /^[A-Za-z0-9_-]{1,40}$/;
+export const chanRef = (c) => (PLAIN_ID.test(c.id) ? c.id : c.room.slice(0, 16));
 export function findChannel(srv, spec) {
   const chans = srv.chOrder.map((id) => srv.channels.get(id));
   if (!chans.length) fail(`Server "${label(srv)}" has no channels (yet).`);
   if (spec == null || String(spec).trim() === "") fail(`Say which channel. "${label(srv)}" has: ${chans.map((c) => "#" + c.name).join(", ")}`);
-  const raw = String(spec).trim().replace(/^#/, "");
-  const want = raw.toLowerCase();
-  let hits = chans.filter((c) => c.id === raw);
-  if (!hits.length) hits = chans.filter((c) => c.name === want || c.id.toLowerCase() === want);
-  if (!hits.length) hits = chans.filter((c) => c.name === channelSlug(raw)); // ("General chat" for #general-chat)
-  if (!hits.length && /^[0-9a-f]{8,64}$/.test(want)) hits = chans.filter((c) => c.room.startsWith(want));
-  if (hits.length === 1) return hits[0];
-  if (hits.length > 1) fail(`More than one channel is called #${want} in "${label(srv)}": ids ${hits.map((c) => c.id).join(", ")}. Use the id.`);
-  fail(`No channel "${spec}" in "${label(srv)}". It has: ${chans.map((c) => "#" + c.name).join(", ")}`);
+  const raw = String(spec).trim(), want = raw.replace(/^#/, "").toLowerCase();
+  let named = chans.filter((c) => c.name === want);
+  if (!named.length) named = chans.filter((c) => c.name === channelSlug(want, "")); // ("General chat" for #general-chat)
+  const byId = raw[0] === "#" ? [] : chans.filter((c) => chanRef(c) === raw || (/^[0-9a-f]{8,64}$/.test(want) && c.room.startsWith(want))); // (with a # it is a name)
+  const hit = onlyOne(srv, spec, "channel", [...named, ...byId], (c) => `#${c.name} (id ${chanRef(c)})`);
+  if (!hit) fail(`No channel "${spec}" in "${label(srv)}". It has: ${chans.map((c) => "#" + c.name).join(", ")}`);
+  if (!named.length && hit.id === raw && channelSlug(raw, "") === raw) fail(`No channel is called #${raw} in "${label(srv)}". It is the id of #${hit.name}: say #${hit.name} if you mean that one.`); // (the one that was meant may be gone)
+  return hit;
 }
 
 export async function resolve(ctx, args, signal, { channel = true } = {}) {
   const srv = await findServer(ctx, args.server, signal);
   const ch = channel ? findChannel(srv, args.channel) : null;
-  if (ch) aiRefuse(srv, ch); // a user-only channel: no tool reads or writes it (AI modes)
+  if (ch) chanRefuse(srv, ch); // a user-only channel, or one it may not see: no tool reads or writes it
   return { srv, ch };
 }

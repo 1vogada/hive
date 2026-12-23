@@ -1,7 +1,7 @@
 import { P } from "../../../src/shared/governance.js";
 import { botRefuse } from "../bots.mjs";
 import { fail } from "../core.mjs";
-import { archiveWhy, issueOn, issueWhy, taskView } from "../features.mjs";
+import { archiveWhy, issueOn, issueWhy, taskView, whoIs } from "../features.mjs";
 import { buildChannel, fetchMessage, loadHistory, snippet } from "../messages.mjs";
 import { insert, mayWrite, needPerm } from "../posting.mjs";
 import { label, resolve } from "../servers.mjs";
@@ -22,7 +22,7 @@ const issueNote = (srv, ch) => (issueOn(srv, ch) ? {} : { note: `Issue mode is o
 export const ISSUE_TOOLS = [
   {
     name: "hive_issues", title: "List issues",
-    description: "List the issues of a channel in issue mode (the app's issue tracker, e.g. #improvements): messages with their latest status (open, doing, done, wontfix), who set it and when, newest first. Archived issues are left out unless include_archived. status filters by status; \"none\" lists messages that have no status yet.",
+    description: "List the issues of a channel in issue mode (the app's issue tracker, e.g. #improvements): messages with their latest status (open, doing, done, wontfix), who set it (status_by, status_by_id) and when (status_at), newest first. Archived issues are left out unless include_archived. status filters by status; \"none\" lists messages that have no status yet.",
     inputSchema: { type: "object", properties: {
       server: SERVER, channel: CHANNEL,
       status: { type: "string", enum: [...ISSUE_ST, "none"], description: "Only issues with this status (\"none\": messages without a status)." },
@@ -41,7 +41,7 @@ export const ISSUE_TOOLS = [
         if (st && !arch) counts[st] = (counts[st] || 0) + 1;
         if (arch && !a.include_archived) continue;
         if (want === "none" ? st != null : want ? st !== want : st == null) continue;
-        rows.push({ id: m.id, author: m.n, time: m.at, text: snippet(m, 300), status: st, ...(x.by ? { status_by: x.by, status_at: x.at } : {}), ...(arch ? { archived: true } : {}), ...taskView(srv, x.task) });
+        rows.push({ id: m.id, author: m.n, author_id: m.s, time: m.at, text: snippet(m, 300), status: st, ...(x.by_id ? { status_by: whoIs(srv, x.by_id), status_by_id: x.by_id, status_at: x.at } : {}), ...(arch ? { archived: true } : {}), ...taskView(srv, x.task) });
       }
       return { server: label(srv), channel: "#" + ch.name, issue_mode: issueOn(srv, ch), counts, issues: rows.reverse().slice(0, limit), ...issueNote(srv, ch) };
     },

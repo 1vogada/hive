@@ -27,12 +27,13 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { clean } from "../src/shared/basics.js";
 import { P } from "../src/shared/governance.js";
+import { oneEmoji } from "../src/shared/messages.js";
 import { botRateRefuse, botRefuse } from "./lib/bots.mjs";
 import { configPath, context } from "./lib/config.mjs";
-import { fail, log, oneEmoji, UserError } from "./lib/core.mjs";
+import { asSeen, fail, log, UserError } from "./lib/core.mjs";
 import { seal } from "./lib/crypto.mjs";
 import { brakeAfter, brakeCheck, withTimeout } from "./lib/db.mjs";
-import { aiRefuse, channelAi } from "./lib/gov.mjs";
+import { channelAi, chanRefuse } from "./lib/gov.mjs";
 import { nowSrv, signEvent } from "./lib/identity.mjs";
 import { curEpoch, epochKey, locked } from "./lib/keys.mjs";
 import { feedOf } from "./lib/live.mjs";
@@ -48,23 +49,25 @@ import { MESSAGE_TOOLS } from "./lib/tools/messages.mjs";
 export { nickWhy, rpGroups, rpSafe, rpWhy, rsApply, rsWhy } from "../src/shared/gov-rules.js";
 export { P } from "../src/shared/governance.js";
 export { layerOf } from "../src/shared/keys.js";
-export { cleanChecklist, cleanPoll, clEvent, clNowText, clState, clText, EH_WARN } from "../src/shared/messages.js";
-export { b64u, oneEmoji, secretFrom, unb64u } from "./lib/core.mjs";
+export {
+  cleanChecklist, cleanDice, cleanPoll, clEvent, clNowText, clState, clText, EH_WARN, oneEmoji,
+} from "../src/shared/messages.js";
+export { b64u, secretFrom, unb64u } from "./lib/core.mjs";
 export {
   decryptFile, deriveServer, inviteFrom, inviteKeys, lobbyKeys, plainUnzip, seal, senderId, sha256hex, unseal,
   unwrapFrom,
 } from "./lib/crypto.mjs";
 export { brakeReset, brakeState } from "./lib/db.mjs";
-export { cleanDice, pollTally, rpView } from "./lib/features.mjs";
+export { pollTally, rpView } from "./lib/features.mjs";
 export { cleanFiles, vofKinds, vofText } from "./lib/files.mjs";
-export { aiRules, channelAi } from "./lib/gov.mjs";
+export { aiRules, channelAi, govDefaults } from "./lib/gov.mjs";
 export {
   canon, CLOCK, loadIdentity, noteClock, noteDateHeader, rand, signEvent, uidOf, verifyEvent, verifyRow,
 } from "./lib/identity.mjs";
 export { LAYOUT_V, layoutOf } from "./lib/layouts.mjs";
 export { tsNorm } from "./lib/live.mjs";
 export { buildChannel } from "./lib/messages.mjs";
-export { govReplay } from "./lib/replay.mjs";
+export { applyEntry, govReplay } from "./lib/replay.mjs";
 export { applyReset, fetchResetInfo, resetText } from "./lib/servers.mjs";
 
 const VERSION = "1.0.0";
@@ -79,12 +82,12 @@ async function callTool(name, args, extra) {
   const tool = byName.get(name);
   try {
     const ctx = await resetCheck(context(), extra.signal);
-    const res = await tool.run(ctx, args && typeof args === "object" ? args : {}, extra);
+    const res = asSeen(await tool.run(ctx, args && typeof args === "object" ? args : {}, extra));
     return { content: Array.isArray(res) ? res : [{ type: "text", text: JSON.stringify(res, null, 2) }] };
   } catch (e) {
     if (extra.signal?.aborted) throw e;
     if (!(e instanceof UserError)) log(`${name} failed:`, e && e.stack || e);
-    return { content: [{ type: "text", text: e instanceof UserError ? e.message : "Hive error: " + (e && e.message || e) }], isError: true };
+    return { content: [{ type: "text", text: asSeen(e instanceof UserError ? e.message : "Hive error: " + (e && e.message || e)) }], isError: true };
   }
 }
 
@@ -102,7 +105,7 @@ export async function configuredServer(publicId) {
 }
 // a channel of a configured server, by room, for tools/claude-channel.mjs: {name, plain, encAt, ai}, or null when unknown
 export function channelInfo({ srv }, room) { const ch = srv.channels.get(srv.rooms.get(room)); return ch ? { name: ch.name, plain: !!ch.plain, encAt: ch.encAt || 0, ai: channelAi(srv, ch) } : null; }
-const roomChannel = (srv, room) => { const ch = srv.channels.get(srv.rooms.get(room)); if (!ch) fail("That channel isn't in the server's channel list anymore (deleted?)."); aiRefuse(srv, ch); return ch; };
+const roomChannel = (srv, room) => { const ch = srv.channels.get(srv.rooms.get(room)); if (!ch) fail("That channel isn't in the server's channel list anymore (deleted?)."); chanRefuse(srv, ch); return ch; };
 // post a message ({k:"msg", t}) or reaction ({k:"react", ref, e}) in a channel of a configured server
 export async function channelPost({ ctx, srv }, room, payload) {
   const ch = roomChannel(srv, room), react = payload.k === "react";
@@ -120,8 +123,8 @@ export async function channelMessages({ srv }, room, rows) {
   const ch = roomChannel(srv, room), evs = [];
   for (const r of rows) { const ev = await decodeRow(srv, ch, r); if (ev && !ev.locked) evs.push(ev); }
   const list = (await gateEvents(srv, evs)).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : Number(a.id) - Number(b.id)));
-  return buildChannel(srv, ch, list).msgs.filter((m) => !m.deleted)
-    .map((m) => ({ id: m.id, at: m.at, n: m.n, s: m.s, v: m.v, t: m.t, re: m.re, f: m.files, edited: m.edited, reacts: Object.fromEntries([...m.reacts].map(([e, who]) => [e, [...who.values()]])) }));
+  return asSeen(buildChannel(srv, ch, list).msgs.filter((m) => !m.deleted)
+    .map((m) => ({ id: m.id, at: m.at, n: m.n, s: m.s, v: m.v, t: m.t, re: m.re, f: m.files, edited: m.edited, reacts: Object.fromEntries([...m.reacts].map(([e, who]) => [e, [...who.values()]])) })));
 }
 // is this public server id a protected server? (hive_server_info; false without setup-servers.sql)
 export async function isProtected(sb, publicId) {
@@ -188,7 +191,7 @@ export async function callHiveTool(name, args = {}, { signal } = {}) {
   if (!tool) throw new Error("Unknown tool: " + name);
   try {
     const ctx = await resetCheck(context(), signal);
-    return await tool.run(ctx, args && typeof args === "object" ? args : {}, { signal });
+    return asSeen(await tool.run(ctx, args && typeof args === "object" ? args : {}, { signal }));
   } catch (e) {
     if (e instanceof UserError) { const x = new Error(e.message); x.user = true; if (e.retryAt) x.retryAt = e.retryAt; throw x; } // retryAt: a brake (the bots wait until then)
     throw e;

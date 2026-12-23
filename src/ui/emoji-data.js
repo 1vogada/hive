@@ -1,5 +1,5 @@
+import { normEmoji, oneEmoji } from "../shared/messages.js";
 import { store } from "../core/helpers.js";
-import { normEmoji, oneEmoji } from "./emoji-packs.js";
 
 // ---------- every emoji ----------
 // The Unicode emoji from emojibase-data (pinned version, checked with SRI), fetched the first time something needs them (the

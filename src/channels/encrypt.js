@@ -1,7 +1,8 @@
 import { PLAIN_IV } from "../shared/basics.js";
-import { P, permsIn } from "../shared/governance.js";
+import { P } from "../shared/governance.js";
 import { setChan } from "../shared/gov-rules.js";
 import { rowPlain } from "../shared/messages.js";
+import { encWhy } from "../shared/gov-check.js";
 import { $, DEMO } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
@@ -59,16 +60,6 @@ import { clearChannel, CLR, mayClear } from "./clear.js";
 export const allowPlain = () => { try { return localStorage.getItem("hive-allow-plain") === "1"; } catch { return false; } };
 export const encAtOf = (s, m) => { const c = s && m && m.vch ? s.channels.get(m.vch) : null; return (c && c.encAt) || 0; };
 const ENC = { held: 0 }; // rows held back (encHold), for the test handle
-// authorize's part
-export function encWhy(s, g, m, actor) {
-  if (s.dm) return "not in direct messages";
-  if (!g.prot) return "only in a protected server";
-  const c = typeof m.id === "string" ? s.channels.get(m.id) : null;
-  if (!c) return "no such channel";
-  if (!c.plain) return "the channel is encrypted already";
-  if (m.ai !== "members" && m.ai !== "none") return "bad AI mode";
-  return permsIn(g, actor, m.id) & P.MANAGE_CHANNELS ? null : "missing Manage channels";
-}
 // applyGov's part
 export function encApply(s, g, e, actor) {
   const m = e.m, c = s.channels.get(m.id);

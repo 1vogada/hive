@@ -1,3 +1,4 @@
+import { GIF_HOST } from "../shared/messages.js";
 import { $ } from "../core/constants.js";
 import { isTouch, store, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
@@ -11,7 +12,7 @@ import { fmNote } from "../kit/form.js";
 import { lsEmpty, lsFind, lsKeys, lsTabs } from "../kit/list.js";
 import { account } from "../account/accounts.js";
 import { accountDialog } from "../account/server-list.js";
-import { GIF_HOST, GIF_NAMES, gifFavs, gifProviders, gifSearch, toggleGifFav } from "./gifs.js";
+import { GIF_NAMES, gifFavs, gifProviders, gifSearch, toggleGifFav } from "./gifs.js";
 import { boxFor } from "../chat/incoming.js";
 import { setCompose } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";

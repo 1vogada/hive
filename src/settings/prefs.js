@@ -1,7 +1,7 @@
 import { clean } from "../shared/basics.js";
+import { oneEmoji } from "../shared/messages.js";
 import { DEMO, QUICK } from "../core/constants.js";
 import { store } from "../core/helpers.js";
-import { oneEmoji } from "../ui/emoji-packs.js";
 import { icon, ICON_EMOJI, ICON_SVG, iconMode, iconName, iconsRefresh, setIconModeNow } from "../ui/icons.js";
 import { normMenus } from "../kit/menu-parts.js";
 import { setEmojiStyle, setTheme } from "./sound-theme.js";

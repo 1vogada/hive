@@ -23,7 +23,7 @@ What protected servers do NOT do:
 
 Private channels:
 
-- **Unprotected server: hidden, not secret.** Honest apps hide the channel from people who may not see it, but anyone with the server link has the key and could read it.
+- **Unprotected server: hidden, not secret.** Honest apps hide the channel from people who may not see it (and Hive's MCP server doesn't read it to Claude), but anyone with the server link has the key and could read it.
 - **Protected server: really private.** A channel that some member can't see gets its own key (with versions, like the server key), wrapped only to the members who can see it: not to moderators, unless they are allowed in (the owner and Administrators see every channel). When someone loses access (role taken away, override changed, minimum role, kicked, banned, left) the next app online that can see the channel makes a new version, and an app that is about to post there makes it first. People let in later get the current key, and older ones through a chain, so they can read the history.
 - **Its name isn't a secret inside the server.** A channel's name, topic, description and guidelines, and who is let in, stand in the server's settings log, sealed with the server key: every member's app has them and only doesn't show the channel, and whoever may view the audit log reads the name there.
 - What the database can't do for private channels: everyone in the server has the server's write token, so anyone in the server can still add rows to a private channel's room (every app drops them: they can't see the channel, so they have no permission there, and they don't have its key), and everyone in the server sees how many rows it gets, when and roughly how big. Messages posted before the channel got its first key stay sealed with the server key. What someone already read, they keep.
@@ -84,6 +84,11 @@ What it does not protect:
   or not at all, in every app and after every reload. The name in an event goes through `metaName`, a key through `keyOk`.
   Check: the `others` cases in `tools/bench/flows.mjs` play every kind of event with odd values; a new kind goes on their
   list.
+- Claude reads what people read. Any member can run a changed app, so whatever the apps leave out or cut (a message from
+  somebody who was kicked, one too soon for the slowmode, the end of a long edit), the MCP server (`mcp/`) has to leave out
+  too, and it has to take exactly the settings and key events they take: otherwise a member could write to Claude where no
+  person sees it, or give it a key and members that nobody else has. So these rules are one copy for both
+  (`src/shared/`: `rows.js`, `gov-check.js`, `keys.js`; src/README.md "src/shared/"). Checks: `mcp/test.mjs` 1j and 2e.
 - `script-src blob:` in the CSP is there for plugins: their sandbox frames inherit the page's policy and load the plugin
   as a blob script. `connect-src` names this Hive's own Supabase project, not `*.supabase.co`.
 - 22 Dec 2026 audit: `docs/reports/2026-12-22-secaudit.md` (what was found, fixed, and is still open).

@@ -1,10 +1,11 @@
 import { clean } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
+import { EMOJI_TEST } from "../shared/messages.js";
 import { DEMO } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
-import { EMOJI_TEST, ONLY_EMOJI } from "../ui/emoji-packs.js";
+import { ONLY_EMOJI } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { nameOrder } from "../kit/list.js";
 import { iCan } from "./governance.js";

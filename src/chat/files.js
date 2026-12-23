@@ -1,5 +1,6 @@
-import { clean, enc, MAX_FILES } from "../shared/basics.js";
+import { enc, MAX_FILES } from "../shared/basics.js";
 import { layerOf } from "../shared/keys.js";
+import { cleanFile, isImage, isVideo } from "../shared/messages.js";
 import { $ } from "../core/constants.js";
 import { b64u, isTouch, toast, unb64u } from "../core/helpers.js";
 import { aesKey } from "../core/crypto.js";
@@ -12,7 +13,7 @@ import { curEpoch, epochKey, gated, noChanKey } from "../protected/keys.js";
 import { chanLayer, ckKey, ckVerKey } from "../channels/keys.js";
 import { prefs } from "../settings/prefs.js";
 import { vofSnippet } from "../features/view-once-files.js";
-import { isVideo, videoFile } from "../features/embeds.js";
+import { videoFile } from "../features/embeds.js";
 import { voiceFile, voiceKeep } from "../features/voice.js";
 import { dmkLayer } from "../dm/turns.js";
 import { cemoPlain } from "../server/emoji.js";
@@ -22,10 +23,6 @@ import { timePlain } from "../features/times.js";
 import { motion } from "../ui/motion.js";
 
 // ---------- files ----------
-// Images we are willing to show inline. SVG is left out on purpose: decrypted files are blob:
-// URLs on our own origin, so we never render or open anything that could run script.
-export const IMG_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp"]);
-export const isImage = (f) => IMG_TYPES.has(f.type);
 export const fmtSize = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(0) + " KB" : (n / 1048576).toFixed(1).replace(".0", "") + " MB";
 
 // a message in one line, for a list, a reply's line, a question, a notification
@@ -44,17 +41,11 @@ export function cleanFiles(list, plain, serverId) {
   if (!Array.isArray(list)) return [];
   const out = [];
   for (const f of list.slice(0, MAX_FILES)) {
-    if (!f || typeof f.p !== "string" || !f.p.startsWith(serverId + "/") || !/^[0-9a-f]{64}\/[A-Za-z0-9_-]{8,64}$/.test(f.p)) continue;
-    if (!plain && (typeof f.iv !== "string" || f.iv.length > (f.iv[0] === "k" ? 80 : 40))) continue; // (e<n>: in front in protected servers, k<key>: in DMs)
-    out.push({
-      p: f.p, iv: plain ? null : f.iv, name: clean(f.name, 120) || "file",
-      ...(f.b === 1 && /^[0-9a-f]{64}\/[0-9a-f]{32}-/.test(f.p) ? { b: 1 } : {}), // in the big files bucket (trusted accounts)
-      type: typeof f.type === "string" ? f.type.slice(0, 100).toLowerCase() : "application/octet-stream",
-      size: Number.isFinite(f.size) ? f.size : 0,
-      w: Number.isFinite(f.w) && f.w > 0 ? Math.min(f.w, 20000) : 0, h: Number.isFinite(f.h) && f.h > 0 ? Math.min(f.h, 20000) : 0,
-    });
-    voiceKeep(f, out[out.length - 1]); // voice: {d, w} (voice messages)
-    vmsgKeep(f, out[out.length - 1]); // vmsg: {d, th} (video messages)
+    const o = cleanFile(f, plain, serverId);
+    if (!o) continue;
+    out.push(o);
+    voiceKeep(f, o); // voice: {d, w} (voice messages)
+    vmsgKeep(f, o); // vmsg: {d, th} (video messages)
   }
   return out;
 }

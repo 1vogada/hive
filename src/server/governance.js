@@ -1,34 +1,27 @@
-import { clean, cleanAny, UID_RE } from "../shared/basics.js";
+import { clean, cleanAny } from "../shared/basics.js";
 import {
-  AUTH_KINDS, authPick, botMarkWhy, CHAN_KINDS, CLAIM_CHECKED, CLAIM_WAIT, endExpired, GOV_KINDS, helperOnly, isBotIn,
-  LEGACY_AUTH, LOCKED_KINDS, META_NEED, MOD_KINDS, MOD_NEED, nextEnd, P, P_DEFAULT, permsIn, SELF_KINDS, TIMEOUT_MAX,
-  topPos,
+  AUTH_KINDS, authPick, endExpired, GOV_KINDS, isBotIn, LEGACY_AUTH, nextEnd, P_DEFAULT, permsIn,
 } from "../shared/governance.js";
-import { checkNick, checkWelcome, panicApply, panicJoinNo, rpWhy, rsWhy } from "../shared/gov-rules.js";
-import { KEY_KINDS, PROT_KINDS, protLayerWhy } from "../shared/keys.js";
-import { ttlOnly } from "../shared/messages.js";
-import { BOT_MGMT, botCfgWhy, botGovWhy, propDoneWhy, propWhy } from "../shared/bots.js";
+import { panicApply } from "../shared/gov-rules.js";
+import { KEY_KINDS } from "../shared/keys.js";
+import { BOT_MGMT } from "../shared/bots.js";
+import { govWhy } from "../shared/gov-check.js";
 import { ID, noteClock, verifyRow } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { applyMeta, enqueue } from "./lifecycle.js";
-import { applyGov, checkChan, checkRoles } from "./gov-apply.js";
+import { applyGov } from "./gov-apply.js";
 import {
-  describeMeta, govChanged, joiningNow, rekeySync, rekeyTarget, rekeyWhy, rosterSync, selfRemoved, serverGone,
+  describeMeta, govChanged, joiningNow, rekeySync, rekeyTarget, rosterSync, selfRemoved, serverGone,
 } from "./rekey.js";
-import { protWhy } from "../protected/keys.js";
 import { absorbKeys } from "../protected/wraps.js";
 import { protAfterLoad } from "../protected/invite-dialog.js";
-import { chanKeyWhy, chanSeeChanged } from "../channels/keys.js";
-import { warnWhy } from "./warnings.js";
+import { chanSeeChanged } from "../channels/keys.js";
 import { handleRowInner } from "../chat/incoming.js";
 import { nowSrv, ttlOk } from "../features/disappearing.js";
 import { dmChannel } from "../dm/direct.js";
 import { dmKeyApply, dmKeyWhy } from "../dm/turns.js";
-import { clearWhy } from "../channels/clear.js";
-import { encWhy } from "../channels/encrypt.js";
 import { cemoWhy } from "./emoji.js";
 import { sndWhy } from "./sounds.js";
-import { splWhy } from "../plugins/server-plugins.js";
 import { splitRow } from "../features/split.js";
 
 // ---------- server governance: owner, roles, permissions, audit log ----------
@@ -275,83 +268,6 @@ function authSnap(g, id) {
   return { id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), roleEnds: new Map(g.roleEnds), bans: new Map(g.bans), timeouts: new Map(g.timeouts), chans: new Map(g.chans), moved: new Map(g.moved),
     prot: !!g.prot, dm: !!g.dm, panic: g.panic, botSelf: new Set(g.botSelf), botMark: new Map(g.botMark), botCfg: new Map(g.botCfg) }; // (AI modes; bot settings)
 }
-// null when the event may happen, else why not
-export function authorize(s, e, actor) {
-  const g = s.g, m = e.m, k = m.k;
-  if (g.deleted) return "server deleted";
-  if (e.ver.why && e.ver.why !== "unsigned") return "signature " + e.ver.why; // forged, replayed or stale: never
-  const lw = protLayerWhy(g, e); // protected servers: the right key layer, through the gate, no old keys
-  if (lw) return lw;
-  // a 1-on-1 DM has no owner, ever: otherwise the other person could claim it (or open it with a genesis) and then
-  // delete my messages, ban me or delete the conversation on my screen
-  const dm1 = !!(s.dm && s.dm.kind === "dm");
-  if (dm1 && (k === "genesis" || k === "claim")) return "nobody owns a direct message";
-  if (k === "dm-key") return dmKeyWhy(s, m, actor); // (a DM's changing keys)
-  if (k === "genesis") return actor && g.seen === 1 ? null : "genesis that isn't the first event";
-  if (actor && g.moved.has(actor)) return "this key was replaced by a newer one";
-  const bw = botGovWhy(g, actor, m); // a bot: management only through a person, or with "Apply without approval" (bot approvals)
-  if (bw) return bw;
-  if (k === "rekey") return rekeyWhy(g, e, actor);
-  if (k === "nick") return checkNick(g, actor, m);
-  if (k === "channel-clear") return clearWhy(s, g, m, actor); // also in a server nobody owns (clearing a channel)
-  if (k === "emoji" || k === "emoji-delete") return cemoWhy(s, g, m, actor); // also in a server nobody owns (custom server emoji)
-  if (k === "sound" || k === "sound-delete") return sndWhy(s, g, m, actor); // the same (the soundboard)
-  if (k === "server-plugin") return splWhy(s, g, m, actor); // owned servers only (plugins, "server plugins")
-  if (!g.secured) {
-    // claiming: the creator at once, anyone else only CLAIM_WAIT after the server's first event (the same rule as
-    // the Claim button, but checked by every app, so a modified one can't take a legacy server from its creator)
-    // (only for claims from CLAIM_CHECKED on: older ones stay as every app accepted them, so no owned server goes back
-    // to having no owner)
-    if (k === "claim") return !actor ? "unsigned" : g.creatorBy && m.by === g.creatorBy ? null
-      : (Date.parse(e.at) || 0) < CLAIM_CHECKED ? null
-      : (Date.parse(e.at) || 0) >= (g.createdAt ? Date.parse(g.createdAt) + CLAIM_WAIT : Infinity) ? null : "too early to claim";
-    if (SELF_KINDS.has(k)) return actor ? null : "unsigned";
-    // the disappearing-messages timer alone: anyone (signed), like the other channel settings of a server nobody owns
-    if (k === "channel-settings" && ttlOnly(m)) return !actor ? "unsigned" : typeof m.id !== "string" || !s.channels.has(m.id) ? "no such channel" : ttlOk(m.ttl) ? null : "bad disappearing-messages timer";
-    if (k === "channel-settings" && helperOnly(m)) return !actor ? "unsigned" : typeof m.id !== "string" || !s.channels.has(m.id) ? "no such channel" : typeof m.aiHelper === "boolean" ? null : "bad AI helper setting"; // (AI modes: like the timer)
-    if (LOCKED_KINDS.has(k)) return "nobody owns the server yet";
-    return null; // old rules: anyone may change anything
-  }
-  if (!actor) return "unsigned";
-  if (g.bans.has(actor)) return "banned";
-  if (k === "claim") return "the server already has an owner";
-  if ((k === "member" || k === "profile") && g.prot) { // protected: someone kicked comes back (a join, or a profile row that would put them back in the roster) only after being let in again
-    const r = g.roster.get(actor);
-    if (r && r.left && r.kicked && (g.access.get(actor) ?? -1) <= (r.kicked.e ?? -1)) return "kicked, not let in again";
-  }
-  if (panicJoinNo(g, k, actor)) return "the panic button is on"; // (nobody new meanwhile)
-  if (SELF_KINDS.has(k)) return null;
-  if (k === "owner") return actor !== g.owner ? "only the owner can transfer" : typeof m.uid === "string" && UID_RE.test(m.uid) && m.uid !== g.owner ? null : "bad user id";
-  if (k === "delete-server") return actor === g.owner ? null : "only the owner can delete the server";
-  if (k === "welcome") return checkWelcome(g, actor, m);
-  if (k === "self-roles") return Array.isArray(m.roles) && g.welcome.on && g.roster.has(actor) && !g.roster.get(actor).left ? null : "no self-assignable roles here";
-  if (k === "role-pick") return s.dm ? "not in direct messages" : rpWhy(g, actor, m); // (role picker)
-  if (k === "role-self") return s.dm ? "not in direct messages" : rsWhy(g, actor, m, Date.parse(e.at) || 0);
-  if (PROT_KINDS.has(k)) return protWhy(s, g, e, actor);
-  if (k === "chan-keys") return chanKeyWhy(s, g, e, actor); // private channels' keys (channel features)
-  if (k === "bot-mark") return botMarkWhy(g, actor, m); // (AI modes)
-  if (k === "bot-config") return s.dm ? "not in direct messages" : botCfgWhy(g, actor, m); // (bot settings)
-  if (k === "bot-proposal") return s.dm ? "not in direct messages" : propWhy(g, actor, m, Date.parse(e.at) || 0); // (bot approvals)
-  if (k === "bot-proposal-done") return s.dm ? "not in direct messages" : propDoneWhy(g, actor, m, Date.parse(e.at) || 0);
-  if (k === "channel-encrypt") return encWhy(s, g, m, actor); // (encrypting an open channel)
-  if ((k === "warn" || k === "unwarn") && s.dm) return "not in direct messages"; // (warnings)
-  if (MOD_KINDS.has(k)) return checkMod(g, actor, m, Date.parse(e.at) || 0);
-  if (CHAN_KINDS.has(k)) return checkChan(s, g, actor, m);
-  if (LOCKED_KINDS.has(k)) return checkRoles(g, actor, m);
-  return (permsIn(g, actor) & (META_NEED[k] ?? P.MANAGE_SERVER)) ? null : "missing permission";
-}
-// kick / ban / unban / timeout / warn / unwarn: the permission (warnings: any one of the three), and (but unban) a
-// target below the actor
-function checkMod(g, actor, m, at) {
-  if (typeof m.uid !== "string" || !UID_RE.test(m.uid)) return "bad member";
-  if (!(permsIn(g, actor) & MOD_NEED[m.k])) return "missing permission";
-  if (m.k === "unban") return g.bans.has(m.uid) ? null : "not banned";
-  if (m.uid === actor) return "can't do that to themselves";
-  if (m.uid === g.owner) return "can't do that to the owner";
-  if (actor !== g.owner && topPos(g, m.uid) >= topPos(g, actor)) return "member isn't below them";
-  if (m.k === "ban" && "until" in m && !(Number.isFinite(m.until) && m.until > at)) return "bad ban end";
-  if (m.k === "timeout" && (typeof m.until !== "number" || !(m.until <= at + TIMEOUT_MAX))) return "bad timeout";
-  if (m.k === "warn" || m.k === "unwarn") return warnWhy(g, m); // (warnings)
-  return null;
-}
-export const modReason = (m) => clean(m.reason, 200);
+// null when the event may happen, else why not: govWhy (src/shared/gov-check.js), and here the kinds that only the app knows
+const APP_WHY = { "dm-key": (s, g, m, actor) => dmKeyWhy(s, m, actor), emoji: cemoWhy, "emoji-delete": cemoWhy, sound: sndWhy, "sound-delete": sndWhy };
+export const authorize = (s, e, actor) => govWhy(s, e, actor, APP_WHY, ttlOk);

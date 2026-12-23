@@ -1,6 +1,7 @@
-import { channelSlug, clean, MAX_FILES, MAX_LEN } from "../shared/basics.js";
+import { MAX_FILES, MAX_LEN } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { clNowText } from "../shared/messages.js";
+import { cardText } from "../shared/messages.js";
+import { slowFor } from "../shared/rows.js";
 import { isTouch, rand, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
@@ -17,7 +18,6 @@ import { locked } from "../protected/keys.js";
 import { needsWelcome } from "../server/welcome.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
 import { canSee } from "../channels/private.js";
-import { slowFor } from "../channels/slowmode.js";
 import { isPostChan } from "../channels/forums.js";
 import { panicCheck } from "../server/panic.js";
 import { dispName } from "../people/profiles.js";
@@ -30,7 +30,7 @@ import { ensureName } from "./flows.js";
 import { prefs } from "../settings/prefs.js";
 import { placeItems } from "../ui/choosers.js";
 import { cbOut, gtMark } from "../settings/chatbox.js";
-import { ID_RE, jumpToMessage, msgGone, whereOf } from "./message-links.js";
+import { jumpToMessage, msgGone, whereOf } from "./message-links.js";
 import { clItemsOf } from "../features/checklists.js";
 import { msgQuote } from "./saved.js";
 import { dmBlockNote } from "../dm/direct.js";
@@ -39,19 +39,6 @@ import { dmTitle } from "../dm/names.js";
 // ---- 4. forwarding: {k:"msg", t, f, fw:{ch, n, at, tn?, cid?, id?, tid?, lost?, dm?, far?}}. Attachments are
 // downloaded, decrypted and uploaded again for the target (encrypted with its key, or plain for a
 // not-encrypted channel); cid/id/tid (to jump to the original) only when it stays in the same server.
-// a forwarded message's fw as msgExtras keeps it: only these fields, each checked
-export function cleanFw(f) {
-  if (!f || typeof f !== "object") return null;
-  return {
-    ch: channelSlug(f.ch), n: clean(f.n, 30) || "someone", at: typeof f.at === "string" ? f.at.slice(0, 40) : "",
-    tn: clean(f.tn, 100), cid: typeof f.cid === "string" && ID_RE.test(f.cid) ? f.cid : null,
-    id: typeof f.id === "string" && /^\d{1,18}$/.test(f.id) ? f.id : null,
-    tid: typeof f.tid === "string" && ID_RE.test(f.tid) ? f.tid : null,
-    lost: Number.isInteger(f.lost) && f.lost > 0 ? Math.min(f.lost, MAX_FILES) : 0,
-    dm: f.dm === 1 ? 1 : 0, // from a DM or group DM (no channel name worth showing)
-    far: f.far === 1 ? 1 : 0, // it had been forwarded from another server before: its #names are that server's channels
-  };
-}
 // Where it is from, for whoever reads it. Its channel is one of this server's that I can see: then this is what the channel (and
 // the thread) is called now, and m the message itself when it is loaded here, whatever the one who forwarded it says. What isn't
 // known here is as they said; nothing is loaded for it
@@ -140,9 +127,7 @@ async function forwardTo(s, m, src, it, read, words) {
   if (isFar(m)) fw.far = 1;
   if (lost) fw.lost = lost;
   let t = m.t || "";
-  if (m.evt) t = `📅 ${m.evt.t}\n<t:${Math.floor(m.evt.at / 1000)}:F>` + (m.evt.w ? "\n" + m.evt.w : "") + (m.evt.d ? "\n" + m.evt.d : "");
-  else if (m.poll) t = "📊 " + m.poll.q + "\n" + m.poll.a.map((x) => "- " + x).join("\n"); // a poll goes as text, without the voting
-  if (m.cl) t = clNowText(m.cl, clItemsOf(s, m)); // a checklist too, as it is now (✅ ticked, ☐ not)
+  if (m.poll || m.cl) t = cardText(m, m.cl && clItemsOf(s, m)); // an event or a poll goes as text, without the voting; a checklist too, as it is now (✅ ticked, ☐ not)
   const lim = myMaxLen(dst, chId), cut = t.length > lim ? lim : 0; // long messages stay long where I may send them
   const payload = { k: "msg", t: t.slice(0, lim), fw };
   if (m.exp) payload.exp = m.exp; // a disappearing message's copy disappears with it

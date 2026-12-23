@@ -44,9 +44,6 @@ const WB_TOOLS = [{ id: "pen", icon: "edit", label: "Draw", key: "D" }, { id: "r
 const WBS = new Map(); // board id → the board, for as long as this tab is open
 let wbOpenNow = null, wbTool = "pen", wbCol = 7, wbSize = 1;
 
-export function cleanWb(o) {
-  return o && typeof o === "object" && /^[A-Za-z0-9_-]{16}$/.test(o.id || "") && /^[A-Za-z0-9_-]{43}$/.test(o.k || "") ? { id: o.id, k: o.k } : null;
-}
 const wbInt = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
 const wbPts = (p, min, max) => Array.isArray(p) && p.length % 2 === 0 && p.length >= min && p.length <= max && p.every((n) => wbInt(n, -400, 2000));
 const wbId = (i) => typeof i === "string" && /^[A-Za-z0-9_-]{6,16}$/.test(i);

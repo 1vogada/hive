@@ -331,6 +331,12 @@ section("7. the server's bot settings: paused, inactive channel, rate limit, ref
   const sl = clock.t;
   await bot.poll();
   check("the MCP layer's \"try again in 12 s\": waits and posts once", hive.sent.length === 1 && /SHOP-2/.test(hive.sent[0].text) && clock.t - sl >= 12e3);
+  // a slowmode of an hour: the bot doesn't stand still for it
+  hive.failSend = () => Object.assign(new Error("Slowmode in #shop-dev: nothing was sent, try again in 3600 s."), { user: true });
+  atl.issues.push(issue({ id: 7, key: "SHOP-7", created: T0 + 210e3 }));
+  const s2 = clock.t = T0 + 220e3;
+  await bot.poll();
+  check("the MCP layer's \"try again in 3600 s\": no hour of waiting, logged and dropped", hive.sent.length === 1 && clock.t - s2 < 60e3 && logs.some((l) => /not posted in Test\/#shop-dev: Slowmode/.test(l)), [clock.t - s2, logs.slice(-2)]);
   // Hive unreachable: kept for the next poll
   hive.failSend = () => new Error("Couldn't reach the Hive database (timeout).");
   atl.issues.push(issue({ id: 3, key: "SHOP-3", created: T0 + 200e3 }));

@@ -1,6 +1,6 @@
 import { clean, UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { nickWhy } from "../shared/gov-rules.js";
+import { NICK_MAX, nickWhy } from "../shared/gov-rules.js";
 import { store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { refusalText, sendGov } from "../ui/save-bar.js";
@@ -137,7 +137,6 @@ export const myNickSync = {
 // A member's nickname in one server, the same for everyone there: {k:"nick", uid, nick} in the signed settings log
 // (who may: nickWhy, src/shared/gov-rules.js), kept in g.nicks cut to NICK_MAX (applyGov); null or "" resets it. Set
 // in Edit profile (my own) and from the member menus.
-export const NICK_MAX = 32;
 export function nickOf(s, uid) { return (s && s.g && s.g.nicks && s.g.nicks.get(uid)) || ""; }
 // the replay's own rule (nickWhy), for me now: null = may, else the refusal
 export const nickWhyMe = (s, uid) => !s || !s.g ? "no server" : nickWhy(s.g, s.me, uid, nowSrv());

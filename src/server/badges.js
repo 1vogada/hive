@@ -1,10 +1,11 @@
 import { clean, UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
+import { oneEmoji } from "../shared/messages.js";
 import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
-import { emojify, oneEmoji } from "../ui/emoji-packs.js";
+import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmBtn, fmField, fmGroup, fmLabel, fmPreview, fmProgress, fmRow } from "../kit/form.js";

@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { dec, enc, LONG_MAX, padBytes, padZip, ZIP_OUT_MAX } from "../../src/shared/basics.js";
 import { b64u, hex, subtle, unb64u } from "./core.mjs";
@@ -18,7 +19,7 @@ export async function deriveServer(secret) {
     key: await aes("hive/aes-gcm/v1"),
     id: await bits("hive/server/v1"),
     metaRoom: await bits("hive/meta/v1"),
-    roomFor: (channelId) => bits("hive/channel/v1/" + channelId),
+    roomFor: (channelId) => hkdfHex(raw, "hive/channel/v1/" + channelId),
     proof, pid: await sha256hex(proof),
     kx: await aes("hive/keys/v1"),
     wt0: await bits("hive/write/v2/e0"),
@@ -28,10 +29,11 @@ export async function deriveServer(secret) {
 }
 // sha256 of a text (a token, a proof) as 64 hex characters: what the database compares against
 export async function sha256hex(text) { return hex(await subtle.digest("SHA-256", enc.encode(text))); }
-// HKDF-SHA256 over 32 raw bytes (a key, an invite secret)
+// HKDF-SHA256 over 32 raw bytes (a key, an invite secret), 32 bytes out. From HMACs, because Node's own HKDF takes
+// no info over 1,024 bytes and a browser's does: a channel whose id is that long is there in the app
+const hmac = (key, ...parts) => { const h = createHmac("sha256", key); for (const x of parts) h.update(x); return h.digest(); };
 export async function hkdfRaw(raw, info) {
-  const ikm = await subtle.importKey("raw", raw, "HKDF", false, ["deriveBits"]);
-  return new Uint8Array(await subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: enc.encode(info) }, ikm, 256));
+  return new Uint8Array(hmac(hmac(new Uint8Array(32), raw), enc.encode(info), Uint8Array.of(1)));
 }
 export const hkdfHex = async (raw, info) => hex(await hkdfRaw(raw, info));
 export const aesKey = (raw) => subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);

@@ -46,7 +46,6 @@ import { dmTitle } from "../dm/names.js";
 // --- channel options: NSFW, icon, auto-archive, default notifications, description, guidelines
 // channel-settings {nsfw: bool, icon: one emoji | null, arch: seconds (ARCH_STEPS, 0 = never),
 //   notif: "all"|"mentions"|"none"|null, desc: text (1000), guide: text (2000)}
-export const ARCH_STEPS = [0, 3600, 86400, 259200, 604800];
 export const archLabel = (sec) => ({ 3600: "1 hour", 86400: "24 hours", 259200: "3 days", 604800: "1 week" })[sec] || "never";
 // a thread with no message (or reopen) for longer than its channel's auto-archive: archived, i.e. closed
 // (Manage threads or its starter reopen it; reopening counts as activity)

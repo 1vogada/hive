@@ -53,3 +53,16 @@ export function channelSlug(s, none = "channel") {
     .replace(/[^\p{L}\p{M}\p{N}\-_ ]/gu, "").replace(/(^|[-_ ])\p{M}+/gu, "$1").replace(/i\u0307+/g, "i").normalize("NFC").replace(/(\p{M}{5})\p{M}+/gu, "$1");
   return [...clean(t, 400)].slice(0, 40).join("").trim().replace(/ /g, "-") || none;
 }
+// control characters (but tab and newline) and bidi overrides out of text that a plugin puts into Hive's own UI or messages, and out of
+// what the MCP server hands to Claude. Invisible characters out too: zero-width spaces, soft hyphens, fillers, word joiners and tags could
+// carry a hidden message inside text I'm asked to send ("ok, see you at 9" holding a stolen key), or one that Claude reads and people don't.
+// What real writing needs stays, but only where it means something: ZWNJ/ZWJ between letters (Persian, Indic) or ZWJ between emoji, one
+// variation selector after a character (emoji and text style, Mongolian, CJK variants), single direction marks, tags only as a flag has them.
+export const plText = (v, max) => String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "")
+  .replace(/[\u00ad\u034f\u115f\u1160\u17b4\u17b5\u200b\u2060-\u2064\u206a-\u206f\u3164\ufeff\uffa0\u{e0001}]/gu, "")
+  .replace(/[\u200c\u200d]{2,}/g, (x) => x[0])
+  .replace(/(?<![\p{L}\p{M}\p{Extended_Pictographic}\u{1f3fb}-\u{1f3ff}\ufe0f])[\u200c\u200d]|\u200c(?![\p{L}\p{M}])|\u200d(?![\p{L}\p{M}\p{Extended_Pictographic}])/gu, "")
+  .replace(/([\u180b-\u180f\ufe00-\ufe0f\u{e0100}-\u{e01ef}])[\u180b-\u180f\ufe00-\ufe0f\u{e0100}-\u{e01ef}]+/gu, "$1")
+  .replace(/(^|\s)[\u180b-\u180f\ufe00-\ufe0f\u{e0100}-\u{e01ef}]+/gu, "$1")
+  .replace(/[\u200e\u200f\u061c]{2,}/g, (x) => x[0])
+  .replace(/\u{1f3f4}[\u{e0030}-\u{e0039}\u{e0061}-\u{e007a}]{3,6}\u{e007f}|[\u{e0000}-\u{e007f}]/gu, (x) => (x.length > 2 ? x : "")).slice(0, max);

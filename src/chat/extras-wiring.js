@@ -1,6 +1,8 @@
 import { P } from "../shared/governance.js";
 import { cleanRp } from "../shared/gov-rules.js";
-import { cleanChecklist, cleanEvent, cleanGame, cleanPoll, clEvent, clState, clText } from "../shared/messages.js";
+import {
+  cleanChecklist, cleanDice, cleanEvent, cleanFw, cleanGame, cleanPoll, cleanWb, clEvent, clState, clText,
+} from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
 import { S } from "../core/state.js";
 import { menuEl } from "../kit/menu.js";
@@ -18,7 +20,7 @@ import { mfxArrived, mfxDraw, wireMfx } from "../features/message-effects.js";
 import { slashCommand } from "../composer/slash.js";
 import { stashDraft, wrapComposer } from "../composer/drafts.js";
 import { jumpToLink, jumpToMessage, msgLinkUrl, parseMsgLink } from "./message-links.js";
-import { cleanFw, renderFwHead } from "./forwarding.js";
+import { renderFwHead } from "./forwarding.js";
 import { pollTally, renderPoll } from "../features/polls.js";
 import { renderChecklist } from "../features/checklists.js";
 import { renderEmbeds } from "../features/embeds.js";
@@ -28,12 +30,12 @@ import { parseSearch } from "./search.js";
 import { cleanCr } from "../calls/record.js";
 import { renderGame } from "../plugins/games.js";
 import { evtArrived, renderEvent } from "../features/events.js";
-import { cleanDice, diceArrived } from "../features/dice.js";
+import { diceArrived } from "../features/dice.js";
 import { wireTableMaths } from "../features/table-maths.js";
 import { wireTimes } from "../features/times.js";
 import { wireJumpDate } from "./jump-date.js";
 import { wireSwipeReply } from "./swipe-reply.js";
-import { cleanWb, renderWb, wireWhiteboard } from "../features/whiteboard.js";
+import { renderWb, wireWhiteboard } from "../features/whiteboard.js";
 
 // ---- handleRow / handleThreadRow hook: extra fields of a msg (poll, checklist, forwarded-from, dice, role picker)
 export function msgExtras(s, msg, p, live) {

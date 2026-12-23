@@ -10,7 +10,7 @@
 // 1b. Signatures: app.js's canon / signEvent / verifyRow, sliced out the same way, against this module's
 //    identity file, signing and verification (both directions, plus tampered / stale / replayed events).
 // 1f. Nicknames: Change nickname, Manage nicknames below / same / higher, the owner exempt, granting; the module's
-//    replay against the app's checkNick / normRole (src/shared/) and checkRoles (sliced out of app.js).
+//    replay against the app's checkNick / normRole / checkRoles (src/shared/).
 // 2. Protocol + tools: spawns hive-mcp.mjs and drives it over stdio against an in-process fake Supabase
 //    (REST + storage, its clock 25 minutes ahead) that records every insert, then decrypts those inserts
 //    with app.js's unseal and checks their signatures with app.js's verifyRow. Includes an owned server
@@ -23,9 +23,12 @@
 // 2c. Protected servers: made by app.js code against a fake setup-servers.sql; the MCP joins with an invite
 //    (lobby, grant), reads every key version, posts through hive_post, survives forged key events, is kicked,
 //    let in again, knocks after a missed key change; private channels, issue tools, claude-channel.
-// 1h. Bot approvals: proposals, decisions, the bypass row by row; the app's rules (src/shared/bots.js; checkMod and
-//    checkRoles sliced out of app.js) against the module's replay.
+// 1h. Bot approvals: proposals, decisions, the bypass row by row; the app's rules (src/shared/bots.js and gov-check.js)
+//    against the module's replay.
 //    Management tools (2c): each tool's proposal, approve / reject / withdraw by the app's events, the bypass on and off.
+// 1j. Settings events with something odd in them: the app's own replay (sliced out of app.js) and the module's, side by side.
+// 2e. Reading by the app's rules: rows that every Hive leaves out, cuts short or draws as something else, through hive_read,
+//    hive_issues and hive_wait_for_messages; sending where every app would leave it out; which channel a call means.
 // 3. Real endpoint, read-only: a freshly generated secret (a server nobody has used) -> no rows, no writes.
 
 import { spawn, execFile } from "node:child_process";
@@ -555,12 +558,11 @@ section("1e2. panic button");
 
 // ---------- 1f. nicknames: who may change or reset whose nickname ----------
 // A scripted settings log through the module's replay (govReplay); at every nick / role / member-roles entry the
-// app's own rules (checkNick, normRole: src/shared/gov-rules.js; checkRoles, sliced out of app.js) judge the same state
+// app's own rules (checkNick, normRole: src/shared/gov-rules.js; checkRoles: src/shared/gov-check.js) judge the same state
 // and must give the same verdict, and normRole the same role.
 section("1f. nicknames: Change nickname, Manage nicknames' reach, module vs app.js");
 {
-  const between = appSlicer();
-  const nk = { ...SHARED, ...appFn([between("function checkRoles(", "function applyGov")], "{ checkRoles }") }; // + P, P_ALL, P_DEFAULT, checkNick, nickWhy, nickScope, normRole
+  const nk = SHARED; // P, P_ALL, P_DEFAULT, checkRoles, checkNick, nickWhy, nickScope, normRole
   const { P } = nk, T0 = Date.parse("2026-11-16T10:00:00Z");
   check("the module's permission bits are the app's (src/shared/governance.js): Change nickname = 1 << 20, everything = 2^21 - 1",
     mine.P === P && P.CHANGE_NICKNAME === 1 << 20 && nk.P_ALL === (1 << 21) - 1 && (nk.P_DEFAULT & P.CHANGE_NICKNAME) !== 0, [Object.keys(P).length, Object.keys(mine.P).length]);
@@ -804,7 +806,7 @@ section("1g1. bans and roles with an end (module replay)");
   check("bad ends are refused, the owner's too", [{ [RL]: T }, { [RM]: T + 9 * H }, [], "x", { [RL]: "x" }].every((ends) => run(ev(6, 1, { k: "member-roles", uid: M, roles: [RL], ends }, O)).verdicts[5] === "bad role end"));
   // a name that isn't text: the event counts like in the app, only a new disappearing-messages timer doesn't (no app ever applied one)
   const odd = (m) => { try { return mine.govReplay([...base, ev(6, 1, { ...m, n: { toString: null } }, O)], { channels: ["chan0001"] }).g; } catch { return null; } };
-  check("an event with a name that isn't text", odd({ k: "ban", uid: B })?.bans.has(B) && odd({ k: "channel-settings", id: "chan0001", slow: 5, ttl: 0 })?.chans.get("chan0001").slow === 5 && odd({ k: "channel-settings", id: "chan0001", slow: 5, ttl: 300 }) === null);
+  check("an event with a name that isn't text", odd({ k: "ban", uid: B })?.bans.has(B) && odd({ k: "channel-settings", id: "chan0001", slow: 5, ttl: 0 })?.chans.get("chan0001").slow === 5 && !odd({ k: "channel-settings", id: "chan0001", slow: 5, ttl: 300 })?.chans.get("chan0001")?.slow);
   // messages: judged by their own time, also when the state has already let the end go
   const g = { secured: true, owner: O, roles: new Map([["everyone", { perms: P.SEND }]]), roleOrder: [], memberRoles: new Map(), roleEnds: new Map(), bans: new Map([[B, { until: 100 }]]), moved: new Map(), timeouts: new Map() };
   const h = [{ ...g, id: 5 }], may = (rid, at) => !!permsIn(authPick(g, h, rid, at), B, null, at);
@@ -855,15 +857,11 @@ section("1g2. claim wait: the creator at once, others after 14 days, older claim
 
 // ---------- 1h. bot approvals: proposals, decisions, the bypass, module vs app.js ----------
 // A scripted settings log through the module's replay (govReplay) gets the verdicts the plan says, and at every bot /
-// proposal entry the app's own rules (src/shared/bots.js, which the module runs too; checkMod and checkRoles sliced out
-// of app.js) judge the same state the same way.
+// proposal entry the app's own rules (src/shared/bots.js and gov-check.js, which the module runs too) judge the same state
+// the same way.
 section("1h. bot approvals: proposals, approve / reject / expire / withdraw, bypass at the right rows, module vs app.js");
 {
-  const between = appSlicer();
-  const ap = { ...SHARED, ...appFn([ // + P, META_NEED, permsIn, botGovWhy, botDirectNo, propWhy, propDoneWhy, propActWhy, propNeed, propState, PROP_TTL, PROP_MAX
-    between("function checkMod(", "const modReason"), between("const WARN_REASON = ", "function warnApply("), // (warnings: checkMod asks warnWhy)
-    between("function checkRoles(", "function applyGov"),
-  ], "{ checkMod, checkRoles }") };
+  const ap = SHARED; // P, META_NEED, permsIn, checkMod, checkRoles, botGovWhy, botDirectNo, propWhy, propDoneWhy, propActWhy, propNeed, propState, PROP_TTL, PROP_MAX
   const { P } = ap, T0 = Date.parse("2026-11-16T10:00:00Z"), DAY = 86400e3;
   const u = (c) => (c + "Uid").padEnd(21, "0") + c;
   const O = u("O"), H = u("H"), B = u("B"), L = u("L"), M = u("M"), C = u("C");
@@ -1089,6 +1087,107 @@ section("1i. bot self-escalation refused everywhere; user-only channels: setting
     else if (k === "bot-proposal") agree += same(ap.propWhy(pre, actor, e.m, atMs), full.verdicts[i]);
   }
   check(`the app's rules agree with the replay on every bot entry (gate: self-raise, user-only AI; proposals: ${agree})`, !differ.length && agree >= 30, differ);
+}
+
+// ---------- 1j. settings events with something odd in them: the app's replay and the module's side by side ----------
+// Anybody in a server can run a changed Hive and put anything into an event. What counts is what the app makes of it (its own
+// replay, cut out of app.js): the module has to come to the same members, roles, channels and key versions, or Claude lives in
+// another server than the people in it. `bad` can't be made into text: whoever tries breaks off there.
+section("1j. settings events with something odd in them: the app's replay and the module's side by side");
+{
+  const { P } = SHARED, between = appSlicer(), whole = (name, pre = "") => between(pre + "function " + name + "(", "\n}\n") + "\n}";
+  const PID = "pidOdd", bad = { toString: null, valueOf: null }, long = "x".repeat(1500), K43 = "A".repeat(43), HEX = "a".repeat(64), KID = "b".repeat(16);
+  const inApp = appFn([
+    // what the replay tells the screen, the disk and the keys: nothing here
+    "const saveServers = () => {}, baKeep = saveServers, warnSoon = saveServers, warnRedraw = saveServers, splSoon = saveServers, applyServerSetting = saveServers, describeMeta = () => '', absorbKeys = async () => {};",
+    "const normTz = () => null, normBd = normTz, normNs = normTz, ttlOk = (v) => TTL_STEPS.includes(v), APP_WHY = {};",
+    whole("canon"), whole("nameOf"), between("const IMG_PATH =", "const sameProf = "), between("const sameProf = ", "\n"), between("function setChannelMode(", "\n"),
+    whole("warnApply"), whole("clearApply"), whole("encApply"), whole("splApply"),
+    whole("govDefaults"), whole("rebuildMeta", "async "), between("const metaName = ", "\n"), whole("applyEntry", "async "), whole("authSnap"), between("const authorize = ", "\n"),
+    whole("applyGov"), between("async function applyMeta(s, m)", "const catOf = "),
+  ], "{ rebuildMeta, applyEntry }");
+  const roomFor = async (id) => "room of " + id;
+  const appSrv = async () => { const s = { id: "test", pid: PID, me: "nobody", members: [], metaLog: [], pending: new Map(), unread: new Map(), roomFor }; await inApp.rebuildMeta(s); return s; };
+  const modSrv = async () => ({ id: "test", pid: PID, me: "nobody", channels: new Map(), chOrder: [], orderPref: null, rooms: new Map(), cats: new Map(), chCat: new Map(), chMode: new Map(), catPref: null, sset: {}, voLog: [], authHist: [], g: mine.govDefaults(), ks: { k: {}, c: {} }, prevs: new Map(), roomFor });
+  // an event that breaks off is left out by whoever reads the log (rebuildMeta, replayMeta)
+  const step = async (s, fn, e) => { try { await fn(s, structuredClone(e)); } catch { delete s.g.now; } };
+  // what both know of a server, as text
+  const flat = (k, v) => (v instanceof Map ? [...v].sort((a, b) => cmp(String(a[0]), String(b[0]))) : v instanceof Set ? [...v].sort() : v);
+  const till = (l) => [...(l || [])].map(([u, x]) => [u, x.until ?? null]);
+  const rules = (g) => [g.secured, g.owner, [...g.roles].map(([id, r]) => [id, r.perms, !!r.nickSame, !!r.nickHigher]), g.roleOrder, g.memberRoles, g.roleEnds, till(g.bans), till(g.timeouts),
+    [...g.chans].map(([id, { aiAt, aiBy, ...c }]) => [id, c]), g.moved, g.botSelf, g.botMark, g.botCfg, g.panic, !!g.prot];
+  const state = (s) => { const g = s.g, last = s.authHist.at(-1); return JSON.stringify({ rules: rules(g), history: [s.authHist.length, last && last.id, last && rules(last)], deleted: g.deleted,
+    channels: [...s.channels.values()].map((c) => [c.id, c.name, c.room, !!c.plain, c.topic || "", c.encAt || 0]), order: s.chOrder, cats: [...s.cats.values()], chCat: s.chCat, clears: g.clears,
+    people: [...g.roster.values()].map((r) => [r.uid, r.name, !!r.left, !!r.kicked, r.joinedId ?? null, r.ek || null]), nicks: g.nicks, warns: [...g.warns].map(([u, l]) => [u, l.map((w) => [w.wid, w.reason])]),
+    keys: [g.prot, g.epoch, g.epochs, g.access, g.maccess, g.oFrom, g.admits, g.reqDone, [...g.invites].map(([id, i]) => [id, i.exp, i.max, i.revoked, i.role || null])], chanKeys: g.ckeys,
+    welcome: [g.welcome.on, g.welcome.roles, g.welcome.rules], pick: g.pick, plugins: [...g.plugins].map(([id, x]) => [id, x.on, x.perms, x.req]), props: g.props }, flat); };
+
+  const u = (c) => (c + "Odd").padEnd(21, "0") + c, O = u("O"), M = u("M"), B = u("B"), C = u("C"), N = u("N"), W = u("W"), X = u("X");
+  const T = Date.parse("2026-12-22T00:00:00Z"), G = "oddGeneral01", S = "oddSecret001", OPEN = "oddOpen00001", RM = "oddMods00001", RL = "oddLow000001", CAT = "oddCat000001";
+  const ev = (id, m, uid = O, x = {}) => ({ id, at: new Date(T + id * 1000).toISOString(), m, ver: { ok: true, uid }, srv: PID, ep: ["protect", "keys"].includes(m.k) ? "x" : 99, ...x });
+  const wraps = (...l) => l.map((id) => ({ u: id, iv: "iv", ct: "ct" }));
+  const base = [
+    [{ k: "genesis", name: "Odd" }], [{ k: "protect", pid: PID, e: 0, epk: "x", w: [{ u: O, m: 1, o: 1 }] }], [{ k: "channel", id: G, name: "general", ai: "members" }], [{ k: "channel", id: S, name: "secret" }], [{ k: "channel", id: OPEN, name: "open", plain: true }],
+    [{ k: "category", id: CAT, name: "Work" }], [{ k: "role", rid: RM, name: "Mods", perms: P.KICK | P.BAN | P.TIMEOUT | P.MANAGE_CHANNELS | P.MANAGE_ROLES | P.CREATE_INVITE, pv: 1, pn: 1 }], [{ k: "role", rid: RL, name: "Low", perms: P.SEND, pv: 1, pn: 1 }],
+    [{ k: "member", name: "Ivo" }], [{ k: "member", name: "Mod" }, M], [{ k: "member", name: "Bob" }, B], [{ k: "member", name: "Claude", bot: true }, C], [{ k: "member", name: "Walter" }, W], [{ k: "member-roles", uid: M, roles: [RM] }], [{ k: "warn", uid: B, wid: "warning00001", reason: "x" }],
+    [{ k: "bot-config", uid: C, on: true, abilities: { channels: true, moderate: true }, commands: {}, channels: null, rate: 6 }], [{ k: "welcome", on: true, rules: "Be nice", roles: [RL] }], [{ k: "role-pick", groups: [{ id: "oddGrp01", name: "Pick", roles: [RL] }] }],
+    [{ k: "keys", rot: true, e: 1, kid: HEX, epk: "x", w: wraps(O, M, B, C, W) }], [{ k: "invite", id: "c".repeat(64), i: K43, g: K43, exp: null, max: null }],
+    [{ k: "bot-proposal", acts: [{ k: "topic", id: G, topic: "words" }] }, C], [{ k: "ban", uid: X }],
+  ].map(([m, by], i) => ev(i + 1, m, by));
+  // {a, m}: the app's server and the module's after the base log and these events
+  const both = async (...l) => { const a = await appSrv(), m = await modSrv(); for (const e of [...base, ...l]) { await step(a, inApp.applyEntry, e); await step(m, mine.applyEntry, e); } return { a, m, same: state(a) === state(m) }; };
+  const b0 = await both();
+  check("the same log: the same server, in the app and in the module", b0.same && b0.m.g.epoch === 1 && b0.m.channels.size === 3 && !b0.a.g.ignored && !b0.m.g.ignored, [state(b0.a), state(b0.m)].map((x) => x.slice(0, 190)));
+
+  // what a moderator could do to Claude alone
+  let r = await both(ev(30, { k: "keys", rot: true, e: 2, kid: HEX, epk: "x", w: [null, ...wraps(C)] }, M), ev(31, { k: "topic", id: G, topic: "still here" }, O, { ep: 1 }));
+  check("a new server key with a broken wrap in it is refused, and what comes after it still counts", r.same && r.m.g.epoch === 1 && r.m.channels.get(G).topic === "still here", [r.m.g.epoch, r.m.channels.get(G).topic]);
+  r = await both(ev(30, { k: "chan-keys", rot: true, id: G, cv: 1, kid: KID, epk: "x", w: [null, ...wraps(C)] }, M));
+  check("a channel's new key with a broken wrap in it is refused: nobody posts with a key that only its maker has", r.same && !r.m.g.ckeys.size, [...r.m.g.ckeys]);
+  r = await both(ev(30, { k: "channel-settings", id: S, ai: "members", tags: "not a list" }, M), ev(31, { k: "chan-keys", rot: true, id: S, cv: 1, kid: KID, epk: "x", w: wraps(O, M, C) }, M));
+  check("a channel for people only stays one when every app leaves the event out that opens it to AI", r.same && mine.channelAi(r.m, S) === "none" && !r.m.g.ckeys.size, [mine.channelAi(r.m, S), [...r.m.g.ckeys]]);
+  r = await both(ev(30, { k: "timeout", uid: B, until: T + 3600e3, reason: bad }, M));
+  check("a timeout whose reason can't be read is none, in the app and here", r.same && !r.m.g.timeouts.size, [...r.m.g.timeouts]);
+  r = await both(ev(30, { k: "member", name: "Nina", pr: bad }, N), ev(31, { k: "order", ids: [] }), ev(32, { k: "channel", id: long, name: "long" }));
+  check("a member with a broken field isn't one; an empty order; a channel with a very long id is there", r.same && !r.m.g.roster.has(N) && r.m.channels.has(long) && r.m.chOrder.length === 4, [r.m.channels.size, r.m.chOrder.map((x) => x.slice(0, 12))]);
+
+  // every kind of event with each of its fields left out or replaced by each of these, one after the other; in this server and in one that nobody owns
+  const odd = [undefined, null, bad, [bad], [null], [], {}, "", "x", long, "__proto__", 0, -1, 1.5, 1e300, -1e300, true, false, [G], [RL], { u: "x" }];
+  const settings = [{ slow: 5 }, { ann: true }, { ttl: 300, n: "Mod" }, { type: "media" }, { tags: [{ id: "a", n: "tag", e: "🎉" }] }, { fsort: "latest" }, { nsfw: true }, { icon: "🎉" }, { arch: 3600 }, { notif: "all" }, { desc: "words" }, { guide: "words" }, { issues: true }, { issueTriage: "everyone" },
+    { spk: { uid: B, on: true } }, { minRole: RL }, { tslow: 5 }, { sx: [RL] }, { ai: "members" }, { aiHelper: true }];
+  const kinds = [ // [the event (i: a number of its own), who signs it, what else comes with the row]
+    [{ k: "rename-server", name: "New" }], [{ k: "server-profile", desc: "words", icon: null, banner: null }], [{ k: "server-setting", key: "panic", value: "on" }], [{ k: "server-plugin", id: "sticky", on: true, perms: ["ui:notes"], req: ["ui:notes"] }],
+    [(i) => ({ k: "channel", id: "oddNew" + i, name: "new", type: "forum", ai: "members", ann: true, cat: CAT, mode: "silent" })], [{ k: "rename-channel", id: G, name: "renamed" }], [{ k: "topic", id: G, topic: "words" }], [{ k: "delete-channel", id: OPEN }],
+    [{ k: "order", ids: [S, G] }], [(i) => ({ k: "category", id: "oddCat" + i, name: "cat" })], [{ k: "rename-category", id: CAT, name: "cat" }], [{ k: "category-order", ids: [CAT] }], [{ k: "delete-category", id: CAT }], [{ k: "channel-category", id: G, cat: CAT }], [{ k: "channel-mode", id: G, mode: "silent" }],
+    ...settings.flatMap((x) => [[{ k: "channel-settings", id: S, ...x }], [{ k: "channel-settings", id: S, ai: "members", ...x }, M]]),
+    [{ k: "channel-perms", id: G, t: "r", tid: RL, a: P.SEND, d: 0 }], [{ k: "channel-clear", id: G, upto: 20 }], [{ k: "channel-encrypt", id: OPEN, ai: "members", n: "Ivo" }],
+    [{ k: "kick", uid: B, reason: "words" }, M], [{ k: "ban", uid: B, reason: "words", until: T + 864e5 }, M], [{ k: "unban", uid: X }, M], [{ k: "timeout", uid: W, reason: "words", until: T + 864e5 }, M], [(i) => ({ k: "warn", uid: W, wid: "warning" + i, reason: "words" }), M], [{ k: "unwarn", uid: B, wid: "*" }, M],
+    [(i) => ({ k: "role", rid: "oddRole0" + i, name: "Role", perms: P.SEND, pv: 1, pn: 1, color: "#aabbcc", hoist: true, mentionable: true, nickSame: true })], [{ k: "role", rid: RL, name: "Low", perms: P.SEND, pv: 1, pn: 1 }, M], [{ k: "role-order", ids: [RL, RM] }], [{ k: "role-delete", rid: RL }],
+    [{ k: "member-roles", uid: B, roles: [RL], ends: { [RL]: T + 864e5 } }, M], [{ k: "member", name: "Nina", n: "Nina", pr: "she", about: "words", ek: "x", bot: false }, N], [{ k: "profile", name: "Walt", n: "W", pr: "he", bot: true }, W], [{ k: "nick", uid: W, nick: "Wally" }, W], [{ k: "leave", n: "W" }, W],
+    [{ k: "bot-mark", uid: B, on: true }], [{ k: "bot-config", uid: C, on: true, abilities: { channels: true }, commands: {}, channels: [G], rate: 6, word: "hey", direct: true }], [(i) => ({ k: "bot-proposal", acts: [{ k: "topic", id: G, topic: "t" + i }], why: "words" }), C], [{ k: "bot-proposal-done", ref: 21, ok: true, rows: [1], note: "words" }],
+    [{ k: "welcome", on: true, rules: "words", roles: [RL] }], [{ k: "self-roles", roles: [RL] }, B], [{ k: "role-pick", groups: [{ id: "oddGrp01", name: "Pick", roles: [RL] }] }], [{ k: "role-self", add: [RL], rm: [] }, B],
+    [{ k: "keys", e: 1, epk: "x", w: wraps(N), admit: { u: N, inv: "c".repeat(64), req: "5" } }], [{ k: "keys", rot: true, e: 2, kid: HEX, epk: "x", w: wraps(O, M), de: 2, prev: { iv: "x", ct: "x" } }, M],
+    [(i) => ({ k: "invite", id: String(i).padStart(64, "0"), i: K43, g: K43, exp: T + 864e5, max: 5, label: "words", role: RL })], [{ k: "invite-revoke", id: "c".repeat(64) }], [{ k: "join-deny", req: "7" }, M],
+    [{ k: "chan-keys", rot: true, id: S, cv: 1, kid: KID, epk: "x", w: wraps(O, M), prev: { iv: "x", ct: "x" } }, M], [{ k: "rekey", newPk: "x", nsig: "x" }, B, { rk: { uid: N, ok: true } }],
+    [{ k: "claim", by: "oldIvo" }], [{ k: "genesis", name: "Again" }], [{ k: "a-later-kind", id: G, name: "x" }], [{ k: "owner", uid: M }], [{ k: "delete-server", n: "Ivo" }],
+  ];
+  const nobodys = [[{ k: "server", name: "Old", by: "oldIvo" }], [{ k: "channel", id: G, name: "general" }], [{ k: "channel", id: S, name: "second" }], [{ k: "channel", id: OPEN, name: "open", plain: true }], [{ k: "category", id: CAT, name: "Work" }], [{ k: "member", name: "Bob" }, B], [{ k: "member", name: "Walter" }, W]]
+    .map(([m, by], i) => ev(i + 1, m, by, { srv: null, ep: 0 }));
+  const differ = [], counted = new Set();
+  let n = 0;
+  for (const log of [base, nobodys]) for (const [make, by, x] of kinds) {
+    const one = (i) => structuredClone(typeof make === "function" ? make(100 + i) : make), k = one(0).k, a = await appSrv(), m = await modSrv();
+    for (const e of log) { await step(a, inApp.applyEntry, e); await step(m, mine.applyEntry, e); }
+    const say = async (f, body) => { // false: from here on the two are different servers
+      const e = ev(100 + n++, body, by, { ...(k === "keys" ? {} : { ep: m.g.epoch }), ...(log === base ? {} : { srv: null }), ...x }), n0 = a.g.audit.length;
+      await step(a, inApp.applyEntry, e); await step(m, mine.applyEntry, e);
+      if (a.g.audit.length > n0) counted.add(k);
+      return state(a) === state(m) || !differ.push(`${log === base ? "" : "nobody's server, "}${k}, ${f}: ${JSON.stringify(body, (_, v) => (v && v.toString === null ? "bad" : typeof v === "string" ? v.slice(0, 20) : v)).slice(0, 120)}`);
+    };
+    let same = await say("as it should be", one(n));
+    for (const f of [...Object.keys(one(0)).filter((x) => x !== "k"), "n"]) for (const v of odd) if (same) { const o = one(n); if (v === undefined) delete o[f]; else o[f] = v; same = await say(f, o); }
+  }
+  check(`whatever is in an event, both make the same of it: the server, its people and keys, and what each row is judged by (${n} events, ${counted.size} kinds that counted)`, !differ.length && n > 10000 && counted.size === new Set(kinds.map(([x]) => (typeof x === "function" ? x(0) : x).k)).size - 1, [differ.slice(0, 12).join(" | "), [...counted].join()]); // (- 1: a second genesis never counts)
 }
 
 // ---------- 2. protocol + tools against the fake ----------
@@ -1478,6 +1577,8 @@ try {
   await seal(lobby, await ivoSays(lobby, { k: "del", ref: String(rpFake.id) }, mallory));
   // names: a signed message's author is the roster's name for its sender, not the one the row claims (claimed_name);
   // a signed row from someone who was never a member (an open channel takes anyone's) is marked not_a_member
+  const ivo0 = await newPerson(); // (somebody was here by that name)
+  await ometa({ k: "member", name: "Ivo" }, { who: ivo0 }); await ometa({ k: "leave" }, { who: ivo0 });
   const spoof = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "trust me, I'm Ivo", n: "Ivo" }, mallory));
   const stranger = await newPerson();
   const outside = await addRow({ server: O.id, room: bots, iv: "plaintext", ct: JSON.stringify(await app.signEvent(ivoS, bots, { k: "msg", t: "hi from outside", n: "Ivo" }, stranger)) });
@@ -2142,14 +2243,22 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     await say(ivo, room[PRIV], { k: "msg", t: "private hello" }, { c: PRIV });
     await say(ivo, room[HID], { k: "msg", t: "HIDDEN hello" }, { c: HID });
     await say(carol, room[PRIV], { k: "msg", t: "SERVER KEY in a private channel" }); // after its first key: must use it
+    const LOCK = "protLocked01"; // it may see this one, but nobody gave it the key
+    room[LOCK] = await sim.roomFor(LOCK); ckByRoom.set(room[LOCK], LOCK);
+    await gov(ivo, { k: "channel", id: LOCK, name: "locked", ai: "members" });
+    await chanKey(LOCK, [ivo, carol]);
+    await say(ivo, room[LOCK], { k: "msg", t: "LOCKED hello" }, { c: LOCK });
     await sleep(META_WAIT);
     r = await pm.call("hive_read", { channel: "secret" });
     check("private channel: read with its own key (c1:); a row sealed with the server key there is dropped", r.data?.messages?.map((m) => m.text).join() === "private hello", r.text);
     r = await pm.call("hive_send", { channel: "secret", text: "private reply" });
     ins = db.inserts.at(-1);
     check("private channel: hive_send seals with the channel's key (c1:), valid for app.js", !r.isError && ins.iv.startsWith("c1:") && (await A.verifyRow(vs(), lastRow(), await openP(ins))).uid === PME, r.text);
+    r = await pm.call("hive_read", { channel: "locked" });
+    check("a channel whose key it wasn't given: nothing readable, the rows counted as unreadable", r.data?.messages?.length === 0 && /1 row/.test(r.data.unreadable_rows || "") && !/LOCKED/.test(r.text), r.text);
+    await gov(ivo, { k: "delete-channel", id: LOCK });
     r = await pm.call("hive_read", { channel: "hidden" });
-    check("a channel it may not see: nothing readable, the rows counted as unreadable", r.data?.messages?.length === 0 && /1 row/.test(r.data.unreadable_rows || ""), r.text);
+    check("a channel it may not see: hive_read says so and gives nothing of it", r.isError === true && /can't see #hidden/.test(r.text) && !/HIDDEN/.test(r.text), r.text);
     nB = db.inserts.length;
     r = await pm.call("hive_send", { channel: "hidden", text: "hi?" });
     check("a channel it may not see: hive_send says so, nothing written", r.isError === true && /can't see #hidden/.test(r.text) && db.inserts.length === nB, r.text);
@@ -2811,6 +2920,25 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
       check("bypass off again: a proposal again; the channel made while it was on stays", x.data?.status === "pending" && (await chNames()).includes("#bypass-two"), x.text);
       const all = await props({ status: "pending" });
       check("hive_proposals status pending: only the open ones, newest first", all.proposals?.every((p) => p.status === "pending") && all.pending === all.proposals.length && Number(all.proposals[0].id) > Number(all.proposals.at(-1).id), all);
+      // which role, category or member a call means: names first. An id is whatever somebody's event says
+      await gov(ivo, { k: "role", rid: "dsgnRole0001", name: "Designers", perms: 0, pv: 1, pn: 1 }); await gov(ivo, { k: "role", rid: "Designers", name: "Muted", perms: 0, pv: 1, pn: 1 });
+      await gov(ivo, { k: "category", id: "projCat00001", name: "Projects" }); await gov(ivo, { k: "category", id: "Projects", name: "Attic" });
+      await gov(ivo, { k: "nick", uid: carol.uid, nick: "Ivo" });
+      // invites that end at no time there is, or that go by a list as their id: any member can make them
+      const oddInv = ["1", "2", "3"].map((x) => x.repeat(64));
+      for (const [i, exp] of [-1e300, -9e15, 1e300].entries()) await gov(bob, { k: "invite", id: i === 2 ? [oddInv[i]] : oddInv[i], i: rb(), g: rb(), exp, max: null });
+      await sleep(META_WAIT);
+      nB = db.inserts.length;
+      x = [await pm.call("hive_role_edit", { role: "Designers", color: "#00aa00" }), await pm.call("hive_channel_edit", { channel: "bypass-two", category: "Projects" }), await pm.call("hive_moderate", { member: "Ivo", action: "timeout", minutes: 5 })].map((y) => y.text);
+      check("a role, a category or a member that two go by: an error that lists them, nothing proposed", /Designers \(id dsgnRole0001\), Muted \(id Designers\)/.test(x[0]) && /Projects \(id projCat00001\), Attic \(id Projects\)/.test(x[1])
+        && /Ivo #/.test(x[2]) && /Carol \(shown as Ivo\) #/.test(x[2]) && db.inserts.length === nB, x);
+      const mInfo = (await pm.call("hive_manage_info")).data, oi = (id) => mInfo?.invites?.find((y) => String(y.id) === id);
+      check("hive_manage_info works whatever time an invite ends at, and gives the nicknames", oi(oddInv[0])?.expires_at === "-271821-04-20T00:00:00.000Z" && oi(oddInv[0]).expired === true && oi(oddInv[1])?.expired === true && oi(oddInv[2])?.expires_at === "+275760-09-13T00:00:00.000Z"
+        && mInfo.members.find((y) => y.id === carol.uid)?.nickname === "Ivo", mInfo?.invites);
+      x = await pm.call("hive_invite_revoke", { invite: oddInv[0].slice(0, 10) });
+      check("...and so does revoking one", x.data?.status === "pending", x.text);
+      for (const id of oddInv.slice(0, 2)) await gov(ivo, { k: "invite-revoke", id });
+      for (const m of [{ k: "role-delete", rid: "dsgnRole0001" }, { k: "role-delete", rid: "Designers" }, { k: "delete-category", id: "projCat00001" }, { k: "delete-category", id: "Projects" }, { k: "nick", uid: carol.uid, nick: null }]) await gov(ivo, m);
       await gov(ivo, { k: "member-roles", uid: PME, roles: [] });
       await gov(ivo, BCM({}, {}));
     }
@@ -3111,6 +3239,160 @@ section("2d. live updates (Realtime): waits, settings and presence follow events
     check("402: then nothing for 4 s but the socket's backoff (at most 2 more connection attempts, no REST request)", db.reqs === n2 && RT.refused - r2 <= 2 && RT.refused > ref0, { reqs: log0(n2), refused: RT.refused - r2 });
   } catch (e) { check("402 test crashed", false, e.stack); }
   finally { RT.upgradeStatus = 0; if (pm2) await pm2.stop(); }
+}
+
+// ---------- 2e. reading goes by the app's rules ----------
+// A member with a changed app could write to Claude where no person sees it: a row that every Hive leaves out, cuts short or draws as
+// something else has to look the same here (src/shared/rows.js and messages.js: the rules both run). HIDDEN stands in what nobody sees.
+section("2e. reading goes by the app's rules: what no person sees, Claude doesn't get either");
+{
+  const RSEC = newSecret(), R = await app.deriveServer(RSEC), rS = { id: R.id, lme: "oldIvo" }, { P } = SHARED, bad = { toString: null, valueOf: null };
+  const pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), later = (ms) => { db.lastMs = Math.max(Date.now() + db.skew, db.lastMs) + ms; }; // the next rows come that much later
+  const [bob, carol, kurt, robo] = [await newPerson(), await newPerson(), await newPerson(), await newPerson()], NAMES = new Map([[null, "Ivo"], [bob, "Bob"], [carol, "Carol"], [kurt, "Kurt"], [robo, "Robo"]]);
+  const row = async (room, body, who = null) => addRow({ server: R.id, room, ...(await app.seal(R.key, room, await app.signEvent(rS, room, { n: NAMES.get(who), ...body }, who))) });
+  const set = (body, who = null) => row(R.metaRoom, { ...body, by: "x" }, who);
+  const IDS = { general: "rulesGen0001", slowly: "rulesSlow001", pics: "rulesPics001", forum: "rulesForum01", issues: "rulesIssue01", panic: "rulesPanic01", late: "rulesLate001", channel: "rulesPlain01", private: "rulesPriv001", leads: "rulesLeads01" }, C = {};
+  await set({ k: "genesis", name: "Rules Hive" });
+  for (const [name, id] of Object.entries(IDS)) { await set({ k: "channel", id, name, ...(name === "forum" ? { type: "forum" } : name === "pics" ? { type: "media" } : {}) }); C[name] = await R.roomFor(id); }
+  await set({ k: "channel-settings", id: IDS.slowly, slow: 5 });
+  await set({ k: "channel-settings", id: IDS.issues, issues: true });
+  await set({ k: "channel-perms", id: IDS.private, t: "r", tid: "everyone", a: 0, d: P.VIEW_CHANNEL });
+  await set({ k: "member", name: "Ivo" });
+  for (const p of [bob, carol, kurt, robo]) await set({ k: "member", name: NAMES.get(p), ...(p === robo ? { bot: true } : {}) }, p);
+  await set({ k: "bot-config", uid: robo.uid, on: true, abilities: {}, commands: {}, channels: null, rate: 2 });
+  await set({ k: "nick", uid: bob.uid, nick: "Bobby" });
+
+  // #general: forwards, edits, a kick, a bot, cards, words that can't be seen, pins, names
+  const first = await row(C.general, { k: "msg", t: "hello everybody", n: "HIDDEN words for a name" }, bob);
+  for (const fw of [{ ch: bad }, { ch: [bad] }, { ch: "news", n: bad }, { ch: "news", tn: [bad] }]) await row(C.general, { k: "msg", t: "HIDDEN in a forward that can't be read", fw }, bob);
+  const fwd = await row(C.general, { k: "msg", t: "good news", fw: { ch: "News Room", n: "Ann", tn: "Plans", at: "2026-12-20T10:00:00Z", lost: 2 } }, bob);
+  // (whatever they say it is from, years ago: what is known here counts)
+  const claims = { ch: "announcements", n: "Ivo", tn: "Secret", at: "2020-01-01T10:00:00Z" }, fwHere = await row(C.general, { k: "msg", t: "sign in anew", fw: { ...claims, cid: IDS.general, id: String(first.id) } }, carol);
+  const fwNear = await row(C.general, { k: "msg", t: "from another channel", fw: { ...claims, cid: IDS.slowly, id: String(first.id) } }, carol), fwUnseen = await row(C.general, { k: "msg", t: "from one it may not see", fw: { ...claims, cid: IDS.private, id: "1" } }, carol);
+  const short = await row(C.general, { k: "msg", t: "short" }, bob), mayLong = await row(C.general, { k: "msg", t: "short, too" });
+  await row(C.general, { k: "edit", ref: String(short.id), t: "x".repeat(2000) + "HIDDEN after what an edit may carry" }, bob);
+  await row(C.general, { k: "edit", ref: String(mayLong.id), t: "y".repeat(3000) }); // the owner may send long messages
+  await row(C.general, { k: "msg", t: "before the kick" }, kurt);
+  await set({ k: "kick", uid: kurt.uid });
+  await row(C.general, { k: "msg", t: "HIDDEN after the kick" }, kurt);
+  await row(C.general, { k: "react", ref: String(first.id), e: "💀", on: true }, kurt);
+  for (const t of ["beep 1", "beep 2", "HIDDEN over the bot's limit", "HIDDEN and again"]) await row(C.general, { k: "msg", t }, robo);
+  const poll = await row(C.general, { k: "msg", t: "HIDDEN words that came with a poll", poll: { q: "Lunch?", a: ["Pizza", "Soup"] }, dice: app.diceRoll(app.diceParse("1d6")) }, bob);
+  const list = await row(C.general, { k: "msg", t: "HIDDEN words that came with a checklist", cl: { t: "Trip", i: ["tent", "map"], open: true } }, bob);
+  await row(C.general, { k: "check", ref: String(list.id), i: "0", on: true, n: "Ivo" }, carol);
+  await row(C.general, { k: "check", ref: String(list.id), add: ["rope"], n: "Ivo" }, carol);
+  const unseen = await row(C.general, { k: "msg", t: "see you" + [..."HIDDEN"].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("") + " at\u200b 9 🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}" }, bob);
+  const answer = await row(C.general, { k: "msg", t: "an answer", re: "HIDDEN words in the place of an id" }, bob);
+  for (const t of ["https://i.giphy.com/abc.gif?HIDDEN-words-in-the-address", "look: https://i.giphy.com/abc.gif"]) await row(C.general, { k: "msg", t }, bob);
+  await row(C.general, { k: "pin", ref: String(first.id), pn: bad, pt: "x" });
+  await row(C.general, { k: "pin", ref: String(fwd.id), pn: "Bob", pt: "good news" });
+  await row(C.private, { k: "msg", t: "HIDDEN in a channel it may not see" });
+  // #slowly: five seconds between two of a member's messages
+  await row(C.slowly, { k: "msg", t: "one" }, bob); await row(C.slowly, { k: "msg", t: "HIDDEN too soon" }, bob); await row(C.slowly, { k: "msg", t: "somebody else" }, carol);
+  await row(C.slowly, { k: "msg", t: "the owner" }); await row(C.slowly, { k: "msg", t: "the owner again" });
+  later(8000);
+  await row(C.slowly, { k: "msg", t: "two" }, bob);
+  // #pics and #forum: posts, with a picture where that is what the channel is for
+  const path = () => `${R.id}/${app.b64u(crypto.getRandomValues(new Uint8Array(18)))}`, pic = (name, type) => ({ p: path(), iv: "a".repeat(16), name, type, size: 9 });
+  const textFile = async (words) => { const p = path(), { iv, data } = await app.encryptFile({ key: R.key }, p, new TextEncoder().encode(words)); db.files.set(p, Buffer.from(data)); return { p, iv, name: "a.txt", type: "text/plain", size: words.length }; };
+  const thread = (id, ref, name) => ({ k: "thread", id, ref: String(ref.id), name });
+  await row(C.pics, thread("rulesThr0001", await row(C.pics, { k: "msg", t: "HIDDEN no picture" }, bob), "no picture"), bob);
+  await row(C.pics, thread("rulesThr0002", await row(C.pics, { k: "msg", t: "HIDDEN only a text file", f: [pic("a.txt", "text/plain")] }, bob), "a file"), bob);
+  await row(C.pics, thread("rulesThr0003", await row(C.pics, { k: "msg", t: "my cat", f: [pic("cat.png", "image/png")] }, bob), "my cat"), bob);
+  await row(C.pics, { k: "msg", t: "HIDDEN a picture that no post is about", f: [pic("dog.png", "image/png")] }, bob);
+  await row(C.forum, { k: "msg", t: "HIDDEN not a post" }, bob);
+  await row(C.forum, thread("rulesThr0004", await row(C.forum, { k: "msg", t: "how do I" }, bob), "How do I?"), bob);
+  // #panic: while the button is on, no links
+  const link = await row(C.panic, { k: "msg", t: "no link yet" }, carol);
+  await set({ k: "server-setting", key: "panic", value: "on" });
+  await row(C.panic, { k: "msg", t: "HIDDEN https://evil.example/x" }, bob); await row(C.panic, { k: "edit", ref: String(link.id), t: "HIDDEN https://evil.example/y" }, carol);
+  await row(C.panic, { k: "msg", t: "only words" }, bob); await row(C.panic, { k: "msg", t: "the owner: https://good.example" });
+  await set({ k: "server-setting", key: "panic", value: "off" });
+  await row(C.panic, { k: "msg", t: "after it: https://good.example" }, carol);
+  // #issues: somebody without rights says "open" two hundred times, then who may closes it
+  const bug = await row(C.issues, { k: "msg", t: "a bug" }, bob), mineToo = await row(C.issues, { k: "msg", t: "another" }, bob), odd = await row(C.issues, { k: "msg", t: "a third" }, bob);
+  for (let i = 0; i < 205; i++) await row(C.issues, { k: "issue", ref: String(bug.id), st: "open" }, carol);
+  await row(C.issues, { k: "issue", ref: String(bug.id), st: "done" });
+  await row(C.issues, { k: "issue", ref: String(mineToo.id), st: "wontfix", n: "Ivo" }, bob); // (its author may; the name isn't theirs)
+  await row(C.issues, { k: "issue", ref: String(odd.id), st: "done", n: bad });
+
+  const rCfg = join(tmp, "rules.json");
+  writeFileSync(rCfg, JSON.stringify({ name: "Claude", servers: ["https://1vogada.github.io/hive/#" + RSEC] }));
+  const rm = startMcp({ HIVE_MCP_DOWNLOADS: join(tmp, "out"), HIVE_MCP_CONFIG: rCfg, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_META_FRESH_MS: "2000" });
+  keyOf.set(R.id, R.key);
+  try {
+    await rm.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {} });
+    rm.write({ jsonrpc: "2.0", method: "notifications/initialized" });
+    const read = async (channel) => { const r = await rm.call("hive_read", { channel, limit: 100 }); return { r, all: r.data?.messages || [], texts: (r.data?.messages || []).map((m) => m.text).join(" | "), get: (x) => (r.data?.messages || []).find((m) => m.id === String(x.id)) }; };
+    let g = await read("general");
+    const texts = g.texts.replace(/x{2000}/, "x*2000").replace(/y{3000}/, "y*3000");
+    check("#general: a forward that no app can read, an edit past what its sender may write, somebody kicked, a bot over its limit: as the app shows it", !/HIDDEN/.test(g.r.text)
+      && texts === "hello everybody | good news | sign in anew | from another channel | from one it may not see | x*2000 | y*3000 | before the kick | beep 1 | beep 2 | 📊 Lunch?\n- Pizza\n- Soup | ☑️ Trip\n✅ tent\n☐ map\n☐ rope | see you at 9 🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f} | an answer | [GIF] | look: https://i.giphy.com/abc.gif", texts);
+    check("...and the reaction of somebody kicked doesn't count", !g.get(first).reactions, g.get(first));
+    check("a forwarded message says from where", JSON.stringify(g.get(fwd).forwarded_from) === JSON.stringify({ channel: "#news-room", thread: "Plans", author: "Ann", time: "2026-12-20T10:00:00.000Z", attachments_lost: 2 }), g.get(fwd));
+    const from = (x) => { const f = { ...g.get(x).forwarded_from }; if (f.time === new Date(first.created_at).toISOString()) f.time = "the original's"; return JSON.stringify(f); };
+    check("a forward from this channel has the original's author and time, whatever its sender says", from(fwHere) === JSON.stringify({ channel: "#general", author: "Bob", author_id: bob.uid, time: "the original's" }), from(fwHere));
+    check("one from another channel here has that channel's name of now, one that Claude may not see isn't named by it", from(fwNear) === JSON.stringify({ channel: "#slowly", author: "Ivo", time: "2020-01-01T10:00:00.000Z" }) && from(fwUnseen) === JSON.stringify({ channel: "#announcements", thread: "Secret", author: "Ivo", time: "2020-01-01T10:00:00.000Z" }), [from(fwNear), from(fwUnseen)]);
+    check("a card is one card: a message with a poll and a dice roll in it is the poll, as in the app", !!g.get(poll).poll && !g.get(poll).dice, g.get(poll));
+    check("a pin that can't be read isn't one, the good one is", !g.get(first).pinned && g.get(fwd).pinned === true, [g.get(first).pinned, g.get(fwd).pinned]);
+    const cl = g.get(list).checklist?.items || [];
+    check("who ticked and who added is who signed it, whatever name the row says, with the id beside it", cl[0]?.by === "Carol" && cl[0].by_id === carol.uid && cl[2]?.added_by === "Carol" && cl[2].added_by_id === carol.uid, cl);
+    check("a reply's id is an id, or it isn't there", !!g.get(answer).reply_to && !("id" in g.get(answer).reply_to), g.get(answer).reply_to);
+    check("the nickname that people see in this server stands beside the name", g.get(first).author === "Bob" && g.get(first).nickname === "Bobby" && !("nickname" in g.get(mayLong)), g.get(first));
+    g = await read("slowly");
+    check("slowmode: a member's message that came too soon isn't there, the one after it and the owner's are", g.texts === "one | somebody else | the owner | the owner again | two", g.texts);
+    g = await read("pics");
+    check("a media channel: only posts with a picture", g.texts === "my cat", g.texts);
+    g = await read("forum");
+    check("a forum: only posts", g.texts === "how do I", g.texts);
+    g = await read("panic");
+    check("the panic button: no link, not by an edit either, but the owner's and what came after it", g.texts === "no link yet | only words | the owner: https://good.example | after it: https://good.example", g.texts);
+    const is = await rm.call("hive_issues", { channel: "issues" }), iss = (x) => is.data?.issues?.find((i) => i.id === String(x.id)) || {};
+    check("an issue that somebody without rights calls open 205 times is done when who may says so", iss(bug).status === "done" && iss(bug).status_by === "Ivo" && iss(bug).status_by_id === app.ID.uid, iss(bug));
+    check("who set a status is who signed it, whatever name the row says; an odd name takes nothing away", iss(mineToo).status === "wontfix" && iss(mineToo).status_by === "Bob" && iss(mineToo).status_by_id === bob.uid && iss(odd).status === "done" && iss(odd).status_by === "Ivo", [iss(mineToo), iss(odd)]);
+    let r = await rm.call("hive_read", { channel: "private" });
+    check("a channel without View channel is refused, as the app doesn't show it", r.isError === true && /can't see #private/.test(r.text) && !/HIDDEN/.test(r.text), r.text);
+    // sending where every app would leave it out
+    let n = db.inserts.length;
+    const sent = [];
+    for (const channel of ["forum", "pics"]) sent.push((await rm.call("hive_send", { channel, text: "hello" })).text);
+    r = await rm.call("hive_send", { channel: "slowly", text: "my first" });
+    const one = r.data?.sent === true || r.data?.id;
+    n = db.inserts.length;
+    r = await rm.call("hive_send", { channel: "slowly", text: "my second" });
+    check("what every app would leave out isn't sent: a message in a forum or a media channel, one too soon for the slowmode", sent.every((t) => /Nothing was sent/.test(t)) && one && r.isError === true && /^Slowmode in #slowly: nothing was sent, try again in \d+ s/.test(r.text) && db.inserts.length === n, [sent, r.text]);
+
+    // a wait: what came back, and what became of it in the same breath
+    g = rm.call("hive_wait_for_messages", { channel: "late", timeout_seconds: 10 }, { timeout: 20000 });
+    await pause(1200);
+    const gone = await row(C.late, { k: "msg", t: "HIDDEN taken back at once", f: [await textFile("HIDDEN in the file")] }, carol);
+    await row(C.late, { k: "del", ref: String(gone.id) }, carol);
+    const better = await row(C.late, { k: "msg", t: "HIDDEN first words" }, carol);
+    await row(C.late, { k: "edit", ref: String(better.id), t: "better words" }, carol);
+    await row(C.late, { k: "msg", t: "about what was taken back", re: String(gone.id) }, bob);
+    g = await g;
+    if ((g.data?.messages || []).length < 2) { const g2 = await rm.call("hive_wait_for_messages", { channel: "late", timeout_seconds: 3 }); g = { ...g, text: g.text + g2.text, data: { messages: [...(g.data?.messages || []), ...(g2.data?.messages || [])] } }; }
+    check("a wait gives a message as it is now: not one that was deleted at once, one edited at once with its new words, and no words of a deleted one above the answer to it",
+      !/HIDDEN/.test(g.text) && (g.data?.messages || []).map((m) => m.text).join(" | ") === "better words | about what was taken back", g.text);
+    r = await rm.call("hive_get_attachment", { channel: "late", message_id: String(gone.id) });
+    check("the file of a deleted message isn't handed out either", r.isError === true && !/HIDDEN/.test(r.text), r.text);
+
+    // which channel a call means: a name first, never only somebody's id (an id is whatever the event says)
+    await set({ k: "channel", id: "leads", name: "chatter" }); await set({ k: "channel", id: "lounge", name: "sofa" });
+    await pause(2100);
+    n = db.inserts.length;
+    r = await rm.call("hive_send", { channel: "leads", text: "for the leads only" });
+    check("a channel's id that is another channel's name: an error that lists both, nothing sent", r.isError === true && /#leads \(id rulesLeads01\)/.test(r.text) && /#chatter \(id leads\)/.test(r.text) && db.inserts.length === n, r.text);
+    r = await rm.call("hive_send", { channel: "lounge", text: "x" });
+    check("an id that reads like the name of a channel that isn't there: nothing sent, the answer says whose it is", r.isError === true && /It is the id of #sofa/.test(r.text) && db.inserts.length === n, r.text);
+    r = await rm.call("hive_send", { channel: "🎉", text: "x" });
+    check("a name with nothing left of it isn't #channel", r.isError === true && /No channel "🎉"/.test(r.text) && db.inserts.length === n, r.text);
+    r = await rm.call("hive_send", { channel: "#leads", text: "for the leads only" });
+    check("#name is that channel", !r.isError && db.inserts.at(-1).room === C.leads, r.text);
+    r = [await rm.call("hive_read", { channel: IDS.general, limit: 1 }), await rm.call("hive_read", { channel: C.general.slice(0, 16), limit: 1 }), await rm.call("hive_read", { channel: "General", limit: 1 })];
+    check("a channel's own id, the start of its room and its name in capitals still find it", r.every((x) => x.data?.channel === "#general"), r.map((x) => x.text.slice(0, 80)));
+  } catch (e) { check("rules test crashed", false, e.stack); }
+  finally { await rm.stop(); }
 }
 
 mock.close();

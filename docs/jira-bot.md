@@ -101,6 +101,7 @@ list at once.
 | member list: Do not disturb, "Busy: Atlassian rate limit" | Atlassian said 429; it waits as long as Atlassian asks (Retry-After), then goes on where it stopped |
 | member list: Do not disturb, "Can't reach Atlassian" / "Can't reach the server" | the network, or Atlassian or Hive is down; nothing is lost (within `catchUpHours`), it posts when it can |
 | member list: Do not disturb, "Busy: hourly limit reached" | more than `rate.perHour` messages in an hour; the rest of that hour's events are skipped (logged) |
+| some are missing, the log says "not posted in …: Slowmode in #…" | the channel has a slowmode and the bot isn't exempt from it. It waits up to 5 minutes for its turn; a longer one lets the message go. Give it a role that is under "Roles that don't wait" there (Channel settings → Type & options), or one with Manage messages |
 | first start: nothing | on purpose: it starts from now |
 | one grouped message instead of many | a burst (more than `burst` events, or more than the server's bot rate a minute) |
 

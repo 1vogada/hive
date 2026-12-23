@@ -1,9 +1,10 @@
 import { UID_RE } from "../shared/basics.js";
 import { isBotIn } from "../shared/governance.js";
+import { EMOJI_TEST } from "../shared/messages.js";
 import { $, GROUP_MS } from "../core/constants.js";
 import { colorFor, initials, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
-import { EMOJI_TEST, emojify, msgPack, ONLY_EMOJI } from "../ui/emoji-packs.js";
+import { emojify, msgPack, ONLY_EMOJI } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
 import { actsAs, mkEl } from "../kit/el.js";
 import { menuOwner } from "../kit/menu.js";

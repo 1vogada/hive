@@ -1,7 +1,7 @@
 import { channelSlug, clean } from "../shared/basics.js";
 import { isBotIn, P, permsIn } from "../shared/governance.js";
 import { chanOf, normRole } from "../shared/gov-rules.js";
-import { EH_WARN } from "../shared/messages.js";
+import { dateMs, EH_WARN } from "../shared/messages.js";
 import {
   BOT_ABL, BOT_CMD, BOT_MGMT, botCfgNorm, botCfgWhy, botCmdWhy, botWhy, botWordOf, PROP_FIELDS, PROP_TTL, PROP_WHY,
   propNeed, propSelfWhy, propState,
@@ -139,7 +139,7 @@ function baStep(s, a, made = baMade()) {
     case "ban": return T(`Ban ${who(a.uid)}${why}${g.prot ? " · the server key changes" : ""}`, true);
     case "unban": return T(`Unban ${who(a.uid)}`);
     case "invite": return T(`Create an invite: ${a.exp ? "works for " + fmtTtl(a.exp) : "never expires"} · ${a.max ? "up to " + a.max + (a.max === 1 ? " person" : " people") : "no use limit"}${a.ch ? " · opens " + ch(a.ch) : ""}. The bot gets the link.`);
-    case "invite-revoke": { const inv = g.invites.get(a.id); return T(`Revoke ${inv && inv.by ? who(inv.by) + "'s" : "an"} invite${inv && inv.exp ? " (expires " + fmtDate(inv.exp) + ")" : ""}`); }
+    case "invite-revoke": { const inv = g.invites.get(a.id); return T(`Revoke ${inv && inv.by ? who(inv.by) + "'s" : "an"} invite${inv && inv.exp ? " (expires " + fmtDate(dateMs(inv.exp)) + ")" : ""}`); }
     case "nick": return T(clean(a.nick, 32) ? `Change ${who(a.uid)}'s nickname to ${quoted(clean(a.nick, 32))}` : `Reset ${who(a.uid)}'s nickname`);
     case "role-pick": return T(`Set the role picker: ${(Array.isArray(a.groups) ? a.groups : []).map((x) => `${clean(x && x.name, 40) || "Roles"}${x && x.one ? " (pick one)" : ""}: ${(x && Array.isArray(x.roles) ? x.roles : []).map(role).join(", ")}`).join(" · ") || "no groups (turns it off)"}`);
     case "rename-server": return T(`Rename the server to ${quoted(clean(a.name, 60))}`);

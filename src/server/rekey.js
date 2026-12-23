@@ -1,6 +1,7 @@
 import { channelSlug, clean, enc, UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { INV_LABEL, normOrder, normRole, normRoleList, panicJoinNo, selfable, setChan } from "../shared/gov-rules.js";
+import { INV_LABEL, NICK_MAX, normOrder, normRole, normRoleList, panicJoinNo, selfable } from "../shared/gov-rules.js";
+import { modReason, uidKnown, warnFind } from "../shared/gov-check.js";
 import { b64u, store, toast, unb64u } from "../core/helpers.js";
 import { canon, ECDSA_SIG, ID, importPk } from "../core/identity.js";
 import { S } from "../core/state.js";
@@ -8,7 +9,7 @@ import { redrawMenu } from "../kit/menu.js";
 import { account } from "../account/accounts.js";
 import { prevIdentities } from "../account/vault.js";
 import { catName, enqueue, leaveServer, sendMeta } from "./lifecycle.js";
-import { endSoon, modReason, PERM_INFO } from "./governance.js";
+import { endSoon, PERM_INFO } from "./governance.js";
 import { OW_INFO } from "./gov-apply.js";
 import { fmtSlow, renderGovHead } from "./legacy-claim.js";
 import { locked } from "../protected/keys.js";
@@ -21,14 +22,12 @@ import { chanSeeChanged } from "../channels/keys.js";
 import { fmtEnd } from "./ends.js";
 import { scmdText } from "./commands.js";
 import { badgeText } from "./badges.js";
-import { warnFind } from "./warnings.js";
 import { botCfgDesc } from "../bots/settings.js";
 import { baBadge, baDesc } from "../bots/approvals.js";
 import {
   myCopy, myCopySave, myProfile, NO_PROF, normImg, normProf, profileKeep, profileLocal, saidBefore, sameProf,
   signInName,
 } from "../people/profiles.js";
-import { NICK_MAX } from "../people/nicknames.js";
 import { curChannel } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
 import { renderMe, renderMembers } from "../render/members.js";
@@ -55,50 +54,6 @@ export async function rekeyTarget(s, m, ver) {
   return { uid: k.uid, ok };
 }
 const rekeyText = (s, oldUid, newPk) => "hive-rekey|" + s.id + "|" + oldUid + "|" + newPk;
-// is uid already somebody in this server? (then a rekey may not take it over)
-function uidKnown(g, uid) {
-  if (g.roster.has(uid) || g.memberRoles.has(uid) || g.owner === uid || g.moved.has(uid) || (g.bans && g.bans.has(uid)) || g.nicks.has(uid) || g.timeouts.has(uid) || g.warns.has(uid)) return true;
-  for (const to of g.moved.values()) if (to === uid) return true;
-  return false;
-}
-export function rekeyWhy(g, e, actor) {
-  if (!actor) return "unsigned";
-  const rk = e.rk;
-  if (!rk || !rk.ok) return "the new key didn't sign it";
-  if (rk.uid === actor) return "same key";
-  if (uidKnown(g, rk.uid)) return "the new key is already in this server";
-  return null;
-}
-// moves everything the server knows per uid; per-uid state added later (timeouts, member
-// overrides, ...) belongs here too
-export function rekeyState(g, from, rk) {
-  const to = rk.uid;
-  g.moved.set(from, to);
-  const r = g.roster.get(from);
-  // not the old ECDH key: keys wrapped to it would only open on the device that moved, not on the new
-  // identity's others. No key until the new identity's profile event brings its own (rosterSync).
-  // nameId, profId 0: what the old key said is no news about the new one (rosterLearn)
-  if (r) { g.roster.delete(from); g.roster.set(to, { ...r, uid: to, ek: null, nameId: 0, profId: 0 }); }
-  const roles = g.memberRoles.get(from);
-  if (roles) { g.memberRoles.delete(from); g.memberRoles.set(to, roles); }
-  if (g.roleEnds.has(from)) { g.roleEnds.set(to, g.roleEnds.get(from)); g.roleEnds.delete(from); }
-  if (g.owner === from) g.owner = to;
-  if (g.bans && g.bans.has(from)) g.bans.set(to, g.bans.get(from)); // the old uid stays banned too
-  // profile fields ride on the roster entry (moved above); nickname, timeout, member overrides:
-  if (g.nicks.has(from)) { g.nicks.set(to, g.nicks.get(from)); g.nicks.delete(from); }
-  if (g.timeouts.has(from)) g.timeouts.set(to, g.timeouts.get(from)); // the old uid has no permissions anyway
-  if (g.warns.has(from)) { g.warns.set(to, g.warns.get(from)); g.warns.delete(from); } // (warnings)
-  for (const [id, c] of g.chans) if (c.ow.m.has(from)) {
-    const m = new Map(c.ow.m);
-    m.set(to, m.get(from)); m.delete(from);
-    setChan(g, id, { ow: { r: c.ow.r, m } });
-  }
-  for (const ck of g.ckeys.values()) if (ck.access.has(from)) { ck.access.set(to, Math.max(ck.access.get(to) ?? -1, ck.access.get(from))); ck.access.delete(from); } // private channels' keys
-  if (g.botSelf.has(from)) g.botSelf.add(to); // an AI member stays one under its new key (AI modes)
-  if (g.botCfg.has(from)) { g.botCfg.set(to, g.botCfg.get(from)); g.botCfg.delete(from); } // and keeps its bot settings (bot settings)
-  if (g.botMark.has(from)) g.botMark.set(to, g.botMark.get(from));
-  if (g.badgeOf && g.badgeOf.has(from)) { g.badgeOf.set(to, [...new Set([...(g.badgeOf.get(to) || []), ...g.badgeOf.get(from)])]); g.badgeOf.delete(from); } // (badges)
-}
 // boot hook (govAfterLoad): keys this device used before it took over my account's identity
 // (hive-identity-prev) post a rekey to my current key in every server where they are somebody.
 export async function rekeySync(s) {

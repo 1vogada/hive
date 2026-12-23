@@ -1,14 +1,11 @@
-import { UID_RE } from "../shared/basics.js";
-import { P, permsIn, rolePos, topPos } from "../shared/governance.js";
-import { chanOf, SLOW_STEPS } from "../shared/gov-rules.js";
-import { oneEmoji } from "../ui/emoji-packs.js";
+import { P, permsIn } from "../shared/governance.js";
+import { chanOf } from "../shared/gov-rules.js";
+import { normTags } from "../shared/gov-check.js";
 import { nameOf } from "../server/rekey.js";
 import { fmtSlow } from "../server/legacy-claim.js";
-import { CH_TYPES, normTags } from "./forums.js";
-import { ARCH_STEPS, archLabel } from "./options.js";
-import { aiSettingWhy } from "../server/ai-modes.js";
+import { CH_TYPES } from "./forums.js";
+import { archLabel } from "./options.js";
 import { nowSrv } from "../features/disappearing.js";
-import { SPK_MAX } from "../calls/stage.js";
 
 // ---------- channel features: private channels and their keys ----------
 // Private channels. VIEW_CHANNEL (P) is a permission like the others: on for @everyone by default (an
@@ -55,54 +52,7 @@ export function chanPrivate(g, chId) {
   if (ev) p = (p & ~ev[1]) | ev[0];
   return !(p & P.VIEW_CHANNEL) || !!(c && c.minRole);
 }
-// channel-settings fields of the channel features: what's wrong with them (null: fine)
-//   minRole: rid | null     private channels, above
-//   tslow: seconds          slowmode of the channel's threads (SLOW_STEPS)
-//   sx: [rid]               roles exempt from the channel's slowmodes (besides Manage messages / channels)
-export function chanExtraWhy(s, g, actor, m) {
-  if ("minRole" in m) {
-    if (m.minRole !== null && (typeof m.minRole !== "string" || m.minRole === "everyone" || !g.roles.has(m.minRole))) return "bad minimum role";
-    if (m.minRole && actor !== g.owner && rolePos(g, m.minRole) > topPos(g, actor)) return "minimum role is above theirs";
-  }
-  if ("tslow" in m && !SLOW_STEPS.includes(m.tslow)) return "bad thread slowmode";
-  if ("sx" in m && (!Array.isArray(m.sx) || m.sx.length > 25 || m.sx.some((r) => typeof r !== "string" || r === "everyone" || !g.roles.has(r)))) return "bad exempt roles";
-  if ("type" in m && !CH_TYPES[m.type]) return "bad channel type";
-  if ("tags" in m && !normTags(m.tags)) return "bad tags";
-  if ("fsort" in m && m.fsort !== "latest" && m.fsort !== "created") return "bad sort order";
-  if ("nsfw" in m && typeof m.nsfw !== "boolean") return "bad age restriction";
-  if ("icon" in m && m.icon !== null && (typeof m.icon !== "string" || oneEmoji(m.icon) !== m.icon)) return "bad icon";
-  if ("arch" in m && !ARCH_STEPS.includes(m.arch)) return "bad auto-archive";
-  if ("notif" in m && m.notif !== null && !["all", "mentions", "none"].includes(m.notif)) return "bad notification level";
-  if ("desc" in m && (typeof m.desc !== "string" || m.desc.length > 1000)) return "bad description";
-  if ("guide" in m && (typeof m.guide !== "string" || m.guide.length > 2000)) return "bad guidelines";
-  if ("issues" in m && typeof m.issues !== "boolean") return "bad issue mode"; // (issue mode)
-  if ("issueTriage" in m && m.issueTriage !== null && m.issueTriage !== "everyone") return "bad issue triage";
-  if ("spk" in m && (!m.spk || typeof m.spk !== "object" || !UID_RE.test(m.spk.uid || "") || typeof m.spk.on !== "boolean" || (m.spk.on && ((chanOf(g, m.id) || {}).spk || []).length >= SPK_MAX))) return "bad speaker"; // (a stage's speakers: calls/stage.js)
-  const aw = aiSettingWhy(s, g, m); // (AI modes)
-  if (aw) return aw;
-  return null;
-}
-// ...and how they change the channel (g.chans entry)
-export function chanExtraPatch(m, patch, old) {
-  if ("minRole" in m) patch.minRole = m.minRole || null;
-  if ("tslow" in m) patch.tslow = m.tslow;
-  if ("sx" in m) patch.sx = [...new Set(m.sx)];
-  if ("type" in m) patch.type = m.type;
-  if ("tags" in m) patch.tags = normTags(m.tags);
-  if ("fsort" in m) patch.fsort = m.fsort;
-  if ("nsfw" in m) patch.nsfw = m.nsfw;
-  if ("icon" in m) patch.icon = m.icon || null;
-  if ("arch" in m) patch.arch = m.arch;
-  if ("notif" in m) patch.notif = m.notif || null;
-  if ("desc" in m) patch.desc = m.desc.replace(/\r/g, "").trim();
-  if ("guide" in m) patch.guide = m.guide.replace(/\r/g, "").trim();
-  if ("issues" in m) patch.issues = m.issues; // (issue mode)
-  if ("issueTriage" in m) patch.issueTriage = m.issueTriage || null;
-  if ("spk" in m) patch.spk = [...(old.spk || []).filter((u) => u !== m.spk.uid), ...(m.spk.on ? [m.spk.uid] : [])];
-  if ("ai" in m) patch.ai = m.ai; // (AI modes)
-  if ("aiHelper" in m) patch.aiHelper = m.aiHelper;
-}
-// ...and the audit log's words for them
+// the audit log's words for a channel-settings event's fields (what each may be, and what it changes: src/shared/gov-check.js)
 export function chanExtraDesc(s, m) {
   const out = [], role = (rid) => (s.g.roles.get(rid) || {}).name || "a role";
   if ("minRole" in m) out.push(m.minRole ? `only ${role(m.minRole)} and above can see it` : "no minimum role");

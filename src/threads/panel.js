@@ -1,4 +1,5 @@
 import { chanOf } from "../shared/gov-rules.js";
+import { slowExemptAt } from "../shared/rows.js";
 import { $ } from "../core/constants.js";
 import { isTouch, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
@@ -10,7 +11,6 @@ import { msgSpot } from "../kit/form.js";
 import { closeGifs } from "../features/gif-picker.js";
 import { fmtSlow } from "../server/legacy-claim.js";
 import { chanIcon } from "../channels/settings.js";
-import { slowExemptAt } from "../channels/slowmode.js";
 import { isPostChan, postTagChips, postThreadHead } from "../channels/forums.js";
 import { threadArchived } from "../channels/options.js";
 import { aiThreadHead } from "../server/ai-modes.js";

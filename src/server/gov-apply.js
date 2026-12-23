@@ -1,81 +1,24 @@
-import { clean, cleanAny, UID_RE } from "../shared/basics.js";
-import { aiModeOf, P, permsIn, RID_RE, roleEndsSet, roleEndsWhy, rolePos, topPos } from "../shared/governance.js";
+import { clean, cleanAny } from "../shared/basics.js";
+import { aiModeOf, P, roleEndsSet } from "../shared/governance.js";
 import {
-  chanMgrPerms, chanOf, checkOverride, nickScopeWhy, normOrder, normRole, normRoleList, rpNorm, rsApply, selfable,
-  setChan, SLOW_STEPS,
+  chanOf, NICK_MAX, normOrder, normRole, normRoleList, rpNorm, rsApply, selfable, setChan,
 } from "../shared/gov-rules.js";
+import { applyChanKeys, applyProt } from "../shared/keys.js";
 import { botCfgNorm, propApply } from "../shared/bots.js";
+import { chanExtraPatch, modReason, rekeyState } from "../shared/gov-check.js";
 import { saveServers } from "../features/gifs.js";
-import { modReason } from "./governance.js";
-import { nameOf, rekeyState } from "./rekey.js";
-import { applyProt } from "../protected/keys.js";
-import { chanExtraPatch, chanExtraWhy } from "../channels/private.js";
-import { applyChanKeys } from "../channels/keys.js";
+import { nameOf } from "./rekey.js";
 import { warnApply } from "./warnings.js";
 import { baKeep } from "../bots/approvals.js";
 import { normImg, normProf, sameProf } from "../people/profiles.js";
-import { NICK_MAX } from "../people/nicknames.js";
-import { ttlOk } from "../features/disappearing.js";
 import { clearApply } from "../channels/clear.js";
 import { encApply } from "../channels/encrypt.js";
 import { cemoApply } from "./emoji.js";
 import { sndApply } from "./sounds.js";
 import { splApply } from "../plugins/server-plugins.js";
 
-export function checkChan(s, g, actor, m) {
-  if (typeof m.id !== "string" || !s.channels.has(m.id)) return "no such channel";
-  if (!(chanMgrPerms(g, actor, m) & P.MANAGE_CHANNELS)) return "missing Manage channels"; // (and View channel there)
-  if (m.k === "channel-settings") {
-    if ("slow" in m && !SLOW_STEPS.includes(m.slow)) return "bad slowmode";
-    if ("ann" in m && typeof m.ann !== "boolean") return "bad channel type";
-    if ("ttl" in m && !ttlOk(m.ttl)) return "bad disappearing-messages timer";
-    return chanExtraWhy(s, g, actor, m); // private channels, forum/media, options (channel features)
-  }
-  return checkOverride(g, actor, m);
-}
 export const OW_INFO = [[P.VIEW_CHANNEL, "View channel", "See the channel and its threads. Deny it for @everyone to make the channel private."], [P.SEND, "Send messages", "Post in the channel and start threads."], [P.REACT, "Add reactions", ""], [P.ATTACH, "Attach files", ""],
   [P.MANAGE_MESSAGES, "Manage messages", "Delete others' messages, pin."], [P.MANAGE_THREADS, "Manage threads", "Rename, close and reopen threads."]];
-export function checkRoles(g, actor, m) {
-  const owner = actor === g.owner, mine = permsIn(g, actor), top = topPos(g, actor);
-  if (!(mine & P.MANAGE_ROLES)) return "missing Manage roles";
-  const below = (rid) => owner || rolePos(g, rid) < top;
-  if (m.k === "role") {
-    if (typeof m.rid !== "string" || (m.rid !== "everyone" && !RID_RE.test(m.rid))) return "bad role id";
-    const old = g.roles.get(m.rid);
-    if (old && !below(m.rid)) return "role isn't below theirs";
-    if (!old && !owner && top < 1) return "needs a role to make roles";
-    if (!old && g.roleOrder.length >= 250) return "too many roles";
-    const nr = normRole(m.rid, m, old), add = nr.perms & ~(old ? old.perms : 0);
-    if (owner) return null;
-    return add & ~mine ? "can't grant permissions they don't have" : nickScopeWhy(g, actor, nr, old);
-  }
-  if (m.k === "role-delete") return g.roles.has(m.rid) && m.rid !== "everyone" && below(m.rid) ? null : "can't delete that role";
-  if (m.k === "role-order") {
-    if (!Array.isArray(m.ids)) return "bad order";
-    if (owner) return null;
-    const fixed = g.roleOrder.length - top + 1; // their top role and everything above it stay put
-    const next = normOrder(g, m.ids);
-    for (let i = 0; i < fixed && i < g.roleOrder.length; i++) if (next[i] !== g.roleOrder[i]) return "can't move roles at or above their own";
-    return null;
-  }
-  if (m.k === "member-roles") {
-    if (typeof m.uid !== "string" || !UID_RE.test(m.uid) || !Array.isArray(m.roles)) return "bad member";
-    const ew = roleEndsWhy(m, g.now ?? Date.now()); // roles that end
-    if (ew) return ew;
-    if (owner) return null;
-    if (m.uid === g.owner) return "can't change the owner's roles";
-    if (m.uid !== actor && topPos(g, m.uid) >= top) return "member isn't below them";
-    const before = new Set(g.memberRoles.get(m.uid) || []), after = new Set(normRoleList(g, m.roles));
-    for (const rid of new Set([...before, ...after])) {
-      if (before.has(rid) === after.has(rid) && !(m.ends && rid in m.ends)) continue; // (a new end counts like giving it)
-      if (!below(rid)) return "role isn't below theirs";
-      if (after.has(rid) && (g.roles.get(rid).perms & ~mine)) return "can't grant permissions they don't have";
-      if (after.has(rid) && nickScopeWhy(g, actor, g.roles.get(rid), null)) return "can't grant nickname scopes they don't have";
-    }
-    return null;
-  }
-  return "unknown";
-}
 export function applyGov(s, e, actor) {
   const g = s.g, m = e.m;
   switch (m.k) {

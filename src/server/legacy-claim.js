@@ -1,5 +1,6 @@
 import { CLAIM_WAIT, P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
+import { slowExemptAt, slowFor } from "../shared/rows.js";
 import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
@@ -11,7 +12,6 @@ import { locked } from "../protected/keys.js";
 import { inRoster } from "../protected/wraps.js";
 import { needsWelcome, openWelcome } from "./welcome.js";
 import { fmtLeft, rpOfferStep } from "./role-picker.js";
-import { slowExemptAt, slowFor } from "../channels/slowmode.js";
 import { isPostChan } from "../channels/forums.js";
 import { fmtEnd } from "./ends.js";
 import { panicLine } from "./panic.js";

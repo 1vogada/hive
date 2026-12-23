@@ -1,4 +1,4 @@
-import { ONE_EMOJI } from "../shared/messages.js";
+import { EMOJI_TEST, graphemes } from "../shared/messages.js";
 import { S } from "../core/state.js";
 
 // ---------- emoji packs ----------
@@ -8,25 +8,12 @@ export const EMOJI_PACKS = {
   twitter: { label: "Discord (Twemoji)", base: "https://cdn.jsdelivr.net/npm/emoji-datasource-twitter@16.0.0/img/twitter/64/" },
 };
 export const PACK_KEYS = new Set(Object.keys(EMOJI_PACKS));
-export const EMOJI_TEST = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u;
 export const ONLY_EMOJI = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\s)+$/u;
-const graphemes = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
 // the last character of text as a person sees it: 👨‍👩‍👧 is one
 export const lastSign = (text) => (graphemes ? [...graphemes.segment(text.slice(-40))].map((x) => x.segment) : [...text]).pop() || "";
 // The style a message's own text is drawn in: the sender's (payload `es`), unless the viewer picked
 // "always use my emoji style" or the message is older than `es` (then the viewer's style).
 export function msgPack(m) { return !S.emojiMine && m && m.es ? m.es : S.emoji; }
-// "👍️" and "👍" are the same emoji: drop a trailing VS16 after characters that are emoji by default
-export function normEmoji(e) {
-  const cps = [...e];
-  return cps.length === 2 && cps[1] === "\uFE0F" && /\p{Emoji_Presentation}/u.test(cps[0]) ? cps[0] : e;
-}
-// exactly one emoji (incl. ZWJ sequences, flags, keycaps, skin tones), normalized, or null
-export function oneEmoji(e) {
-  if (typeof e !== "string" || !e || e.length > 32 || !ONE_EMOJI.test(e) || !EMOJI_TEST.test(e)) return null;
-  if (graphemes) { let n = 0; for (const _ of graphemes.segment(e)) if (++n > 1) return null; }
-  return normEmoji(e);
-}
 // Can this system's fonts draw emoji e? Windows 10's Segoe UI Emoji, for one, stops at Unicode 12 and has no
 // flags, so newer emoji come out as empty boxes or as their pieces side by side. Checked with canvas
 // measureText (cheap): a drawable emoji is about as wide as 😀; a box (.notdef) or a split ZWJ sequence /

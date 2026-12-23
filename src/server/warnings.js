@@ -1,5 +1,6 @@
 import { clean, UID_RE } from "../shared/basics.js";
-import { permsIn, RID_RE, topPos, WARN_PERMS } from "../shared/governance.js";
+import { permsIn, topPos, WARN_PERMS } from "../shared/governance.js";
+import { WARN_REASON, warnSet } from "../shared/gov-check.js";
 import { DEMO } from "../core/constants.js";
 import { rand, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
@@ -37,24 +38,10 @@ import { nowSrv } from "../features/disappearing.js";
 // "!unwarn" do the same (warnBang). Member menu: Warn… and Warnings.
 // The warned member's app tells them once (warnNotice: a dialog, and a notification while they're away); what they
 // were already told is remembered per server in "hive-warn-seen-<server>" (RESET_WIPE).
-const WARN_REASON = 300, WARN_KEEP = 100; // per member: the newest WARN_KEEP stay
-export const warnFind = (g, uid, wid) => ((g && g.warns.get(uid)) || []).find((w) => w.wid === wid) || null;
-export function warnWhy(g, m) {
-  if (m.reason != null && typeof m.reason !== "string") return "bad reason";
-  if (m.k === "warn") return typeof m.wid === "string" && RID_RE.test(m.wid) && !warnFind(g, m.uid, m.wid) ? null : "bad warning id";
-  const l = g.warns.get(m.uid) || [];
-  if (m.wid === "*") return l.length ? null : "no warnings to remove";
-  return warnFind(g, m.uid, m.wid) ? null : "no such warning";
-}
+// applyGov's part (who may, and the list: src/shared/gov-check.js)
 export function warnApply(s, e, actor) {
-  const g = s.g, m = e.m, l = (g.warns.get(m.uid) || []).slice();
-  if (m.k === "warn") {
-    l.push({ wid: m.wid, by: actor, at: e.at, id: e.id, reason: clean(m.reason, WARN_REASON) });
-    if (l.length > WARN_KEEP) l.splice(0, l.length - WARN_KEEP);
-  } else if (m.wid === "*") l.length = 0;
-  else l.splice(l.findIndex((w) => w.wid === m.wid), 1);
-  if (l.length) g.warns.set(m.uid, l); else g.warns.delete(m.uid);
-  if (m.k === "warn" && m.uid === s.me) warnSoon(s);
+  warnSet(s.g, e, actor);
+  if (e.m.k === "warn" && e.m.uid === s.me) warnSoon(s);
   warnRedraw(s);
 }
 const warnsOf = (s, uid) => (s && s.g && s.g.warns.get(uid)) || [];

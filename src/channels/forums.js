@@ -1,12 +1,15 @@
 import { clean, MAX_FILES } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
+import { IMG_TYPES, isImage, isVideo, THREAD_NAME_MAX, VIDEO_TYPES } from "../shared/messages.js";
+import { postsOnly } from "../shared/rows.js";
+import { TAG_ID } from "../shared/gov-check.js";
 import { $ } from "../core/constants.js";
 import { isTouch, rand, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { fbText } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
-import { emojify, oneEmoji } from "../ui/emoji-packs.js";
+import { emojify } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
 import { apart, mkEl } from "../kit/el.js";
 import { redrawMenu } from "../kit/menu.js";
@@ -27,7 +30,7 @@ import { panicNo } from "../server/panic.js";
 import { dispName } from "../people/profiles.js";
 import { boxFor, loadOlder } from "../chat/incoming.js";
 import { pushPing } from "../chat/push.js";
-import { fileUrl, fmtSize, IMG_TYPES, isImage, snippet } from "../chat/files.js";
+import { fileUrl, fmtSize, snippet } from "../chat/files.js";
 import { attachOf, uploadAttachments } from "../composer/attachments.js";
 import { cur } from "../render/render.js";
 import { renderLog } from "../render/log.js";
@@ -36,13 +39,12 @@ import { fmtTime } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { sendEvent } from "../chat/actions.js";
 import {
-  curThread, fmtAgo, loadThread, mayEditThread, THREAD_NAME_MAX, threadCount, threadLastAt, threadsIn,
+  curThread, fmtAgo, loadThread, mayEditThread, threadCount, threadLastAt, threadsIn,
 } from "../threads/rules.js";
 import { openThread, renderThread } from "../threads/panel.js";
 import { prefs } from "../settings/prefs.js";
 import { attachNo } from "../chat/extras.js";
 import { draftCtx, stashDraft } from "../composer/drafts.js";
-import { isVideo, VIDEO_TYPES } from "../features/embeds.js";
 import { cemoMsg } from "../server/emoji.js";
 import { canEditImage, openImageEditor } from "../composer/image-editor.js";
 
@@ -62,24 +64,10 @@ export const CH_TYPES = { // hint: for the channel itself, line: beside the othe
   stage: { icon: "🎤", label: "Stage", line: "A few people speak. Everyone else listens and can raise a hand.", hint: "A few people speak and everyone else listens. Listeners can raise a hand to be let up." },
 };
 Object.setPrototypeOf(CH_TYPES, null); // lookups with names from rows ("constructor", "__proto__") find nothing
-const TAG_ID = /^[A-Za-z0-9_-]{1,16}$/;
 const chanType = (s, chId) => { const c = s && s.g ? chanOf(s.g, chId) : null; return c && CH_TYPES[c.type] ? c.type : "text"; };
-export const isPostChan = (s, chId) => { const t = chanType(s, chId); return t === "forum" || t === "media"; };
+export const isPostChan = (s, chId) => !!s && postsOnly(s.g, chId);
 export const isVoiceChan = (s, chId) => ["voice", "stage"].includes(chanType(s, chId)); // (calls)
 export const isStageChan = (s, chId) => chanType(s, chId) === "stage"; // (calls/stage.js)
-// a channel's tags, or null when they're bad
-export function normTags(list) {
-  if (!Array.isArray(list) || list.length > 20) return null;
-  const out = [], ids = new Set();
-  for (const x of list) {
-    if (!x || typeof x !== "object" || !TAG_ID.test(x.id || "") || ids.has(x.id)) return null;
-    const n = clean(x.n, 24);
-    if (!n) return null;
-    ids.add(x.id);
-    out.push({ id: x.id, n, e: x.e ? oneEmoji(x.e) : null });
-  }
-  return out;
-}
 export const postTags = (x) => (Array.isArray(x) ? [...new Set(x.filter((v) => typeof v === "string" && TAG_ID.test(v)))].slice(0, 5) : []);
 const tagsOf = (s, chId) => (chanOf(s.g, chId) || {}).tags || [];
 export function postTagChips(s, t) {

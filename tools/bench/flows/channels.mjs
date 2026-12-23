@@ -482,6 +482,20 @@ export const cases = {
     await t.click("alice", "#dlgConfirmOk");
     t.ok("Revoke all: none does", await t.until("alice", "return [...s.g.invites.values()].every((x) => x.revoked)", 4000));
   },
+  // (any member may make a link, and a changed app can say anything about when it ends)
+  "links that end in a time there is no date for": async (t) => {
+    await t.server({ protect: true, people: ["bob"] });
+    await t.ev("bob", `for (const [i, exp] of [1e300, 8.65e15, -1e300].entries()) {
+      const { iv, ct } = await rowFor(s, s.metaRoom, await signEvent(s, s.metaRoom, { k: "invite", id: String(i).repeat(64), i: "A".repeat(43), g: "A".repeat(43), exp, max: 5, label: "link " + i, by: s.lme, n: S.name }));
+      await s.conn.send(s.metaRoom, iv, ct);
+    }`);
+    await t.until("alice", 'return s.g.invites.has("2".repeat(64))');
+    for (const at of ["invites", "audit"]) {
+      await t.ev("alice", `closeServerSettings(); openServerSettings(s, "${at}"); return 0`);
+      const said = await t.until("alice", 'const d = document.querySelector("#dlgServer .us-content"); return d && /link 0/.test(d.textContent) && d.innerText.replace(/\\s+/g, " ")', 3000);
+      t.ok(`the page ${at === "audit" ? "Audit log" : "Invites"} has them, and nothing says "Invalid Date"`, !!said && !/Invalid Date/i.test(said), said);
+    }
+  },
   "a link for one person that was opened and given up, and a clock that is an hour off": async (t) => {
     await t.server({ protect: true, people: ["carol"] });
     const { ask, waiting, invites } = joins(t), page = async () => { await invites(); await t.wait(400); return (await t.text("alice", "#dlgServer .us-content")).join(); };

@@ -23,8 +23,6 @@ import { splitJump } from "../features/split.js";
 // The server id is the public hash the database already sees; never the secret, so a link only works
 // for people who are already in that server. "msg=" can't be read as an invite (those are 43 base64 chars).
 export const MSG_HASH = /^#msg=([0-9a-f]{16})\.([A-Za-z0-9_-]{8,40})\.(\d{1,18})(?:\.([A-Za-z0-9_-]{8,40}))?$/;
-// a channel's or thread's id (forwards, saved messages)
-export const ID_RE = /^[A-Za-z0-9_-]{8,40}$/;
 export const pageBase = () => location.origin + location.pathname;
 export function msgLinkUrl(svId, ch, id, th) { return pageBase() + "#msg=" + svId.slice(0, 16) + "." + ch + "." + id + (th ? "." + th : ""); }
 export function parseMsgLink(href) {

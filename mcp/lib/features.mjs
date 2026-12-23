@@ -1,23 +1,14 @@
 import { clean } from "../../src/shared/basics.js";
 import { chanOf, rpGroups, rpSafe } from "../../src/shared/gov-rules.js";
 import { P } from "../../src/shared/governance.js";
-import { cleanTask, POLL_GRACE, POLL_MAX } from "../../src/shared/messages.js";
+import { ISS_SELF, issState, POLL_GRACE, POLL_MAX } from "../../src/shared/messages.js";
+import { postsOnly } from "../../src/shared/rows.js";
 import { authAt, iCan } from "./gov.mjs";
 
-// ---------- message features: dice, polls, role picker cards, checklists, issues ----------
-// a /roll result (the app's dice): {spec: "2d6+3", sides, rolls: [4, 6], mod: 3, total: 13}, checked like the app does
-// (the rolls fit the spec, the total adds up); anything else is dropped and the text ("🎲 2d6+3 → 4 + 6 + 3 = 13") stays
-const DICE_RE = /^(\d{1,2})?d(4|6|8|10|12|20|100)([+-]\d{1,3})?$/;
-export function cleanDice(x) {
-  if (!x || typeof x !== "object" || typeof x.spec !== "string") return null;
-  const m = DICE_RE.exec(x.spec);
-  if (!m) return null;
-  const n = m[1] ? Number(m[1]) : 1, sides = Number(m[2]), mod = m[3] ? Number(m[3]) : 0;
-  if (n < 1 || n > 20 || x.sides !== sides || x.mod !== mod || (n > 1 ? String(n) : "") + "d" + sides + (mod ? (mod > 0 ? "+" : "") + mod : "") !== x.spec) return null;
-  if (!Array.isArray(x.rolls) || x.rolls.length !== n || !x.rolls.every((r) => Number.isInteger(r) && r >= 1 && r <= sides)) return null;
-  const total = x.rolls.reduce((a, b) => a + b, 0) + mod;
-  return x.total === total ? { spec: x.spec, sides, rolls: x.rolls.slice(), mod, total } : null;
-}
+// ---------- message features: polls, role picker cards, checklists, issues ----------
+// Who did something: the name that the server knows for their id, as for a message (the row's own is whatever its sender wrote
+// there: said, only for someone who isn't in the roster). Wherever a tool gives a name, the id stands beside it
+export const whoIs = (srv, uid, said = "") => (uid === srv.me ? "you" : (srv.g.roster.get(uid) || {}).name || said || "#" + String(uid).slice(0, 6));
 // polls (app.js "5. polls"): {q, a: [2-10 answers], multi, end: ms|null, anon?: true}; votes {k:"vote", ref, answers,
 // an?: 1}. Per sender the latest vote (highest row id) from before the end counts, [] takes it back. An anonymous
 // poll's votes are signed with a one-off key per voter and poll and carry no name: nobody, this tool included, can
@@ -36,9 +27,9 @@ export function addVote(votes, ev) {
   list.sort((x, y) => x.id - y.id);
   per.set(sender, list.slice(-50));
 }
-// the results: {total, counts, voters (names; empty lists in an anonymous poll), mine (answer indexes)}
+// the results: {total, counts, voters (names) and ids (theirs; both empty lists in an anonymous poll), mine (answer indexes)}
 export function pollTally(poll, per, me, roster = null) {
-  const counts = poll.a.map(() => 0), voters = poll.a.map(() => []), anon = !!poll.anon;
+  const counts = poll.a.map(() => 0), voters = poll.a.map(() => []), ids = poll.a.map(() => []), anon = !!poll.anon;
   let total = 0, mine = [];
   if (per) for (const [sender, list] of per) {
     let v = null;
@@ -49,10 +40,10 @@ export function pollTally(poll, per, me, roster = null) {
     if (!a.length) continue;
     total++;
     const who = (roster && (roster.get(sender) || {}).name) || v.n; // (the name that the server knows, as for a message)
-    for (const i of a) { counts[i]++; if (!anon) voters[i].push(who); }
+    for (const i of a) { counts[i]++; if (!anon) { voters[i].push(who); ids[i].push(sender); } }
     if (!anon && sender === me) mine = a;
   }
-  return { total, counts, voters, mine };
+  return { total, counts, voters, ids, mine };
 }
 // hive_read's poll field
 export function pollOut(poll, r) {
@@ -61,7 +52,7 @@ export function pollOut(poll, r) {
     question: poll.q, ...(poll.anon ? { anonymous: true, note: "Anonymous poll: each vote is signed with a one-off key, so who voted is not known (to this tool either); only the counts." } : {}),
     multiple_answers: poll.multi, ...(poll.end ? { ends_at: new Date(poll.end).toISOString() } : {}), ended, total_votes: r.total,
     answers: poll.a.map((text, i) => ({ text, votes: r.counts[i], percent: r.total ? Math.round((r.counts[i] * 100) / r.total) : 0,
-      ...(poll.anon ? {} : { by: r.voters[i] }), ...(r.mine.includes(i) ? { mine: true } : {}) })),
+      ...(poll.anon ? {} : { by: r.voters[i], by_ids: r.ids[i] }), ...(r.mine.includes(i) ? { mine: true } : {}) })),
   };
 }
 // the picker as it is now (the app draws the card from the current groups too): [{group, pick_one, roles: [{name, mine?}]}]
@@ -70,6 +61,7 @@ export function rpView(srv, rp) {
   return rpGroups(g).filter((x) => rp.g === "*" || x.id === rp.g).map((x) => ({ group: x.name, pick_one: x.one,
     roles: x.roles.filter((rid) => rpSafe(g, rid)).map((rid) => ({ name: g.roles.get(rid).name, ...(mine.has(rid) ? { mine: true } : {}) })) })).filter((x) => x.roles.length);
 }
+export const rpText = (view) => "[role picker] " + (view.length ? view.map((x) => `${x.group}${x.pick_one ? " (pick one)" : ""}: ${x.roles.map((r) => r.name + (r.mine ? " (yours)" : "")).join(", ")}`).join("; ") : "no roles to pick any more") + ". Members pick in the app (server menu → Pick your roles…).";
 // Checklists (app.js "checklists"): {k:"msg", t: "☑️ title\n☐ item…" (the plain-text fallback), cl:{t, i: [1-30 items],
 // open}} and, in the same room, {k:"check", ref, i: item key, on} (tick / untick: anyone who may post there, the
 // latest per item wins), {k:"check", ref, add: [1-10 texts]} (the author, Manage messages, or anyone when cl.open)
@@ -78,13 +70,12 @@ export function rpView(srv, rp) {
 // a task's person and day (app: src/features/tasks.js), as hive_read and hive_issues show them
 export function taskView(srv, t) {
   if (!t) return {};
-  const r = t.u && srv.g.roster.get(t.u);
-  return { ...(t.u ? { assigned_to: t.u === srv.me ? "you" : r ? r.name : "someone", assigned_to_id: t.u } : {}), ...(t.d ? { due: t.d } : {}) };
+  return { ...(t.u ? { assigned_to: whoIs(srv, t.u, "someone"), assigned_to_id: t.u } : {}), ...(t.d ? { due: t.d } : {}) };
 }
-// what hive_read shows: {title, others_can_add, done, total, items: [{key, text, done, by?, by_id?, at?, added_by?}]}
+// what hive_read shows: {title, others_can_add, done, total, items: [{key, text, done, by?, by_id?, at?, added_by?, added_by_id?}]}
 export function clView(srv, cl, items) {
   return { title: cl.t, others_can_add: cl.open, done: items.filter((x) => x.done).length, total: items.length,
-    items: items.map((x) => ({ key: x.key, text: x.t, done: x.done, ...(x.by ? { by: x.by.s === srv.me ? "you" : x.by.n, by_id: x.by.s, at: x.by.at } : {}), ...(x.add ? { added_by: x.add.s === srv.me ? "you" : x.add.n } : {}), ...taskView(srv, x.task) })) };
+    items: items.map((x) => ({ key: x.key, text: x.t, done: x.done, ...(x.by ? { by: whoIs(srv, x.by.s, x.by.n), by_id: x.by.s, at: x.by.at } : {}), ...(x.add ? { added_by: whoIs(srv, x.add.s, x.add.n), added_by_id: x.add.s } : {}), ...taskView(srv, x.task) })) };
 }
 // Issue mode (app.js "issue mode"): {k:"issue", ref, st: "open"|"doing"|"done"|"wontfix"|null} and
 // {k:"issue-archive", ids: [row ids ≤ 200], un?: true}, signed, in the channel's room; the latest valid one per ref
@@ -92,33 +83,14 @@ export function clView(srv, cl, items) {
 // messages in the channel (anyone signed in a server nobody owns), every member while issueTriage was "everyone",
 // and the message's signed author (open / done / wontfix on their own; archive / unarchive their own). A top-level
 // message (not a reply) posted while the channel was in issue mode (as of its row) is "open" by itself. The channel
-// setting {issues, issueTriage} needs Manage channels, so only in an owned server (authorize / checkChan: replay.mjs, gov.mjs).
-const ISS_ST = new Set(["open", "doing", "done", "wontfix"]), ISS_SELF = new Set(["open", "done", "wontfix"]);
+// setting {issues, issueTriage} needs Manage channels, so only in an owned server (src/shared/gov-check.js).
 export const issueModeAt = (srv, ch, rowId) => (chanOf(authAt(srv, rowId), ch.id) || {}).issues === true;
 // the channel shows issues now (not forum / media channels: their posts are threads)
-export const issueOn = (srv, ch) => { const c = chanOf(srv.g, ch.id) || {}; return c.issues === true && (c.type || "text") === "text"; };
-export function issueEvent(srv, ch, ev, iss) {
-  const p = ev.p, rid = Number(ev.id);
-  if (!ev.gate || !ev.gate.ok || !p.s) return; // signed only
-  const e = { rid, s: String(p.s), n: clean(p.n, 30) || "someone", at: ev.at, mm: !!ev.gate.mm || !ev.gate.sec, tri: (chanOf(authAt(srv, rid), ch.id) || {}).issueTriage === "everyone" };
-  const add = (map, ref, x) => {
-    if (!/^\d{1,18}$/.test(ref) || Number(ref) >= rid) return; // only about earlier rows
-    const l = map.get(ref) || [];
-    if (l.length < 200 && !l.some((y) => y.rid === rid)) { l.push(x); map.set(ref, l); }
-  };
-  if (ev.kind === "issue" && p.as) { const as = cleanTask(p.as); if (as) add(iss.task ||= new Map(), String(p.ref ?? ""), { ...e, as }); }
-  else if (ev.kind === "issue") { if (p.st === null || ISS_ST.has(p.st)) add(iss.st, String(p.ref ?? ""), { ...e, st: p.st }); }
-  else if (Array.isArray(p.ids)) for (const x of p.ids.slice(0, 200)) add(iss.arch, String(x), { ...e, un: p.un === true });
-}
+export const issueOn = (srv, ch) => (chanOf(srv.g, ch.id) || {}).issues === true && !postsOnly(srv.g, ch.id);
+// a message's state for the tools: {status, archived, task?, by_id? and at? (who set the status, and when)}
 export function issueState(m, iss) {
-  const own = (e) => !!m.v && e.s === m.s, byRow = (a, b) => a.rid - b.rid;
-  let st = m.iss0 ? "open" : null, arch = false, by = null;
-  const tasks = ((iss.task && iss.task.get(m.id)) || []).filter((e) => e.mm || e.tri || own(e)).sort(byRow); // who it was given to
-  const given = (e) => { let u = null; for (const t of tasks) if (t.rid < e.rid) u = t.as.u; return u === e.s; };
-  for (const e of (iss.st.get(m.id) || []).sort(byRow)) if (e.mm || e.tri || (own(e) && ISS_SELF.has(e.st)) || (e.st && given(e))) { st = e.st; by = e; }
-  for (const e of (iss.arch.get(m.id) || []).sort(byRow)) if (e.mm || own(e)) arch = !e.un;
-  const last = tasks[tasks.length - 1], task = last && (last.as.u || last.as.d) ? last.as : null;
-  return { status: st, archived: !!st && arch, ...(st && task ? { task } : {}), ...(by ? { by: by.n, at: by.at } : {}) };
+  const { st, arch, task, by } = issState(iss, m);
+  return { status: st, archived: !!st && arch, ...(st && task ? { task } : {}), ...(by ? { by_id: by.s, at: by.at } : {}) };
 }
 // what this MCP server may do to message m now (issueMay / issueMayArchive in app.js); null, or why not
 export function issueWhy(srv, ch, m, st) {

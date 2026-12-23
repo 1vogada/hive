@@ -1,3 +1,4 @@
+import { ISS_ORDER } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
 import { colorFor, initials, isTouch, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
@@ -22,8 +23,8 @@ import { nowSrv } from "./disappearing.js";
 import { isBlocked } from "../dm/friends.js";
 import { cemoMsg } from "../server/emoji.js";
 import {
-  ISS, ISS_ORDER, ISS_ST, issFilter, issueArchiveOne, issueGive, issueHead, issueJump, issueMay, issueMayArchive,
-  issueMayGive, issueMode, issueOf, issueSet,
+  ISS, ISS_ST, issFilter, issueArchiveOne, issueGive, issueHead, issueJump, issueMay, issueMayArchive, issueMayGive,
+  issueMode, issueOf, issueSet,
 } from "./issues.js";
 import { taskChip, taskDialog } from "./tasks.js";
 import { diceOf } from "./dice.js";

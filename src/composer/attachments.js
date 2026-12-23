@@ -1,10 +1,11 @@
 import { clean, MAX_FILES } from "../shared/basics.js";
+import { IMG_TYPES } from "../shared/messages.js";
 import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { bigPath, maxFile, needsBig } from "../account/trusted.js";
-import { encryptFile, fmtSize, IMG_TYPES } from "../chat/files.js";
+import { encryptFile, fmtSize } from "../chat/files.js";
 import { stripMeta } from "./strip-meta.js";
 import { curChannel } from "../render/render.js";
 import { curThread, T } from "../threads/rules.js";

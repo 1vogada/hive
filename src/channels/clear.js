@@ -1,5 +1,5 @@
 import { channelSlug } from "../shared/basics.js";
-import { P, permsIn } from "../shared/governance.js";
+import { P } from "../shared/governance.js";
 import { $, DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
@@ -54,16 +54,6 @@ export const clearedId = (s, chId, id) => /^\d{1,18}$/.test(String(id ?? "")) &&
 export const threadCleared = (s, t) => clearedId(s, t.chId, t.startRow) || clearedId(s, t.chId, t.ref);
 export const CLR = { sql: null }; // setup-clear.sql: null not known yet, true there, false missing (this session)
 const CLEAR_TYPE_AT = 50;  // messages: from here on the dialog wants the channel's name typed
-// authorize's part
-export function clearWhy(s, g, m, actor) {
-  if (!actor) return "unsigned";
-  if (s.dm) return "not in direct messages";
-  if (typeof m.id !== "string" || !s.channels.has(m.id)) return "no such channel";
-  if (!Number.isSafeInteger(m.upto) || m.upto < 1) return "bad clear";
-  if (!g.secured) return null; // nobody owns the server: anyone (signed), like the other channel settings there
-  if (g.bans.has(actor)) return "banned";
-  return permsIn(g, actor, m.id) & P.MANAGE_MESSAGES ? null : "missing Manage messages";
-}
 // applyGov's part: the cut only ever moves forward
 export function clearApply(g, e, actor) {
   const m = e.m, cut = Math.min(m.upto, e.id);
