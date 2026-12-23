@@ -18,6 +18,17 @@ How to use it:
 - Signing in with **another** person's account on a device an account already used clears what the first person left there: friends, DMs and groups, drafts, settings, their AI key, installed plugins, name and profile. None of it goes into the new account; the first person's own account keeps its copy (drafts, plugins and the AI key live on the device only, so those are gone). Check: `tools/bench/takeover.mjs`.
 - Accounts made before `setup-accounts-v2.sql` move to the new sign-in the next time they sign in, and get a new recovery code then (shown once).
 
+## Settings on several devices
+
+What you change is on your account a moment later. Your other devices take it over when Hive starts there, and whenever they save something themselves.
+
+- What you changed on a device counts, for that one setting; everything else is as the account has it. So a tab that stayed open for days, a laptop that was offline or one with a wrong clock never puts its old settings over newer ones.
+- The same setting changed on two devices: the one that saves last wins. A list (words that alert you, your own themes, server folders) is one setting.
+- A change made without a connection, or right before you close Hive, waits on that device and is saved as soon as it can be.
+- A mute or a custom status that runs out ends once the device has the account's newest settings.
+
+Code: `settingsSync` in `src/settings/sync.js` and the rules in `src/settings/merge.js` (`node tools/settings-merge.test.mjs`).
+
 ## The first visit
 
 A browser that has nothing of Hive yet starts with a few questions, one at a time (`setupWizard`, `src/account/setup.js`). **Skip setup** is on every one of them, and nothing is chosen for you:

@@ -17,6 +17,7 @@ const SUITES = [
   ["check: links and #anchors in the Markdown files", ["tools/check-links.mjs"]],
   ["strip-meta: location out of photos", ["tools/strip-meta.test.mjs"]],
   ["keys: changing the shortcuts", ["tools/keys.test.mjs"]],
+  ["settings: one set of them on several devices", ["tools/settings-merge.test.mjs"]],
   ["strip: the smaller files the deploy serves", ["tools/strip.test.mjs"]],
   ["calls: the ticket service and the worker's rules", ["tools/calls-server/test.mjs"]],
   ["push: the Edge Function that wakes closed Hives", ["tools/push.test.mjs"]],

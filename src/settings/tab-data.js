@@ -74,7 +74,7 @@ function herePart() {
 // --- settings as a file
 const IMP = { name: "", before: null }; // the file that was just read, and the settings from before it
 function usSettingsFile() {
-  return { kind: "hive-settings", ...settingsSync.snapshot(), sound: S.sound, soundName: soundPref.name === "custom" ? undefined : soundPref.name, soundVol: soundPref.vol };
+  return { kind: "hive-settings", at: Date.now(), ...settingsSync.snapshot(), sound: S.sound, soundName: soundPref.name === "custom" ? undefined : soundPref.name, soundVol: soundPref.vol };
 }
 function usExport() {
   const url = URL.createObjectURL(new Blob([JSON.stringify(usSettingsFile(), null, 2)], { type: "application/json" }));

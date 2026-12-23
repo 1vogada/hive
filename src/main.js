@@ -150,6 +150,7 @@ import "./ui/choosers.js";
 import "./ui/quick-switcher.js";
 import "./settings/shortcuts.js";
 import "./settings/appearance.js";
+import "./settings/merge.js";
 import "./settings/sync.js";
 import "./settings/frame.js";
 import "./settings/page.js";
