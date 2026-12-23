@@ -14,7 +14,7 @@ import { motion } from "../ui/motion.js";
 //          kind    its name ("message", "channel"...): data-kind, for the tests and for prefs.menus (menu-parts.js)
 //          label   what a screen reader calls it (else the head's title)
 //          owner   the row it is about: marked (.menu-open) while the menu is open
-//          side, align, gap   where it goes (placeFloat); wide: more room for long lines
+//          side, align, gap, min   where it goes (placeFloat); wide: more room for long lines
 //          search  true or a placeholder: a box on top that narrows the list
 //          back    the element that has the focus once it closes (else what had it before): the text box an emoji went into
 //          stay    something is being typed in it: it stays when the window changes its size (and finds its place again), when
