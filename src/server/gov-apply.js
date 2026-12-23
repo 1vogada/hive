@@ -1,4 +1,4 @@
-import { clean, UID_RE } from "../shared/basics.js";
+import { clean, cleanAny, UID_RE } from "../shared/basics.js";
 import { aiModeOf, P, permsIn, RID_RE, roleEndsSet, roleEndsWhy, rolePos, topPos } from "../shared/governance.js";
 import {
   chanMgrPerms, chanOf, checkOverride, nickScopeWhy, normOrder, normRole, normRoleList, rpNorm, rsApply, selfable,
@@ -79,10 +79,12 @@ export function checkRoles(g, actor, m) {
 export function applyGov(s, e, actor) {
   const g = s.g, m = e.m;
   switch (m.k) {
-    case "genesis":
+    case "genesis": {
       g.v2 = g.secured = true; g.owner = actor; g.securedAt = e.id;
-      if (clean(m.name, 60)) { s.name = clean(m.name, 60); saveServers(); }
+      const n = cleanAny(m.name, 60);
+      if (n) { s.name = n; saveServers(); }
       break;
+    }
     case "claim": g.secured = true; g.owner = actor; g.securedAt = e.id; break;
     // exOwner (ownerTakeover): the old owner, when they made the new owner's token (protTransfer). Not
     // after a handover to my account's identity: same person, its token wrap comes after (ownerKeyToMe)
@@ -127,7 +129,7 @@ export function applyGov(s, e, actor) {
       chanExtraPatch(m, patch, chanOf(g, m.id) || {}); // channel features
       if ("ttl" in m) {
         patch.ttl = m.ttl;
-        const was = (chanOf(g, m.id) || {}).ttl || 0;
+        const was = (chanOf(g, m.id) || {}).ttl || 0; // (clean, not metaName: with a name that isn't text no Hive ever applied a new timer, so none does)
         if (was !== m.ttl) g.ttlLog.push({ ch: m.id, id: e.id, at: e.at, by: actor, n: clean(m.n, 30) || "someone", ttl: m.ttl, was });
       }
       setChan(g, m.id, patch);

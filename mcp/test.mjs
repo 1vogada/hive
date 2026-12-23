@@ -776,6 +776,9 @@ section("1g1. bans and roles with an end (module replay)");
   r = run(ev(6, 1, { k: "member-roles", uid: M, roles: [RL], ends: { [RL]: T + 9 * H } }, O), ev(7, 2, { k: "member-roles", uid: M, roles: [] }, O), ev(8, 3, { k: "member-roles", uid: M, roles: [RL] }, O));
   check("an end stays when another role changes (an older app sends none), and goes with its role", kept && !r.srv.g.roleEnds.size);
   check("bad ends are refused, the owner's too", [{ [RL]: T }, { [RM]: T + 9 * H }, [], "x", { [RL]: "x" }].every((ends) => run(ev(6, 1, { k: "member-roles", uid: M, roles: [RL], ends }, O)).verdicts[5] === "bad role end"));
+  // a name that isn't text: the event counts like in the app, only a new disappearing-messages timer doesn't (no app ever applied one)
+  const odd = (m) => { try { return mine.govReplay([...base, ev(6, 1, { ...m, n: { toString: null } }, O)], { channels: ["chan0001"] }).g; } catch { return null; } };
+  check("an event with a name that isn't text", odd({ k: "ban", uid: B })?.bans.has(B) && odd({ k: "channel-settings", id: "chan0001", slow: 5, ttl: 0 })?.chans.get("chan0001").slow === 5 && odd({ k: "channel-settings", id: "chan0001", slow: 5, ttl: 300 }) === null);
   // messages: judged by their own time, also when the state has already let the end go
   const g = { secured: true, owner: O, roles: new Map([["everyone", { perms: P.SEND }]]), roleOrder: [], memberRoles: new Map(), roleEnds: new Map(), bans: new Map([[B, { until: 100 }]]), moved: new Map(), timeouts: new Map() };
   const h = [{ ...g, id: 5 }], may = (rid, at) => !!permsIn(authPick(g, h, rid, at), B, null, at);
@@ -2078,6 +2081,7 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     const Kf = rb();
     await keyEv(carol, { k: "keys", rot: true, kid: await A.skidOf(Kf) }, 3, [{ u: PME, ek: PEK, x: { e: 3, k: Kf } }]); // no Kick/Ban/Manage server
     await keyEv(carol, { k: "keys" }, 2, [{ u: PME, ek: PEK, x: { e: 2, k: rb() } }]); // a grant of version 2 with another key: kid mismatch
+    await keyEv(carol, { k: "keys" }, 2, [{ u: PME, ek: PEK, x: { e: 2, k: [sim.K[2]] } }]); // the right key in a list: it would take the place of the one that works
     await keyEv(ivo, { k: "keys", rot: true, kid: await A.skidOf(Kf) }, 3, [{ u: PME, ek: PEK, x: { e: 3, k: Kf } }], { direct: sim.id }); // not through the gate
     await say(carol, room[GENP], { k: "msg", t: "FORGED version 3" }, { e: 3, key: await A.aesKey(A.unb64u(Kf)) });
     await sleep(META_WAIT);

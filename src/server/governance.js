@@ -1,4 +1,4 @@
-import { clean, UID_RE } from "../shared/basics.js";
+import { clean, cleanAny, UID_RE } from "../shared/basics.js";
 import {
   AUTH_KINDS, authPick, botMarkWhy, CHAN_KINDS, CLAIM_CHECKED, CLAIM_WAIT, endExpired, GOV_KINDS, helperOnly, isBotIn,
   LEGACY_AUTH, LOCKED_KINDS, META_NEED, MOD_KINDS, MOD_NEED, nextEnd, P, P_DEFAULT, permsIn, SELF_KINDS, TIMEOUT_MAX,
@@ -233,6 +233,8 @@ export async function rebuildMeta(s) {
     catch (err) { delete s.g.now; console.warn("Hive: settings event", e.id, "skipped:", err && err.message); }
   }
 }
+// the name in an event, for its line. Whatever stands there, the event counts, with its line and its snapshot
+export const metaName = (m) => cleanAny(m.n, 30) || "someone";
 async function applyEntry(s, e) {
   const g = s.g, m = e.m;
   s.metaApplied = e.id;
@@ -245,7 +247,7 @@ async function applyEntry(s, e) {
   const why = authorize(s, e, actor);
   if (why) {
     g.ignored++;
-    g.ignoredList.push({ id: e.id, at: e.at, k: clean(m.k, 30), actor, n: clean(m.n, 30) || "someone", why });
+    g.ignoredList.push({ id: e.id, at: e.at, k: clean(m.k, 30), actor, n: metaName(m), why });
     if (g.ignoredList.length > 200) g.ignoredList.shift();
     delete g.now;
     return;
@@ -253,12 +255,20 @@ async function applyEntry(s, e) {
   let desc0 = "";
   try { desc0 = describeMeta(s, m); } catch { desc0 = clean(m.k, 30); } // the audit log's line: never a reason to drop the event
   const desc = desc0 + (g.secured && actor && BOT_MGMT[m.k] && isBotIn(g, actor) ? " · applied directly by the bot (Apply without approval)" : ""), bots0 = g.botSelf.size; // (bot approvals)
-  if (m.k === "dm-key") await dmKeyApply(s, e, actor);
-  else if (GOV_KINDS.has(m.k)) applyGov(s, e, actor); else await applyMeta(s, m);
-  const panic = panicApply(g, e, actor, !!s.dm); // (the panic button)
-  if (KEY_KINDS.has(m.k)) await absorbKeys(s, m, { actor, g, id: e.id }); // the keys it wraps to me count now that it's authorized
+  let panic = false;
+  try {
+    if (m.k === "dm-key") await dmKeyApply(s, e, actor);
+    else if (GOV_KINDS.has(m.k)) applyGov(s, e, actor); else await applyMeta(s, m);
+    panic = panicApply(g, e, actor, !!s.dm); // (the panic button)
+    if (KEY_KINDS.has(m.k)) await absorbKeys(s, m, { actor, g, id: e.id }); // the keys it wraps to me count now that it's authorized
+  } catch (err) {
+    // what a changed app sent can't be read. A handler reads all it needs before it changes anything, so the event didn't happen. But a key
+    // event does its wraps one by one: what it did up to the broken one stays (in every Hive), so it gets its line and its snapshot
+    if (!KEY_KINDS.has(m.k)) throw err;
+    console.warn("Hive: key event", e.id, "read in part:", err && err.message);
+  }
   delete g.now;
-  g.audit.push({ id: e.id, at: e.at, actor, n: clean(m.n, 30) || "someone", k: m.k, desc, target: typeof m.uid === "string" ? m.uid : null });
+  g.audit.push({ id: e.id, at: e.at, actor, n: metaName(m), k: m.k, desc, target: typeof m.uid === "string" ? m.uid : null });
   if (AUTH_KINDS.has(m.k) || g.botSelf.size !== bots0 || g.gave === e.id || panic) s.authHist.push(authSnap(g, e.id)); // a new AI member changes who may see user-only channels (AI modes)
 }
 function authSnap(g, id) {

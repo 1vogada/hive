@@ -1,4 +1,4 @@
-import { clean, PLAIN_IV } from "../shared/basics.js";
+import { PLAIN_IV } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
 import { setChan } from "../shared/gov-rules.js";
 import { rowPlain } from "../shared/messages.js";
@@ -13,7 +13,7 @@ import { menuAdd } from "../kit/menu-parts.js";
 import { fmBtn, fmBtns, fmCopyBtn, fmField, fmNote, fmPick, fmPoints, fmTick } from "../kit/form.js";
 import { dialogBox } from "../kit/dialog.js";
 import { enqueue } from "../server/lifecycle.js";
-import { iCan } from "../server/governance.js";
+import { iCan, metaName } from "../server/governance.js";
 import { sendSealed } from "../protected/keys.js";
 import { holdRow, unlockRows } from "../protected/wraps.js";
 import { quietError } from "../server/role-picker.js";
@@ -74,7 +74,7 @@ export function encApply(s, g, e, actor) {
   const m = e.m, c = s.channels.get(m.id);
   c.plain = false; c.encAt = e.id;
   setChan(g, m.id, { plain: false, ai: m.ai, encAt: e.id, aiAt: e.id, aiBy: actor }); // the AI notice shows (AI + users)
-  g.encLog.push({ ch: m.id, id: e.id, at: e.at, by: actor, n: clean(m.n, 30) || "someone", enc: m.ai });
+  g.encLog.push({ ch: m.id, id: e.id, at: e.at, by: actor, n: metaName(m), enc: m.ai });
 }
 // an encrypted row in a channel that is still open here: the switch may just not be known yet (protected servers:
 // only members can post at all). Handled again by encPurge once it is; a few hundred per channel at most

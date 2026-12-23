@@ -11,6 +11,8 @@ export const PROT_KINDS = new Set(["protect", "keys", "invite", "invite-revoke",
 export const EK_RE = /^[A-Za-z0-9_-]{87}$/;   // a raw P-256 public key (65 bytes)
 export const HEX64 = /^[0-9a-f]{64}$/;
 export const B64K = /^[A-Za-z0-9_-]{43}$/;    // 32 bytes
+// a key that somebody sent me: text only. A list with the key in it passes B64K too, and nothing opens with it afterwards
+export const keyOk = (k) => typeof k === "string" && B64K.test(k);
 // the database refused a write because the server key changed (refetch the keys, try again)
 export const isStale = (e) => !!e && (e.hint === "hive-stale" || /key changed/i.test(e.message || ""));
 // a row's iv says which key sealed it: x: (key events), e<version>: (a server key version), c<version>: (a channel key),

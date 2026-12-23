@@ -1,6 +1,6 @@
 import { UID_RE } from "../shared/basics.js";
 import { aiModeOf, aiNewVer, aiShut, P, permsIn } from "../shared/governance.js";
-import { B64K, ckAllowed, ckCur, ckDue, ckOf, KID_RE, layerOf } from "../shared/keys.js";
+import { ckAllowed, ckCur, ckDue, ckOf, keyOk, KID_RE, layerOf } from "../shared/keys.js";
 import { b64u, unb64u } from "../core/helpers.js";
 import { aesKey, seal, sha256hex, unseal } from "../core/crypto.js";
 import { ID } from "../core/identity.js";
@@ -76,7 +76,7 @@ export async function absorbChanKeys(s, m) {
   for (const w of m.w.slice(0, 5000)) {
     if (!w || w.u !== s.me) continue;
     const x = await unwrapFrom(ckCtx(s, m.id), m.epk, w);
-    if (x && B64K.test(String(x.k)) && (await kidOf(x.k)) === m.kid) { (s.ks.c[m.id] ||= {})[m.kid] = x.k; saveKeys(s); return true; }
+    if (x && keyOk(x.k) && (await kidOf(x.k)) === m.kid) { (s.ks.c[m.id] ||= {})[m.kid] = x.k; saveKeys(s); return true; }
   }
   return false;
 }
@@ -89,7 +89,7 @@ export async function walkChanPrev(s) {
       if (!x.prev || !ckHave(s, ch, x.kid) || ckHave(s, ch, y.kid)) continue;
       try {
         const p = await unseal(await ckKey(s, ch, x.kid), "hive/chprev|" + s.id + "|" + ch + "|" + x.v, x.prev.iv, x.prev.ct);
-        if (p && B64K.test(String(p.k)) && (await kidOf(p.k)) === y.kid) { s.ks.c[ch][y.kid] = p.k; got = true; }
+        if (p && keyOk(p.k) && (await kidOf(p.k)) === y.kid) { s.ks.c[ch][y.kid] = p.k; got = true; }
       } catch {}
     }
   }

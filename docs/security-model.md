@@ -78,6 +78,12 @@ What it does not protect:
   database that hides the key changes can hold a DM on its newest key, not bring back an older one. The rows' `iv` shows
   which messages share a key. DM settings, names, typing and presence stay under the first key. Never go back to a
   Hive without `turns.js`: it can't open these messages. Check: `tools/bench/dm-turns.mjs`.
+- What a member's app sends is JSON of any shape: turning `{"toString": null}` into text throws, and a list with a key in it
+  passes a pattern for a key. A handler of settings events (`applyGov`, `applyMeta`) reads everything it needs before it
+  changes anything: then an event counts whole, with its line in the audit log and its permission snapshot (`authHist`),
+  or not at all, in every app and after every reload. The name in an event goes through `metaName`, a key through `keyOk`.
+  Check: the `others` cases in `tools/bench/flows.mjs` play every kind of event with odd values; a new kind goes on their
+  list.
 - `script-src blob:` in the CSP is there for plugins: their sandbox frames inherit the page's policy and load the plugin
   as a blob script. `connect-src` names this Hive's own Supabase project, not `*.supabase.co`.
 - 22 Dec 2026 audit: `docs/reports/2026-12-22-secaudit.md` (what was found, fixed, and is still open).

@@ -1,7 +1,7 @@
 import { CT_MAX, enc, PLAIN_IV, UID_RE } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
 import { invExtra, invExtraWhy, invRoleGive } from "../shared/gov-rules.js";
-import { B64K, ckAt, HEX64, isStale, layerOf, MOD_PERMS } from "../shared/keys.js";
+import { B64K, ckAt, HEX64, isStale, keyOk, layerOf, MOD_PERMS } from "../shared/keys.js";
 import { DEMO } from "../core/constants.js";
 import { b64u, store, unb64u } from "../core/helpers.js";
 import { aesKey, CAN_ZIP, deflateRaw, hkdfHex, seal, sha256hex, unseal } from "../core/crypto.js";
@@ -120,7 +120,7 @@ export const skidOf = (b64) => sha256hex("hive/srvkey|" + b64);
 // a key from an authorized key event, or a prev chain anchored in one. g: the state at that event (its
 // epochs carry the kid). Rotations from older apps have no kid: then the first key seen stays.
 export async function learnKey(s, g, e, b64) {
-  if (!(e >= 1) || !B64K.test(String(b64))) return false;
+  if (!(e >= 1) || !keyOk(b64)) return false;
   const ep = g && g.epochs.find((x) => x.e === e), kid = ep && ep.kid;
   if (kid && await skidOf(b64) !== kid) return false;
   if (s.ks.k[e] && (s.ks.k[e] === b64 || !kid)) return false;
@@ -132,7 +132,7 @@ export async function learnKey(s, g, e, b64) {
 // sent them (keyPrepass). They only open rows (a wrong one just fails the tag), never seal, post or
 // count as having the key: that takes the authorized event (absorbKeys with auth).
 export function candAdd(s, e, b64) {
-  if (!(e >= 1) || !B64K.test(String(b64))) return false;
+  if (!(e >= 1) || !keyOk(b64)) return false;
   const set = s.kc.get(e) || new Set();
   if (set.has(b64) || set.size >= 8) return false;
   set.add(b64); s.kc.set(e, set);

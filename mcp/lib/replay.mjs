@@ -215,6 +215,7 @@ function applyGov(srv, e, actor) {
       if ("sx" in m) patch.sx = [...new Set(m.sx)];
       if ("ai" in m) patch.ai = m.ai; // (AI modes)
       if ("aiHelper" in m) patch.aiHelper = m.aiHelper;
+      if ("ttl" in m && ((chanOf(g, m.id) || {}).ttl || 0) !== m.ttl) clean(m.n, 30); // (a name that isn't text: no app applies a new timer then, so neither does this)
       setChan(g, m.id, patch);
       break;
     }

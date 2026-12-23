@@ -17,6 +17,8 @@ const puts = async (t, who, list) => {
   return from;
 };
 const many = (n, p) => `Array.from({ length: ${n} }, (_, i) => (${p}))`;
+// a settings event from a changed app: the name in it isn't text
+const oddMeta = (t, who, m) => run(t, who, `const n = S.name; S.name = ${KNOT}; const p = sendMeta(s, ${m}); S.name = n; await p`);
 // opens Hive anew: the newest 200 rows of the channel are read first, the ones before them with "Load older messages"
 const anew = async (t, who) => { await (await t.page(who)).reload(); await t.until(who, `return !!(s.g && s.current && boxFor(s, s.current).loaded && !boxFor(s, s.current).batch)`); await t.wait(150); };
 
@@ -80,6 +82,69 @@ export const cases = {
     await anew(t, "alice"); await run(t, "alice", `while (!boxFor(s, s.current).byId.has("${a}")) await loadOlder(s, s.current)`);
     const i = await t.ev("alice", `const b = boxFor(s, s.current); return issueOf(s, b, b.byId.get("${a}"))`);
     t.ok("both", i && i.st === "done" && i.arch, i);
+  },
+  "a ban or a deleted channel from someone with an odd name: in the audit log, and what it says stays so": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    const role = (c) => run(t, "alice", `await sendGov(s, { k: "role", rid: rid("Moderator"), name: "Moderator", color: "${c}", perms: P.BAN | P.MANAGE_CHANNELS, pv: 1, pn: 1, hoist: true, mentionable: true })`);
+    await role("#3498db"); await t.until("bob", `return iCan(s, P.BAN)`);
+    const late = await run(t, "carol", `const c = chan("general"); return { room: c.room, ...await rowFor(s, c.room, await signEvent(s, c.room, { k: "msg", t: "I am still here", es: "native", n: "Carol", s: s.me }), { c: c.id }) }`);
+    await oddMeta(t, "bob", `{ k: "ban", uid: uid("Carol"), reason: "spam" }`); await oddMeta(t, "bob", `{ k: "delete-channel", id: chan("design").id }`);
+    await t.until("alice", `return s.g.bans.size === 1 && !chan("design")`); await run(t, "alice", `openServerSettings(s, "audit")`); await t.wait(150);
+    const log = (await t.text("alice", "#dlgServer .aud")).join();
+    t.ok("both have their line", /Bob.*banned Carol: spam/.test(log) && /Bob.*deleted #design/.test(log), log.slice(0, 300));
+    await run(t, "alice", `demoInsert(s.id, "${late.room}", ${JSON.stringify(late.iv)}, ${JSON.stringify(late.ct)}, false, null)`); await role("#e91e63"); // (what Carol sends after the ban, then any later change of a role)
+    await anew(t, "alice");
+    t.ok("what the banned person sent stays hidden", !/still here/.test((await t.text("alice", "#log")).join()), (await t.text("alice", "#log")).join().slice(0, 200));
+    meant(t, /Cannot convert object to primitive value/);
+  },
+  "whatever stands in a settings event: what it changes has its line in the audit log and its snapshot": async (t) => {
+    await t.server({ protect: true, people: ["bob"] });
+    // a server's log with every kind of event (the key events are real), each one played again with something in it that isn't text
+    await run(t, "alice", `await sendGov(s, { k: "channel", id: "plainAAAA1", name: "plain", plain: true }); await sendGov(s, { k: "channel-encrypt", id: "plainAAAA1", ai: "none" }); await rotateKey(s); await createInvite(s, 3600, 5)`);
+    const bad = await run(t, "alice", `
+      const A = s.me, B = uid("Bob"), d = chan("design").id, R = rid("Moderator"), H = 3600e3, base = s.metaLog.slice(), last = base.at(-1), T = Date.parse(last.at), pic = { p: s.id + "/AAAAAAAAAA", iv: "AAAAAAAAAAAA" }, inv = [...s.g.invites.keys()].pop();
+      const list = [[A, { k: "role", rid: R, name: "Mod", color: "#ffffff", perms: P_ALL, pv: 2, pn: 1 }], [A, { k: "role", rid: "roleBBBB2", name: "Low", perms: 0, pv: 2, pn: 1 }], [A, { k: "role-order", ids: ["roleBBBB2", R] }], [A, { k: "member-roles", uid: B, roles: [R], ends: { [R]: T + 99 * H } }],
+        [A, { k: "server", name: "One" }], [A, { k: "rename-server", name: "Two" }], [A, { k: "server-profile", desc: "x", icon: pic, banner: pic }], [A, { k: "category", id: "catA", name: "C" }], [A, { k: "category", id: "catB", name: "B" }], [A, { k: "rename-category", id: "catA", name: "D" }], [A, { k: "category-order", ids: ["catB"] }],
+        [A, { k: "channel", id: "chanAAAA1", name: "n", cat: "catA", mode: "silent", ann: true, ai: "members", type: "forum" }], [A, { k: "rename-channel", id: d, name: "e" }], [A, { k: "topic", id: d, topic: "t" }], [A, { k: "channel-category", id: d, cat: "catA" }], [A, { k: "channel-mode", id: d, mode: "important" }], [A, { k: "order", ids: [d] }],
+        ...[["viewonce", "on"], ["edithist", "on"], ["receipts", "read"], ["approval", "manual"], ["panic", "on"], ["panic", "off"], ["cmd", { c: "rules", t: "t", d: "d" }], ["badge", { id: "badgeAA1", n: "Star", e: "⭐" }], ["badge-give", { u: B, id: "badgeAA1", on: true }]].map(([key, value]) => [A, { k: "server-setting", key, value, grace: 30, max: 600 }]),
+        [A, { k: "channel-perms", id: d, t: "r", tid: R, a: P.SEND, d: 0 }], [A, { k: "channel-settings", id: d, slow: 5, ttl: 300, type: "text", issues: true, sx: [R], ai: "members" }], [A, { k: "channel-settings", id: "chanAAAA1", tags: [{ id: "tagAAAA1", n: "t", e: null }], desc: "d", guide: "g" }],
+        [A, { k: "welcome", on: true, rules: "r", roles: ["roleBBBB2"] }], [B, { k: "self-roles", roles: ["roleBBBB2"] }], [A, { k: "role-pick", groups: [{ id: "grpAAAA1", name: "G", one: false, roles: ["roleBBBB2"] }] }], [B, { k: "role-self", add: [], rm: ["roleBBBB2"] }], [A, { k: "nick", uid: B, nick: "Bo" }],
+        [A, { k: "warn", uid: B, wid: "warnAAA1", reason: "r" }], [A, { k: "unwarn", uid: B, wid: "warnAAA1" }], [A, { k: "timeout", uid: B, until: T + 9 * H, reason: "r" }], [A, { k: "timeout", uid: B, until: 0 }], [A, { k: "server-plugin", id: "chess", on: true, perms: ["chat:read"], req: [] }],
+        [A, { k: "bot-mark", uid: B, on: true }], [A, { k: "bot-config", uid: B, on: true, abilities: { channels: true }, commands: { ask: { on: true, channels: null } }, channels: null, rate: 6, word: "bo", direct: false }], [B, { k: "bot-proposal", acts: [{ k: "topic", id: d, topic: "x" }], why: "w" }], [A, { k: "bot-proposal-done", ref: 0, ok: true, note: "n" }], [A, { k: "bot-mark", uid: B, on: false }],
+        [A, { k: "emoji", id: "emojiAAA1", name: "wave", img: pic }], [A, { k: "emoji-delete", id: "emojiAAA1" }], [A, { k: "sound", id: "soundAA1", name: "hi", f: pic }], [A, { k: "sound-delete", id: "soundAA1" }], [B, { k: "member", name: "Bob", about: "a", pr: "p", ek: "x" }], [B, { k: "profile", name: "Bobby" }], [A, { k: "channel-clear", id: d, upto: 5 }],
+        [A, { k: "join-deny", u: B, req: "1" }], [A, { k: "invite-revoke", id: inv }], [B, { k: "leave" }], [B, { k: "member", name: "Bob" }], [A, { k: "ban", uid: B, reason: "r", until: T + 9 * H }], [A, { k: "unban", uid: B }], [A, { k: "kick", uid: B, reason: "r" }],
+        [A, { k: "delete-category", id: "catA" }], [A, { k: "role-delete", rid: "roleBBBB2" }], [A, { k: "delete-channel", id: d }], [A, { k: "owner", uid: B }], [B, { k: "delete-server" }]];
+      const log = [...base, ...list.map(([uid, m], i) => ({ id: last.id + 1 + i, at: new Date(T + i * 1000).toISOString(), m: { n: "Someone", ...m, ...(m.ref === 0 ? { ref: last.id + i } : {}) }, ver: { ok: true, uid }, ep: s.g.epoch, srv: last.srv }))];
+      const NO = ["audit", "ignored", "ignoredList", "seen", "creatorBy", "now", "clearLog", "encLog", "ttlLog"], RIGHTS = Object.keys(s.authHist.at(-1)).filter((k) => k !== "id" && k !== "endCopy");
+      const flat = (v) => (v instanceof Map && !v.size ? "" : JSON.stringify(v, (k, x) => (x instanceof Map ? ["map", ...x] : x instanceof Set ? ["set", ...x] : x)) ?? ""), look = () => ({ ...Object.fromEntries(Object.keys(s.g).filter((k) => !NO.includes(k)).map((k) => [k, flat(s.g[k])])), chans2: flat([s.channels, s.created, s.cats, s.catOrder, s.chCat, s.orderPref, s.name, s.vo, s.eh, s.receipts]) });
+      const paths = (o, at = []) => Object.keys(o).filter((k) => at.length || !["k", "s", "v", "nc", "ts", "pk", "sig", "by"].includes(k)).flatMap((k) => [[...at, k], ...(o[k] && typeof o[k] === "object" ? paths(o[k], [...at, k]) : [])]);
+      const put = (o, at, v) => { const c = structuredClone(o); let x = c; for (const k of at.slice(0, -1)) x = x[k]; x[at.at(-1)] = v; return c; }, play = async (l) => { s.metaLog = l; await rebuildMeta(s); };
+      const warn = console.warn, wrong = [], dull = []; let n = 0; console.warn = () => {}; s.ready = false;
+      try {
+        for (const [i, e] of log.entries()) {
+          await play(log.slice(0, i)); const was = look();
+          for (const at of [null, ...paths(e.m)]) for (const v of at ? [${KNOT}, [${KNOT}]] : [0]) {
+            await play([...log.slice(0, i), at ? { ...e, m: put(e.m, at, v) } : e]); n++;
+            const now = look(), did = Object.keys(now).filter((k) => now[k] !== (was[k] ?? "")), says = e.m.k + "." + (at || []).join(".");
+            if (!at && !did.length && i >= base.length) dull.push(says);
+            if (did.length && (s.g.audit.at(-1) || {}).id !== e.id) wrong.push(says + ": no line for " + did);
+            if (did.some((k) => RIGHTS.includes(k)) && (s.authHist.at(-1) || {}).id !== e.id) wrong.push(says + ": no snapshot for " + did.filter((k) => RIGHTS.includes(k)));
+          }
+        }
+      } finally { console.warn = warn; }
+      return { n, wrong: [...new Set(wrong)], dull }`, 60000);
+    t.ok("all of them", bad.n > 500 && !bad.wrong.length, [bad.n, bad.wrong.length, bad.wrong.slice(0, 6)]);
+    t.ok("and every kind here does something when nothing in it is odd", !bad.dull.length, bad.dull);
+  },
+  "a key that isn't text takes nobody's server away": async (t) => {
+    await t.server({ protect: true, people: ["bob"] });
+    await run(t, "alice", `await rotateKey(s)`); await t.until("bob", `return s.g.epoch === 1 && hasKey(s, 1)`);
+    await run(t, "bob", `const a = uid("Alice"), { epk, w } = await makeWraps(s.pid, [{ u: a, ek: s.g.roster.get(a).ek, x: { e: 1, k: [s.ks.k[1]] } }]); await sendMeta(s, { k: "keys", e: 1, epk, w })`);
+    await t.until("alice", `return /shared the server key/.test(s.g.audit.at(-1).desc)`);
+    const say = (w) => t.ev("alice", `await sendEvent(s, s.current, { k: "msg", t: "${w}", es: "native" }); return true`);
+    t.ok("Alice still writes there", (await say("one")) === true, await say("one"));
+    await anew(t, "alice");
+    t.ok("also when she opens Hive again", (await say("two")) === true && /one[^]*two/.test((await t.text("alice", "#log")).join()), (await t.text("alice", "#log")).join().slice(0, 200));
   },
   "a page of rows that show nothing isn't an empty channel": async (t) => {
     await t.server({ people: ["bob"] });

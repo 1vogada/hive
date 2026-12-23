@@ -1,4 +1,4 @@
-import { channelSlug, clean } from "../shared/basics.js";
+import { channelSlug } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
 import { $, DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
@@ -9,7 +9,7 @@ import { closeMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmPoints } from "../kit/form.js";
 import { createServer } from "../server/lifecycle.js";
-import { iCan } from "../server/governance.js";
+import { iCan, metaName } from "../server/governance.js";
 import { quietError } from "../server/role-picker.js";
 import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
 import { updateTitle } from "../chat/notifications.js";
@@ -68,7 +68,7 @@ export function clearWhy(s, g, m, actor) {
 export function clearApply(g, e, actor) {
   const m = e.m, cut = Math.min(m.upto, e.id);
   if (cut > (g.clears.get(m.id) || 0)) g.clears.set(m.id, cut);
-  g.clearLog.push({ ch: m.id, id: e.id, at: e.at, by: actor, n: clean(m.n, 30) || "someone", clr: true });
+  g.clearLog.push({ ch: m.id, id: e.id, at: e.at, by: actor, n: metaName(m), clr: true });
 }
 // may I clear this channel (the UI)? Same rule as clearWhy, as of now
 export const mayClear = (s, chId) => !!s && !!s.g && !s.dm && !s.g.deleted && s.channels.has(chId) && (!s.g.secured || iCan(s, P.MANAGE_MESSAGES, chId));

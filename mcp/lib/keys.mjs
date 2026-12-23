@@ -1,6 +1,6 @@
 import { chanOf } from "../../src/shared/gov-rules.js";
 import { aiModeOf } from "../../src/shared/governance.js";
-import { B64K, ckAt, ckCur, ckOf, KID_RE, layerOf } from "../../src/shared/keys.js";
+import { B64K, ckAt, ckCur, ckOf, keyOk, KID_RE, layerOf } from "../../src/shared/keys.js";
 import { log, unb64u } from "./core.mjs";
 import { aesKey, hkdfHex, kidOf, skidOf, unseal, unwrapFrom } from "./crypto.mjs";
 import { govDefaults } from "./gov.mjs";
@@ -29,7 +29,7 @@ export async function writeToken(srv, e) {
 // a key from an authorized key event (or a prev chain anchored in one); refused when it doesn't match the
 // version's commitment (kid). Rotations from older apps have no kid: then the first key seen stays.
 async function learnKey(srv, e, b64) {
-  if (!(e >= 1) || !B64K.test(String(b64))) return false;
+  if (!(e >= 1) || !keyOk(b64)) return false;
   const ep = srv.g.epochs.find((x) => x.e === e), kid = ep && ep.kid;
   if (kid && await skidOf(b64) !== kid) return false;
   if (srv.ks.k[e] && (srv.ks.k[e] === b64 || !kid)) return false;
