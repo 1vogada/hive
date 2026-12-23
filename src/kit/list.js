@@ -19,6 +19,7 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   lsPick({items, pick, ...})                  a list to pick from: a search box, arrow keys, one or several
 //   lsSort(box, {done(ids)})                    rows that can be dragged into another order (a row with id and grip: true)
 //   lsLines({label, values, min, max, ...})     a list of short texts someone types: poll answers, things to tick off
+//   fuzzy(q, text), nameOrder(a, b)             how well a text fits what was typed; names in order, with their numbers
 // A row: {title (words, or an element with them), pic | icon, sub, badges, value, when, run, acts, menu, on, tone, off, id, grip}
 //   run    a click on it (all of it)          acts  [{icon, label, run, danger, off}] small buttons at its right end (one that is
 //                                                   on or off: on: true | false, and name: what stays the same about it)
@@ -141,6 +142,8 @@ export function fuzzy(q, text) {
   }
   return score - t.length * 0.5;
 }
+// names in the order people expect: "Room 2" before "Room 10"
+export const nameOrder = new Intl.Collator(undefined, { numeric: true }).compare;
 // text with what was typed (q in lower case) marked in it: a piece of it, else (whole: not) its letters in order, the way
 // fuzzy finds it
 function hitText(text, q, whole = false) {

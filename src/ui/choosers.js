@@ -2,6 +2,7 @@ import { P, permsIn } from "../shared/governance.js";
 import { S } from "../core/state.js";
 import { icon } from "./icons.js";
 import { mkEl } from "../kit/el.js";
+import { nameOrder } from "../kit/list.js";
 import { catOf, sideGroups } from "../server/lifecycle.js";
 import { isOwner, rolesOf } from "../server/governance.js";
 import { memberAvatar, rosterAll } from "../server/settings-dialog.js";
@@ -24,7 +25,7 @@ const personItem = (s, uid, name) => {
   const top = s.g && s.g.secured ? rolesOf(s.g, uid).map((rid) => s.g.roles.get(rid)).find(Boolean) : null, nm = dispName(s, uid, name);
   return { value: uid, label: uid === s.me ? nm + " (you)" : nm, words: name || "", sub: isOwner(s, uid) ? "Owner" : top ? top.name : "", pic: () => memberAvatar(name || nm, uid, "avatar sm", s) };
 };
-export const personItems = (s, { only = null, me = true } = {}) => rosterAll(s).filter((r) => (me || r.uid !== s.me) && (!only || only(r))).map((r) => personItem(s, r.uid, r.name)).sort((a, b) => (b.value === s.me) - (a.value === s.me) || a.label.localeCompare(b.label));
+export const personItems = (s, { only = null, me = true } = {}) => rosterAll(s).filter((r) => (me || r.uid !== s.me) && (!only || only(r))).map((r) => personItem(s, r.uid, r.name)).sort((a, b) => (b.value === s.me) - (a.value === s.me) || nameOrder(a.label, b.label));
 export const roleItems = (s, rids = s.g.roleOrder) => rids.filter((rid) => rid !== "everyone" && s.g.roles.has(rid)).map((rid) => { const r = s.g.roles.get(rid); return { value: rid, label: r.name, color: r.color || "var(--muted)" }; });
 const chanItem = (s, c) => { const x = chanIcon(s, c), cat = catOf(s, c.id); return { value: c.id, label: c.name, group: cat ? s.cats.get(cat).name : "Channels", pic: () => mkEl("span", { class: "ch-pic" }, x ? chanIconEl(s, c) : icon("hash")) }; };
 export const chanItems = (s, { only = null } = {}) => sideGroups(s).flatMap((g) => g.chs).map((id) => s.channels.get(id)).filter((c) => c && (!only || only(c))).map((c) => chanItem(s, c));
