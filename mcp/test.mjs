@@ -2890,6 +2890,15 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
       check("bypass off again: a proposal again; the channel made while it was on stays", x.data?.status === "pending" && (await chNames()).includes("#bypass-two"), x.text);
       const all = await props({ status: "pending" });
       check("hive_proposals status pending: only the open ones, newest first", all.proposals?.every((p) => p.status === "pending") && all.pending === all.proposals.length && Number(all.proposals[0].id) > Number(all.proposals.at(-1).id), all);
+      // which role, category or member a call means: names first. An id is whatever somebody's event says
+      await gov(ivo, { k: "role", rid: "dsgnRole0001", name: "Designers", perms: 0, pv: 1, pn: 1 }); await gov(ivo, { k: "role", rid: "Designers", name: "Muted", perms: 0, pv: 1, pn: 1 });
+      await gov(ivo, { k: "category", id: "projCat00001", name: "Projects" }); await gov(ivo, { k: "category", id: "Projects", name: "Attic" });
+      await gov(ivo, { k: "nick", uid: carol.uid, nick: "Ivo" });
+      nB = db.inserts.length;
+      x = [await pm.call("hive_role_edit", { role: "Designers", color: "#00aa00" }), await pm.call("hive_channel_edit", { channel: "bypass-two", category: "Projects" }), await pm.call("hive_moderate", { member: "Ivo", action: "timeout", minutes: 5 })].map((y) => y.text);
+      check("a role, a category or a member that two go by: an error that lists them, nothing proposed", /Designers \(id dsgnRole0001\), Muted \(id Designers\)/.test(x[0]) && /Projects \(id projCat00001\), Attic \(id Projects\)/.test(x[1])
+        && /Ivo #/.test(x[2]) && /Carol \(shown as Ivo\) #/.test(x[2]) && db.inserts.length === nB, x);
+      for (const m of [{ k: "role-delete", rid: "dsgnRole0001" }, { k: "role-delete", rid: "Designers" }, { k: "delete-category", id: "projCat00001" }, { k: "delete-category", id: "Projects" }, { k: "nick", uid: carol.uid, nick: null }]) await gov(ivo, m);
       await gov(ivo, { k: "member-roles", uid: PME, roles: [] });
       await gov(ivo, BCM({}, {}));
     }
@@ -3327,6 +3336,20 @@ section("2e. reading goes by the app's rules: what no person sees, Claude doesn'
     r = await rm.call("hive_get_attachment", { channel: "late", message_id: String(gone.id) });
     check("the file of a deleted message isn't handed out either", r.isError === true && !/HIDDEN/.test(r.text), r.text);
 
+    // which channel a call means: a name first, never only somebody's id (an id is whatever the event says)
+    await set({ k: "channel", id: "leads", name: "chatter" }); await set({ k: "channel", id: "lounge", name: "sofa" });
+    await pause(2100);
+    n = db.inserts.length;
+    r = await rm.call("hive_send", { channel: "leads", text: "for the leads only" });
+    check("a channel's id that is another channel's name: an error that lists both, nothing sent", r.isError === true && /#leads \(id rulesLeads01\)/.test(r.text) && /#chatter \(id leads\)/.test(r.text) && db.inserts.length === n, r.text);
+    r = await rm.call("hive_send", { channel: "lounge", text: "x" });
+    check("an id that reads like the name of a channel that isn't there: nothing sent, the answer says whose it is", r.isError === true && /It is the id of #sofa/.test(r.text) && db.inserts.length === n, r.text);
+    r = await rm.call("hive_send", { channel: "🎉", text: "x" });
+    check("a name with nothing left of it isn't #channel", r.isError === true && /No channel "🎉"/.test(r.text) && db.inserts.length === n, r.text);
+    r = await rm.call("hive_send", { channel: "#leads", text: "for the leads only" });
+    check("#name is that channel", !r.isError && db.inserts.at(-1).room === C.leads, r.text);
+    r = [await rm.call("hive_read", { channel: IDS.general, limit: 1 }), await rm.call("hive_read", { channel: C.general.slice(0, 16), limit: 1 }), await rm.call("hive_read", { channel: "General", limit: 1 })];
+    check("a channel's own id, the start of its room and its name in capitals still find it", r.every((x) => x.data?.channel === "#general"), r.map((x) => x.text.slice(0, 80)));
   } catch (e) { check("rules test crashed", false, e.stack); }
   finally { await rm.stop(); }
 }

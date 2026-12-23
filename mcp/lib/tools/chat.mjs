@@ -26,7 +26,9 @@ import {
 } from "../messages.mjs";
 import { metaReplaySoon, refreshMeta } from "../meta.mjs";
 import { ensureMember, insert, insertMeta, knock, mayWrite, needPerm } from "../posting.mjs";
-import { allServers, findChannel, label, resetShown, resetText, resolve, serverState, shortId } from "../servers.mjs";
+import {
+  allServers, chanRef, findChannel, label, resetShown, resetText, resolve, serverState, shortId,
+} from "../servers.mjs";
 import { channelFlags, checkText, intArg, sameExp, serverFlags, timeArg } from "../tool-args.mjs";
 import { CHANNEL, MSG_ID, READS, RO, SERVER } from "./schema.mjs";
 
@@ -63,7 +65,7 @@ export const CHAT_TOOLS = [
       const { srv } = await resolve(ctx, a, signal, { channel: false });
       return {
         server: label(srv),
-        channels: srv.chOrder.map((id) => { const c = srv.channels.get(id); return { name: "#" + c.name, id: c.id, encrypted: !c.plain, ...(c.topic ? { topic: c.topic } : {}), ...channelFlags(srv, c) }; }),
+        channels: srv.chOrder.map((id) => { const c = srv.channels.get(id); return { name: "#" + c.name, id: chanRef(c), encrypted: !c.plain, ...(c.topic ? { topic: c.topic } : {}), ...channelFlags(srv, c) }; }),
         ...(srv.g.secured ? { bot_config: botConfigOut(srv, ctx.name) } : {}), // what this bot may do here (Server settings → Bots)
       };
     },

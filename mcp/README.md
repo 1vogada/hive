@@ -71,7 +71,7 @@ Supabase URL and key: taken from `../config.js` next to the script, so a clone o
 
 What the app would refuse is refused here too, with the reason, instead of a success that nobody sees: posting without Send (an announcement channel, a timeout, a channel override), sooner than the channel's slowmode allows (with how long to wait), in a forum or media channel (the apps show only its posts, and this server can't start one), reacting without React, a channel it may not see, more than 2,000 characters without Send long messages, a server it was kicked or banned from, a protected server whose current key it doesn't have. (Before, a post to a protected server went straight into the table, which the database refuses for protected servers.)
 
-You can give a server or channel by name (case-insensitive, `#` optional, "General chat" finds `#general-chat`) or by id. A channel's name can be in any alphabet (`channelSlug` in `src/shared/basics.js`, the app's own rule). A message the server can't make sense of is left out of what it reads, with a line on stderr; the ones around it still come. With only one server configured, `server` can be left out.
+You can give a server, channel, role, category or member by name (case-insensitive, `#` optional, "General chat" finds `#general-chat`; a member by nickname too) or by id. A channel's name can be in any alphabet (`channelSlug` in `src/shared/basics.js`, the app's own rule); one with no letter or digit in it (`🎉`) finds nothing. An id is whatever the settings event says, so somebody can make a channel, role or category whose id is another one's name: when a name and an id lead to different ones, nothing happens and the answer lists them, and an id that reads like a channel's name while no channel is called that is answered with the name of the one it belongs to. `#leads` is always a name. A message the server can't make sense of is left out of what it reads, with a line on stderr; the ones around it still come. With only one server configured, `server` can be left out.
 
 ## Identity and signatures
 
@@ -347,8 +347,8 @@ crypto on Node's, the replay of the settings log around those rules, the tools.
 | `lib/config.mjs` | The config file (`~/.hive-mcp.json` or `HIVE_MCP_CONFIG`), the Supabase URL and key, `context()` |
 | `lib/files.mjs` | Attachments: a message's files, view-once kinds, telling images and text apart |
 | `lib/db.mjs` | The database's brakes (402 / 429 / 503), REST reads and inserts, `rpc` |
-| `lib/servers.mjs` | Hive resets, each server's state (per config file), finding a server and a channel by name |
-| `lib/gov.mjs` | Governance ported from app.js around the shared rules: the state, `authAt`, AI modes for this server, `checkMod` / `checkChan` / `checkRoles`, private channels' keys |
+| `lib/servers.mjs` | Hive resets, each server's state (per config file), finding a server and a channel by name (`onlyOne`: when a name and an id lead to different things) |
+| `lib/gov.mjs` | A server's state (`govDefaults`), as of a row (`authSnap`, `authAt`), and which channels this server may read (`mayRead`, `chanRefuse`, AI modes) |
 | `lib/bots.mjs` | What this bot refuses under its bot settings, and what they say (`bot_config`) |
 | `lib/replay.mjs` | What a settings event that counts changes (`applyEntry`, `applyGov`, `applyMeta`), `govReplay`. Which ones count: `govWhy` in `src/shared/gov-check.js` |
 | `lib/keys.mjs` | Server key versions, private channels' keys, opening rows, replaying the settings log |

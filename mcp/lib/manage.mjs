@@ -5,7 +5,7 @@ import {
 import { govWhy } from "../../src/shared/gov-check.js";
 import { isBotIn, P } from "../../src/shared/governance.js";
 import { DATE_MAX, EH_WARN } from "../../src/shared/messages.js";
-import { b64u, fail, unb64u } from "./core.mjs";
+import { b64u, fail, nameKey, unb64u } from "./core.mjs";
 import { inviteKeys, lobbyKeys, seal, sha256hex } from "./crypto.mjs";
 import { rpc } from "./db.mjs";
 import { catName, govDefaults } from "./gov.mjs";
@@ -13,7 +13,7 @@ import { nowSrv } from "./identity.mjs";
 import { curEpoch, writeToken } from "./keys.mjs";
 import { refreshMeta } from "./meta.mjs";
 import { ensureMember, insertMeta, mayWrite } from "./posting.mjs";
-import { label, resolve } from "./servers.mjs";
+import { label, onlyOne, resolve } from "./servers.mjs";
 
 // ---------- server management, with a person's approval (app.js "bot approvals") ----------
 // Every management tool builds the settings events the app itself posts (acts: channels, categories, roles, member roles,
@@ -63,33 +63,27 @@ export async function mgmtServer(ctx, a, abilities, signal) {
   return srv;
 }
 export function findRole(srv, spec) {
-  const raw = String(spec ?? "").trim().replace(/^@/, ""), want = raw.toLowerCase();
+  const raw = String(spec ?? "").trim(), want = nameKey(raw.replace(/^@/, ""));
   if (want === "everyone") return "everyone";
-  const ids = srv.g.roleOrder.filter((rid) => srv.g.roles.has(rid));
-  let hits = ids.filter((rid) => rid === raw);
-  if (!hits.length) hits = ids.filter((rid) => srv.g.roles.get(rid).name.toLowerCase() === want);
-  if (hits.length === 1) return hits[0];
-  if (hits.length > 1) fail(`More than one role is called "${raw}": ids ${hits.join(", ")}. Use the id (hive_manage_info lists them).`);
-  fail(`No role "${spec}" in "${label(srv)}". Roles: ${ids.map((rid) => srv.g.roles.get(rid).name).join(", ") || "none"} (and @everyone).`);
+  const ids = srv.g.roleOrder.filter((rid) => srv.g.roles.has(rid)), nm = (rid) => srv.g.roles.get(rid).name;
+  return onlyOne(srv, spec, "role", ids.filter((rid) => nameKey(nm(rid)) === want || rid === raw), (rid) => `${nm(rid)} (id ${rid})`)
+    || fail(`No role "${spec}" in "${label(srv)}". Roles: ${ids.map((rid) => srv.g.roles.get(rid).name).join(", ") || "none"} (and @everyone).`);
 }
 export function findMember(srv, spec) {
-  const raw = String(spec ?? "").trim().replace(/^@/, ""), want = raw.toLowerCase();
-  const all = [...srv.g.roster.values()];
+  const raw = String(spec ?? "").trim().replace(/^@/, ""), want = nameKey(raw);
+  const all = [...srv.g.roster.values()], goes = (r) => [r.name, srv.g.nicks.get(r.uid)].some((n) => n && nameKey(n) === want); // (the app shows a nickname in the place of the name)
   let hits = all.filter((r) => r.uid === raw);
   if (!hits.length && /^#[A-Za-z0-9_-]{4,}$/.test(raw)) hits = all.filter((r) => r.uid.startsWith(raw.slice(1)));
-  if (!hits.length) hits = all.filter((r) => !r.left && r.name.toLowerCase() === want);
-  if (!hits.length) hits = all.filter((r) => r.name.toLowerCase() === want);
+  if (!hits.length) hits = all.filter((r) => !r.left && goes(r));
+  if (!hits.length) hits = all.filter(goes);
   if (hits.length === 1) return hits[0].uid;
-  if (hits.length > 1) fail(`More than one member is called "${raw}": ${hits.map((r) => "#" + r.uid.slice(0, 6)).join(", ")}. Use the id (hive_manage_info lists them).`);
+  if (hits.length > 1) fail(`More than one member goes by "${raw}": ${hits.map((r) => `${r.name}${srv.g.nicks.has(r.uid) ? ` (shown as ${srv.g.nicks.get(r.uid)})` : ""} #${r.uid.slice(0, 6)}`).join(", ")}. Use the id (hive_manage_info lists them).`);
   fail(`No member "${spec}" in "${label(srv)}" (hive_manage_info lists the members).`);
 }
 export function findCat(srv, spec) {
-  const raw = String(spec ?? "").trim(), want = raw.toLowerCase(), cats = [...srv.cats.values()];
-  let hits = cats.filter((c) => c.id === raw);
-  if (!hits.length) hits = cats.filter((c) => c.name.toLowerCase() === want);
-  if (hits.length === 1) return hits[0].id;
-  if (hits.length > 1) fail(`More than one category is called "${raw}": ids ${hits.map((c) => c.id).join(", ")}. Use the id.`);
-  fail(`No category "${spec}" in "${label(srv)}". Categories: ${cats.map((c) => c.name).join(", ") || "none"}.`);
+  const raw = String(spec ?? "").trim(), want = nameKey(raw), cats = [...srv.cats.values()];
+  const hit = onlyOne(srv, spec, "category", cats.filter((c) => nameKey(c.name) === want || c.id === raw), (c) => `${c.name} (id ${c.id})`);
+  return hit ? hit.id : fail(`No category "${spec}" in "${label(srv)}". Categories: ${cats.map((c) => c.name).join(", ") || "none"}.`);
 }
 // what a settings event would get from the replay if this MCP server posted it now: null (it counts) or why not
 function dryRun(srv, m) {

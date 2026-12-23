@@ -46,10 +46,10 @@ export const cleanAny = (s, max) => { try { return clean(s, max); } catch { retu
 // a channel's name as every Hive writes it: small letters of any alphabet, digits, - and _; a space becomes a dash, signs go.
 // Two names that look the same are the same: ＡＢＣ and 𝓪𝓫𝓬 are abc, and what can't be seen goes. At most 5 marks on a letter
 // (Burmese needs them), or a name would reach into the lines around it. On a name that went through it, it changes nothing
-export function channelSlug(s) {
+export function channelSlug(s, none = "channel") {
   const t = clean(s, 400).replace(/\p{DI}/gu, "").normalize("NFKC").toLowerCase().replace(/i\u0307/g, "i").normalize("NFKC")
     .replace(/[^\p{L}\p{M}\p{N}\-_ ]/gu, "").replace(/(^|[-_ ])\p{M}+/gu, "$1").normalize("NFC").replace(/(\p{M}{5})\p{M}+/gu, "$1");
-  return [...clean(t, 400)].slice(0, 40).join("").trim().replace(/ /g, "-") || "channel";
+  return [...clean(t, 400)].slice(0, 40).join("").trim().replace(/ /g, "-") || none;
 }
 // control characters (but tab and newline) and bidi overrides out of text that a plugin puts into Hive's own UI or messages, and out of
 // what the MCP server hands to Claude. Invisible characters out too: zero-width spaces, soft hyphens, fillers, word joiners and tags could
