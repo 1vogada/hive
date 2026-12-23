@@ -13,8 +13,10 @@ export const KEY_ACTS = [
   ["side", "Mod+\\", "Show or hide the channel list"],
   ["settings", "Mod+,", "User settings"],
   ["list", "Mod+/", "The list of shortcuts"],
-  ["flash", "Mod+.", "Flashlight on or off, in hidden notes"],
 ];
+// not one of them, so that no list or search names the hidden notes to someone who looks at the screen: settings/shortcuts.js
+// shows it only while they are open
+export const KEY_HIDDEN = ["flash", "Mod+.", "Flashlight on or off, in hidden notes"];
 const KEY_CODES = {
   Slash: "/", Backslash: "\\", Comma: ",", Period: ".", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Minus: "-", Equal: "=", Backquote: "`",
 };
@@ -51,7 +53,7 @@ export function keyRefused(k) {
 }
 export function normKeys(o) {
   const r = {};
-  if (o && typeof o === "object") for (const [id, d] of KEY_ACTS) if (Object.hasOwn(o, id) && typeof o[id] === "string" && o[id] !== d && (o[id] === "" || !keyRefused(o[id]))) r[id] = o[id];
+  if (o && typeof o === "object") for (const [id, d] of [...KEY_ACTS, KEY_HIDDEN]) if (Object.hasOwn(o, id) && typeof o[id] === "string" && o[id] !== d && (o[id] === "" || !keyRefused(o[id]))) r[id] = o[id];
   return r;
 }
 // the parts to show, "Ctrl", "Shift", "↑" (⌘ and ⌥ on a Mac)

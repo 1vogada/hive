@@ -39,7 +39,7 @@ export const cases = {
     await backup(t); await hear(t, "alice");
     await t.click("alice", "#dlgBackupOk"); await t.until("alice", `return /Making/.test($("dlgBackup").innerText)`); await t.click("alice", "#dlgBackup .dlg-foot button", "Stop");
     const now = await said(t, "alice"); await t.wait(1400);
-    t.ok("it says that it was stopped", now.length === 1 && /^Stopped\. No backup/.test(now[0]), now);
+    t.ok("it says that it was stopped", now.length === 1 && now[0] === "Stopped. No backup was made", now);
     const later = await said(t, "alice");
     t.ok("and nothing else later on", later.length === 0, later);
     t.ok("no file, and no device says that there is one", !t.files.length && !(await strip(t)), t.files);
@@ -205,5 +205,27 @@ export const cases = {
     t.ok("for an account that uses the new way it does", /^Securing your password on this device/.test(b), b);
     await t.until("alice", `return /wrong/i.test($("dlgAccount").innerText)`);
     calm(t, /Not signed in/);
+  },
+
+  "hidden notes: nothing names them before they are open": async (t) => {
+    await hidden(t);
+    const shows = async () => {
+      const out = {};
+      for (const [name, open, id] of [["Keybinds", `openUserSettings("keybinds")`, "dlgUser"], ["the list of shortcuts", `shortcutSheet()`, "dlgKeys"], ["the backup window", `backupFlow()`, "dlgBackup"]]) {
+        const v = await t.ev("alice", `${open}; await new Promise((r) => setTimeout(r, 60)); const d = $("${id}"), v = [/hidden notes/i.test(d.textContent), d.textContent]; (d._w || d).close(); return v;`);
+        out[name] = v[0]; if (name === "the backup window") out.words = v[1];
+      }
+      out["Ctrl+K"] = await t.ev("alice", `return quickResults("flashlight").some((x) => /flash|hidden/i.test(x.name))`);
+      return out;
+    };
+    const { words, ...locked } = await shows();
+    t.ok("locked: neither Keybinds, the list of shortcuts, the backup nor a search", Object.values(locked).every((x) => x === false), locked);
+    t.ok("the backup says what goes along with the keys", /Only the keys[^]*Notes to self and unsent drafts/.test(words), words);
+    await t.ev("alice", `NV.hk = await window.__key("${HID_PW}", new Uint8Array(16), 100000);`);
+    const open = await shows();
+    t.ok("open: all three do", open.Keybinds && open["the list of shortcuts"] && open["the backup window"], open);
+    await t.ev("alice", `hidLock(); await accountRpc("hive_set", { p_token: account.token, p_key: HID_ACC, p_value: { v: 0 } }); hidUnlock();`); await t.until("alice", `return !!$("dlgInputField")`);
+    const boxes = await t.ev("alice", `return [...document.querySelectorAll("#dlgInput input[type=password]")].map((i) => i.autocomplete)`);
+    t.ok("no password manager is asked to keep their password", boxes.length === 2 && boxes.every((x) => x === "off"), boxes);
   },
 };

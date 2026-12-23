@@ -6,7 +6,7 @@ If it was stopped or didn't work, the window says so and there is no file.
 
 **In it:** your identity, your servers and their keys, the keys of your direct messages, friends, private nicknames and
 notes about people, Notes to self, drafts, settings, and the text of every chat and thread you can read (pick **Only the
-keys** to leave the chats out).
+keys** to leave the chats out; the rest is in it either way).
 
 **Not in it:** pictures and other files (their names are), view-once and disappearing messages, hidden notes, your account's
 sign-in, the AI key, plugins, and messages still waiting to go out.

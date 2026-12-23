@@ -46,7 +46,7 @@ export async function hidUnlock() {
   if (!notesOn() || token !== account.token) return; // (left meanwhile: no window about them anywhere else)
   if (!rec) { // the first time: pick the password
     const again = hidAgainField(), here = hidHere(again);
-    await ask({ title: "Set a password for hidden notes", icon: "lock", label: "Password", password: "new-password", max: 200, ok: "Set password", extra: again, valid: hidShort,
+    await ask({ title: "Set a password for hidden notes", icon: "lock", label: "Password", password: "off", max: 200, ok: "Set password", extra: again, valid: hidShort,
       hint: "Hidden notes are encrypted with this password and only appear after you type /unlock here. Nobody can reset it for you: if you forget it, your hidden notes are lost for good.",
       run: async (pw) => {
         if (pw !== again.value) { again.err("The two passwords don't match"); again.input.focus(); return false; }
@@ -130,7 +130,7 @@ document.addEventListener("visibilitychange", () => {
 export async function hidChangePw() {
   if (!NV.hk) return;
   const again = hidAgainField();
-  await ask({ title: "Change the hidden notes password", icon: "key", label: "New password", password: "new-password", max: 200, ok: "Change password", extra: again, valid: hidShort,
+  await ask({ title: "Change the hidden notes password", icon: "key", label: "New password", password: "off", max: 200, ok: "Change password", extra: again, valid: hidShort,
     hint: "Every hidden note is encrypted again with the new one. If you forget it, your hidden notes are lost for good.",
     run: async (pw) => {
       if (pw !== again.value) { again.err("The two passwords don't match"); again.input.focus(); return false; }

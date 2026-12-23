@@ -126,8 +126,8 @@ export function backupFlow() {
   const pw = fmField({ id: "bkPw", label: "Password for this file", type: "password", max: 200, autocomplete: "new-password", hint: "Nobody can open the file without it, you included. A few random words work well.", check: (v) => pwWeak(account.user, v) });
   const pw2 = fmField({ id: "bkPw2", label: "The same password again", type: "password", max: 200, autocomplete: "new-password", check: (v) => (v === pw.value ? "" : "The two passwords don't match.") });
   const bar = fmProgress({ label: "Making your backup" }), cancel = { label: "Cancel", close: true };
-  const what = fmPick({ title: "What goes in it", more: "Never in it: pictures and other files (their names are), view-once and disappearing messages, hidden notes, your account's sign-in, AI keys and plugins.", value: "all",
-    options: [["all", "Keys and chats", "Also the text of all your chats, to read from the file itself.", "chat"], ["keys", "Only the keys", "They open your chats again, as long as this Hive exists.", "key"]], set: (v) => { chats = v === "all"; } });
+  const what = fmPick({ title: "What goes in it", more: "Never in it: pictures and other files (their names are), view-once and disappearing messages, " + (NV.hk ? "hidden notes, " : "") + "your account's sign-in, AI keys and plugins.", value: "all", // (hidden notes are only named while they are open)
+    options: [["all", "Keys and chats", "Also the text of all your chats, to read from the file itself.", "chat"], ["keys", "Only the keys", `They open your chats again, as long as this Hive exists. ${notesOk() ? "Your Notes to self and unsent drafts" : "Your unsent drafts"} are in it too.`, "key"]], set: (v) => { chats = v === "all"; } });
   const first = (dir = 0) => ({ title: "Back up your keys and chats", sub: "One file with your whole Hive, locked with a password.", icon: "archive", tone: "danger", step: [1, 3], back: null, dir,
     body: [fmNote({ tone: "bad", icon: "warn", title: "This takes your whole Hive out of Hive", text: "Whoever has the file and its password can read everything in it and write as you, and that can't be taken back." + (account.token ? " All your devices will show that you exported it." : "") }), what],
     acts: [cancel, { label: "Next", primary: true, danger: false, keep: true, run: () => { w.set(second(1)); } }] });
@@ -170,7 +170,7 @@ export function backupFlow() {
     w.set({ ...exportedLook(file.size, res), step: null, dir: 1 });
     const ok = $("dlgBackupOk"); if (ok) ok.focus();
   };
-  const w = dialogBox({ id: "dlgBackup", size: "md", guard: true, ...first(), onclose: () => { live = false; if (stage === "work") toast("Stopped. No backup was made."); usRefresh(); } });
+  const w = dialogBox({ id: "dlgBackup", size: "md", guard: true, ...first(), onclose: () => { live = false; if (stage === "work") toast("Stopped. No backup was made"); usRefresh(); } });
 }
 // right after: what's out there now
 function exportedLook(size, res) {
