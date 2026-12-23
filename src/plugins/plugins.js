@@ -70,7 +70,7 @@ export const AI_MAX_IN = 48000; // ai.generate: characters of system + prompt / 
 export const PLUGIN_PERMS = {
   "messages:read:current": { risk: 1, label: "Read the channel you have open", desc: "Messages, names and times in the channel or DM you are looking at, while it is open. Not other channels, not files, not view-once messages." },
   "messages:read:all": { risk: 2, label: "Read new messages everywhere", desc: "Every new message in every server and DM you're in, as it arrives (not older history)." },
-  "messages:send": { risk: 2, label: "Send messages as you", desc: "Post text in the channel you have open, under your name. Hive shows you each message first and asks, unless you turn that off below." },
+  "messages:send": { risk: 2, label: "Send messages as you", desc: "Post text in the channel you have open, under your name. Hive shows you each message first and asks, unless you turn that off." },
   "presence:read": { risk: 1, label: "See who's online", desc: "The names of the people online in the server you have open." },
   "ui:message": { risk: 1, label: "Add entries to the message menu", desc: "When you pick one of its entries on a message, the plugin gets that one message." },
   "ui:note": { risk: 0, label: "Show notes under messages", desc: "Small text under a message, only on this device and only for you, marked with the plugin's name (for example a translation). Never posted or saved on the server; gone when you reload." },
@@ -118,7 +118,7 @@ export const PL_PERM_UI = {
 };
 Object.setPrototypeOf(PL_PERM_UI, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 // the four states of an optional permission (and of a careful one in a server plugin): allow, open (only while its panel
-// or floating window is open), ask (not until it asks and you say yes; "Only this time" lasts until it stops), deny
+// or floating window is open), ask (not until it asks and you say yes; "Allow this time" lasts until it stops), deny
 export const PL_STATES = { allow: "Allowed", open: "Only while its window is open", ask: "Ask every time", deny: "Denied" };
 // what no plugin can ever get, whatever anyone allows: not permissions, so never a switch (PLUGINS.md "Never available")
 export const PL_NEVER = [

@@ -67,6 +67,7 @@ const plgRec = (id) => { const r = hasOwn(plReg().list, id) ? plReg().list[id] :
 // s: opened for that server (its admins' page), so "Add" is for the server; list: a list of its own (tests); id: one of them open
 export function plGallery({ s = null, list = null, id = "" } = {}) {
   const srv = plgServer(s), x = { srv, first: !!s && !!srv && iCan(srv, P.MANAGE_PLUGINS), w: null, find: null, entries: null, err: "", at: 0, open: "" };
+  let scope = x.first ? "server" : PLG.scope; // (opened for a server: what it can have, to begin with)
   const count = mkEl("span", { class: "fm-hint", role: "status" }), grid = mkEl("div", { class: "pl-g-grid" }), src = mkEl("span", { class: "fm-hint" });
   const draw = () => {
     const r = PL.regx;
@@ -74,7 +75,7 @@ export function plGallery({ s = null, list = null, id = "" } = {}) {
     if (!x.entries) { count.textContent = ""; grid.replaceChildren(x.err ? lsEmpty({ icon: "alert", title: "The plugin list didn't load", text: x.err, act: { label: "Try again", icon: "refresh", fb: { busy: "Loading…" }, run: async () => { use(await plRefreshRegistry().catch(() => PL.regx)); (grid.querySelector("button") || x.w.el).focus({ preventScroll: true }); return false; } } }) : lsWait(4)); return; }
     const words = PLG.q.toLowerCase().split(/\s+/).filter(Boolean), all = Object.values(x.entries);
     const shown = all.filter((e) => {
-      if (PLG.scope !== "all" && !e.scopes.includes(PLG.scope)) return false;
+      if (scope !== "all" && !e.scopes.includes(scope)) return false;
       if (PLG.free && (e.permissions.length || (e.optional || []).length)) return false;
       if (PLG.inst && !plgRec(e.id) && !(srv && splEntry(srv, e.id))) return false;
       const hay = [e.id, e.name, e.description, e.author, ...e.tags, ...e.commands.map((c) => "/" + c.name)].join(" ").toLowerCase();
@@ -90,7 +91,7 @@ export function plGallery({ s = null, list = null, id = "" } = {}) {
   for (const [k, n] of [["inst", "plgInst"], ["free", "plgFree"]]) more.querySelector(`input[value="${k}"]`).id = n;
   const top = mkEl("div", { class: "pl-g-list" },
     mkEl("div", { class: "pl-g-tools" }, find, fmDrop({ label: "Order", options: [["name", "By name"], ["new", "Newest first"]], value: PLG.sort, set: (v) => { PLG.sort = v; draw(); } })),
-    mkEl("div", { class: "pl-g-chips" }, fmPick({ id: "plgScope", label: "Who it is for", look: "chips", options: [["all", "All"], ["user", "For you"], ["server", "For servers"]], value: PLG.scope, set: (v) => { PLG.scope = v; draw(); } }), more, count),
+    mkEl("div", { class: "pl-g-chips" }, fmPick({ id: "plgScope", label: "Who it is for", look: "chips", options: [["all", "All"], ["user", "For you"], ["server", "For servers"]], value: scope, set: (v) => { scope = v; if (!x.first) PLG.scope = v; draw(); } }), more, count),
     grid, mkEl("div", { class: "pl-g-src" }, src, !list && fmBtn({ label: "Check for updates", icon: "refresh", ghost: true, small: true, fbKey: "plg-refresh", fb: { busy: "Checking…", fail: "Couldn't check" }, run: () => plCheckNow().finally(() => { x.entries = PL.regx.list; x.err = x.entries ? "" : PL.regx.err; draw(); }) })));
   const head = { title: "Browse plugins", sub: x.first ? `For everyone in ${srv.name}. Each runs in a sandbox and only gets what you allow.` : "Each runs in a sandbox and only gets what you allow.", icon: "puzzle", pic: null, back: null, tools: [], acts: [] };
   x.home = (dir = -1) => {
@@ -125,14 +126,14 @@ const plgBy = (e) => [e.author && plWords(e.author), e.author && ", ", `version 
 // a card in the list: what it is in a glance, and Add. All of it opens the details
 function plgCard(x, e) {
   const st = plgState(x, e), all = [...e.permissions, ...(e.optional || [])], risky = all.some((p) => PLUGIN_PERMS[p].risk >= 2), n = "plg-n-" + e.id;
-  const forSrv = x.first ? st.may : !st.forUser && st.may, done = x.first ? st.srvOn : (!st.forUser || st.rec) && (st.rec || st.srvOn);
+  const srvs = st.forSrv && (x.first || !st.forUser), forSrv = srvs && st.may, done = srvs ? st.srvOn : !!st.rec; // (srvs: the card is about the server, else about me)
   return mkEl("article", { class: "pl-g-card", "data-plg": e.id, "aria-labelledby": n },
     mkEl("div", { class: "pl-g-top" }, plIconEl(e), mkEl("div", { class: "pl-g-title" }, mkEl("button", { type: "button", class: "pl-g-open", id: n, text: e.name, onclick: () => plgOpen(x, e) }), mkEl("span", { class: "pl-g-by" }, e.author ? plWords(e.author) : `Version ${e.version}`))),
     e.description && mkEl("p", { class: "pl-g-desc", text: e.description }),
-    mkEl("div", { class: "pl-g-foot" }, mkEl("span", { class: "pl-g-pills" }, risky && plCareful(), !all.length && fmPill("Asks for nothing"), st.forSrv && !st.forUser && fmPill("For servers")),
+    mkEl("div", { class: "pl-g-foot" }, mkEl("span", { class: "pl-g-pills" }, risky && plCareful(), !all.length && fmPill("Asks for nothing"), st.forSrv && !st.forUser && fmPill("For servers"), x.first && !st.forSrv && fmPill("Only for you")),
       st.upd ? fmBtn({ label: "Update", icon: "refresh", small: true, primary: true, aria: `Update ${e.name} to ${e.version}`, fb: { busy: "Updating…" }, run: () => plgDo(x, e, () => plgUpdate(e.id, x.w)) })
-        : done ? mkEl("span", { class: "pl-g-done", ico: "check", text: x.first ? "On" : st.rec && !st.rec.on ? "Added, off" : "Added" })
-          : (forSrv || st.forUser) && fmBtn({ label: "Add", icon: "plus", small: true, aria: `Add ${e.name}${forSrv ? " for everyone in " + x.srv.name : ""}`, fb: { busy: "Loading…" }, run: () => plgDo(x, e, () => (forSrv ? splTurnOnFlow(x.srv, e.id, x.w) : plgAddMine(x, e))) })));
+        : done ? mkEl("span", { class: "pl-g-done", ico: "check", text: srvs ? "On" : st.rec.on ? "Added" : "Added, off" })
+          : (forSrv || !srvs) && fmBtn({ label: "Add", icon: "plus", small: true, aria: `Add ${e.name}${forSrv ? " for everyone in " + x.srv.name : ""}`, fb: { busy: "Loading…" }, run: () => plgDo(x, e, () => (forSrv ? splTurnOnFlow(x.srv, e.id, x.w) : plgAddMine(x, e))) })));
 }
 // (a record under this id that isn't the hosted one, from a link or a file, is never what "Add" turns on)
 async function plgAddMine(x, e) {
@@ -212,8 +213,8 @@ export async function splTurnOnFlow(s, id, w = null) {
   if (!plServerable(id)) throw new Error("It can't run in servers");
   const b = await plLoadAsked(id);
   if (!b || !b.man) throw plFail(plLoadWhy(id));
-  const ok = await splReview(s, b, w, async (perms) => {
-    await sendGov(s, { k: "server-plugin", id, on: true, perms });
+  const ok = await splReview(s, b, w, async (perms, req) => {
+    await sendGov(s, { k: "server-plugin", id, on: true, perms, req });
     splMarkSeen(s);
     if (PLUGIN_BUILTIN_REG[id] && PLUGIN_BUILTIN_REG[id].since) splSetAsked(s, id, Object.keys(PLUGIN_BUILTIN_REG[id].since)); // (decided now)
   });
@@ -230,11 +231,11 @@ export async function splTurnOffFlow(s, id) {
   return ok;
 }
 // the admin's review: a switch per permission, as each reads for a server plugin (what it had here before starts as it
-// was). run(perms) sends it; resolves to true, or null for no
+// was). run(perms, req) sends it; resolves to true, or null for no
 function splReview(s, b, w, run) {
-  const man = b.man, was = s.g.plugins.get(man.id), checks = new Map(), src = plSource().url || "";
+  const man = b.man, was = s.g.plugins.get(man.id), req = (was && was.req) || [], checks = new Map(), src = plSource().url || "";
   const rows = plByRisk(plDeclared(man).filter((p) => !PL_USER_ONLY.has(p))).map((p) => { // (optional ones too; never the user-only ones: the AI key, ui:overlay, activity:read)
-    const d = PLUGIN_PERMS[p], row = plPermRow({ p, man, srv: true, open: true, id: "splr-" + p.replace(/[^a-z]/g, "-"), badges: [plIsOpt(man, p) && fmPill("Optional")], say: [d.risk >= 2 && "Each member also has to say yes for themselves."], on: was ? was.perms.includes(p) : d.risk < 2, set: () => {} });
+    const d = PLUGIN_PERMS[p], row = plPermRow({ p, man, srv: true, open: true, id: "splr-" + p.replace(/[^a-z]/g, "-"), badges: [plIsOpt(man, p) && fmPill(req.includes(p) ? "Required here" : "Optional")], say: [d.risk >= 2 && "Each member also has to say yes for themselves."], on: was ? was.perms.includes(p) : d.risk < 2, set: () => {} });
     checks.set(p, row.querySelector("input"));
     return row;
   });
@@ -243,7 +244,7 @@ function splReview(s, b, w, run) {
     b.stale && fmNote({ icon: "download", title: "This is a saved copy", text: b.stale }),
     fmGroup({ title: "What it may do here" }, rows, !rows.length && fmText("It asks for no permissions.")),
     fmMore({ label: "Where its code comes from", desc: "Hosted with Hive, and checked against the plugin list.", icon: "info" }, plFrom({ man, hash: b.hash, src: "builtin", url: src && src + man.id + "/" }))],
-    run: async () => { await run([...checks].filter(([, c]) => c.checked).map(([p]) => p)); return true; } });
+    run: async () => { const perms = [...checks].filter(([, c]) => c.checked).map(([p]) => p); await run(perms, req.filter((p) => perms.includes(p))); return true; } });
 }
 
 // main(): start the user plugins that are on; server plugins start when their server is opened (splSync)

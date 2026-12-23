@@ -203,7 +203,8 @@ as a card: icon, name, author, description, "careful" when one of its permission
 and how you stand with it: **Add**, **Added**, **Added, off**, **Update** (opened from a server's settings: **On** there).
 
 - Search (name, description, author, tags, /commands), filters (All / For you / For servers, **Added**, **Asks for
-  nothing**) and the order (by name, newest first). They stay as they were for the rest of the session.
+  nothing**) and the order (by name, newest first). They stay as they were for the rest of the session; opened from a
+  server's settings it begins with "For servers", and a plugin that is not for servers says "Only for you" there.
 - A click on a card shows all about it in the same window: **Where to find it** (its /commands and the places it adds to),
   **What it may do** (each permission in plain words, the plugin's reason in quotes, the full explanation with its risk in
   words behind the "?"; for a server-only plugin the server versions), **What's new in <version>** with "Earlier versions",
