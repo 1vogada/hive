@@ -291,8 +291,8 @@ const parts = {
         if (!threw && r[0] !== "nothing open") {
           const kit = await p.evaluate(() => { const d = [...document.querySelectorAll("dialog[open]")].pop(); return d.matches(".dlg") ? [!(d.querySelector(".dlg-head h3") || {}).textContent && "no title", !d.querySelector(".dlg-x") && "no ✕", !d.querySelector(".dlg-ico, .dlg-pic, .dlg-head.own") && "no icon"].filter(Boolean) : ["not made with dialogBox"]; });
           r.push(...kit);
-          await p.keyboard.press("Escape"); await p.waitForTimeout(60);
-          if (await p.locator("dialog[open]").count()) { await p.keyboard.press("Escape"); await p.waitForTimeout(60); }
+          // (one step each: a window over a settings page first, and on a phone from the page to the list of pages)
+          for (let i = 0; i < (phone ? 3 : 2) && await p.locator("dialog[open]").count(); i++) { await p.keyboard.press("Escape"); await p.waitForTimeout(60); }
           if (await p.locator("dialog[open]").count()) r.push("Esc doesn't close it");
         }
         await p.evaluate(() => { for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) d.close(); });
