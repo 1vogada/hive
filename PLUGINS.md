@@ -1006,9 +1006,9 @@ plugin with no permissions can do nothing but draw in its own frame.
   .svg, SVG text named .png, an HTML page named .svg, an SVG with a DOCTYPE / entities, other file kinds: all refused;
   the Blob's type comes from Hive; odd registry fields dropped without dropping the entry (javascript:, http: and
   user:password links, an icon not in `files`; a `..` path drops the entry); HTML in the name, description, author,
-  tags, changelog and commands shown as text with no element created; only https links; a refused icon or screenshot
-  isn't shown; the real gallery (checked icons, what's new, careful marker, search, filters); adding one for me and for the
-  server open their review first and Cancel changes nothing. 9 Nov 2026, branch `plgallery`: 330 passed,
+  tags, changelog and commands shown as text with no element created, on its card and in its details; only https links; a
+  refused icon or screenshot isn't shown; the real gallery (checked icons, what's new, careful marker, search, filters);
+  adding one for me and for the server open their review first (a step of the same window) and Cancel changes nothing. 9 Nov 2026, branch `plgallery`: 330 passed,
   0 failed in all (alice's tab, two protected servers).
 - Permissions (`runPerms`, probe `plugins/tests/perm.js`, driven by posting onto its frames' ports; needs a channel open
   and, for the server part, a server where I have Manage plugins; `await (await import("./plugins/tests/run.js")).runPerms()`
@@ -1018,14 +1018,15 @@ plugin with no permissions can do nothing but draw in its own frame.
   the manifest's is refused; a denied optional permission refuses calls with `permission` + which + `denied`, an "ask"
   one with `prompt`, required ones work, undeclared ones stay `denied`; `permissions.query` answers; no question without a
   click (`needs_click`); Hive's question names the plugin and what it wants, shows the reasons as text (no element made),
-  buttons wait 0.7 s, one at a time (`busy`), Allow saves it and works without a restart (`permissions` event), one every
-  5 s and 10 an hour (`rate_limited`), Only this time lasts until a restart, Deny twice → Denied (no more questions), Don't
-  ask again, Escape counts nothing; "only while its window is open" works while the panel is open and stops the moment it
-  closes; recent use logged with time and channel and nothing else; the privacy dot names the plugin and Stop stops it;
+  buttons wait 0.7 s, one at a time (`busy`), "Remember my answer" is off to begin with and changes the words on both
+  buttons, Always allow saves it and works without a restart (`permissions` event), one every 5 s and 10 an hour
+  (`rate_limited`), Allow this time lasts until a restart, a second no → Denied (no more questions, and the question says so
+  first), Never is Denied at once, Escape counts nothing; "only while its window is open" works while the panel is open and
+  stops the moment it closes; recent use logged with time and channel and nothing else; the privacy dot names the plugin and Stop stops it;
   the permission manager (rows, the four states, no "only while open" for menu entries, reasons as text, changes saved, a
-  required switch offers to turn the plugin off, By permission, Recent use, Never available); migration of a record from
+  required switch offers to turn the plugin off; the tabs Permissions, Recent use and Never); migration of a record from
   before; server plugins: "required here" kept and odd entries dropped, required / required here / optional / careful /
   not given by the server, a member can't deny required ones (not even in their stored choices) but can deny optional
-  ones, the server's grant is the ceiling (no question), a careful one asks, the question says "(server plugin)", Allow
-  saved per server without a restart. 16 Nov 2026, branch `plperms`: the whole suite 462 passed, 0 failed (71 of them
+  ones, the server's grant is the ceiling (no question), a careful one asks, the question says "(server plugin)", Always
+  allow saved per server without a restart. 16 Nov 2026, branch `plperms`: the whole suite 462 passed, 0 failed (71 of them
   `runPerms`), alice's demo tab with two protected servers.

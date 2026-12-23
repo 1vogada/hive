@@ -352,7 +352,7 @@ function plmByPlugin(ts, draw) {
   return [ts.length > 8 && lsFind({ label: "Find a plugin or a server", value: PLM.q, input: (v) => { PLM.q = v; fill(); } }), list, fmMore({ label: "What the choices mean", icon: "info" }, fmPoints([
     { icon: "check", title: PL_STATES.allow, text: "It can do this whenever it runs." },
     { icon: "pip", title: PL_STATES.open, text: "Not in the background: only while you see its panel or floating window." },
-    { icon: "hand", title: PL_STATES.ask, text: "Hive asks you when it needs this, right after you clicked something of the plugin's. Yes lasts until it stops, unless you say to remember it." },
+    { icon: "hand", title: PL_STATES.ask, text: "Hive asks you when it wants to do this, right after you clicked something of the plugin's. Yes lasts until it stops, unless you say to remember it." },
     { icon: "block", title: PL_STATES.deny, text: "It gets nothing, and it can't ask." },
     { icon: "lock", title: "Required", text: "It can't work without this. To take it away, turn the plugin off." }]))].filter(Boolean);
 }

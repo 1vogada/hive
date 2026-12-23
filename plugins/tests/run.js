@@ -227,7 +227,7 @@ async function runSource({ check }) {
   const pa = H.plApplyUpdate("dice");
   await wait(500);
   const dlg = document.querySelector("dialog.pl-dlg[open]");
-  ck("updating it shows the review first, the new permission marked", !!dlg && /^Update/.test(dlg.querySelector("h3").textContent) && !!dlg.querySelector(".us-pill.warn"), dlg ? dlg.querySelector("h3").textContent : "no dialog");
+  ck("updating it shows the review first, the new permission marked", !!dlg && /^Update/.test(dlg.querySelector("h3").textContent) && !!dlg.querySelector(".fm-pill.warn"), dlg ? dlg.querySelector("h3").textContent : "no dialog");
   if (dlg) [...dlg.querySelectorAll("button")].find((b) => b.textContent === "Cancel").click();
   const res = await pa;
   ck("Cancel keeps the approved version and code", res === "Not updated" && H.plReg().list.dice.ver === "1.0.0" && !H.plReg().list.dice.granted.includes("ui:command"), res);
@@ -326,7 +326,7 @@ async function runGallery({ check, until }) {
   ck("odd gallery fields are dropped, the entry stays (icon not in files, javascript: and http: links, credentials)", !!f["g-odd"] && !f["g-odd"].icon && !f["g-odd"].homepage && !Object.keys(f["g-odd"].changelog).length && !f["g-odd"].tags.length && !!f["g-http"] && !f["g-http"].icon && !f["g-http"].homepage && !!f["g-cred"] && !f["g-cred"].homepage, JSON.stringify([f["g-odd"], f["g-http"], f["g-cred"]].map((x) => x && [x.icon, x.homepage])));
   ck("an icon path with .. drops the entry (like any file)", !f["g-dots"], Object.keys(f).join());
   // 6. HTML everywhere in an entry: shown as text in the gallery
-  const evil = H.plRegistryParse(JSON.stringify({ plugins: [{ id: "g-html", version: "1.0.0", api: 1, scopes: ["user", "server"], permissions: ["messages:send"],
+  const evil = H.plRegistryParse(JSON.stringify({ plugins: [{ id: "g-html", version: "1.0.0", api: 1, scopes: ["user", "server"], permissions: ["messages:send", "ui:command"],
     name: '<img src=x onerror="window.plgPwn=1" id=plgx1>', description: '<b id=plgx2>bold</b><script>window.plgPwn=2</script>', author: '<a id=plgx3 href="javascript:alert(1)">me</a>',
     homepage: "javascript:alert(1)", tags: ["<i id=plgx4>x</i>"], changelog: { "1.0.0": '<iframe id=plgx5 src="https://evil.example/"></iframe>', "0.9.0": "<u id=plgx7>old</u>" },
     commands: [{ name: "plgx", usage: "<u id=plgx6>", description: "<s>" }], icon: "icon.svg", screenshots: ["s.svg"],
@@ -335,13 +335,21 @@ async function runGallery({ check, until }) {
   const dlg = H.plGallery({ list: evil });
   const card = dlg.querySelector('[data-plg="g-html"]');
   await until(() => card && card.querySelector(".pl-gicon").title, 5000);
-  const txt = card ? card.textContent : "";
-  ck("HTML in a plugin's name, description, author, tags, changelog and commands is shown as text", !!card && txt.includes("<b id=plgx2>bold</b>") && txt.includes("<img src=x") && txt.includes("<iframe id=plgx5") && txt.includes("<i id=plgx4>") && txt.includes("<a id=plgx3")
-    && ![1, 2, 3, 4, 5, 6, 7].some((n) => document.getElementById("plgx" + n)) && !window.plgPwn && !dlg.querySelector("script, iframe, i, u, s"), txt.slice(0, 200));
-  ck("no link but https in the gallery", ![...dlg.querySelectorAll("a")].some((a) => !/^https:/.test(a.href)), [...dlg.querySelectorAll("a")].map((a) => a.href).join() || "no links");
-  ck("an icon that doesn't match its hash isn't shown (Hive's puzzle icon instead)", !!card && !card.querySelector(".pl-gicon img") && !!card.querySelector(".pl-gicon .ui-ico"), card && card.querySelector(".pl-gicon").title);
-  await until(() => !card.querySelector(".pl-g-shot"), 3000);
-  ck("a screenshot that can't be checked isn't shown", !card.querySelector(".pl-g-shot"), "");
+  // (its card says the least; a click on it shows all about it in the same window: both are looked at)
+  const clean = () => ![1, 2, 3, 4, 5, 6, 7].some((n) => document.getElementById("plgx" + n)) && !window.plgPwn && !dlg.querySelector("script, iframe, i, u, s");
+  const links = () => [...dlg.querySelectorAll("a")].map((a) => a.href), puzzle = (x) => !!x && !x.querySelector(".pl-gicon img") && !!x.querySelector(".pl-gicon .ui-ico");
+  const ctxt = card ? card.textContent : "", ok1 = clean() && ctxt.includes("<b id=plgx2>bold</b>") && ctxt.includes("<img src=x"), ico1 = puzzle(card), why1 = card && card.querySelector(".pl-gicon").title, links1 = links();
+  if (card) card.querySelector(".pl-g-open").click();
+  const about = dlg.querySelector('.pl-g-more[data-plg="g-html"]'), hd = dlg.querySelector(".dlg-head");
+  const shot0 = !!(about && about.querySelector(".pl-g-shot"));
+  await until(() => hd && hd.querySelector(".pl-gicon") && hd.querySelector(".pl-gicon").title, 5000);
+  const txt = about ? hd.textContent + about.textContent : "";
+  ck("HTML in a plugin's name, description, author, tags, changelog and commands is shown as text", ok1 && !!about && txt.includes("<b id=plgx2>bold</b>") && txt.includes("<img src=x") && txt.includes("<iframe id=plgx5") && txt.includes("<u id=plgx7>") && txt.includes("<i id=plgx4>") && txt.includes("<a id=plgx3") && txt.includes("<u id=plgx6>") && txt.includes("<s>")
+    && clean(), txt.slice(0, 200) || ctxt.slice(0, 200));
+  ck("no link but https in the gallery", ![...links1, ...links()].some((a) => !/^https:/.test(a)), [...links1, ...links()].join() || "no links");
+  ck("an icon that doesn't match its hash isn't shown (Hive's puzzle icon instead)", ico1 && puzzle(hd), why1);
+  await until(() => !dlg.querySelector(".pl-g-shot"), 3000);
+  ck("a screenshot that can't be checked isn't shown", shot0 && !!about && !dlg.querySelector(".pl-g-shot"), shot0 ? "" : "it never tried");
   dlg.close(); dlg.remove();
   // 7. the real gallery: the list's plugins, icons, what's new, search and filters, and the buttons' first step
   const g = H.plGallery();
@@ -352,9 +360,13 @@ async function runGallery({ check, until }) {
   ck("the gallery lists the plugin list's plugins with their checked icons", !!di && made(di.src) && di.naturalWidth > 0 && [...g.querySelectorAll("img")].every((i) => made(i.src)), di ? di.src.slice(0, 80) : "no icon");
   const careful = g.querySelector('[data-plg="pip-companion"] .pl-risk.r2');
   const dv = (H.PL.regx.list && H.PL.regx.list.dice && H.PL.regx.list.dice.version) || "?"; // (the list's version: 1.2.0 since permissions)
-  ck("a card says what's new and marks careful permissions in words", !!dc && dc.textContent.includes("What's new in " + dv) && !!careful && /careful/.test(careful.textContent), dv);
+  const cw = careful ? careful.textContent : "";
+  if (dc) dc.querySelector(".pl-g-open").click(); // (all about it, in the same window)
+  const da = g.querySelector('.pl-g-more[data-plg="dice"]'), news = !!da && da.textContent.includes("What's new in " + dv);
+  if (da) g.querySelector(".dlg-back").click();
+  ck("a plugin says what's new and marks careful permissions in words", news && /careful/.test(cw) && !g.querySelector(".pl-g-more"), dv);
   const cards = () => [...g.querySelectorAll(".pl-g-card")].map((c) => c.dataset.plg).join();
-  const q = g.querySelector("#plgQ"), fr = g.querySelector("#plgFree"), sc = g.querySelector("#plgScope");
+  const q = g.querySelector("#plgQ"), fr = g.querySelector("#plgFree"), scope = (v) => g.querySelector(`#plgScope input[value="${v}"]`).click();
   q.value = "/roll"; q.dispatchEvent(new Event("input"));
   ck("search finds the plugin with /roll", cards() === "dice", cards());
   q.value = "window"; q.dispatchEvent(new Event("input")); // (pip-companion's tag; "productivity" is the AI helper's too)
@@ -363,28 +375,31 @@ async function runGallery({ check, until }) {
   fr.checked = true; fr.dispatchEvent(new Event("change"));
   ck("No permissions hides plugins that ask for some", cards() === "" && !!g.querySelector(".pl-g-empty"), cards());
   fr.checked = false; fr.dispatchEvent(new Event("change"));
-  sc.value = "server"; sc.dispatchEvent(new Event("change"));
+  scope("server");
   ck("For servers keeps server plugins only", cards() === "dice", cards());
-  sc.value = "all"; sc.dispatchEvent(new Event("change"));
-  if (!H.plReg().list["pip-companion"]) { // "Turn on for me" goes through the usual review; Cancel installs nothing
-    const b = [...g.querySelectorAll('[data-plg="pip-companion"] button')].find((x) => x.textContent === "Turn on for me");
+  scope("all");
+  const btn = (root, re) => [...root.querySelectorAll("button")].find((x) => re.test(x.textContent.trim()));
+  if (!H.plReg().list["pip-companion"]) { // "Add" goes through the usual review, a step of this window; Cancel adds nothing
+    const b = btn(g.querySelector('[data-plg="pip-companion"]'), /^Add$/);
     if (b) b.click();
-    await until(() => document.querySelector("dialog.pl-dlg[open]:not(.pl-gallery)"), 8000);
-    const rv = document.querySelector("dialog.pl-dlg[open]:not(.pl-gallery)");
-    ck("Turn on for me opens the permission review first", !!rv && /^Install/.test(rv.querySelector("h3").textContent) && !!rv.querySelector(".us-pill.bad"), rv ? rv.querySelector("h3").textContent : "no review");
-    if (rv) [...rv.querySelectorAll("button")].find((x) => x.textContent === "Cancel").click();
+    await until(() => g.querySelector(".pl-step.pl-review"), 8000);
+    const rv = g.querySelector(".pl-step.pl-review");
+    ck("Add opens the permission review first", !!rv && /^Add .*\?$/.test(g.querySelector("h3").textContent) && !!rv.querySelector(".fm-pill.bad") && !H.plReg().list["pip-companion"], rv ? g.querySelector("h3").textContent : "no review");
+    if (rv) btn(g, /^Cancel$/).click();
     await wait(400);
-    ck("Cancel in the review installs nothing", !H.plReg().list["pip-companion"], "");
+    ck("Cancel in the review adds nothing", !H.plReg().list["pip-companion"] && !g.querySelector(".pl-step"), "");
   }
   const T = window.hiveTest, s = T && T.S && T.S.servers.get(T.S.current);
-  const srvBtn = [...g.querySelectorAll('[data-plg="dice"] button')].find((x) => x.textContent === "Turn on for this server");
+  const open = g.querySelector('.pl-g-card[data-plg="dice"] .pl-g-open');
+  if (open) open.click();
+  const srvBtn = btn(g.querySelector(".dlg-foot"), /^Add to /);
   if (srvBtn && s && !H.splList(s).some((e) => e.id === "dice")) { // admins: what it may do here first; Cancel posts nothing
     const n0 = s.g.audit.length;
     srvBtn.click();
-    await until(() => document.querySelector("dialog.spl-review[open]"), 8000);
-    const rv = document.querySelector("dialog.spl-review[open]");
-    ck("Turn on for this server shows what it may do there first", !!rv && rv.querySelectorAll("input[type=checkbox]").length === d.permissions.length + (d.optional || []).length, rv ? rv.querySelector("h3").textContent : "no review");
-    if (rv) [...rv.querySelectorAll("button")].find((x) => x.textContent === "Cancel").click();
+    await until(() => g.querySelector(".pl-step.spl-review"), 8000);
+    const rv = g.querySelector(".pl-step.spl-review");
+    ck("Add to a server shows what it may do there first", !!rv && rv.querySelectorAll("input[type=checkbox]").length === d.permissions.length + (d.optional || []).length, rv ? g.querySelector("h3").textContent : "no review");
+    if (rv) btn(g, /^Cancel$/).click();
     await wait(600);
     ck("Cancel turns nothing on for the server", s.g.audit.length === n0 && !H.splList(s).some((e) => e.id === "dice"), "");
   }
@@ -987,10 +1002,10 @@ export async function runServer({ log = true, rows = [] } = {}) {
   await until(() => H.PL.run.get(kA) && H.PL.run.get(kA) !== r0 && document.querySelector("dialog.pl-ask-dlg[open]"), 6000);
   const ask = document.querySelector("dialog.pl-ask-dlg[open]");
   check("after my OK it restarts with messages:send", H.PL.run.get(kA) !== r0 && H.plPermsOf(H.PL.run.get(kA)).includes("messages:send"), H.plPermsOf(H.PL.run.get(kA) || null).join(","));
-  check("a send from a server plugin still asks me first", !!ask && /Probe wants to send/.test(ask.textContent), ask ? ask.textContent.slice(0, 80) : "no question");
-  if (ask) [...ask.querySelectorAll("button")].find((b) => b.textContent === "Cancel").click();
+  check("a send from a server plugin still asks me first, saying whose plugin and where", !!ask && /Probe \(server plugin\) wants to send this as you to #/.test(ask.textContent), ask ? ask.textContent.slice(0, 80) : "no question");
+  if (ask) ask.querySelector('[data-pl-ask="no"]').click(); // (Don't send)
   await until(() => got(kA, "ready").length > n0);
-  check("... and Cancel means nothing was sent", (got(kA, "send").slice(-1)[0] || {}).code === "cancelled", JSON.stringify(got(kA, "send").slice(-1)[0]));
+  check("... and Don't send means nothing was sent", (got(kA, "send").slice(-1)[0] || {}).code === "cancelled", JSON.stringify(got(kA, "send").slice(-1)[0]));
   H.splSetMine(A.id, ID, { ok: [] });
 
   // 8. I turn it off for myself: stops at once; on again: runs
@@ -1076,7 +1091,7 @@ export async function runServer({ log = true, rows = [] } = {}) {
 }
 
 // --- permissions, Android-style (app.js "permissions, Android-style"; PLUGINS.md "Permissions"): required and optional
-// permissions, the states, Hive's runtime question (gesture, rate limit, Deny twice), only while its window is open, a
+// permissions, the states, Hive's runtime question (gesture, rate limit, a second no is for good), only while its window is open, a
 // server member's limits, migration of old records, recent use, the privacy dot and the permission manager. The probe
 // (perm.js) is driven by posting onto its frames' ports. Needs a channel open; the server part needs a server where I
 // have Manage plugins.
@@ -1107,13 +1122,15 @@ export async function runPerms({ check = null, until = null, log = true } = {}) 
   };
   const call = (key, m, a, surf) => ask(key, { what: "call", m, a }, surf);
   const askDlg = () => document.querySelector("dialog.pl-perm-ask[open]");
-  const press = async (v, never = false) => {
+  const word = (v) => { const b = askDlg() && askDlg().querySelector(`[data-pl-ask="${v}"]`); return b ? b.textContent : ""; };
+  // v: "allow" | "deny"; keep: with the tick "Remember my answer" (allow: Always allow; deny: Never), like a person would
+  const press = async (v, keep = false) => {
     await until(() => askDlg(), 4000);
     const d = askDlg();
     if (!d) return false;
     const b = d.querySelector(`[data-pl-ask="${v}"]`);
     await until(() => b && !b.disabled, 2000);
-    if (never) { const c = d.querySelector(".pl-ask-never input"); if (c) c.checked = true; }
+    if (keep) d.querySelector(".pl-ask-keep input").click();
     b.click();
     return true;
   };
@@ -1183,12 +1200,16 @@ export async function runPerms({ check = null, until = null, log = true } = {}) 
     ck("Hive shows its own question naming the plugin and what it wants", !!dlg && /Allow Perm probe to see who's online in/.test(dlg.textContent), dlg ? dlg.querySelector(".pl-ask-head").textContent : "no question");
     ck("... with the manifest's reason and the plugin's words as text (no element made)", !!dlg && dlg.textContent.includes("Who's around") && dlg.textContent.includes("<b id=plpinj2>") && !document.getElementById("plpinj2"), "");
     ck("... its buttons can't be pressed at once (0.7 s)", !!dlg && dlg.querySelector('[data-pl-ask="allow"]').disabled, "");
-    ck("... no \"Don't ask again\" before a first Deny", !!dlg && !dlg.querySelector(".pl-ask-never"), "");
+    const kept = dlg && dlg.querySelector(".pl-ask-keep input");
+    ck("... \"Remember my answer\" is off to begin with, so neither answer is for good", !!kept && !kept.checked && word("deny") === "Not now" && word("allow") === "Allow this time", [word("deny"), word("allow")].join(" / "));
+    if (kept) kept.click();
+    ck("... with it the buttons say so (Never, Always allow)", word("deny") === "Never" && word("allow") === "Always allow", [word("deny"), word("allow")].join(" / "));
+    if (kept) kept.click();
     const busy = await ask(ID, { what: "request", name: "presence:read" });
     ck("a second request while the question is open is refused (busy)", !busy.ok && busy.code === "busy", JSON.stringify(busy));
-    await press("allow");
+    await press("allow", true);
     const al = await pAllow;
-    ck("Allow: granted, saved as Allowed", al.v === "granted" && H.plRecState(H.plReg().list[ID], H.PL.run.get(ID).man, "presence:read") === "allow", JSON.stringify(al));
+    ck("Always allow: granted, saved as Allowed", al.v === "granted" && H.plRecState(H.plReg().list[ID], H.PL.run.get(ID).man, "presence:read") === "allow", JSON.stringify(al));
     const po = await call(ID, "presence.online", {});
     ck("... and the call works now, without a restart", po.ok && H.PL.run.get(ID) === r1, JSON.stringify(po).slice(0, 100));
     await until(() => got(ID, "perm-ev").some((x) => x.granted.includes("presence:read")), 3000);
@@ -1202,41 +1223,41 @@ export async function runPerms({ check = null, until = null, log = true } = {}) 
     gesture(ID);
     const rl2 = await ask(ID, { what: "request", name: "messages:read:current" });
     ck("more than 10 questions an hour are refused (rate_limited)", !rl2.ok && rl2.code === "rate_limited" && !askDlg(), JSON.stringify(rl2));
-    // 6. Only this time: until it stops
+    // 6. Allow this time: until it stops
     r1.prompts.length = 0; gesture(ID);
     const pOnce = ask(ID, { what: "request", name: "messages:read:current" });
-    await press("once");
+    await press("allow");
     const on1 = await pOnce;
     const ml = await call(ID, "messages.list", { limit: 5 });
-    ck("Only this time: granted now, still \"Ask every time\" in the settings", on1.v === "granted" && ml.ok && H.plRecState(H.plReg().list[ID], r1.man, "messages:read:current") === "ask", JSON.stringify(on1));
+    ck("Allow this time: granted now, still \"Ask every time\" in the settings", on1.v === "granted" && ml.ok && H.plRecState(H.plReg().list[ID], r1.man, "messages:read:current") === "ask", JSON.stringify(on1));
     H.plRestart(ID);
     await until(() => got(ID, "ready").length > 1);
     const q2 = await ask(ID, { what: "query", name: "messages:read:current" });
     ck("... and gone once the plugin starts again (prompt again)", q2.v === "prompt", JSON.stringify(q2));
-    // 7. Deny counts: twice, and it stops asking; Don't ask again
+    // 7. a no counts: twice, and it stops asking; Never is the same at once
     const r2 = H.PL.run.get(ID);
     gesture(ID);
     const pD1 = ask(ID, { what: "request", name: "messages:read:current" });
     await press("deny");
     const d1 = await pD1;
-    ck("Deny: denied, still Ask every time after one Deny", d1.v === "denied" && H.plRecState(H.plReg().list[ID], r2.man, "messages:read:current") === "ask", JSON.stringify(d1));
+    ck("Not now: denied, still Ask every time after one no", d1.v === "denied" && H.plRecState(H.plReg().list[ID], r2.man, "messages:read:current") === "ask", JSON.stringify(d1));
     r2.prompts.length = 0; gesture(ID);
     const pD2 = ask(ID, { what: "request", name: "messages:read:current" });
     await until(() => askDlg(), 4000);
-    ck("after a Deny the question offers \"Don't ask again\"", !!(askDlg() && askDlg().querySelector(".pl-ask-never")), "");
+    ck("after a no the question says that another one is for good", word("deny") === "Never" && /it won't ask any more/.test(askDlg().textContent), word("deny") || "no question");
     await press("deny");
     const d2 = await pD2;
-    ck("a second Deny: Denied from now on", d2.v === "denied" && H.plRecState(H.plReg().list[ID], r2.man, "messages:read:current") === "deny", JSON.stringify(d2));
+    ck("a second no: Denied from now on", d2.v === "denied" && H.plRecState(H.plReg().list[ID], r2.man, "messages:read:current") === "deny", JSON.stringify(d2));
     r2.prompts.length = 0; gesture(ID);
     const d3 = await ask(ID, { what: "request", name: "messages:read:current" });
     ck("... no more questions: denied at once", d3.v === "denied" && !askDlg(), JSON.stringify(d3));
     H.plSetPerm(t, "presence:read", "ask", { restart: false });
-    const rec = H.plReg().list[ID]; rec.denials = { ...(rec.denials || {}), "presence:read": 1 }; H.plSave();
+    ck("... set to Ask again it starts from no answer", !(H.plReg().list[ID].denials || {})["presence:read"], JSON.stringify(H.plReg().list[ID].denials));
     r2.prompts.length = 0; gesture(ID);
     const pN = ask(ID, { what: "request", name: "presence:read" });
     await press("deny", true);
     await pN;
-    ck("Deny with \"Don't ask again\": Denied", H.plRecState(H.plReg().list[ID], r2.man, "presence:read") === "deny", H.plRecState(H.plReg().list[ID], r2.man, "presence:read"));
+    ck("a first no with \"Remember my answer\" (Never): Denied", H.plRecState(H.plReg().list[ID], r2.man, "presence:read") === "deny", H.plRecState(H.plReg().list[ID], r2.man, "presence:read"));
     // Escape: no answer, nothing counted
     H.plSetPerm(t, "presence:read", "ask", { restart: false });
     delete H.plReg().list[ID].denials["presence:read"];
@@ -1245,7 +1266,7 @@ export async function runPerms({ check = null, until = null, log = true } = {}) 
     await until(() => askDlg(), 4000);
     if (askDlg()) askDlg().dispatchEvent(new Event("cancel", { cancelable: true }));
     const e1 = await pE;
-    ck("closing the question (Escape) answers denied and counts no Deny", e1.v === "denied" && !(H.plReg().list[ID].denials || {})["presence:read"], JSON.stringify(e1));
+    ck("closing the question (Escape) answers denied and counts no no", e1.v === "denied" && !(H.plReg().list[ID].denials || {})["presence:read"], JSON.stringify(e1));
 
     // 8. only while its window is open
     H.plSetPerm(t, "messages:read:current", "open", { restart: false });
@@ -1316,11 +1337,11 @@ export async function runPerms({ check = null, until = null, log = true } = {}) 
     const tab = (k) => { const b = pd && pd.querySelector(`[data-plm-tab="${k}"]`); if (b) b.click(); };
     tab("perm");
     const byp = pd && pd.querySelector('[data-plm-p="messages:read:current"]');
-    ck("By permission: Read the channel you have open lists the plugin with its state", !!byp && byp.textContent.includes("Perm probe") && !!byp.querySelector("select"), "");
+    ck("Permissions: Read the channel you have open lists the plugin with its state", !!byp && byp.textContent.includes("Perm probe") && !!byp.querySelector("select"), "");
     tab("use");
     ck("Recent use lists what it used", !!pd && !!pd.querySelector(`[data-plm="${ID}"] .plm-log li`), "");
     tab("never");
-    ck("Never available: a list, nothing to switch", !!pd && pd.querySelectorAll(".plm-never li").length >= 5 && !pd.querySelector(".plm-body input, .plm-body select"), "");
+    ck("Never: a list, nothing to switch", !!pd && pd.querySelectorAll(".plm-never li").length >= 5 && !pd.querySelector(".plm-body input, .plm-body select"), "");
     if (pd) { pd.close(); pd.remove(); }
 
     // 11. migration: a record from before (no states) keeps what it had
@@ -1378,9 +1399,9 @@ export async function runPerms({ check = null, until = null, log = true } = {}) 
       const pS = ask(key, { what: "request", name: "messages:send" });
       await until(() => askDlg(), 4000);
       ck("... the question says it's a server plugin", !!askDlg() && /\(server plugin\)/.test(askDlg().textContent), askDlg() ? askDlg().querySelector(".pl-ask-head").textContent : "none");
-      await press("allow");
+      await press("allow", true);
       const sA = await pS;
-      ck("... Allow gives it, saved in my choices for that server, no restart", sA.v === "granted" && (H.splMine(srv.id, SID).ok || []).includes("messages:send") && H.PL.run.get(key) === H.PL.run.get(key) && H.PL.run.has(key), JSON.stringify(sA));
+      ck("... Always allow gives it, saved in my choices for that server, no restart", sA.v === "granted" && (H.splMine(srv.id, SID).ok || []).includes("messages:send") && H.PL.run.get(key) === H.PL.run.get(key) && H.PL.run.has(key), JSON.stringify(sA));
     } finally {
       await H.sendGov(srv, { k: "server-plugin", id: SID, on: false, perms: [] }).catch(() => {});
       H.testServerForget(SID);
