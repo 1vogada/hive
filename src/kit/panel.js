@@ -38,6 +38,7 @@ export function sidePanel(kind, o) {
   p._btn = o.btn; p.body = body;
   p.set = (x) => {
     Object.assign(o, x);
+    if (x.title) p.setAttribute("aria-label", x.title);
     if (["title", "sub", "icon", "tools"].some((k) => k in x)) {
       const tools = kidsOf(o.tools).map((t) => (t.nodeType ? t : mkEl("button", { type: "button", class: "icon-btn pn-tool", ico: t.icon, id: t.id, title: t.label, "aria-label": t.label, disabled: !!t.off, onclick: (e) => t.run(e, p) })));
       const spot = focusSpot(head);
