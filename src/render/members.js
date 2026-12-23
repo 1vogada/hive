@@ -11,6 +11,7 @@ import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmTick } from "../kit/form.js";
+import { lsRows } from "../kit/list.js";
 import { iCan, isOwner } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { openChannelSettings } from "../channels/settings.js";
@@ -30,7 +31,7 @@ import { topBarNum } from "../ui/top-bar.js";
 export function renderMembers() {
   pluginsView("members"); // (plugins)
   const s = cur();
-  const ul = $("memberList");
+  const ul = $("memberList"), keys = lsRows(ul, "li[data-member]", (li) => li.dataset.member);
   ul.textContent = "";
   const list = s ? s.members : [];
   const online = list.filter((m) => m.st !== "invisible").length;
@@ -54,6 +55,7 @@ export function renderMembers() {
     if (groups.length > 1 || g.title !== "Online") ul.append(mkEl("li", { class: "mgroup", text: `${g.title} — ${g.list.length}` }));
     for (const m of g.list) { const li = memberRow(s, m), b = c && chanAccBtn(s, m.s); if (b) li.append(b); ul.append(li); } // Add to / Remove from #channel
   }
+  keys();
 }
 
 // --- member list tabs: "In #channel" (members who can see the open channel, canSee: View channel with

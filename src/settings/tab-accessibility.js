@@ -43,7 +43,7 @@ const contrastCard = (pv) => fmLive((again) => {
 export function usAccessibility(el) {
   const pv = usPreviewBox();
   el.append(pv.el, motionCard(pv), textCard(pv), contrastCard(pv),
-    fmGroup({ title: "Keyboard", desc: "Menus, windows and settings work without a mouse: Tab and the arrow keys move, Enter opens, Esc closes and goes back." },
+    fmGroup({ title: "Keyboard", desc: "Menus, windows, settings and the lists beside the chat work without a mouse: Tab and the arrow keys move, Enter opens, Esc closes and goes back." },
       fmRow({ title: "Change the shortcuts", icon: "keyboard", go: () => usGo("keybinds") }),
       fmRow({ title: "See them all", icon: "list", ctl: keyCaps("list").length ? fmKeys(keyCaps("list")) : null, go: () => shortcutSheet() })));
 }

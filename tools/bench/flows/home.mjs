@@ -307,4 +307,20 @@ export const cases = {
     t.ok("Message: the conversation", !!dm && (await over()) === "", [dm, await over()]);
     await t.ev("alice", `toggleSide(); history.back()`); const back = await t.until("alice", `return !cur().dm && cur().name`); await t.wait(200); t.ok("back to where I was: the channel", back === "Bench" && (await over()) === "", [back, await over()]);
   },
+  "the channels and the members with the keyboard alone": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"), key = async (k, n = 1) => { for (let i = 0; i < n; i++) await p.keyboard.press(k); };
+    const at = () => t.ev("alice", `const a = document.activeElement; return a.dataset.channel ? "#" + s.channels.get(a.dataset.channel).name : a.dataset.member ? s.g.roster.get(a.dataset.member).name : a.dataset.cat ? "category " + a.getAttribute("aria-expanded") : a.id || a.title || a.tagName`);
+    await t.ev("alice", `await sendGov(s, { k: "category", id: "cccccccc", name: "Projects", pos: 1 }).catch(() => {}); await sendMeta(s, { k: "channel", id: "ideas001", name: "ideas" }); await sendMeta(s, { k: "channel", id: "later001", name: "later" })`);
+    await t.until("alice", `return $("channelList").querySelectorAll("li[data-channel]").length >= 3`);
+    await p.locator("#addChannel").focus(); await key("Tab"); t.ok("Tab goes to the open channel", (await at()) === "#general", await at());
+    await key("Tab"); t.ok("then to its own button, and out of the list", (await at()) === "Channel options", await at()); await key("Shift+Tab");
+    const second = await t.ev("alice", `return "#" + s.channels.get([...$("channelList").querySelectorAll("li[data-channel]")][1].dataset.channel).name`);
+    await key("ArrowDown"); t.ok("an arrow goes on to the next one", (await at()) === second, await at());
+    await t.ev("alice", `renderSide()`); t.ok("still there when the list is drawn again", (await at()) === second, await at());
+    await key("Shift+F10"); await t.wait(250); const menu = await t.text("alice", "[role=menu]"); await key("Escape"); await t.wait(200); t.ok("Shift+F10 opens its menu, Esc goes back to it", menu.length > 0 && (await at()) === second, [menu, await at()]);
+    await key("Enter"); await t.until("alice", `return "#" + s.channels.get(s.current).name === "${second}"`); t.ok("Enter opens it, on to the message box", await t.until("alice", `return "#" + s.channels.get(s.current).name === "${second}" && document.activeElement.id === "text"`), await at());
+    await p.locator("#memTabs [tabindex='0']").focus(); await key("Tab"); const first = await at(); await key("ArrowDown"); const next = await at(); t.ok("the members the same way", ["alice", "bob"].includes(first.toLowerCase()) && ["alice", "bob"].includes(next.toLowerCase()) && first !== next, [first, next]);
+    await key("Enter"); await t.wait(400); const card = await t.text("alice", "#dlgProfile"); await t.ev("alice", `renderMembers()`); await key("Escape"); await t.wait(300);
+    t.ok("Enter opens the card, Esc goes back to the row, also when it was drawn again meanwhile", card.length > 0 && (await at()) === next, await at());
+  },
 };

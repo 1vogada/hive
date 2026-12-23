@@ -3,7 +3,7 @@ import { fbText } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { apart, mkEl } from "./el.js";
-import { aboveKeys, cameUp, dragDown, moreMarks, placeFloat } from "./float.js";
+import { aboveKeys, cameUp, dragDown, moreMarks, placeFloat, spotOf } from "./float.js";
 import { closeMenu, menuEl } from "./menu.js";
 import { fieldState, focusBack, focusSpot, msgSpot } from "./form.js";
 import { motion } from "../ui/motion.js";
@@ -75,6 +75,8 @@ export function dialogBox(o) {
     el.remove();
     if (spot && !from.isConnected && owner.open && owner.querySelector(".us-scroll")) focusBack(owner.querySelector(".us-scroll"), spot);
     if (inLog) inLog();
+    const now = from && !from.isConnected && spotOf(from);
+    if (now && now.isConnected) now.focus({ preventScroll: true });
     end(v === null && work ? work : v); // (closed while it ran or said that it worked: who asked still gets the answer)
     if (o.onclose) o.onclose(v);
   };

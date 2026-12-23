@@ -5,6 +5,7 @@ import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { setIcon, setIconText } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
+import { lsRows } from "../kit/list.js";
 import { account } from "../account/accounts.js";
 import { muted } from "../features/gifs.js";
 import { createServer, sendMeta } from "../server/lifecycle.js";
@@ -193,7 +194,7 @@ export function homeSide() {
   add.hidden = false; add.title = "New group"; add.setAttribute("aria-label", "New group");
   const ul = $("channelList");
   if (sideDrag) return true;
-  const a = document.activeElement, was = a && a !== ul && ul.contains(a) && a.closest("li"), key = (li) => li.dataset.home || li.dataset.dm;
+  const keys = lsRows(ul, "li[data-home], li[data-dm]", (li) => li.dataset.home || li.dataset.dm);
   ul.textContent = "";
   const inN = pendingIn().length;
   ul.append(mkEl("li", { class: "home-fr" + (!S.current && DM.view !== "notes" ? " active" : ""), "data-home": "friends", onclick: () => openFriends() },
@@ -204,25 +205,8 @@ export function homeSide() {
   for (const s of list) ul.append(dmRow(s));
   if (!list.length) ul.append(mkEl("li", { class: "dm-empty", text: "No conversations yet. Message a friend, or anyone in your servers: click their name." }));
   emojify(ul);
-  homeKeys([...ul.querySelectorAll("li[data-home], li[data-dm]")], was ? key(was) : "", key);
+  keys();
   return true;
-}
-// the list with the keyboard: Tab goes to the open one, ↑ ↓ from there, Enter opens. was: the row that had the focus before
-// the list was drawn again
-function homeKeys(rows, was, key) {
-  const open = rows.find((li) => li.classList.contains("active")) || rows[0], back = was && rows.find((li) => key(li) === was);
-  for (const li of rows) {
-    li.tabIndex = li === (back || open) ? 0 : -1;
-    li.setAttribute("role", "button");
-    if (li === open && li.classList.contains("active")) li.setAttribute("aria-current", "page");
-    li.onkeydown = (e) => {
-      if (e.target !== li || e.altKey || e.ctrlKey || e.metaKey) return;
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); li.click(); return; }
-      const i = rows.indexOf(li), to = rows[{ ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: rows.length - 1 }[e.key]];
-      if (to) { e.preventDefault(); li.tabIndex = -1; to.tabIndex = 0; to.focus(); }
-    };
-  }
-  if (back) back.focus({ preventScroll: true });
 }
 function dmRow(s) {
   const unread = unreadOf(s), last = dmLast(s);

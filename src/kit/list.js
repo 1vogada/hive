@@ -360,6 +360,33 @@ export function lsKeys(el, sel = "button") {
   again();
   return again;
 }
+// ---- the lists beside the chat (channels, conversations, members) with the keyboard; their rows are no buttons. Tab goes to the
+// row that is open and to its own small buttons, ↑ ↓ Home End from row to row, Enter opens it, Shift+F10 its menu. sel: which li are
+// rows, key(li): what stays the same when they are drawn again. Called before that; what it gives back is called after it: the
+// row that had the focus has it again, or the one that stands there now (a mouse leaves no focus to keep)
+export function lsRows(ul, sel, key) {
+  const a = document.activeElement, all = () => [...ul.querySelectorAll(ul._rows)], had = ul._rows && ul.contains(a) && a.matches(ul._rows) && a.matches(":focus-visible") ? a : null, at = had ? all().indexOf(had) : -1, was = had && key(had);
+  const stop = (li, on) => { for (const x of [li, ...li.querySelectorAll("button")]) x.tabIndex = on ? 0 : -1; };
+  if (!ul._rows) {
+    ul.addEventListener("focusin", (e) => { if (e.target.matches(ul._rows)) for (const li of all()) if ((li.tabIndex === 0) !== (li === e.target)) stop(li, li === e.target); });
+    ul.addEventListener("keydown", (e) => {
+      const l = all(), i = l.indexOf(e.target), to = l[{ ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: l.length - 1 }[e.key]]; // (i < 0: a button in a row)
+      if (i < 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key === "Enter" || e.key === " ") e.target.click(); else if (to) to.focus(); else return;
+      e.preventDefault();
+    });
+  }
+  ul._rows = sel;
+  return () => {
+    const l = all(), open = l.find((li) => li.classList.contains("active")), back = had && (l.find((li) => key(li) === was) || l[Math.min(at, l.length - 1)]), first = back || open || l[0];
+    for (const li of l) {
+      li.setAttribute("role", "button"); stop(li, li === first);
+      if (li === open) li.setAttribute("aria-current", "page");
+      li._at = () => (li.isConnected ? null : all().find((x) => key(x) === key(li))); // (kit/float.js spotOf: its window or menu closes, and the list was drawn again meanwhile)
+    }
+    if (back) back.focus({ preventScroll: true });
+  };
+}
 // ---- short texts in a list, a box each: Enter goes to the next one (or adds it), ⌫ in an empty one takes it away, and
 // several lines pasted into one become several. {label, values, min, max, letters, placeholder, add: the button's words,
 // each(i): something in front of a box (a colour, a number), fix(line): what a pasted line becomes (its bullet taken off),

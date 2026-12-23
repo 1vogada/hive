@@ -57,7 +57,7 @@
 .channel-list .hash { opacity: .7; flex: none; }
 .channel-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .channel-list .gear { visibility: hidden; padding: 0 4px; }
-.channel-list li:hover .gear, .channel-list li.active .gear { visibility: visible; }
+.channel-list li:is(:hover, :focus-within, .active) .gear { visibility: visible; }
 /* categories, drag and drop */
 .channel-list { position: relative; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .channel-list li.cat {
@@ -65,7 +65,8 @@
   font-size: 12px; font-weight: 600; color: var(--muted); /* (sentence case: the category's name as it was typed) */
 }
 .channel-list li.cat:hover { background: none; color: var(--text); }
-.channel-list li.cat:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; border-radius: 6px; }
+.channel-list li.cat:focus-visible { border-radius: 6px; }
+:is(.channel-list, .member-list) li:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
 .channel-list li.cat .caret { width: 14px; flex: none; text-align: center; font-size: 10px; transition: transform .15s; }
 .channel-list li.cat.closed .caret { transform: rotate(-90deg); }
 .channel-list li.cat .add { visibility: hidden; font-size: 17px; line-height: 1; padding: 0 6px; }

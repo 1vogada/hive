@@ -15,6 +15,10 @@ Enter, Shift+Enter, Esc, Tab and ↑ always do the same; they are listed under t
 
 The code: `src/settings/keys.js` (the list and the rules), `src/settings/shortcuts.js` (runs them, and the page), `prefs.keys` (only what you changed). Test: `node tools/keys.test.mjs`.
 
+## The lists beside the chat
+
+The channels (at Home the conversations) and the members are one stop of Tab each: the row that is open, or the one you were on. **↑ ↓**, **Home** and **End** move from there, **Enter** opens it, **Shift+F10** its menu, where everything is that the small buttons in a row do (`lsRows` in `src/kit/list.js`). A message can't have the focus yet: its menu needs the mouse or a finger.
+
 ## The quick switcher
 
 **Ctrl+K** (⌘K on a Mac), or your picture at the bottom left → **Find**, opens one box that goes anywhere and does anything (`src/ui/quick-switcher.js`).

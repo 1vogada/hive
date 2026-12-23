@@ -49,6 +49,7 @@ export function memberRow(s, m) {
   const bd = badgeMarks(s, m.s); if (bd) li.append(bd); // (badges)
   const bt = aiMemberTag(s, m.s); if (bt) li.append(bt); // an AI member (AI modes)
   if (m.s === s.me) li.append(mkEl("span", { class: "you", text: "(you)" }));
+  li.setAttribute("aria-label", [shown + (m.s === s.me ? " (you)" : ""), li.title, m.cs && m.cs.t, li.querySelector(".crown") && [...li.querySelectorAll(".crown")].map((x) => x.title).join(", ")].filter(Boolean).join(", "));
   li.onclick = () => { if (UID_RE.test(m.s)) openProfile(s, m.s, m.n, li); };
   return li;
 }

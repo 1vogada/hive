@@ -33,7 +33,7 @@
   </nav>
 
   <!-- channel sidebar -->
-  <aside class="side" id="side">
+  <aside class="side" id="side" aria-labelledby="sideLabel">
     <div class="side-head">
       <button id="serverMenu" class="server-title" title="Server options"><span id="serverName">No server</span><span class="chev">▾</span></button>
     </div>
@@ -41,7 +41,7 @@
       <span id="sideLabel">Channels</span>
       <button class="icon-btn" id="addChannel" title="New channel" aria-label="New channel"><span class="ui-ico" data-ico="plus" aria-hidden="true"></span></button>
     </div>
-    <ul id="channelList" class="channel-list"></ul>
+    <ul id="channelList" class="channel-list" aria-labelledby="sideLabel"></ul>
     <div class="me">
       <div class="avatar" id="meAvatar"></div>
       <div class="me-text" id="meText" title="Settings">
@@ -183,10 +183,10 @@
   </aside>
 
   <!-- members -->
-  <aside class="members" id="members">
+  <aside class="members" id="members" aria-label="Members">
     <div class="side-section"><span>Members · <span id="onlineCount2">0</span> online</span></div>
     <div id="memTabs" class="mem-tabs" role="tablist" aria-label="Who can see this channel" hidden></div>
-    <ul id="memberList" class="member-list"></ul>
+    <ul id="memberList" class="member-list" aria-label="Members"></ul>
     <div class="grip mem-grip" id="memGrip" role="separator" aria-orientation="vertical" aria-label="Member list width" title="Drag to resize, double-click to reset" tabindex="0"></div>
   </aside>
   <div class="scrim" id="scrim"></div>
