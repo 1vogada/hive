@@ -5,7 +5,7 @@ import { fillInline } from "./markdown.js";
 // "--:" right), then the rows. A cell can hold everything a line can (bold, links, maths…); "\|" is a | in a cell.
 const TBL_COLS = 20, TBL_ROWS = 200;
 const TBL_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
-function tblCells(line) {
+export function tblCells(line) {
   const out = [];
   let c = "", code = false;
   const t = line.trim().replace(/^\|/, "").replace(/(^|[^\\])\|$/, "$1");
