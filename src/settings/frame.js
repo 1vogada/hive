@@ -32,6 +32,9 @@ import { motion } from "../ui/motion.js";
 //   foot:     {key, make: () => [elements]} under the tabs, rebuilt when key changes
 //   nav:      true: build the nav again whatever it showed
 //   emoji:    draw emoji in the page and the nav in my emoji style (names people typed)
+//
+// settingsDialog(id, label, onNew) gives the window itself, made once: call it right before showModal(). When it closes, the
+// focus goes back to what opened it, also when the list that stands in was drawn again meanwhile.
 export function settingsDialog(id, label, onNew) {
   let dlg = $(id);
   if (!dlg) {
@@ -40,8 +43,10 @@ export function settingsDialog(id, label, onNew) {
     dlg.addEventListener("cancel", (e) => { if (e.target === dlg && saveHolds(dlg)) e.preventDefault(); }); // (Esc)
     const late = () => setTimeout(() => { if (dlg._news) frameNews(dlg, dlg._news); }, 0);
     dlg.addEventListener("focusout", late); dlg.addEventListener("saveclean", late);
+    dlg.addEventListener("close", () => { if (dlg._spot && !dlg.open && document.activeElement === document.body) focusBack(document.body, dlg._spot); });
     document.body.append(dlg);
   }
+  if (!dlg.open) dlg._spot = focusSpot(document.body);
   return dlg;
 }
 const FRAMES = new WeakMap(); // dialog -> {sig, wrap, body, on, key} as drawn
