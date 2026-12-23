@@ -27,6 +27,7 @@ label.fm-row:has(> .fm-ctl > input:focus-visible) { background: color-mix(in srg
 .fm-ico.pic { width: auto; min-width: 22px; }
 .fm-ico.pic > * { width: 32px; height: 32px; }
 .fm-ico.dot { height: auto; border-radius: 0; background: none; } /* (.dot alone is the status dot of layout.css) */
+.fm-card:has(> .fm-row > .fm-ico.pic) > .fm-row > .fm-ico { width: 32px; } /* (pictures, dots and icons in one card: the words stand under each other) */
 .fm-text { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
 .fm-th { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
 .fm-t { min-width: 0; font-size: var(--fs-body); font-weight: 500; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
@@ -154,6 +155,7 @@ dialog button.fm-pic { position: relative; flex: none; width: 76px; height: 76px
 .fm-fold > summary::after { content: ""; flex: none; width: 8px; height: 8px; margin: 0 3px; border: solid var(--muted); border-width: 0 1.75px 1.75px 0; transform: rotate(45deg) translate(-2px, -2px); transition: transform .15s; } .fm-fold[open] > summary::after { transform: rotate(-135deg) translate(-2px, -2px); }
 .fm-fold > summary:hover { background: color-mix(in srgb, var(--text) 4%, transparent); } .fm-fold > summary:focus-visible { outline-offset: -3px; border-radius: var(--r-lg); } .fm-fold-in > * { border-top: 1px solid var(--line); } .fm-fold-in > :not(.fm-row, .fm-item, .fm-pick, .fm-sub) { margin: 0; padding: var(--sp-3) var(--sp-4); }
 .fm-card > .fm-fold { border: 0; border-radius: 0; background: none; } .fm-card > * + .fm-fold { border-top: 1px solid var(--line); }
+.fm-card > .fm-fold > summary { gap: 14px; } .fm-card:has(> .fm-row > .fm-ico.pic) > .fm-fold > summary > .fm-ico { width: 32px; } /* (a fold in a card: its icon and words stand under those of the rows) */
 .us-content > :is(.fm-fold, .fm-card, .fm-btns, .ls-bar) { margin-bottom: var(--sp-4); }
 /* a card or a fold without a title of its own goes with what is above it; a title after a fold starts something new */
 .us-content > :is(.fm-group, .fm-pick, .fm-fold, .fm-card):has(+ :is(.fm-fold, .fm-group:not(:has(> .fm-gh)))) { margin-bottom: var(--sp-3); }
