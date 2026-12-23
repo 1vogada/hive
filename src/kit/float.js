@@ -133,13 +133,13 @@ export function dragDown(box, close) {
   box.addEventListener("touchcancel", end);
 }
 // the back button or gesture of a phone: what covers the chat there and is no <dialog> asks for it here, and close() is called before
-// back goes to the place before. Returns what to call when it closed some other way.
+// back goes to the place before. Returns what to call when it closed some other way. all: it covers everything on a computer too
 // Android asks what is open first (a CloseWatcher; a <dialog> has it by itself). An iPhone's swipe and a mouse's side button only go to
 // the place before: ui/navigation.js calls closeTop() then, and comes back when there was something to close
 const covers = [];
-export function backCloses(close) {
-  if (!isTouch) return () => {};
-  if (window.CloseWatcher) { const w = new CloseWatcher(); w.onclose = close; return () => w.destroy(); }
+export function backCloses(close, all = false) {
+  if (!isTouch && !all) return () => {};
+  if (isTouch && window.CloseWatcher) { const w = new CloseWatcher(); w.onclose = close; return () => w.destroy(); }
   const c = { close }; covers.push(c);
   return () => { const i = covers.indexOf(c); if (i >= 0) covers.splice(i, 1); };
 }

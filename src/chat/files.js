@@ -175,7 +175,7 @@ export function viewerUp(box, says) {
   for (const [k, v] of Object.entries({ id: "viewer", role: "dialog", "aria-modal": "true", "aria-label": says, tabindex: "-1" })) box.setAttribute(k, v);
   box.addEventListener("keydown", (e) => { if (e.key === "Tab" && !e.ctrlKey && !e.altKey) tabRound(e, box); });
   document.body.append(box); cameUp();
-  const back = backCloses(closeViewer);
+  const back = backCloses(closeViewer, true);
   box.back = () => {
     back();
     if (inLog) inLog(); // (its message was drawn again meanwhile)

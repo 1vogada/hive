@@ -427,11 +427,13 @@ export const cases = {
     }
     t.ok("with nothing open it goes to the place before", (await back()) === "general", await at());
   },
-  "a mouse's side button closes the window on top, the ← over the chat goes to the place before": async (t) => {
-    await t.server({ people: [] }); const p = await t.page("alice"), at = () => t.ev("alice", `return s.channels.get(s.current).name + (topDialog() ? " window" : "")`);
-    await t.ev("alice", `openChannel(s, chan("design").id); openUserSettings("privacy")`); await t.wait(150); const got = [await at()];
-    await p.evaluate(() => history.back()); await t.wait(250); got.push(await at()); await p.locator("#navBack").click(); await t.wait(250); got.push(await at());
-    t.ok("one after the other", got.join() === "design window,design,general", got);
+  "a mouse's side button closes the window or the picture on top, the ← over the chat goes to the place before": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), at = () => t.ev("alice", `return s.channels.get(s.current).name + (topDialog() ? " window" : "") + ($("viewer") ? " picture" : "")`);
+    for (const [code, was] of [[`openUserSettings("privacy")`, "window"], [`openViewer(s, { name: "a.png", size: 1 })`, "picture"]]) {
+      await t.ev("alice", `if (s.current !== chan("design").id) openChannel(s, chan("design").id); await 0; ${code}`); await t.wait(150); const got = [await at()];
+      await p.evaluate(() => history.back()); await t.wait(250); got.push(await at()); t.ok(was, got.join() === `design ${was},design`, got);
+    }
+    await p.locator("#navBack").click(); await t.wait(250); t.ok("the ←", (await at()) === "general", await at());
   },
   "a notice stays as long as it takes to read it": async (t) => {
     await t.server({ people: [] }); const up = () => t.ev("alice", `return $("toast").classList.contains("show")`);
