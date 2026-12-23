@@ -310,4 +310,33 @@ export const cases = {
     await f.locator("input").first().fill("last"); await f.locator("textarea").fill("One too many"); await t.ev("alice", `for (let i = 0; i < 50; i++) s.g.cmds.set("c" + i, { c: "c" + i, t: "x", d: "" })`); await go.click(); await t.wait(400);
     t.ok("a 51st isn't made, and the window says why", /All 50 places are taken/.test(await t.text("alice", "#dlgCommand footer")) && !(await t.ev("alice", `return s.g.audit.some((a) => / \\/last$/.test(a.desc))`)), await t.text("alice", "#dlgCommand footer"));
   },
+  "who asks to join shows up on the open panic page, and beside Invites": async (t) => {
+    await t.server({ protect: true, people: [] });
+    await t.ev("alice", `await createInvite(s, 604800, 0); await sendGov(s, { k: "server-setting", key: "approval", value: "manual" }); await sendGov(s, { k: "server-setting", key: "panic", value: "on" }); protSoon(s, 0); openServerSettings(s, "panic")`); await t.wait(700);
+    // (as a request arrives: lobbyRow)
+    await t.ev("alice", `s.joinReqs.set("req-one", { req: "req-one", uid: s.me.slice(0, -4) + "1001", n: "Zoe", at: new Date(Date.now() + 1000).toISOString(), inv: [...s.g.invites.keys()][0], ek: ID.ek }); protSoon(s, 0)`);
+    await t.wait(500);
+    t.ok("the panic page counts her", /One person asked to join/.test(await t.text("alice", `${page} .pan-now`)), await t.text("alice", `${page} .pan-now`));
+    await t.ev("alice", `await sendGov(s, { k: "server-setting", key: "panic", value: "off" }); srvGo("overview")`); await t.wait(700);
+    const tab = async () => (await t.text("alice", "#dlgServer .us-tab")).find((x) => /^Invites/.test(x));
+    const one = await tab(); await t.ev("alice", `s.joinReqs.set("req-two", { ...s.joinReqs.get("req-one"), req: "req-two", uid: s.me.slice(0, -4) + "1002", n: "Yan" }); protSoon(s, 0)`); await t.wait(500);
+    t.ok("the menu counts the next one too", /1/.test(one) && /2/.test(await tab()), [one, await tab()]);
+  },
+  "an emoji that has finished uploading leaves the name someone is typing alone": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), box = p.locator("#dlgServer .own-edit input");
+    const png = await t.ev("alice", `const c = document.createElement("canvas"); c.width = c.height = 32; c.getContext("2d").fillRect(4, 4, 24, 24); const b = new Uint8Array(await (await new Promise((r) => c.toBlob(r))).arrayBuffer());
+      await sendGov(s, { k: "emoji", id: "emoji-party", name: "party", img: await uploadImage(s, b, false) }); const real = s.conn.upload; s.conn.upload = async (...a) => { await new Promise((r) => setTimeout(r, 600)); return real.apply(s.conn, a); }; openServerSettings(s, "emoji"); return [...b]`);
+    await p.locator("#dlgServer .own-file").setInputFiles({ name: "new one.png", mimeType: "image/png", buffer: Buffer.from(png) });
+    await t.click("alice", `${page} .ls-main`, ":party:"); await box.fill("confetti");
+    await t.until("alice", `return s.g.emoji.size === 2`); await t.wait(300);
+    t.ok("the box still has what was typed", (await box.count()) === 1 && (await box.inputValue()) === "confetti", (await box.count()) && (await box.inputValue()));
+    await box.press("Enter"); await t.until("alice", `return s.g.emoji.get("emoji-party").name === "confetti"`);
+  },
+  "a channel deleted while the statistics are counted doesn't stop them": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `for (const n of ["one", "two", "three"]) await sendGov(s, { k: "channel", id: rand(9), name: n }); const real = s.conn.history; s.conn.history = async (...a) => { await new Promise((r) => setTimeout(r, 150)); return real.apply(s.conn, a); }; openServerSettings(s, "stats")`);
+    await t.click("alice", `${page} .ls-empty button`, "Count"); await t.wait(50);
+    await t.ev("alice", `await sendGov(s, { k: "delete-channel", id: chan("three").id })`); await t.wait(1300);
+    t.ok("it gets to the end", !(await t.ev("alice", "return ST.busy")) && !/Stop/.test((await t.text("alice", `${page} .st-run:not(.done)`)).join()), await t.text("alice", `${page} .st-run`));
+  },
 };

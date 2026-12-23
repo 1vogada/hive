@@ -246,7 +246,10 @@ async function protTick(s) {
     if ((!needKey && !needM) || tried("m" + uid + "." + g.epoch + "." + needM)) continue;
     await grantMember(s, uid, knock && needKey ? knock.ek : ek, needM).catch((e) => console.error(e));
   }
-  if (SD.s === s && SD.tab === "invites") refreshServerSettings();
+  // the invites; and whoever asks to join meanwhile is counted beside them in the menu, and on the page of the panic button
+  const asks = openJoins(s).map((r) => r.req).join(), news = asks !== (s.asksDrawn || "");
+  s.asksDrawn = asks;
+  if (SD.s === s && (news || SD.tab === "invites")) refreshServerSettings();
 }
 // I'm in the roster but without the current key: ask in the knock room (again after 10 minutes)
 async function knockMaybe(s) {

@@ -49,7 +49,7 @@ function ownAdd(s, k, files) {
       drop(j);
       if (done && ownHere(s, k)) ownState(s, k).fresh.add(done.id);
       if (done && done.note) toast(done.note);
-      if (done && all.length === 1 && ownHere(s, k)) { ownRename(s, k, done.id); return; } // (its name came from the file: here is where to change it)
+      if (done && all.length === 1 && ownHere(s, k) && !ownState(s, k).edit) { ownRename(s, k, done.id); return; } // (its name came from the file: here is where to change it. Not in the middle of another name)
     } catch (e) { if (!e || !e.quiet) console.error(e); Object.assign(j, { st: "bad", why: fbText(e, "") }); }
     draw();
   };
