@@ -1,6 +1,6 @@
 # Encrypted backup
 
-Settings → Devices & Data → **Encrypted backup** → **Make a backup…**. One `.hivebackup` file, locked with a password you
+Settings → Devices & Data → **Encrypted backup** → **Back up…**. One `.hivebackup` file, locked with a password you
 pick for it. The window has three steps: what goes in it, the file's password, and the work itself, which you can stop.
 
 **In it:** your identity, your servers and their keys, the keys of your direct messages, friends, private nicknames and
