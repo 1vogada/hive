@@ -51,6 +51,16 @@ export const cases = {
     await page.locator("#composer .send").click(); await t.wait(200);
     t.ok("what I wrote for the edit is still in the box", (await page.locator("#text").inputValue()) === "written with care" && /was deleted/.test((await t.text("alice", "#toast")).join()), await t.text("alice", "#toast"));
   },
+  "a reminder that came due while Hive was closed": async (t) => {
+    await t.server({ people: [] });
+    await post(t, "alice", "call the baker");
+    await t.ev("alice", `await remindAt(s, boxFor(s, s.current).rows.at(-1), Date.now() + 700, false)`); await t.wait(400);
+    const p = await t.page("alice"); await p.goto("about:blank"); await t.wait(400); await p.goBack();
+    await t.until("alice", `return !!(window.hiveGov && S.serversLoaded)`, 15000);
+    await t.until("alice", `return savedMsgs.items.some((x) => x.remFired)`, 2500);
+    const said = await t.text("alice", "#toast");
+    t.ok("it rings as soon as Hive is open again, and says what about", /Reminder.*call the baker/.test(said.join()), said);
+  },
   "Saved messages opened right after saving one": async (t) => {
     await t.server({ people: [] });
     await post(t, "alice", "the first one"); await t.ev("alice", `await toggleSaved(s, boxFor(s, s.current).rows.at(-1))`); await t.wait(400);

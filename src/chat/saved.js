@@ -57,7 +57,7 @@ export const savedMsgs = {
         } catch (e) { console.error(e); if (g === this.gen && !this.src) { this.items = local; this.src = "local"; } } // (what is on the screen stays there)
         return;
       }
-    })().finally(() => { if (this.loading === p) this.loading = null; savedExpire([]); savedChanged(); });
+    })().finally(() => { if (this.loading === p) this.loading = null; savedExpire([]); savedChanged(); remSoon(); }); // (one may have come due while Hive was closed)
     return p;
   },
   reload() { clearTimeout(this.timer); this.timer = 0; this.loading = null; this.items = []; this.src = ""; this.load(); },
@@ -190,7 +190,7 @@ function remSoon() {
 }
 async function remTick() {
   try {
-    const due = savedMsgs.items.filter((x) => remOn(x) && x.rem <= Date.now());
+    const due = S.serversLoaded ? savedMsgs.items.filter((x) => remOn(x) && x.rem <= Date.now()) : []; // (just started: without the servers it couldn't say what about)
     for (const x of due) x.remFired = true;
     if (due.length) { savedMsgs.save(); savedChanged(); } // (first: the list may be loaded anew while the messages are opened)
     for (const x of due) {
