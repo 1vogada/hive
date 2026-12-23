@@ -330,4 +330,10 @@ export const cases = {
     await q.getByRole("button", { name: "Skip setup" }).click(); const ask = q.locator("dialog[open]:not(#dlgSetup)"); await ask.waitFor();
     t.ok("then Hive asks", /join/i.test(await ask.innerText()), await ask.innerText()); await q.close();
   },
+  "friends beside a second chat: every tab is whole": async (t) => {
+    await t.server({ people: ["bob"] }); await friends(t); await t.ev("alice", `openSplit(s, chan("design").id); openFriends()`); const p = await t.page("alice"); await t.wait(200);
+    // (as many as the tabs could say)
+    const cut = `for (const n of document.querySelectorAll(".home-tabs .ls-n")) n.textContent = "12"; const l = document.querySelector(".home-tabs .ls-tabs"), b = document.querySelector(".home-add-b").getBoundingClientRect(), last = l.lastElementChild.getBoundingClientRect(); return { over: l.scrollWidth - l.clientWidth, gap: Math.round(b.left - last.right), beside: !!splitView() }`;
+    for (const w of [1280, 1180]) { await p.setViewportSize({ width: w, height: 800 }); await t.wait(200); const got = await t.ev("alice", cut); t.ok(`${w} px wide`, got.beside && got.over <= 0 && got.gap >= 0, got); }
+  },
 };

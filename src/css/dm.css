@@ -47,10 +47,14 @@
 .home-say { margin-top: 6px; padding: 7px 11px; border-radius: 3px 12px 12px 12px; background: var(--tile); font-size: var(--fs-row); line-height: 1.4; overflow-wrap: anywhere; }
 .home-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding: 14px var(--sp-4); } .home-add > .fm-field { display: contents; } .home-add > .fm-btn { grid-area: 1 / 2; min-height: 38px; } .home-add .fm-under { grid-column: 1 / -1; } /* (what is wrong, over the full width) */
 .home-note > .fm-note { margin: 0 var(--sp-4) 14px; } .fm-card > .home-note { border-top: 0; }
-@media (max-width: 680px) {
-  .home-top-in, .home-in { padding-inline: 12px; } .home-top-in { gap: 4px; } .home-frame > * { scrollbar-gutter: auto; }
-  .home-tabs .ls-tab:not([data-id="pending"]) > .ls-n { display: none; } /* (room for all of them) */
+/* a narrow bar, on a phone or beside a second chat: room for every tab */
+.home-top { container-type: inline-size; }
+@container (max-width: 520px) {
+  .home-top-in { gap: 4px; } .home-tabs .ls-tab:not([data-id="pending"]) > .ls-n { display: none; }
   .home-page .home-add-b { flex: none; width: 42px; height: 38px; padding: 0; font-size: 18px; } .home-add-b > span:last-child { display: none; }
+}
+@media (max-width: 680px) {
+  .home-top-in, .home-in { padding-inline: 12px; } .home-frame > * { scrollbar-gutter: auto; }
   .home-page .ls-act[title="Message"] { display: none; } /* (the row does that) */
   .home-page .ls-row.ask { flex-wrap: wrap; } .ls-row.ask > .ls-acts { flex: 1 0 100%; padding-left: 52px; } .ls-row.ask > .ls-acts > .fm-btn { margin: 0 6px 0 0; } .ls-row.ask > .ls-acts > .more { margin-left: auto; }
 }
