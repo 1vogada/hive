@@ -46,7 +46,7 @@ export function trustDialog() {
       badges: [u.manager ? { text: "Hive manager" } : u.trusted && { text: "Trusted", tone: "ok" }],
       sub: u.manager ? "Always trusted" : u.trusted ? `${u.by ? "By " + u.by : "Trusted"}${u.at ? " · " + fmtDate(u.at) : ""}` : "Normal limits",
       // the row stays where it is afterwards, so a wrong click can be put right
-      acts: [!u.manager && (u.trusted ? { words: true, label: "Take away…", run: () => takeAway(u, el) } : { words: true, label: "Trust", icon: "check", run: () => give(u, true, el), fb: { busy: "Saving…", done: "Trusted" } })] });
+      acts: [!u.manager && (u.trusted ? { words: true, label: "Take away…", run: () => { takeAway(u, el); } } : { words: true, label: "Trust", icon: "check", run: () => give(u, true, el), fb: { busy: "Saving…", done: "Trusted" } })] });
     return el;
   };
   const give = async (u, on, el) => {
@@ -68,7 +68,7 @@ export function trustDialog() {
         rows.length >= MANY && fmNote({ icon: "search", text: `These are the first ${MANY}. Type more of the name to find the others.` })].filter(Boolean));
     } catch (e) {
       if (g !== gen) return;
-      box.replaceChildren(fmNote({ tone: "bad", icon: "alert", title: "The accounts couldn't be loaded", text: e.message, act: { label: "Try again", icon: "refresh", run: load } }));
+      box.replaceChildren(fmNote({ tone: "bad", icon: "alert", title: "The accounts couldn't be loaded", text: e.message, act: { label: "Try again", icon: "refresh", run: () => { load(); } } }));
     }
   };
   const find = lsFind({ label: "Start of a username", input: () => { clearTimeout(tm); tm = setTimeout(load, 250); } });
