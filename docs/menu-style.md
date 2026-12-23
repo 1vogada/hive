@@ -211,8 +211,9 @@ The parts do this by themselves; a hand-built control has to do all of it, which
   panel take the screen, rows are at least 44 px high, and text boxes are 16 px so the page doesn't zoom.
 - On a low screen (≤ 420 px high: a phone on its side, a page at 200 %) a window scrolls as a whole, title and all, and its
   buttons stay in sight at the bottom.
-- An Android phone's own back closes the topmost thing before it goes to the place before. Windows and sheets have that by
-  themselves (they are `<dialog>`s); what else covers the chat there asks for it with `backCloses(close)` (`kit/float.js`).
+- A phone's own back (Android's button, an iPhone's swipe) closes the topmost thing before it goes to the place before.
+  Windows and sheets have that by themselves; what else covers the chat there asks for it with `backCloses(close)`
+  (`kit/float.js`). On a computer the browser's back and a mouse's side button close a window the same way.
 - Every menu, list, tab bar and grid moves with the arrow keys, and so do the lists in a side panel; Esc closes the topmost
   thing and the focus goes back to where it was.
 - A bar or a grid of buttons (tools, symbols) is one stop of Tab, and the arrows move in it: `lsKeys(el)`.

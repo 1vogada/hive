@@ -415,6 +415,24 @@ export const cases = {
     await t.ev("alice", `sidePanel("test", { title: "A panel", draw: () => [] }); openInviteDialog(s)`); await t.wait(80);
     const got = [await open(), await back(), await back()]; t.ok("a window over a panel: one at a time", got.join() === "panel window,panel,", got);
   },
+  // (an iPhone's browser tells nobody: its swipe goes to the place before at once. So does a mouse's side button on a computer)
+  "back where the browser only goes to the place before: what is open closes, the chat stays (phone)": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"); await p.evaluate(() => { window.CloseWatcher = undefined; });
+    await t.ev("alice", `openChannel(s, chan("design").id)`); await t.until("alice", `return s.current === chan("design").id`); await t.wait(150);
+    const at = () => t.ev("alice", `const a = $("app").classList, d = topDialog(), l = d && d.querySelector(".us-wrap"); return [s.channels.get(s.current).name, a.contains("show-side") && "channels", a.contains("show-members") && "members", $("mfPanel") && "panel", $("viewer") && "picture", d && (l ? (l.classList.contains("in-section") ? "page" : "pages") : "window")].filter(Boolean).join(" ")`);
+    const back = async () => { await p.evaluate(() => history.back()); await t.wait(250); return at(); };
+    for (const [code, was, then] of [[`openInviteDialog(s)`, "window", ""], [`openUserSettings("appearance")`, "page", " pages"], ["0", "pages", ""], [`toggleSide()`, "channels", ""], [`toggleMemberList()`, "members", ""], [`sidePanel("test", { title: "A panel", draw: () => [] })`, "panel", ""], [`openViewer(s, { name: "a.png", size: 1 })`, "picture", ""]]) {
+      await t.ev("alice", `if (s.current !== chan("design").id) openChannel(s, chan("design").id); await 0; ${code}`); await t.wait(100);
+      const got = [await at(), await back()]; t.ok(was, got.join() === `design ${was},design${then}`, got);
+    }
+    t.ok("with nothing open it goes to the place before", (await back()) === "general", await at());
+  },
+  "a mouse's side button closes the window on top, the ← over the chat goes to the place before": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), at = () => t.ev("alice", `return s.channels.get(s.current).name + (topDialog() ? " window" : "")`);
+    await t.ev("alice", `openChannel(s, chan("design").id); openUserSettings("privacy")`); await t.wait(150); const got = [await at()];
+    await p.evaluate(() => history.back()); await t.wait(250); got.push(await at()); await p.locator("#navBack").click(); await t.wait(250); got.push(await at());
+    t.ok("one after the other", got.join() === "design window,design,general", got);
+  },
   "a notice stays as long as it takes to read it": async (t) => {
     await t.server({ people: [] }); const up = () => t.ev("alice", `return $("toast").classList.contains("show")`);
     await t.ev("alice", `toast("Copied")`); await t.wait(2450); const short = await up();

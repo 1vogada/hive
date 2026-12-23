@@ -3,7 +3,7 @@ import { toast } from "../core/helpers.js";
 import { saveHolds } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
-import { DLG_STACK, topDialog } from "../kit/float.js";
+import { askClose, DLG_STACK, topDialog } from "../kit/float.js";
 import { closeMenu, menuEl } from "../kit/menu.js";
 import { fmBtn, fmGroup, fmKeys, fmRow } from "../kit/form.js";
 import { lsEmpty, lsFind } from "../kit/list.js";
@@ -206,9 +206,7 @@ export function wireDialogEsc() {
     const d = topDialog();
     if (!d) return;
     e.preventDefault(); // no native close request: it could close more than this one
-    const ev = new Event("cancel", { cancelable: true });
-    d.dispatchEvent(ev);
-    if (!ev.defaultPrevented && d.open) d.close();
+    askClose(d);
   });
 }
 export function wireShortcuts() {

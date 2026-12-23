@@ -1,7 +1,7 @@
 import { $ } from "../core/constants.js";
 import { clearHash, isTouch, store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
-import { backCloses } from "../kit/float.js";
+import { backCloses, closeTop } from "../kit/float.js";
 import { closePanel } from "../kit/panel.js";
 import { sideGroups } from "../server/lifecycle.js";
 import { canSee } from "../channels/private.js";
@@ -93,7 +93,7 @@ export function markRead(s, chId) {
 // browser's back/forward, Alt+←/→, a mouse's side buttons, a phone's back gesture and the ← → buttons in
 // the channel header (an installed app's window has none of its own) walk back through what was opened.
 // A reload stays where this tab was (navBootPlace), not where another tab last was (hive-last).
-const NAV = { ready: false, busy: false, idx: 0, max: 0 };
+const NAV = { ready: false, busy: false, own: false, idx: 0, max: 0 };
 const NAV_MAX_KEY = "hive-nav-max"; // sessionStorage: per tab, like the history itself
 const BEEN = []; // the places opened in this tab, the newest first (only here in memory)
 export const recentPlaces = () => BEEN; // the quick switcher's "Recent": [{srv, ch}]
@@ -154,16 +154,20 @@ async function navGo(st) {
 }
 export function wireNav() {
   window.addEventListener("popstate", (e) => {
-    const st = e.state && e.state.hiveNav;
+    const st = e.state && e.state.hiveNav, own = NAV.own;
+    NAV.own = false;
     if (!st) return;
-    NAV.idx = Math.max(0, +e.state.hiveIdx || 0);
+    const idx = Math.max(0, +e.state.hiveIdx || 0);
+    // back closes what is open first, and the chat stays where it is (a phone like Android's sees to that by itself: kit/float.js backCloses)
+    if (idx < NAV.idx && !own && closeTop()) return history.go(NAV.idx - idx);
+    NAV.idx = idx;
     if (NAV.idx > NAV.max) { NAV.max = NAV.idx; navSave(); }
     navButtons();
     const here = navHere();
     if (here && here.srv === st.srv && here.ch === st.ch) return;
     navGo(st).catch((err) => console.error(err));
   });
-  $("navBack").onclick = () => { if (NAV.idx > 0) history.back(); };
+  $("navBack").onclick = () => { if (NAV.idx > 0) { NAV.own = true; history.back(); } }; // (own: this one means the place before)
   $("navFwd").onclick = () => { if (NAV.idx < NAV.max) history.forward(); };
   // on a phone, back first closes what covers the chat: a drawer, a thread (side panels and pictures see to it themselves)
   const app = $("app"), open = { "show-side": shutDrawers, "show-members": shutDrawers, "thread-open": closeThread }, off = {};
