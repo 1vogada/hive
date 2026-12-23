@@ -111,7 +111,7 @@ function setKey(id, k) {
 // Settings → Keybinds: click a shortcut, press the new one
 let keysReset = null; // "Reset all" beside the page's title
 export function usKeybindsTools() {
-  keysReset = fmBtn({ label: "Reset all", icon: "undo", off: !Object.keys(prefs.keys).length, tip: "Every shortcut back to how it was", run: async () => {
+  keysReset = fmBtn({ label: "Reset all…", icon: "undo", off: !Object.keys(prefs.keys).length, tip: "Every shortcut back to how it was", run: async () => {
     if (!(await confirmBox({ title: "Put every shortcut back?", text: "The ones you changed or turned off are as they were at first again.", ok: "Reset all", icon: "undo" }))) return false;
     prefs.keys = {}; savePrefs(); updateSideBtn(); usRenderSection({ keepScroll: true });
     const b = document.querySelector("#dlgUser .kb-key"); if (b) b.focus({ preventScroll: true }); // (there is nothing to reset now, so this button can't keep the focus)

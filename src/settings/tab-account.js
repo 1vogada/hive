@@ -87,7 +87,7 @@ export function usAccount(el) {
   if (account.token) el.append(devicesPart());
   el.append(identityPart(), fmGroup({ title: account.token ? "Setup and signing out" : "Setup" },
     fmRow({ title: "Setup wizard", desc: "The first steps again: account, name, light or dark, joining a server.", ctl: fmBtn({ label: "Start", aria: "Start the setup wizard", run: () => { closeUserSettings(); setupWizard({ again: true }); } }) }),
-    account.token && fmRow({ title: "Sign out of this device", desc: "Your account keeps what is in it.", ctl: fmBtn({ label: "Sign out", icon: "logout", run: () => { usLogout(); } }) })));
+    account.token && fmRow({ title: "Sign out of this device", desc: "Your account keeps what is in it.", ctl: fmBtn({ label: "Sign out…", icon: "logout", run: () => { usLogout(); } }) })));
   if (account.token) el.append(fmGroup({}, fmRow({ icon: "trash", tone: "danger", title: "Delete my account…", desc: "Your username, identity and everything saved in the account, for good.", go: () => { deleteAccountFlow(); } })));
 }
 
