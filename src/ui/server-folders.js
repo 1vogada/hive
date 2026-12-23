@@ -7,13 +7,13 @@ import { mkEl } from "../kit/el.js";
 import { closeMenu, openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmColor, fmField, fmGroup } from "../kit/form.js";
-import { lsList } from "../kit/list.js";
+import { clsOf, lsList } from "../kit/list.js";
 import { pickBox } from "../kit/choose.js";
 import { dialogBox } from "../kit/dialog.js";
 import { saveServers } from "../features/gifs.js";
 import { renderRail, serverPic, unreadOf } from "../render/render.js";
 import { markRead } from "./navigation.js";
-import { elt, prefs, savePrefs } from "../settings/prefs.js";
+import { prefs, savePrefs } from "../settings/prefs.js";
 import { srvItems } from "./choosers.js";
 
 // ---------- server folders ----------
@@ -90,26 +90,18 @@ export function dropServer(id, tg) {
   if (made) toast("Folder made. Right-click it to give it a name and a color");
 }
 export function folderEl(f, ids, button) {
-  const servers = ids.map((id) => S.servers.get(id));
-  const unread = servers.reduce((n, s) => n + unreadOf(s), 0);
-  const hasCur = ids.includes(S.current);
-  const label = f.name || servers.map((s) => s.name).join(", ");
-  const wrap = elt("div", { className: "rail-folder" + (f.open ? " open" : "") });
-  wrap.dataset.folder = f.id;
-  wrap.style.setProperty("--fc", f.color);
-  const b = elt("button", { className: "rail-btn folder-btn" + (hasCur && !f.open ? " active" : ""), title: label });
-  b.dataset.folder = f.id;
-  b.setAttribute("aria-label", "Folder " + label);
-  b.setAttribute("aria-expanded", String(f.open));
-  if (f.open) b.append(elt("span", { className: "folder-ico" }));
-  else b.append(elt("span", { className: "folder-grid" }, ...servers.slice(0, 4).map((s) => elt("span", { textContent: initials(s.name) }))));
-  if (!f.open && (unread || hasCur)) b.prepend(elt("span", { className: "pip" }));
-  if (!f.open && unread) b.append(elt("span", { className: "badge", textContent: unread > 99 ? "99+" : unread }));
-  b.onclick = () => { if (Date.now() - railDragEndedAt < 300) return; f.open = !f.open; savePrefs(); renderRail(); };
-  wrap.append(b);
-  if (f.open) for (const id of ids) wrap.append(button(id));
-  return wrap;
+  const servers = ids.map((id) => S.servers.get(id)), unread = servers.reduce((n, s) => n + unreadOf(s), 0);
+  const inIt = ids.includes(S.current), label = f.name || servers.map((s) => s.name).join(", ");
+  const toggle = () => { if (Date.now() - railDragEndedAt < 300) return; f.open = !f.open; savePrefs(); renderRail(); };
+  const b = mkEl("button", { class: clsOf("rail-btn folder-btn", inIt && !f.open && "active"), title: label, "data-folder": f.id, "aria-label": "Folder " + label, "aria-expanded": String(!!f.open), onclick: toggle },
+    !f.open && (unread > 0 || inIt) && mkEl("span", { class: "pip" }),
+    f.open ? mkEl("span", { class: "folder-ico" }) : folderGrid(ids),
+    !f.open && unread > 0 && mkEl("span", { class: "badge", text: unread > 99 ? "99+" : String(unread) }));
+  return inColor(f.color, mkEl("div", { class: clsOf("rail-folder", f.open && "open"), "data-folder": f.id }, b, f.open && ids.map((id) => button(id))));
 }
+const inColor = (color, el) => { el.style.setProperty("--fc", color); return el; };
+// the first letters of a folder's first servers
+const folderGrid = (ids) => mkEl("span", { class: "folder-grid" }, ids.slice(0, 4).map((id) => mkEl("span", { text: initials(S.servers.get(id).name) })));
 export function folderMenu(fid, at) {
   const f = folderById(fid);
   if (!f) return null;
@@ -136,7 +128,7 @@ menuAdd("server", "org", { id: "folder", name: "Folder", icon: "folder", at: 30,
   ] };
 } });
 // a folder as the rail shows it closed: its colour, and the first letters of its first servers
-const folderTile = (color, ids) => mkEl("span", { class: "fold-tile", style: `--fc:${color}`, "aria-hidden": "true" }, ids.length ? mkEl("span", { class: "folder-grid" }, ids.slice(0, 4).map((id) => mkEl("span", { text: initials(S.servers.get(id).name) }))) : icon("folder"));
+const folderTile = (color, ids) => inColor(color, mkEl("span", { class: "fold-tile", "aria-hidden": "true" }, ids.length ? folderGrid(ids) : icon("folder")));
 // Name, colour and servers of a folder; all of it is kept with Save. f null: a new one, for these servers (ids)
 function folderDialog(f, ids = []) {
   const known = (list) => list.filter((id) => S.servers.has(id)), nameOf = (id) => S.servers.get(id).name;

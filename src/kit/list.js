@@ -25,7 +25,7 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   menu   () => items: a ⋯ button and a right-click with those (kit/menu-rows.js)
 //   menuAt (at, row) => ...: the same, for a menu of its own kind that it opens itself (a person's: kit/menu-parts.js openKind)
 //   on     it is the chosen one              tick  true | false: a tick box in front, set(on) when it changes
-const clsOf = (...a) => a.filter(Boolean).join(" ");
+export const clsOf = (...a) => a.filter(Boolean).join(" ");
 const some = (...x) => x.flat(3).filter((n) => n != null && n !== false && n !== "");
 export function lsRow(o) {
   const name = typeof o.title === "string" ? o.title : (o.title && o.title.textContent) || "";
