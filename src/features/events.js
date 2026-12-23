@@ -15,13 +15,12 @@ import { panelOf, pnHead, pnItem, sidePanel } from "../kit/panel.js";
 import { canSee } from "../channels/private.js";
 import { isVoiceChan } from "../channels/forums.js";
 import { dispName } from "../people/profiles.js";
-import { cur } from "../render/render.js";
+import { cur, curChannel } from "../render/render.js";
 import { fillInline } from "../render/markdown.js";
 import { fmtTime } from "../render/message.js";
 import { ensureName } from "../chat/flows.js";
-import { canPostInThread, curThread, T } from "../threads/rules.js";
-import { sendOptimistic } from "../chat/delivery.js";
 import { chanItems } from "../ui/choosers.js";
+import { postNo, postTarget } from "../chat/extras.js";
 import { jumpToMessage, whereOf } from "../chat/message-links.js";
 import { castVote, pollTally } from "./polls.js";
 import { remDrop, remindAt, remOf } from "../chat/saved.js";
@@ -92,11 +91,10 @@ async function evtAnswer(s, m, e, i) {
 // ---- planning one: k is the message box that asked, day the one it starts on ("2026-12-24")
 const EVT_ENDS = [["", "Open end"], [60, "1 hour"], [120, "2 hours"], [180, "3 hours"], ["own", "Until a time"]];
 export function openEventDialog(k, title = "", day = "") {
-  const thread = k === "thread", s = thread ? T.s : cur(), t = thread ? curThread() : null;
-  if (!s || (thread ? !t : !s.current)) return;
-  if (thread && !canPostInThread(s, t, s.me)) return toast("This thread is closed");
+  const chat = postTarget(k);
+  if (!chat) return;
   let ends = "";
-  const chId = s.current, onDay = new Map(), voice = s.dm ? [] : chanItems(s, { only: (c) => isVoiceChan(s, c.id) });
+  const { s } = chat, onDay = new Map(), voice = s.dm ? [] : chanItems(s, { only: (c) => isVoiceChan(s, c.id) });
   for (const x of calEvents()) onDay.set(x.day, (onDay.get(x.day) || 0) + 1);
   const draw = () => {
     const evt = read(clean(name.value, EVT_TITLE) || "What is it?");
@@ -122,7 +120,7 @@ export function openEventDialog(k, title = "", day = "") {
   dialogBox({ id: "dlgEvent", title: "Plan an event", sub: "People say if they're coming and get a reminder. Everyone sees it in their own time zone.", icon: "calendar", size: "md", guard: true,
     body: [name, fmCols(date, from), mkEl("div", { class: "fm-when" }, fmPick({ title: "How long", look: "chips", value: ends, options: EVT_ENDS, set: (v) => { ends = v; draw(); if (v === "own") to.input.focus(); } }), to),
       where, desc, fmLabel({ label: "How it will look" }, fmPreview(look))],
-    acts: [{ label: "Cancel", close: true }, { label: "Post event", primary: true, run: async (w) => {
+    acts: [{ label: "Cancel", close: true }, { label: "Post event", primary: true, fb: { fail: "Not posted" }, run: async () => {
       const bad = (f, why) => { f.err(why); f.input.focus(); return false; };
       if (!clean(name.value, EVT_TITLE)) return bad(name, "Give it a name");
       if (!Number.isFinite(moment())) return bad(date.value ? from : date, date.value ? "Pick a time" : "Pick a day");
@@ -131,8 +129,7 @@ export function openEventDialog(k, title = "", day = "") {
       const evt = read(name.value);
       if (!evt) return bad(date, "Pick a day in the next five years");
       if (!(await ensureName())) return false;
-      if (thread ? curThread() !== t : cur() !== s || s.current !== chId) { w.say("Not posted: another channel is open now"); return false; }
-      sendOptimistic(s, thread ? { t } : { chId }, { k: "msg", t: `📅 ${evt.t} <t:${Math.floor(evt.at / 1000)}:F>`, poll: evtPoll(evt), evt });
+      chat.post({ k: "msg", t: `📅 ${evt.t} <t:${Math.floor(evt.at / 1000)}:F>`, poll: evtPoll(evt), evt });
       return true;
     } }] });
 }
@@ -160,13 +157,17 @@ const evtRedraw = () => { const p = panelOf("cal"); if (p) { clearTimeout(p._soo
 setInterval(evtRedraw, 60e3); // new messages, answers and the time passing
 export function openCalendar() {
   const at = { day: "", cal: null }; // the day picked in the month on top
-  const p = sidePanel("cal", { title: "Calendar", sub: "Events, your tasks and birthdays", icon: "calendar", btn: $("calBtn"), draw: (q) => drawCal(q, at),
-    tools: [canPlan() && { icon: "plus", label: "Plan an event in this channel", run: () => openEventDialog("", "", at.day) }, { icon: "checklist", label: "My tasks", run: () => openTasks() }] });
+  const p = sidePanel("cal", { title: "Calendar", sub: "Events, your tasks and birthdays", icon: "calendar", btn: $("calBtn"), draw: (q) => drawCal(q, at) });
   if (p) calScan(p);
 }
-const canPlan = () => { const s = cur(); return !!(s && s.current && !S.home); };
+// where its + plans something: the chat that is open, when I can post in it ("" when not: then there is no +)
+const planHere = () => { const s = cur(), c = curChannel(); return !s || !c || postNo(s, null, c.id) ? "" : s.dm ? dmTitle(s) : "#" + c.name; };
+// renderHeadExtras' hook: another chat is open, or what I may do in it changed
+export function calHead() { const p = panelOf("cal"); if (p && p._here !== planHere()) p.draw(); }
 const calScan = (p, back = 0) => boxScan(p, back, (s, box, ch) => evtIndex().some((x) => x.sv === s.id && x.ch === ch && x.at > Date.now() - 36e5 && box.firstId && Number(x.id) < Number(box.firstId)), () => p.draw(), () => { if (p.isConnected) p.draw(); });
 function drawCal(p, at) {
+  const here = planHere(), plan = () => openEventDialog("", "", at.day);
+  if (p._here !== here) { p._here = here; p.set({ tools: [here && { icon: "plus", label: "Plan an event in " + here, run: plan }, { icon: "checklist", label: "My tasks", run: () => openTasks() }] }); }
   const evs = calEvents(), tasks = myTasks().filter((x) => x.task.d && !x.done), bds = calBirthdays(), out = [];
   const onDay = (d) => ({ ev: evs.filter((x) => x.day === d), tk: tasks.filter((x) => x.task.d === d), bd: bds.get(d.slice(5)) || [] });
   at.marks = (d) => { const x = onDay(d); return { dots: [x.ev.length && "ev", x.tk.length && "tk", x.bd.length && "bd"].filter(Boolean), say: [x.ev.length && `${x.ev.length} event${x.ev.length === 1 ? "" : "s"}`, x.tk.length && `${x.tk.length} task${x.tk.length === 1 ? "" : "s"}`, x.bd.length && "birthday"].filter(Boolean).join(", ") }; };
@@ -188,7 +189,8 @@ function drawCal(p, at) {
     out.push(x.bd ? pnItem({ icon: "party", text: x.bd.length > 4 ? x.bd.slice(0, 4).join(", ") + ` and ${x.bd.length - 4} more` : x.bd.join(", "), note: x.bd.length > 1 ? "Birthdays" : "Birthday" })
       : x.task ? pnItem({ icon: "check", text: x.task.text, note: "Your task", run: () => taskJump(x.task) }) : calItem(x));
   }
-  if (!list.length) out.push(p._scan ? lsWait(2) : lsEmpty({ icon: "calendar", title: at.day ? "Nothing on this day" : "Nothing planned", text: "Type /event in a channel, or press + up here, to plan something." }));
+  if (!list.length) out.push(p._scan ? lsWait(2) : lsEmpty({ icon: "calendar", title: at.day ? "Nothing on this day" : "Nothing planned", text: here ? "Everyone in the chat can say if they're coming." : "Open a chat you can write in to plan something.",
+    act: here && { label: "Plan an event", primary: true, tip: "In " + here, run: plan } }));
   if (!p._scan && !at.day && moreToScan()) out.push(scanMore(() => calScan(p, 5)));
   return out;
 }

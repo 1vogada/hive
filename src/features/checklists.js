@@ -13,13 +13,12 @@ import { composerBlock } from "../server/legacy-claim.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { dispName } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
-import { cur } from "../render/render.js";
 import { fillInline } from "../render/markdown.js";
 import { ensureName } from "../chat/flows.js";
-import { canPostInThread, curThread, T } from "../threads/rules.js";
+import { canPostInThread } from "../threads/rules.js";
 import { sendFor } from "../threads/sending.js";
-import { sendOptimistic } from "../chat/delivery.js";
 import { seenFmt } from "../chat/seen-heads.js";
+import { postTarget } from "../chat/extras.js";
 import { taskChip, taskDialog } from "./tasks.js";
 
 // ---- 5b. checklists (Telegram-style): {k:"msg", t: clText(cl), cl:{t: title, i: [1-30 item texts], open: true|false}}
@@ -141,23 +140,21 @@ async function clSend(s, m, ev, btn) {
 const clLine = (x) => clean(x.replace(/^\s*(?:(?:[-*•]|\[[ xX]?\]|☐|☑️?|✅|\d+[.)])\s+)+/, ""), CL_ITEM);
 const clBox = () => mkEl("span", { class: "cl-check" });
 export function openChecklistDialog(k, title) {
-  const thread = k === "thread", s = thread ? T.s : cur(), t = thread ? curThread() : null;
-  if (!s || (thread ? !t : !s.current)) return;
-  if (thread && !canPostInThread(s, t, s.me)) return toast("This thread is closed");
+  const chat = postTarget(k);
+  if (!chat) return;
   let open = true;
-  const chId = s.current, two = !!(s.dm && s.dm.kind === "dm");
+  const { s } = chat, two = !!(s.dm && s.dm.kind === "dm");
   const name = fmField({ label: "Title", placeholder: "What is the list for?", value: clean(title || "", CL_TITLE), max: CL_TITLE });
   const items = lsLines({ label: "Items", values: ["", "", ""], max: CL_MAX, letters: CL_ITEM, placeholder: "Item", add: "Add an item", fix: clLine, each: clBox, hint: (n) => (n ? `${n} of ${CL_MAX}` : `Up to ${CL_MAX}`) });
   dialogBox({ id: "dlgChecklist", title: "New checklist", icon: "checklist", size: "md", guard: true, focus: () => (name.value && !isTouch ? items.querySelector("input") : null),
     body: [name, items, fmGroup({}, fmSwitch({ title: two ? "Both of you can add items" : "Everyone here can add items", desc: `${two ? "Both of you" : "Everyone who can post here"} can tick and untick them either way.`, on: open, set: (on) => { open = on; },
       more: s.g && s.g.secured ? "You and people with Manage messages can always add and remove items." : "You can always add and remove items." }))],
-    acts: [{ label: "Cancel", close: true }, { label: "Post checklist", primary: true, run: async (w) => {
+    acts: [{ label: "Cancel", close: true }, { label: "Post checklist", primary: true, fb: { fail: "Not posted" }, run: async () => {
       const cl = { t: clean(name.value, CL_TITLE), i: items.values().map((x) => clean(x, CL_ITEM)).filter(Boolean).slice(0, CL_MAX), open };
       if (!cl.t) { name.err("Give the checklist a title"); name.input.focus(); return false; }
       if (!cl.i.length) { items.err("Write at least one item"); items.focus(); return false; }
       if (!(await ensureName())) return false;
-      if (thread ? curThread() !== t : cur() !== s || s.current !== chId) { w.say("Not posted: another channel is open now"); return false; }
-      sendOptimistic(s, thread ? { t } : { chId }, { k: "msg", t: clText(cl), cl });
+      chat.post({ k: "msg", t: clText(cl), cl });
       return true;
     } }] });
 }

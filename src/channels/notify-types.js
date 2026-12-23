@@ -18,6 +18,7 @@ import { keywordHit, notifLevel } from "../settings/notify-levels.js";
 import { chanTtl, fmtTtl, renderTtlHead } from "../features/disappearing.js";
 import { ehHead } from "../features/edit-history.js";
 import { issueHead } from "../features/issues.js";
+import { calHead } from "../features/events.js";
 
 // ---------- channel notification types ----------
 // Meta event {k:"channel-mode", id: channel id, mode: "normal"|"silent"|"important"} (the latest one
@@ -81,6 +82,7 @@ export function renderHeadExtras(s, c) {
   if (c && (isPostChan(s, c.id) || nsfwBlocked(s, c))) $("composer").hidden = true; // forum / media: "New post" instead; age gate (channel features)
   chanHeadExtras(s, c); // guidelines, the ℹ button (channel features)
   issueHead(s, c); // the issue filter bar (issue mode)
+  calHead(); // an open calendar: what its + does (events)
   const mode = c ? channelMode(s, c.id) : "normal";
   const el = $("chanMode");
   el.hidden = mode === "normal";

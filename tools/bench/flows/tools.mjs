@@ -32,4 +32,37 @@ export const cases = {
     t.ok("its words don't go out any more", !(await t.ev("bob", `${IN} return got("design")`)).length);
     t.ok("the window says why", /was deleted/.test((await t.text("bob", "#dlgForward")).join()), await t.text("bob", "#dlgForward .dlg-foot"));
   },
+  "the + of the calendar is there where I can write, and only there": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `for (const x of [{ name: "news", ann: true }, { name: "ideas", type: "forum" }]) await sendGov(s, { k: "channel", id: rand(12), ...x })`);
+    await t.until("bob", `return chan("news") && chan("ideas")`);
+    await t.ev("bob", `openCalendar()`);
+    const plus = async (open) => { await t.ev("bob", `await ${open}`); await t.wait(120); return t.ev("bob", `const b = document.querySelector('#mfPanel [aria-label^="Plan an event"]'); return b ? b.getAttribute("aria-label") : ""`); };
+    t.ok("in a channel, and it says which", (await plus(`openChannel(s, chan("design").id)`)).endsWith("in #design"));
+    t.ok("not where only moderators write", !(await plus(`openChannel(s, chan("news").id)`)));
+    t.ok("not in a forum: an event shows nowhere there", !(await plus(`openChannel(s, chan("ideas").id)`)));
+    t.ok("in a direct message", (await plus(`dmOpenFrom(s, uid("Alice")); if (!panelOf("cal")) openCalendar()`)).endsWith("in Alice"));
+    const page = await t.page("bob");
+    await page.locator('#mfPanel [aria-label^="Plan an event"]').click(); await page.locator("#dlgEvent input").first().fill("Tea for two"); await page.locator("#dlgEventOk").click();
+    t.ok("and it arrives there", await t.until("bob", `const d = cur(), m = d && d.dm && boxFor(d, d.current).rows.at(-1); return !!(m && m.evt && !m.local)`));
+  },
+  "a poll, a checklist and an event where I may not write": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `await sendGov(s, { k: "channel", id: rand(12), name: "news", ann: true })`);
+    await t.until("bob", `return chan("news")`);
+    const page = await t.page("bob"), open = { dlgPoll: `openPollDialog("main", "Tea or coffee")`, dlgChecklist: `openChecklistDialog("main", "For the trip")`, dlgEvent: `openEventDialog("main", "Picnic", "")` };
+    await t.ev("bob", `await openChannel(s, chan("news").id); ${Object.values(open).join("; ")}`);
+    t.ok("no window opens, and it says why", (await t.ev("bob", `return !document.querySelector("dialog[open]")`)) && /moderators/.test((await t.text("bob", "#toast")).join()), await t.text("bob", "#toast"));
+    // the windows are open, one over the other, when the right to write there goes away
+    await t.ev("bob", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); await openChannel(s, chan("design").id)`);
+    for (const id in open) { await t.ev("bob", open[id]); if (id !== "dlgEvent") for (const i of [0, 1]) await page.locator(`#${id} .ls-lines input`).nth(i).fill("Tea " + i); }
+    await t.ev("alice", `await sendGov(s, { k: "channel-perms", id: chan("design").id, t: "r", tid: "everyone", a: 0, d: P.SEND })`);
+    await t.until("bob", `return !iCan(s, P.SEND, chan("design").id)`);
+    for (const id of Object.keys(open).reverse()) {
+      await page.locator("#" + id + "Ok").click(); await t.wait(120);
+      t.ok(id + " says why it isn't posted", /Not posted: you don't have permission/.test((await t.text("bob", `#${id} .dlg-foot`)).join()), await t.text("bob", `#${id} .dlg-foot`));
+      await t.ev("bob", `const d = document.getElementById("${id}"); if (d) d.close()`);
+    }
+    t.ok("nothing hangs in the channel", !(await t.ev("bob", `return boxFor(s, chan("design").id).rows.length`)));
+  },
 };

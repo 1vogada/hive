@@ -12,16 +12,14 @@ import { enqueue } from "../server/lifecycle.js";
 import { handleRow } from "../server/governance.js";
 import { sendSealed } from "../protected/keys.js";
 import { ckBeforeSend } from "../channels/keys.js";
-import { cur } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
 import { fillInline } from "../render/markdown.js";
 import { patchMessage } from "../render/message.js";
 import { ensureName } from "../chat/flows.js";
-import { canPostInThread, curThread, T } from "../threads/rules.js";
 import { sendFor } from "../threads/sending.js";
 import { scheduleThreadRender } from "../threads/panel.js";
-import { sendOptimistic } from "../chat/delivery.js";
 import { outExp } from "./disappearing.js";
+import { postTarget } from "../chat/extras.js";
 
 // ---- 5. polls: {k:"msg", t:"📊 <question>", poll:{q, a:[2-10 answers], multi, end: ms|null, anon?: true}}
 // Votes: {k:"vote", ref: poll message id, answers:[answer indexes]} in the same room; per sender the
@@ -149,12 +147,9 @@ async function sendAnonVote(s, m, answers) {
   await enqueue(s, () => handleRow(s, row, false));
 }
 export function openPollDialog(k, question) {
-  const thread = k === "thread";
-  const s = thread ? T.s : cur();
-  const t = thread ? curThread() : null;
-  if (!s || (thread ? !t : !s.current)) return;
-  if (thread && !canPostInThread(s, t, s.me)) return toast("This thread is closed");
-  const chId = s.current;
+  const chat = postTarget(k);
+  if (!chat) return;
+  const { s } = chat;
   const q = fmField({ label: "Question", placeholder: "Ask a question", value: question || "", max: 300, rows: 1 });
   const answers = lsLines({ label: "Answers", min: 2, max: POLL_MAX, letters: 100, placeholder: "Answer", add: "Add an answer", hint: `2 to ${POLL_MAX}` });
   const opt = { hours: 24, multi: false, anon: false };
@@ -164,15 +159,14 @@ export function openPollDialog(k, question) {
       fmGroup({}, fmSwitch({ title: "More than one answer", desc: "People can tick as many as they like.", set: (on) => { opt.multi = on; } }),
         // (off by default; not in a direct message: the other one would know)
         !(s.dm && s.dm.kind === "dm") && fmSwitch({ title: "Anonymous poll", desc: POLL_ANON_LINE + " Can't be changed after posting.", more: POLL_ANON_INFO, set: (on) => { opt.anon = on; } }))],
-    acts: [{ label: "Cancel", close: true }, { label: "Post poll", primary: true, run: async (w) => {
+    acts: [{ label: "Cancel", close: true }, { label: "Post poll", primary: true, fb: { fail: "Not posted" }, run: async (w) => {
       const ask = clean(q.value, 300), a = answers.values().map((x) => clean(x, 100)).filter(Boolean);
       if (!ask) { q.err("Write a question"); q.input.focus(); return false; }
       if (a.length < 2) { w.say("A poll needs at least two answers."); answers.focus(); return false; }
       if (new Set(a.map((x) => x.toLowerCase())).size !== a.length) { w.say("Two answers are the same."); return false; }
       if (!(await ensureName())) return false;
       const poll = { q: ask, a, multi: opt.multi, end: opt.hours ? Date.now() + opt.hours * 3600e3 : null, ...(opt.anon ? { anon: true } : {}) };
-      if (thread ? curThread() !== t : cur() !== s || s.current !== chId) { w.say("Not posted: another channel is open now"); return false; }
-      sendOptimistic(s, thread ? { t } : { chId }, { k: "msg", t: "📊 " + ask, poll });
+      chat.post({ k: "msg", t: "📊 " + ask, poll });
       return true;
     } }] });
 }
