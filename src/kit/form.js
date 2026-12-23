@@ -423,7 +423,10 @@ export const fmPreview = (...kids) => { const p = mkEl("div", { class: "fm-previ
 // ---- drawn again: the control that has the focus in what is about to be replaced, and the same one afterwards (the nth of
 // its kind, if it still says the same: ids are new on every draw)
 const CTL_SEL = "button, input, select, textarea, summary, a[href]";
-const ctlSays = (el) => el.tagName + "|" + (el.type || "") + "|" + (el.getAttribute("aria-label") || (el.labels && el.labels[0] && el.labels[0].textContent) || el.textContent);
+const ctlSays = (el) => { // (its name alone: what stands under it may say "on" now)
+  const l = el.labels && el.labels[0];
+  return el.tagName + "|" + (el.type || "") + "|" + (el.getAttribute("aria-label") || (l && (l.querySelector(".fm-t") || l).textContent) || el.textContent);
+};
 export function focusSpot(content) {
   const a = document.activeElement;
   if (!content || !a || !content.contains(a) || !a.matches(CTL_SEL)) return null;
