@@ -52,7 +52,7 @@ async function ovSave(s, d) {
 
 export const srvPeople = (s, made = true) => {
   const n = rosterAll(s).length, on = s.members.filter((m) => m.st !== "invisible").length;
-  return [n === 1 ? "1 member" : `${n} members`, on > 1 && `${on} online`, made && s.g.createdAt && `made on ${fmtDate(s.g.createdAt)}`].filter(Boolean).join(" · ");
+  return [n === 1 ? "1 member" : `${n} members`, on > 1 && `${on} online`, made && s.g.createdAt && `made on ${fmtDate(s.g.createdAt)}`].filter(Boolean).map((x) => x.replace(/ /g, "\u00a0")).join(" · "); // (a line breaks between them, not in a date)
 };
 // the card. d, edit: Overview's: what was changed, and its pictures can be clicked; changed(): one was. over: a line above the
 // name, for the welcome screen, where the description comes further down. → .say() after something was typed
@@ -106,14 +106,14 @@ export function srvOverview(s, el) {
 function ovOwner(s) {
   const g = s.g;
   if (!g.secured) {
-    const now = mayClaim(s);
-    return fmGroup({ title: "Ownership" }, fmRow({ icon: "crown", title: "Nobody owns this server yet", desc: "Until someone claims it, anyone with the invite link can change anything.", more: "It was made with an older Hive. Once it has an owner, only signed changes from people with the right permissions count.", ctl: now && fmBtn({ label: "Claim ownership…", primary: true, run: () => { claimFlow(s); } }) }),
-      claimable(s) && fmRow({ icon: "clock", title: now ? "You can claim it" : "It can't be claimed by you yet", desc: now ? (isCreator(s) ? "You made this server." : "Its creator didn't claim it within 14 days, so anyone in it may now.") : `The person who made it can claim it now, anyone else from ${fmtDate(claimOpensAt(s))}.` }));
+    const now = mayClaim(s), who = claimable(s) && (now ? (isCreator(s) ? "You made it, so you can claim it. " : "Its creator didn't claim it within 14 days, so anyone in it may now. ") : `The person who made it can claim it now, anyone else from ${fmtDate(claimOpensAt(s))}. `);
+    return fmGroup({ title: "Ownership" }, fmRow({ icon: "crown", title: "Nobody owns this server yet", desc: `${who || ""}${who ? "Until then" : "Until someone claims it,"} anyone with the invite link can change anything.`, more: "It was made with an older Hive. Once it has an owner, only signed changes from people with the right permissions count.", ctl: now && fmBtn({ label: "Claim it…", primary: true, run: () => { claimFlow(s); } }) }));
   }
   const name = nameOf(s, g.owner), mine = isOwner(s);
-  return fmGroup({ title: "Ownership" }, fmRow({ pic: memberAvatar(name, g.owner, "avatar", s), title: [name, " ", mkEl("span", { class: "uid", text: uidTag(g.owner) })], desc: mine ? "You own this server" : "Owner of this server",
-    more: `The owner can do everything here, and only the owner can protect, transfer or delete the server. ${g.v2 ? "It was made with an owner" : "It has an owner since someone claimed it"}: only signed changes from people with the right permissions count.`,
-    ctl: mine && fmBtn({ label: "Transfer ownership…", small: true, run: (e, b) => { transferFlow(s, b); } }) }));
+  return fmGroup({ title: "Ownership" },
+    fmRow({ pic: memberAvatar(name, g.owner, "avatar", s), title: [name, " ", mkEl("span", { class: "uid", text: uidTag(g.owner) })], desc: mine ? "You own this server" : "Owner of this server",
+      more: `The owner can do everything here, and only the owner can protect, transfer or delete the server. ${g.v2 ? "It was made with an owner" : "It has an owner since someone claimed it"}: only signed changes from people with the right permissions count.` }),
+    mine && fmRow({ icon: "crown", title: "Transfer ownership…", desc: "Someone else gets full control. You can't take it back yourself.", off: rosterAll(s).length < 2 && "Nobody else is in this server yet", go: (e) => { transferFlow(s, e.currentTarget); } }));
 }
 
 // ---- protected or not, and the way there
@@ -129,9 +129,10 @@ function ovProtection(s) {
     const ownerKey = isOwner(s) && !!s.ks.o, mod = isOwner(s) || iCan(s, P.KICK) || iCan(s, P.BAN) || iCan(s, P.MANAGE_SERVER), stuck = locked(s);
     const waiting = [...keyMembers(s).keys()].filter((u) => u !== s.me && (g.access.get(u) ?? -1) < g.epoch).map((u) => nameOf(s, u));
     return group(
-      fmRow({ icon: "shield", title: "This server is protected", badge: { text: `Key version ${g.epoch}`, tone: "ok" }, desc: "Kicks and bans are real, and invites can end or be revoked.", ctl: !stuck && mod && ovReset(s, false) }),
-      stuck && fmRow({ icon: "lock", title: "This device doesn't have the current key", desc: ownerKey ? "If nobody gives it to you, you can still reset it." : "Someone in the server gives it to you as soon as they are online.", ctl: ownerKey && ovReset(s, true) }),
+      fmRow({ icon: "shield", title: "This server is protected", badge: { text: `Key version ${g.epoch}`, tone: "ok" }, desc: "Kicks and bans are real, and invites can end or be revoked." }),
+      stuck && fmRow({ icon: "lock", title: "This device doesn't have the current key", desc: `Someone in the server gives it to you as soon as they are online.${ownerKey ? " If nobody does, you can still reset it." : ""}` }),
       waiting.length > 0 && fmRow({ icon: "hourglass", title: "Waiting for the current key", desc: `${names(waiting)}. Anyone online gives it to them.` }), older,
+      (stuck ? ownerKey : mod) && ovReset(s, stuck),
       fmMore({ label: "What that means" }, fmPoints(OV_PROT)));
   }
   if (PROT.sql === false) return group(fmRow({ icon: "database", title: "Server setup needed", desc: "Protected servers (invites that expire, real kicks and bans) need setup-servers.sql in this Hive's database." }));
@@ -140,24 +141,24 @@ function ovProtection(s) {
   return group(
     fmRow({ icon: "shield", title: "Not protected", desc: `The invite link is the key: anyone who ever had it can read everything.${!g.secured ? " Claim the server first, then its owner can protect it." : mine ? "" : " Only the owner can protect the server."}`,
       more: "Kicks and bans only work on honest apps, and the link can't expire or be revoked.",
-      ctl: mine && fmBtn({ label: "Protect this server…", primary: true, off: PROT.sql !== true && "One moment: asking this Hive's database", run: () => { protectServer(s); } }) }),
+      ctl: mine && fmBtn({ label: "Protect it…", primary: true, off: PROT.sql !== true && "One moment: asking this Hive's database", run: () => { protectServer(s); } }) }),
     mine && older,
     fmMore({ label: "What protecting it changes" }, fmPoints([{ icon: "key", title: "A new key", text: "Only who is in the server now gets it. Old links stop letting new people in." }, ...OV_PROT])));
 }
 // a new key for everyone in it. force: the owner without the current one (nobody gives it to them; a moderator may have
 // changed it and kept it to themselves): the owner's token still lets them make a new one
-const ovReset = (s, force) => fmBtn({ label: force ? "Reset server key anyway…" : "Reset server key…", small: true, run: async () => {
+const ovReset = (s, force) => fmRow({ icon: "key", title: force ? "Reset server key anyway…" : "Reset server key…", desc: force ? "Everyone gets a new one from you." : "Everyone in the server gets a new one. Useful after a lost device, or after taking a moderator role away.", go: async () => {
   let n = 0;
   if (await confirmBox({ title: "Reset the server key?", ok: "Reset key", text: force
     ? "Only if nobody gives you the current key: a moderator may have changed it and kept it to themselves. Everyone in the server gets a new key from you. What was posted with the key you don't have stays unreadable to you, and people who join later can't read back past this point. Then check who has moderator roles."
     : "Everyone in the server gets a new key; anyone who still has the old one (someone you removed, a device you lost) can't read or post anything new. Useful after taking moderator roles away, too.",
     run: async () => { n = await rotateKey(s, force); }, fb: { busy: "Changing the key…", done: "Done", fail: "Key not changed" } })) toast(`New server key (version ${s.g.epoch}) for ${n} ${n === 1 ? "person" : "people"}`);
   if (SD.s === s) renderServerSettings();
-}, fb: false });
+} });
 
 // ---- how I look here, and what others can check me by
 const ovMe = (s) => fmGroup({ title: "You in this server" },
-  fmRow({ pic: memberAvatar(dispName(s, s.me, S.name || "you"), s.me, "avatar", s), title: [dispName(s, s.me, S.name || "you"), " ", mkEl("span", { class: "uid", text: uidTag(s.me) })], desc: "How the others see you", ctl: fmBtn({ label: "Nickname and picture…", small: true, run: () => { editProfileDialog(s); } }) }),
+  fmRow({ pic: memberAvatar(dispName(s, s.me, S.name || "you"), s.me, "avatar", s), title: "Nickname and picture…", desc: [dispName(s, s.me, S.name || "you"), " ", mkEl("span", { class: "uid", text: uidTag(s.me) })], go: () => { editProfileDialog(s); } }),
   fmMore({ label: "Your safety number" }, fmText("Everything you send is signed with a key that lives in this browser. Whoever compares this number with the one on your profile, in person or on a call, knows that it is you.", "muted"), fmCopy({ value: safetyNumber(s.me), say: "Safety number copied" })));
 
 // ---- another one like it (copy-layout.js)
