@@ -10,9 +10,13 @@ by every app the same way as kicks and timeouts, and encrypted with the rest of 
   everyone else.
 - **Commands** (both message boxes; `!` works the same as `/`): `/warn @member [reason]`, `/warnings [@member]`
   (on its own: your own warnings; anyone's for a moderator), `/unwarn @member <number|all>` (numbers as `/warnings`
-  shows them, oldest = 1). Names with spaces work (`/warn @Ivo Petkov spam`). Right-click a member: **Warn…** and
-  **Warnings (n)**.
-- **The warned member** is told once: a dialog in Hive (a notification too while they're away), with the reason, who
-  warned them and how many warnings they have. Their app remembers what it already showed (`hive-warn-seen-<server>`).
-- The warnings panel lists them newest first with who and when; moderators can remove one (×), remove all, or warn
-  again from there. Each warn and removal is also in the audit log. At most 100 are kept per member.
+  shows them, oldest = 1). Names with spaces work (`/warn @Ivo Petkov spam`).
+- **With the mouse**: right-click a member (or ⋯ on their profile card) → **Warn**. The window asks for a reason, with a
+  few ready ones to click, and shows what they were warned for so far; so do the windows for a timeout, a kick and a ban.
+  **Warnings** in the same menu, or on their profile card, opens the list. Server settings → Members says how many
+  someone has, and **Show** → Warned shows only them (for moderators; everyone sees their own).
+- **The warned member** is told once: a window in Hive (a notification too while they're away), with the reason, who
+  warned them and how many warnings they have; **Your warnings** opens the list. Their app remembers what it already
+  showed (`hive-warn-seen-<server>`).
+- The list is a panel beside the messages, newest first with who and when; moderators can remove one (×), remove all, or
+  warn again from there. Each warn and removal is also in the audit log. At most 100 are kept per member.
