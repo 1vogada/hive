@@ -134,6 +134,9 @@ const REFUSALS = {
   "banned": "you're banned from this server",
   "this key was replaced by a newer one": "this device's key was replaced. Reload the page",
   "a role can't be self-assignable": "people can't pick a role themselves that may do more than View channels, Send messages, Attach files, Add reactions, Create invite and Change nickname",
+  "a role with strong permissions can't be self-assignable": "people can't pick a role themselves that may do more than View channels, Send messages, Attach files, Add reactions, Create invite and Change nickname",
+  "role isn't self-assignable": "that isn't a role to pick yourself any more",
+  "timed out": "you're timed out here",
   // nicknames (checkNick)
   "missing Change nickname": "your roles don't let you change your own nickname here (Change nickname is off)",
   "missing Manage nicknames": "you need Manage nicknames to change other members' nicknames",

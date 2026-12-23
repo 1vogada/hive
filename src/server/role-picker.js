@@ -130,7 +130,7 @@ export function rpGroupWhy(v, partial) {
   if (!s || !s.g || !n || rpFindGroup(s, n) || (partial && rpLive(s.g).some((x) => x.name.toLowerCase().startsWith(n)))) return "";
   return `No role group "${v}": ${["all", ...rpLive(s.g).map((x) => x.name)].join(", ")}`;
 }
-export const rpPre = () => { const s = cur(); return !s || !s.g || !s.g.secured || s.dm ? "Only in servers with an owner" : !iCan(s, P.MANAGE_ROLES) ? "Needs Manage roles" : !rpLive(s.g).length ? "No self-assignable roles yet: Server settings → Roles" : ""; };
+export const rpPre = () => { const s = cur(); return !s || !s.g || !s.g.secured || s.dm ? "Only in servers with an owner" : !iCan(s, P.MANAGE_ROLES) ? "Needs Manage roles" : !rpLive(s.g).length ? "No roles to pick yet: Server settings → Roles" : ""; };
 function rpFindGroup(s, name) {
   const n = String(name || "").trim().toLowerCase();
   if (!n || n === "all") return "*";
