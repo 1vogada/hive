@@ -136,7 +136,7 @@ function folderDialog(f, ids = []) {
   const pic = mkEl("span", {}), box = mkEl("div", {}), order = mkEl("input", { type: "hidden" }); // (order: so the window knows that something changed)
   const name = fmField({ label: "Name", value: f ? f.name : "", max: 40, optional: true, emoji: true, placeholder: "Friends, Games, Work…", hint: "Without one it shows the names of its servers." });
   const draw = () => {
-    const spot = focusSpot(box), plus = { label: "Add servers…", icon: "plus", small: true, run: () => { add(); }, off: railOrder().every((id) => list.includes(id)) ? "All your servers are in it" : "" };
+    const spot = focusSpot(box), plus = { label: "Add servers…", icon: "plus", run: () => { add(); }, off: railOrder().every((id) => list.includes(id)) ? "All your servers are in it" : "" };
     pic.replaceChildren(folderTile(color, list)); order.value = list.join(" ");
     box.replaceChildren(order, fmGroup({ title: "Servers in it", level: 3, bare: true, desc: list.length > 1 ? "In this order. Drag one by its dots to move it." : "", act: list.length > 0 && plus },
       lsList({ label: "Servers in it", sort: (to) => { list = to; draw(); }, rows: list.map((id) => ({ id, grip: list.length > 1, title: nameOf(id), pic: serverPic(S.servers.get(id), "avatar sm"), acts: [{ icon: "x", label: "Take it out", run: () => { list = list.filter((x) => x !== id); draw(); } }] })),
