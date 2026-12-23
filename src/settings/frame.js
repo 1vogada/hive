@@ -76,7 +76,8 @@ function frameNav(o) {
   search.draw();
   const nav = mkEl("nav", { class: "us-nav", "aria-label": o.label },
     mkEl("div", { class: "us-nav-in" }, mkEl("div", { class: "us-nav-head" }, mkEl("h2", { text: o.title }), frameClose(o.close)), o.card && frameCard(o.card), search.el, tabsBox));
-  // ↑ ↓ Home End move between the entries (not inside the search box, which has its own)
+  // the list is one stop of Tab; ↑ ↓ Home End move between the entries (not inside the search box, which has its own)
+  nav.addEventListener("focusin", (e) => { if (e.target.matches(".us-tab")) navStop(nav, e.target); });
   nav.onkeydown = (e) => {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.target.closest(".set-search")) return;
@@ -88,6 +89,7 @@ function frameNav(o) {
   };
   return nav;
 }
+const navStop = (nav, b) => { for (const x of nav.querySelectorAll(".us-tab")) x.tabIndex = x === b ? 0 : -1; };
 export function drawFrame(dlg, o) {
   dlg._news = null; // (what is drawn now is as new as it gets)
   const tab = o.tabs.find((t) => t.id === o.on);
@@ -113,6 +115,7 @@ export function drawFrame(dlg, o) {
     const on = b.dataset.tab === tab.id;
     b.classList.toggle("on", on);
     if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    if (on && !f.nav.querySelector(".us-tab:focus")) navStop(f.nav, b);
   }
   f.wrap.classList.toggle("in-section", o.inSection);
   // the page, or one inside it

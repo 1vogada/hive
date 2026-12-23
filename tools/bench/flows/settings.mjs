@@ -184,6 +184,19 @@ export const cases = {
       t.ok(`${w} wide`, dr.length > 9 && us.length > 9 && [...dr, ...us].every((x) => x[1]), { drawer: dr.filter((x) => !x[1]).map((x) => x[0]), settings: us.filter((x) => !x[1]).map((x) => x[0]) });
     }
   },
+  "the list of settings pages is one stop of Tab, and the arrows move in it": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    const at = () => t.ev("alice", `const a = document.activeElement; return (a.matches(".us-tab") ? "list: " : a.closest(".us-body") ? "page: " : a.closest(".us-nav") ? "nav: " : "elsewhere: ") + (a.getAttribute("aria-label") || a.innerText || a.placeholder || "").trim().split("\\n")[0]`);
+    const press = async (k) => { await p.keyboard.press(k); await t.wait(30); return at(); };
+    for (const [what, open, name] of [["mine", `openUserSettings("appearance")`, "Appearance"], ["the server's", `openServerSettings(s, "roles")`, "Roles"]]) {
+      await t.ev("alice", open); await t.wait(100);
+      const first = await at(), next = [await press("Tab"), await press("Tab")]; // (under mine there is also "What's new")
+      t.ok(`${what}: Tab goes on to the page`, first === "list: " + name && !next.some((x) => /^list/.test(x)) && /^page: /.test(next[1]), [first, ...next]);
+      const back = [await press("Shift+Tab"), await press("Shift+Tab")].filter((x) => /^list/.test(x))[0], down = await press("ArrowDown"), up = await press("ArrowUp"), over = await press("Shift+Tab");
+      t.ok(`${what}: back again, and the arrows move in it`, back === first && /^list: /.test(down) && down !== first && up === first && /^nav: /.test(over), [back, down, up, over]);
+      await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close()`); await t.wait(80);
+    }
+  },
   // (Android's back closes the window on top by a request of the browser's own; Escape is one too when Hive doesn't take the key first)
   "a phone's back goes from a page to the list of pages, then out (phone)": async (t) => {
     await t.server({ people: [] }); const p = await t.page("alice");
