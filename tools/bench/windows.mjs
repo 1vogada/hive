@@ -16,7 +16,7 @@ export const WINDOWS = {
   "forward": "forwardFlow(s, m)", "jump to a date": "jumpDateDialog()", "remind me": "remindDialog(s, m)", "quick switcher": "quickSwitcher()",
   "folder": "folderDialog({ id: 'x', name: 'Work', color: '', ids: [s.id] })", "what's new": "openNews()", "install": "installHelp()", "shortcuts": "shortcutSheet()",
   // the message box
-  "poll": "openPollDialog('main')", "checklist": "openChecklistDialog('main')", "event": "openEventDialog('main')", "time": "timeDialog('main')", "table": "tableDialog('main')", "maths": "mathsDialog('main')",
+  "poll": "openPollDialog('main')", "checklist": "openChecklistDialog('main')", "add items": "openChecklistAdd(s, { ...m, cl: { t: 'Shopping', i: ['Milk'] } }, 12)", "event": "openEventDialog('main')", "time": "timeDialog('main')", "table": "tableDialog('main')", "maths": "mathsDialog('main')", "video message": "vmsgOpen('main')",
   "send later": "laterCustom('Send later')", "scheduled messages": "laterList('main')", "check before sending": "sendCheckDialog(s, 'main', { chId: c, box: boxFor(s, c), payload: { k: 'msg', t: 'Hello everyone' } }, true)",
   "whiteboard": "wbOpen(s, c, null, { id: b64u(crypto.getRandomValues(new Uint8Array(12))), k: b64u(crypto.getRandomValues(new Uint8Array(32))) })", "task": "taskDialog(s, { m, key: null, text: 'Fix the build', task: null })",
   // people

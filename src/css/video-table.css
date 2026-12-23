@@ -1,13 +1,17 @@
 /* video messages (src/features/video-message.js) */
-.vm-dlg { width: min(560px, calc(100vw - 24px)); }
-.vm-show { position: relative; display: grid; place-items: center; min-height: 220px; margin: var(--sp-3) 0; border-radius: var(--r-md); overflow: hidden; background: #111; }
-.vm-show .muted { color: #ddd; }
-.vm-video { display: block; width: 100%; max-height: min(60vh, 480px); object-fit: contain; }
-.vm-video.mirror { transform: scaleX(-1); }
-.vm-rec { position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: var(--fs-help); font-variant-numeric: tabular-nums; }
-.vm-line { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.25); }
-.vm-line i { display: block; height: 100%; width: 0; background: var(--bad); }
-.vm-bar { flex-wrap: wrap; }
+/* the window that records one: the picture, large; under it the sound, the button with the time around it, the other camera */
+.vm-dlg .dlg-body { flex: 1 1 auto; gap: 0; padding-bottom: 0; }
+.vm-show { position: relative; flex: 1 1 auto; min-height: 200px; aspect-ratio: 16 / 9; display: grid; place-items: center; border-radius: var(--r-lg); background: var(--bg); overflow: hidden; }
+.vm-show:has(> video) { background: #000; } .dlg-full .vm-show { aspect-ratio: auto; }
+.vm-show > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; } .vm-show > video.mirror { transform: scaleX(-1); }
+.vm-wait { animation: m-fade-in .2s .5s both; } /* (most cameras are there before it says so) */
+.vm-rec { position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: var(--fs-help); font-variant-numeric: tabular-nums; } .vm-rec.late { background: var(--bad); color: var(--on-bad); } .vm-rec.late > .voice-dot { background: currentColor; }
+.vm-bar { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: 92px; } .vm-bar > :first-child { justify-self: start; } .vm-bar > :last-child { justify-self: end; }
+dialog .vm-bar .vm-b { width: 44px; height: 44px; border: 1px solid var(--btn-line); border-radius: 50%; background: var(--btn); font-size: 19px; } dialog .vm-bar .vm-b:hover:not(:disabled) { background: var(--btn-hover); }
+.vm-mic { position: relative; overflow: hidden; } .vm-mic::before { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--ok) 45%, transparent); transform: translateY(calc(100% - var(--lvl, 0) * 100%)); transition: transform .1s linear; } .vm-mic > .ui-ico { position: relative; } dialog .vm-bar .vm-mic.off { color: var(--bad); }
+dialog .vm-bar .vm-main { --p: 0%; position: relative; width: 68px; height: 68px; border: 0; background: radial-gradient(circle closest-side, var(--panel) 0 86%, transparent 87%), conic-gradient(var(--bad) var(--p), var(--btn-line) 0); }
+dialog .vm-bar .vm-main:hover:not(:disabled) { background: radial-gradient(circle closest-side, var(--panel) 0 86%, transparent 87%), conic-gradient(var(--bad) var(--p), var(--muted) 0); }
+.vm-main::before { content: ""; position: absolute; inset: 9px; border-radius: 25px; background: var(--bad); transition: inset var(--m-in, .2s), border-radius var(--m-in, .2s); } .vm-main.on::before { inset: 22px; border-radius: var(--r-sm); } .vm-main:disabled::before { opacity: .45; }
 .vm { position: relative; width: 260px; max-width: 100%; aspect-ratio: 4 / 3; border-radius: 16px; overflow: hidden; background: #111; }
 .vm video { width: 100%; height: 100%; display: block; object-fit: contain; }
 .vm-play { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: inherit; background: #222; display: grid; place-items: center; overflow: hidden; }
