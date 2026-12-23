@@ -152,4 +152,16 @@ export const cases = {
     const one = await says(row(p, "Popups are on").getByRole("button", { name: "Show me one" }));
     t.ok("Show me one", !/✓|Saved/.test(one), one);
   },
+  "an empty list has the button that makes the first one, and the page's title has none": async (t) => {
+    const p = await t.page("alice"), many = () => p.locator(dlg).getByRole("button", { name: "New theme" }).count(), head = () => p.locator(`${dlg} .us-head-b`).getByRole("button", { name: "New theme" }).count(), only = (label) => p.locator(`${dlg} .ap-shows`).getByText(label, { exact: true }).click();
+    await t.ev("alice", `prefs.themes = []; savePrefs(); openUserSettings("appearance")`);
+    t.ok("all themes: beside the title", (await many()) === 1 && (await head()) === 1, [await many(), await head()]);
+    await only("Mine"); t.ok("none of my own: in the list", (await many()) === 1 && (await head()) === 0, [await many(), await head()]);
+    await p.locator(dlg).getByRole("button", { name: "New theme" }).click(); await p.locator(`${dlg} .us-back`).click(); await t.wait(100);
+    t.ok("back from the editor the focus is on it", /New theme/.test(await t.ev("alice", `return document.activeElement.textContent`)), await t.ev("alice", `return document.activeElement.outerHTML.slice(0, 120)`));
+    await only("All"); t.ok("all again: beside the title", (await many()) === 1 && (await head()) === 1, [await many(), await head()]);
+    await t.ev("alice", `menuSetQuick("message", []); usGo("menus", "", "message")`);
+    const add = p.locator(dlg).getByRole("button", { name: "Add", exact: true });
+    t.ok("a menu without quick buttons: in the list", (await add.count()) === 1 && (await p.locator(`${dlg} .ls-empty`).getByRole("button", { name: "Add" }).count()) === 1, await add.count());
+  },
 };
