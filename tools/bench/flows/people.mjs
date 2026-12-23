@@ -193,4 +193,23 @@ export const cases = {
     t.ok("nobody waits any more, and it is lifted", (await t.ev("alice", "return [openJoins(s).length, !!s.g.panic].join()")) === "0,false", [await t.ev("alice", "return [openJoins(s).length, !!s.g.panic]"), await t.text("alice", "#dlgConfirm")]);
     meant(t, /Too many messages/);
   },
+  "the welcome screen after a role of its older list was deleted": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `await sendGov(s, { k: "welcome", on: true, rules: "Be kind", roles: [rid("Artist"), rid("Moderator")] }); await sendGov(s, { k: "role-delete", rid: rid("Artist") });
+      await sendGov(s, { k: "role", rid: rid("Moderator"), name: "Moderator", color: null, perms: P.KICK, pv: 1, pn: 1, hoist: false, mentionable: false }); openServerSettings(s, "welcome")`);
+    await (await t.page("alice")).locator(`${page} textarea`).fill("Be very kind"); await t.click("alice", save); await t.wait(250);
+    t.ok("the rules can be saved", (await t.ev("alice", "return s.g.welcome.rules")) === "Be very kind", [await t.ev("alice", "return s.g.welcome.rules"), await t.text("alice", "#dlgServer .save-bar")]);
+    await t.click("alice", `${page} label.fm-row`, "Show it to new people"); await t.until("alice", "return !s.g.welcome.on", 1500);
+    t.ok("and it can be turned off", (await t.ev("alice", "return s.g.welcome.on")) === false);
+    meant(t, /self-assignable/);
+  },
+  "leaving a server without protection gives its link only to who may invite": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("bob", "leaveFlow(s)");
+    t.ok("Bob may invite: it is offered", (await t.text("bob", "#dlgConfirm")).join().includes("Copy its invite link"), await t.text("bob", "#dlgConfirm"));
+    await t.ev("bob", `document.querySelector("#dlgConfirm")._w.close()`);
+    await t.ev("alice", `await sendGov(s, { k: "role", rid: "everyone", name: "@everyone", color: null, perms: s.g.roles.get("everyone").perms & ~P.CREATE_INVITE, pv: 1, pn: 1, hoist: false, mentionable: false })`);
+    await t.until("bob", "return !iCan(s, P.CREATE_INVITE)"); await t.ev("bob", "leaveFlow(s)");
+    t.ok("he may not any more: it isn't", !(await t.text("bob", "#dlgConfirm")).join().includes("invite link") || !(await t.text("bob", "#dlgConfirm .ls-row")).length, await t.text("bob", "#dlgConfirm"));
+  },
 };

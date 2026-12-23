@@ -1,4 +1,5 @@
 import { clean } from "../shared/basics.js";
+import { P } from "../shared/governance.js";
 import { channelSlug, clearHash, copy, GUEST, inviteUrl, store, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
@@ -7,7 +8,7 @@ import { lsList } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
 import { account } from "../account/accounts.js";
 import { addServer, catOf, leaveServer, sendMeta } from "../server/lifecycle.js";
-import { isOwner } from "../server/governance.js";
+import { iCan, isOwner } from "../server/governance.js";
 import { joiningNow, rosterSync } from "../server/rekey.js";
 import { gated, locked, sleep } from "../protected/keys.js";
 import { inRoster } from "../protected/wraps.js";
@@ -99,7 +100,7 @@ export async function leaveFlow(s) {
     extra: askFirst("Before you go",
       own && others > 0 && { icon: "crown", title: "Make someone else the owner", sub: "As long as you own it, nobody else can protect it, hand it over or delete it.", go: true, run: (e) => { transferFlow(s, e.currentTarget.closest(".ls-row")); } },
       own && !others && { icon: "trash", title: "Delete it instead", sub: "Nobody else is in it.", go: true, run: () => { deleteServerFlow(s); } },
-      !gated(s) && { icon: "link", title: "Copy its invite link", sub: "To come back later.", run: () => copy(inviteUrl(s.secret), "Invite link copied. Keep it private: whoever has it can read everything") }),
+      !gated(s) && iCan(s, P.CREATE_INVITE) && { icon: "link", title: "Copy its invite link", sub: "To come back later.", run: () => copy(inviteUrl(s.secret), "Invite link copied. Keep it private: whoever has it can read everything") }),
     run: () => Promise.race([sleep(8000), sendMeta(s, { k: "leave" }).catch((e) => console.error(e))]), fb: { busy: "Leaving…", done: "You left" } }))) return; // (off the member list; without internet I leave all the same)
   leaveServer(s);
 }
