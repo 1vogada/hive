@@ -303,15 +303,25 @@ function backupRead(o) {
     for (const m of l.slice(from, to)) { const d = dayValue(new Date(m.at)); if (d !== day) out.push(mkEl("div", { class: "bk-day" }, mkEl("span", {}, dayText(day = d)))); out.push(line(m)); }
     log.prepend(...out);
   };
+  const count = () => { const n = hits(on).length; return `${on.dm ? "" : on.where + " · "}${n.toLocaleString()} ${q ? "found" : n === 1 ? "message" : "messages"}`; };
   const show = () => {
     const l = hits(on);
-    head.replaceChildren(mkEl("button", { type: "button", class: "icon-btn bk-back", ico: "back", title: "All chats", "aria-label": "All chats", onclick: () => { w.el.classList.remove("bk-open"); const b = side.querySelector(".ls-row.on button"); if (b) b.focus(); } }),
-      mkEl("b", {}, on.name), mkEl("span", {}, `${on.dm ? "" : on.where + " · "}${q ? `${l.length.toLocaleString()} found` : `${l.length.toLocaleString()} message${l.length === 1 ? "" : "s"}`}`));
+    head.replaceChildren(mkEl("b", {}, on.name), mkEl("span", {}, count()));
     log.replaceChildren(); from = l.length;
     if (l.length) page(); else log.append(lsEmpty({ small: true, icon: "search", text: "Nothing in this chat." }));
     log.scrollTop = log.scrollHeight;
   };
-  const row = (c, n) => lsRow({ icon: c.note ? "edit" : c.dm ? "chat" : "hash", title: c.ch || c.where, on: c === on, value: n.toLocaleString(), run: () => { on = c; draw(); show(); w.el.classList.add("bk-open"); if (matchMedia("(max-width: 680px)").matches) head.querySelector("button").focus(); } });
+  // a phone has room for one of the two: the chat that is open has its name on top of the window, and ← leads back to all
+  const all = { title: "Chats in this backup", sub: `${clean(o.name, 40) || "Without a name"}, ${whenText(o.at)}. Read from the file: nothing goes online.`, icon: "archive", back: () => backupInside(o) };
+  let alone = false;
+  const one = (yes) => {
+    w.el.classList.toggle("bk-open", yes);
+    if (!alone && !matchMedia("(max-width: 680px)").matches) return;
+    w.set((alone = yes) ? { title: on.name, sub: count(), icon: null, back: () => one(false) } : all);
+    const to = yes ? w.el.querySelector(".dlg-back") : side.querySelector(".ls-row.on button");
+    if (to) to.focus({ preventScroll: true });
+  };
+  const row = (c, n) => lsRow({ icon: c.note ? "edit" : c.dm ? "chat" : "hash", title: c.ch || c.where, on: c === on, value: n.toLocaleString(), run: () => { on = c; draw(); one(true); show(); } }); // (shown first: only what is on screen can be scrolled to its end)
   const list = mkEl("div", { class: "bk-chats" });
   const draw = () => {
     const all = chats.map((c) => [c, hits(c).length]).filter(([c, n]) => n || (q && c.name.toLowerCase().includes(q))), out = [];
@@ -321,7 +331,7 @@ function backupRead(o) {
     if (q && all.length && !all.some(([c]) => c === on)) { on = all[0][0]; return draw(); }
   };
   side.append(lsFind({ label: "Search all chats", input: (v) => { clearTimeout(tm); tm = setTimeout(() => { q = v.trim().toLowerCase(); draw(); show(); }, 150); } }), list);
-  const w = dialogBox({ id: "dlgBackup", size: "xl", cls: "bk-read", icon: "archive", title: "Chats in this backup", sub: `${clean(o.name, 40) || "Without a name"}, ${whenText(o.at)}. Read from the file: nothing goes online.`, back: () => backupInside(o), focus: "none",
+  const w = dialogBox({ id: "dlgBackup", size: "xl", cls: "bk-read", ...all, focus: "none",
     body: mkEl("div", { class: "bk-cols" }, side, mkEl("div", { class: "bk-main" }, head, log)) });
   draw(); show();
 }
