@@ -76,12 +76,12 @@ const faceOf = (o) => (o.pic ? mkEl("span", { class: "fm-ico pic" }, o.pic) : o.
 // ---- a line
 export function fmRow(o) {
   const tid = o.tid || kitId(), did = kitId(), why = typeof o.off === "string" ? o.off : "", desc = why || o.desc, [q, help] = o.more ? helpOf(o.more, o.title) : [];
-  const ctl = nodes(o.ctl), label = o.id && !o.sw;
+  const ctl = nodes(o.ctl), label = o.id && !o.sw, about = desc && mkEl("p", { class: "fm-d", id: did }, desc);
   const text = mkEl("div", { class: "fm-text" },
     mkEl("div", { class: "fm-th" }, mkEl(label ? "label" : "span", { class: "fm-t", id: tid, for: label ? o.id : null }, typeof o.title === "string" ? iconText(o.title) : o.title), pillOf(o.badge), q),
-    desc && mkEl("p", { class: "fm-d", id: did }, desc), help);
+    about, help);
   const right = nodes(o.value !== undefined && o.value !== "" && mkEl("span", { class: "fm-v" }, String(o.value)), ctl, o.go && mkEl("span", { class: "fm-go", "aria-hidden": "true" }));
-  const row = mkEl(o.go ? "button" : o.sw ? "label" : "div", { class: named("fm-row", ctl.some((x) => x.matches && x.matches(".fm-choose")) && "wide", o.go && "go", o.sw && "sw", o.off && "off", o.tone, o.stack && "stack", o.cls), type: o.go ? "button" : null, for: o.sw || null, disabled: !!(o.go && o.off), onclick: o.go ? (e) => o.go(e) : null },
+  const row = mkEl(o.go ? "button" : o.sw ? "label" : "div", { class: named("fm-row", ctl.some((x) => x.matches && x.matches(".fm-choose")) && "wide", about && about.textContent.length > 110 && "long", o.go && "go", o.sw && "sw", o.off && "off", o.tone, o.stack && "stack", o.cls), type: o.go ? "button" : null, for: o.sw || null, disabled: !!(o.go && o.off), onclick: o.go ? (e) => o.go(e) : null },
     faceOf(o), text, right.length > 0 && mkEl("div", { class: "fm-ctl" }, right));
   // the control says what it is and what it does (the row's own words; of several choices the group says it, not the first of them)
   const c = row.querySelector(".fm-ctl :is(fieldset, input, select, textarea)");

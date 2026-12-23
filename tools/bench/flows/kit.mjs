@@ -283,4 +283,10 @@ export const cases = {
       const got = [...w.el.querySelectorAll(".fm-facts > div")].map((x) => { const [n, v] = [...x.children].map((e) => e.getBoundingClientRect()); return { under: v.top >= n.bottom - 1, wide: v.width / x.getBoundingClientRect().width }; }); w.close(); return got`);
     t.ok("a short one stands beside it", !r[0].under, r); t.ok("a long one under it, over the whole width", r[1].under && r[1].wide > .8, r);
   },
+  "a drop-down with a lot to read beside it (a plugin's permission)": async (t) => {
+    const r = await t.ev("alice", `const o = [["ask", "Ask every time"], ["no", "Denied"]], long = "Messages, names and times in the channel or DM you are looking at, while it is open. Not other channels, not files, not view-once messages.";
+      const w = dialogBox({ title: "x", size: "md", body: fmGroup({}, fmSelect({ icon: "file", title: "Read the channel", desc: long, value: "ask", options: o }), fmSelect({ icon: "file", title: "Short", value: "ask", options: o })) });
+      const got = [...w.el.querySelectorAll(".fm-row")].map((x) => { const [n, v] = [x.querySelector(".fm-text"), x.querySelector(".fm-ctl")].map((e) => e.getBoundingClientRect()); return { under: v.top >= n.bottom - 1, words: Math.round(n.width) }; }); w.close(); return got`);
+    t.ok("its words have the width, the drop-down stands under them", r[0].under && r[0].words > 300, r); t.ok("with little to read it stays beside", !r[1].under, r);
+  },
 };

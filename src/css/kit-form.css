@@ -54,6 +54,9 @@ label.fm-row.off, button.fm-row.off { cursor: not-allowed; }
   .fm-row.wide > .fm-ctl { flex: 1 1 100%; margin: 0; } .fm-row.wide > .fm-ctl > :is(select, .fm-slide, .fm-choose) { flex: 1; width: 100%; }
   .fm-row.wide:has(> .fm-ctl > .seg) > .fm-text { flex-basis: auto; } .fm-row.wide > .fm-ctl:has(> .seg) { flex: 0 1 auto; } /* (a few short choices stay beside the name when both fit in full, else they start under it) */
 }
+@container (max-width: 500px) { /* (with a lot to read a little sooner: never a column of words beside a drop-down) */
+  .fm-row.wide.long { flex-wrap: wrap; } .fm-row.wide.long > .fm-text { flex-basis: 60%; } .fm-row.wide.long > .fm-ctl { flex: 1 1 100%; margin: 0; } .fm-row.wide.long > .fm-ctl > :is(select, .fm-slide, .fm-choose) { flex: 1; width: 100%; }
+}
 @container (max-width: 580px) { .fm-row.wide.colors { flex-wrap: wrap; } .fm-row.wide.colors > .fm-text { flex-basis: 60%; } .fm-row.wide.colors > .fm-ctl { flex: 1 1 100%; justify-content: flex-start; margin: 0; } .fm-row.wide.colors .fm-colors { justify-content: flex-start; } }
 /* what belongs to the line above it: one step in */
 .fm-sub { --muted: var(--muted-on); border-top: 1px solid var(--line); background: color-mix(in srgb, var(--text) 2.5%, transparent); }
