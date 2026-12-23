@@ -3,7 +3,7 @@
 Ivo: "ok good proof of concept on hive, but now i want all menus, to be fully fledged out, redisgined to be as best and
 modular as possible as well, just make the best possible thing ever". Read as: every menu surface of the app, made of
 shared parts. [The first part](2026-12-22-menus.md) brought the parts (`src/kit/`), all right-click menus, the question
-windows and the side panels. This is the rest: the other windows (there are 106 in all), the 40 settings pages with the
+windows and the side panels. This is the rest: the other windows (there are over a hundred), the 40 settings pages with the
 pages inside them, the list that comes up while you type, the emoji and GIF pickers, and the buttons on top of a channel.
 
 How to build with it: [menu-style.md](../menu-style.md). What people see: [What's new](../whats-new.md), and
@@ -23,7 +23,7 @@ How to build with it: [menu-style.md](../menu-style.md). What people see: [What'
   messages, message tools, settings, keyboard and screen reader, look, security. About 130 findings, each with a script or a
   picture that shows it.
 - **Then the fixes**, nine branches at once. A fault that people could meet became a case that fails before its fix and
-  passes after it (`tools/bench/flows/`, 179 so far).
+  passes after it (`tools/bench/flows/`, about 200 now).
 
 ## What is new, and where
 
