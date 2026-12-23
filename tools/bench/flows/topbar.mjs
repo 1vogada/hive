@@ -2,12 +2,14 @@
 const run = async (t, who, code) => { const v = await t.ev(who, code); if (typeof v === "string" && v.startsWith("ERR")) throw new Error(v); return v; };
 const size = async (t, w, h = 800) => { const p = await t.page("alice"); await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(120); };
 // what stands there: the buttons from left to right (their ids in the list of parts, "more" is the ⋯, "light" the plugins' light),
-// whether all of it is inside the bar and nothing on top of something else, the name (what shows of it, all of it), the ⋯'s number
+// whether all of it is inside the bar and nothing on top of something else, which buttons are small (for a finger; tiny: for anyone),
+// the name (what shows of it, all of it), the ⋯'s number
 const LOOK = `const H = $("topBar"), R = H.getBoundingClientRect(), box = (e) => e.getBoundingClientRect(), seen = (e) => e.getClientRects().length > 0, more = $("dmMenuBtn"), h1 = $("chanName");
   const btns = [...$("topBtns").children].filter(seen), all = [...[...H.children].filter((e) => seen(e) && e !== $("topBtns")), ...btns], words = document.createRange(); words.selectNodeContents(h1);
   const bad = all.filter((e, i) => box(e).left < R.left - 1 || box(e).right > R.right + 1 || (i && box(e).left < box(all[i - 1]).right - 1)).map((e) => e.id || e.className);
-  const small = btns.filter((e) => box(e).width < 43.5 || box(e).height < 43.5).map((e) => e.id), cut = btns.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.id);
-  return { ids: btns.map((e) => e.dataset.id || (e === more ? "more" : "light")).join(" "), bad, small, cut, name: Math.round(box(h1).width), whole: Math.round(box(words).width), step: H.dataset.fit,
+  const under = (px) => [...H.querySelectorAll("button")].filter((e) => seen(e) && (box(e).width < px || box(e).height < px)).map((e) => e.id), small = under(43.5), tiny = under(26);
+  const cut = btns.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.id);
+  return { ids: btns.map((e) => e.dataset.id || (e === more ? "more" : "light")).join(" "), bad, small, tiny, cut, name: Math.round(box(h1).width), whole: Math.round(box(words).width), step: H.dataset.fit,
     more: seen(more) && { n: more.lastChild.hidden ? 0 : +more.lastChild.textContent, dot: more.classList.contains("has-new"), label: more.getAttribute("aria-label") } };`;
 const bar = (t) => run(t, "alice", LOOK);
 const rows = (t) => t.text("alice", ".mn .mn-i .mn-t");
@@ -23,6 +25,12 @@ const thread = async (t) => {
   await run(t, "alice", `await sendEvent(s, s.current, { k: "thread", id: "thr111111111", ref: ${JSON.stringify(ref)}, name: "The trip" }); return 0`);
   await t.until("bob", `return !!(s.thr && s.thr.byId.get("thr111111111"))`);
 };
+// a plugin with a panel of its own, that runs; and it uses something of mine now (the light)
+const games = async (t) => {
+  await run(t, "alice", `const b = await plLoadBuiltin("games"); plReg().list["games"] = { id: "games", src: "builtin", manifest: b.man, hash: b.hash, code: b.code, granted: [...b.man.permissions], states: {}, seen: [...b.man.permissions], on: true, sendOk: false, salt: plSalt(), at: Date.now(), ver: b.man.version, files: { ...b.files } }; plSave(); plStart("games"); return 0`);
+  await t.until("alice", `return PL.run.has("games") && !$("plToolbarBtn").hidden`, 10000);
+};
+const lit = (t) => run(t, "alice", `plUse(PL.run.get("games"), "messages:read:current"); plPrivacyDraw(); await new Promise((r) => setTimeout(r, 150)); return 0`);
 
 export const cases = {
   "with room all buttons stand there, in the order they always had, and there is no ⋯": async (t) => {
@@ -46,7 +54,7 @@ export const cases = {
     for (const w of [1280, 1160, 1100, 1040, 1001, 960, 900, 860, 820, 780, 740, 700, 690, 760, 880, 1000, 1200, 1280]) {
       await size(t, w);
       const b = await bar(t), named = b.name >= Math.min(b.whole, 110) - 1, inMenu = ALL.split(" ").filter((x) => !b.ids.split(" ").includes(x));
-      if (b.bad.length || b.cut.length || !named || !!b.more !== inMenu.length > 0) odd.push([w, b]);
+      if (b.bad.length || b.cut.length || b.tiny.length || !named || !!b.more !== inMenu.length > 0) odd.push([w, b]);
       steps.push([w, inMenu.length]);
     }
     t.ok("at each width: nothing off the edge, the name whole, a ⋯ only when something is in it", !odd.length, odd.slice(0, 3));
@@ -197,11 +205,10 @@ export const cases = {
 
   "the light of a plugin that uses something of mine always stays, also when the plugins' button is put away": async (t) => {
     await t.server({ people: [] });
-    await run(t, "alice", `const b = await plLoadBuiltin("games"); plReg().list["games"] = { id: "games", src: "builtin", manifest: b.man, hash: b.hash, code: b.code, granted: [...b.man.permissions], states: {}, seen: [...b.man.permissions], on: true, sendOk: false, salt: plSalt(), at: Date.now(), ver: b.man.version, files: { ...b.files } }; plSave(); plStart("games"); return 0`);
-    await t.until("alice", `return PL.run.has("games") && !$("plToolbarBtn").hidden`, 10000);
+    await games(t);
     t.ok("a plugin with a panel: the plugins' button is there", (await bar(t)).ids === ALL + " plugins", (await bar(t)).ids);
     await mine(t, { hide: ["plugins", "threads", "search"] });
-    await run(t, "alice", `plUse(PL.run.get("games"), "messages:read:current"); plPrivacyDraw(); await new Promise((r) => setTimeout(r, 150)); return 0`);
+    await lit(t);
     const b = await bar(t);
     t.ok("put away the button is in the ⋯; the light stands in front", b.ids.startsWith("light pins") && !b.ids.includes("plugins") && !b.bad.length, b);
     const odd = [];
@@ -212,6 +219,23 @@ export const cases = {
     await shut(t);
     await run(t, "alice", `plStop("games"); plPrivacyDraw(); await new Promise((r) => setTimeout(r, 150)); return 0`);
     t.ok("stopped: the light is out", !(await bar(t)).ids.includes("light"), (await bar(t)).ids);
+  },
+
+  "with less room the light gives up its name before a button changes; a mark beside the name has its words whole or not at all": async (t) => {
+    await t.server({ people: [] });
+    await games(t); await mine(t, { hide: ["plugins"] });
+    const at = async (w) => { await size(t, w); return run(t, "alice", `const H = $("topBar"), l = $("plPrivacyBtn"), x = $("chanEh").querySelector(".eh-txt"); return { w: ${w}, step: H.dataset.fit, light: !l || l.hidden ? "" : l.innerText.trim() || "dot", words: x.getClientRects().length > 0, cut: x.scrollWidth > x.clientWidth + 1, whole: $("chanName").scrollWidth <= $("chanName").clientWidth + 1 }`); };
+    await lit(t);
+    const seen = [];
+    for (const w of [1500, 1420, 1380, 1340, 1300, 1260, 1220, 1180, 1140, 1100]) seen.push(await at(w));
+    const say = seen.map((x) => [x.w, x.step, x.light].join(" "));
+    t.ok("wide: with the plugin's name", !!seen[0].light && seen[0].light !== "dot", say);
+    t.ok("then only the dot, the buttons as they were", seen.some((x) => x.light === "dot" && x.step === "0"), say);
+    t.ok("never a button without its word while the light has a name", !seen.some((x) => x.light !== "dot" && x.step !== "0"), say);
+    await run(t, "alice", `plStop("games"); plPrivacyDraw(); s.eh = true; renderHead(); await new Promise((r) => setTimeout(r, 150)); return 0`);
+    const eh = [];
+    for (const w of [1500, 1300, 1200, 1100, 1000, 860, 760, 700]) eh.push(await at(w));
+    t.ok("Edit history visible: in words with room, else only its picture, never half a word", eh[0].words && !eh.at(-1).words && !eh.some((x) => x.words && x.cut) && eh.every((x) => x.whole), eh.map((x) => [x.w, x.words, x.cut, x.whole].join(" ")));
   },
 
   "a phone: name, Search and the ⋯, big enough for a finger, nothing cut (phone)": async (t) => {

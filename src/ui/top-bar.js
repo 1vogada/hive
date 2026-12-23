@@ -145,9 +145,10 @@ function barMore(bar) {
   attr(bar.more, "title", name);
 }
 
-// ---- what fits. The name comes first: it gets the room it needs, up to about a third of the bar. On a computer the buttons
-// first lose their words, then get narrower; after that they go into the ⋯ one by one. A size is only measured when
-// something in the bar or its width is different from the last time: a new message costs nothing here
+// ---- what fits. The name comes first: it gets the room it needs, up to about a third of the bar. On a computer the plugins'
+// light first gives up its name (it comes and goes: the buttons should stay as they are), then the buttons lose their words,
+// then all of it gets narrower; after that they go into the ⋯ one by one. A size is only measured when something in the bar
+// or its width is different from the last time: a new message costs nothing here
 const NAME_MIN = 110, NAME_MAX = 260, TOPIC_MIN = 84; // px
 function barFit(bar) {
   if (!bar.w || !bar.head.isConnected) return;
@@ -155,9 +156,9 @@ function barFit(bar) {
   const seen = bar.all.filter((e) => !e.b.hidden), light = [...acts.children].find((n) => n.matches(".pl-privacy") && !n.hidden);
   const marks = [...bar.name.children].filter((n) => n !== h1 && !n.hidden), topic = bar.phone && bar.topic ? bar.topic.textContent : "";
   const split = !bar.pic && $("app").classList.contains("split-open");
-  const set = [bar.phone, bar.big, iconMode, split && bar.w <= 480, seen.map((e) => e.p.id + (e.p.mark === "num" ? e.n : "")), light && light.textContent].join("|");
+  const set = [bar.phone, bar.big, iconMode, split && bar.w <= 480, seen.map((e) => e.p.id + (e.p.mark === "num" ? e.n : "")), light && light.textContent, marks.map((n) => n.id)].join("|");
   const said = h1.textContent + "|" + h1.childElementCount; // (an emoji in it may be a picture)
-  const key = [set, bar.w, said, marks.map((n) => n.id), topic, bar.own, [...off], quick, split].join("|");
+  const key = [set, bar.w, said, topic, bar.own, [...off], quick, split].join("|");
   if (key === bar.key) return;
   bar.key = key;
   // what the name needs
@@ -167,31 +168,36 @@ function barFit(bar) {
     if (bar.names.size > 60) bar.names.clear();
     bar.names.set(said, natural);
   }
-  const most = Math.max(NAME_MIN, Math.min(NAME_MAX, bar.w * 0.3));
-  const need = Math.max(Math.min(natural, most), topic ? Math.min(bar.topic.scrollWidth, TOPIC_MIN) : 0) + marks.reduce((n, el) => n + Math.min(el.offsetWidth, 28) + 6, 0);
-  // at each size: how wide each button is, and what stands before the name and around it all (a phone's buttons never have
-  // words, one for a finger never gets narrower)
-  const steps = bar.phone ? [1] : bar.big ? [0, 1] : [0, 1, 2];
+  // the sizes it can have, from wide to narrow: [data-fit, the light is only its dot]. A phone's buttons never have words, one
+  // for a finger never gets narrower
+  const steps = bar.phone ? [[1, true]] : bar.big ? [[0, true], [1, true]] : [...(light ? [[0, false]] : []), [0, true], [1, true], [2, true]];
+  const as = ([fit, dot]) => { head.dataset.fit = fit; head.classList.toggle("tb-dot", dot); };
+  // at each of them: how wide each button is, and what stands before the name and around it all. And the marks beside the
+  // name, as short as they get and with their words
   let sizes = bar.sizes.get(set);
   if (!sizes) {
-    const els = [...(light ? [light] : []), ...seen.map((e) => e.b), more], cs = getComputedStyle(head);
+    const els = [...(light ? [light] : []), ...seen.map((e) => e.b), more], cs = getComputedStyle(head), short = bar.name.classList;
+    const beside = () => marks.reduce((n, el) => n + el.offsetWidth + 6, 0);
     head.classList.add("tb-all"); more.hidden = false;
-    sizes = steps.map((lv) => { head.dataset.fit = lv; return { of: new Map(els.map((el) => [el, el.getBoundingClientRect().width])), rest: bar.title.getBoundingClientRect().left - head.getBoundingClientRect().left + parseFloat(cs.paddingRight) }; });
+    sizes = steps.map((st) => { as(st); return { of: new Map(els.map((el) => [el, el.getBoundingClientRect().width])), rest: bar.title.getBoundingClientRect().left - head.getBoundingClientRect().left + parseFloat(cs.paddingRight) }; });
     sizes.gap = parseFloat(getComputedStyle(acts).columnGap) || 0;
+    short.remove("tb-short"); sizes.whole = beside(); short.add("tb-short"); sizes.short = beside();
     head.classList.remove("tb-all");
     if (bar.sizes.size > 60) bar.sizes.clear();
     bar.sizes.set(set, sizes);
   }
+  const need = Math.max(Math.min(natural, Math.max(NAME_MIN, Math.min(NAME_MAX, bar.w * 0.3))) + sizes.short, topic ? Math.min(bar.topic.scrollWidth, TOPIC_MIN) : 0);
   const inBar = seen.filter((e) => !off.has(e.p.id)), out = new Set(seen.filter((e) => off.has(e.p.id)));
   const rank = (e) => { const i = quick.indexOf(e.p.id); return i < 0 ? quick.length + bar.all.indexOf(e) : i; }, going = [...inBar].sort((a, b) => rank(a) - rank(b));
   let lv = 0;
   const wide = () => [...(light ? [light] : []), ...inBar.filter((e) => !out.has(e)).map((e) => e.b), ...(bar.own || out.size ? [more] : [])].reduce((n, el) => n + sizes[lv].of.get(el) + sizes.gap, 0); // (with the gap to the name)
-  const tight = () => head.offsetWidth - sizes[lv].rest - wide() < need;
-  while (tight() && lv < steps.length - 1) lv++;
-  while (tight() && going.length) out.add(going.pop());
+  const room = () => head.offsetWidth - sizes[lv].rest - wide();
+  while (room() < need && lv < steps.length - 1) lv++;
+  while (room() < need && going.length) out.add(going.pop());
   // so it is
   const a = document.activeElement, was = bar.out.map((e) => e.p.id).join();
-  head.dataset.fit = steps[lv];
+  as(steps[lv]);
+  bar.name.classList.toggle("tb-short", bar.phone || natural + sizes.whole > room()); // (the words of a mark: whole or not at all)
   for (const e of seen) e.b.classList.toggle("tb-in", out.has(e));
   bar.out = bar.all.filter((e) => out.has(e));
   more.hidden = !(bar.own || out.size);
