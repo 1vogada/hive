@@ -13,20 +13,21 @@ import { boxFor, loadChannel } from "./incoming.js";
 import { fmtSize, snippet } from "./files.js";
 import { renderLog } from "../render/log.js";
 import { LATER_MAX } from "../features/send-later.js";
+import { fwFrom } from "./forwarding.js";
 import { dmTitle } from "../dm/names.js";
 import { clearedId } from "../channels/clear.js";
 
 // ---- export a channel: every message I can read, decrypted in this browser, to a .txt or .json file.
 // Not in it: view-once and disappearing messages (they're meant not to be kept), threads, deleted ones.
 const EXPORT_PAGES = 200; // × HISTORY rows at most
-function exportText(where, list, box) {
+function exportText(s, where, list, box) {
   const byId = new Map(list.map((m) => [m.id, m]));
   const pad = (n) => String(n).padStart(2, "0");
   const when = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
   const lines = [`${where}`, `Exported from Hive on ${when(new Date().toISOString())}, ${list.length} message${list.length > 1 ? "s" : ""}. Decrypted: anyone with this file can read it.`, ""];
   for (const m of list) {
     if (m.re) { const o = byId.get(m.re); lines.push(`    ↳ reply to ${o ? o.n + ": " + snippet(o, 60) : "an older message"}`); }
-    if (m.fw) lines.push(`    ↪ forwarded from ${m.fw.dm ? "a direct message" : "#" + m.fw.ch} · ${m.fw.n}`);
+    if (m.fw) { const from = fwFrom(s, m.fw); lines.push(`    ↪ forwarded from ${from.ch} · ${(from.m || m.fw).n}`); }
     const text = (m.t || "").replace(/\r\n?|\n|[\u2028\u2029\u0085]/g, "\n    "); // every line break (a lone \r too) indents: no forged "[time] name:" lines
     lines.push(`[${when(m.at)}] ${m.n}: ${text}${m.edited ? " (edited)" : ""}`);
     if (m.poll) lines.push(`    📊 ${m.poll.q}: ${m.poll.a.join(" / ")}`);
@@ -35,11 +36,11 @@ function exportText(where, list, box) {
   }
   return new Blob([lines.join("\r\n") + "\r\n"], { type: "text/plain;charset=utf-8" });
 }
-function exportData(where, list, box) {
+function exportData(s, where, list, box) {
   const out = { app: "Hive", where, exported: new Date().toISOString(), messages: list.map((m) => ({
     id: m.id, at: m.at, from: m.n, uid: m.v ? m.s : null, text: m.t || "", edited: !!m.edited, ...(m.re ? { replyTo: m.re } : {}),
     ...(m.files && m.files.length ? { files: m.files.map((f) => ({ name: f.name, type: f.type, size: f.size })) } : {}),
-    ...(m.fw ? { forwardedFrom: { channel: m.fw.dm ? "a direct message" : "#" + m.fw.ch, from: m.fw.n, at: m.fw.at } } : {}),
+    ...(m.fw ? { forwardedFrom: ((from) => ({ channel: from.ch, from: (from.m || m.fw).n, at: (from.m || m.fw).at }))(fwFrom(s, m.fw)) } : {}),
     ...(m.evt ? { event: { title: m.evt.t, at: new Date(m.evt.at).toISOString(), ...(m.evt.end ? { end: new Date(m.evt.end).toISOString() } : {}), ...(m.evt.w ? { where: m.evt.w } : {}), ...(m.evt.d ? { description: m.evt.d } : {}) } } : {}),
     ...(m.poll ? { poll: { question: m.poll.q, answers: m.poll.a, ...(m.poll.anon ? { anonymous: true } : {}) } } : {}),
     ...(m.cl ? { checklist: { title: m.cl.t, items: clState(m, m.cl, (box.checks && box.checks.get(m.id)) || []).map((x) => ({ text: x.t, done: x.done, ...(x.by ? { by: x.by.n, at: x.by.at } : {}) })) } } : {}),
@@ -73,7 +74,7 @@ export async function exportChannelFlow(s, chId) {
       if (stop) return false;
       const list = box.rows.filter((m) => !m.deleted && !m.local && !m.vo && !m.exp && !clearedId(s, chId, m.id) && Date.parse(m.at) >= from);
       if (!list.length) throw quietError(from ? "there's nothing from those days" : "there's nothing to export");
-      const blob = fmt === "json" ? exportData(where, list, box) : exportText(where, list, box), safe = (x) => x.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "hive";
+      const blob = fmt === "json" ? exportData(s, where, list, box) : exportText(s, where, list, box), safe = (x) => x.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "hive";
       const a = mkEl("a", { href: URL.createObjectURL(blob), download: `hive-${safe(s.dm ? dmTitle(s) : s.name)}-${safe(c.name)}-${new Date().toISOString().slice(0, 10)}.${fmt}` });
       document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);

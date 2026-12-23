@@ -102,6 +102,20 @@ export const cases = {
     await t.click("alice", "#log .cl-item [aria-label^='Remove']"); await t.until("alice", `return !!document.querySelector(".toast.show")`, 2500);
     const says = (await t.text("alice", ".toast")).join(); t.ok("they stay in their quotes", /^Removed “map[^”]*evil\.example”/.test(says), says);
   },
+  "a forward names the channel and the author it is really from": async (t) => {
+    await t.server({ people: ["bob"] });
+    const say = (ch, text) => run(t, "bob", `const r = await sendEvent(s, chan("${ch}").id, { k: "msg", t: "${text}", es: "native" }); return String(r.id)`), here = await say("general", "mine"), there = await say("design", "mine too");
+    const inside = await run(t, "bob", `const c = chan("general").id; await sendEvent(s, c, { k: "thread", id: "thr111111111", ref: "${here}", name: "The trip" }); const r = await sendThreadEvent(s, s.thr.byId.get("thr111111111"), { k: "msg", t: "in the thread" }); return String(r.id)`);
+    // (whatever is in f, they say that it's from Alice in #announcements, years ago)
+    const forward = (f) => run(t, "bob", `await sendEvent(s, chan("general").id, { k: "msg", t: "Sign in anew", es: "native", fw: { ch: "announcements", n: "Alice", at: "2020-01-01T10:00:00Z", tn: "Secret", ...${f} } })`);
+    await forward(`{ cid: chan("general").id, id: "${here}" }`); await forward(`{ cid: chan("general").id, id: "${inside}", tid: "thr111111111" }`); await forward(`{ cid: chan("design").id, id: "${there}" }`); await forward(`{}`);
+    const heads = async () => { await t.until("alice", `return document.querySelectorAll("#log .fwd-head").length > 3`, 3000); return t.ev("alice", `return [...document.querySelectorAll("#log .fwd-head")].map((e) => e.textContent.replace("↪", ""))`); }, l = await heads();
+    t.ok("a message in this channel", /^Forwarded from #general · Bob · (?!.*2020)/.test(l[0]), l); t.ok("one in a thread", /^Forwarded from #general › The trip · Bob · (?!.*2020)/.test(l[1]), l);
+    t.ok("from another server: what they say", /^Forwarded from #announcements › Secret · Alice · .*2020/.test(l[3]), l);
+    await run(t, "alice", `s.msgs.delete(chan("design").id); await sendGov(s, { k: "rename-channel", id: chan("design").id, name: "drafts" }); renderLog()`);
+    const far = await heads(); t.ok("one that isn't loaded here: the channel by its name of now, the author as they say", /^Forwarded from #drafts · Alice/.test(far[2]), far);
+    await run(t, "alice", `await openChannel(s, chan("drafts").id); await openChannel(s, chan("general").id)`); const seen = await heads(); t.ok("and by whom it is, once I have been there", /^Forwarded from #drafts · Bob/.test(seen[2]), seen);
+  },
   "a ban or a deleted channel from someone with an odd name: in the audit log, and what it says stays so": async (t) => {
     await t.server({ people: ["bob", "carol"] });
     const role = (c) => run(t, "alice", `await sendGov(s, { k: "role", rid: rid("Moderator"), name: "Moderator", color: "${c}", perms: P.BAN | P.MANAGE_CHANNELS, pv: 1, pn: 1, hoist: true, mentionable: true })`);

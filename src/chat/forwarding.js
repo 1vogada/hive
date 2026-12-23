@@ -16,9 +16,11 @@ import { fmtUntilShort, lastSent, myTimeout, slowLeft } from "../server/legacy-c
 import { locked } from "../protected/keys.js";
 import { needsWelcome } from "../server/welcome.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
+import { canSee } from "../channels/private.js";
 import { slowFor } from "../channels/slowmode.js";
 import { isPostChan } from "../channels/forums.js";
 import { panicCheck } from "../server/panic.js";
+import { dispName } from "../people/profiles.js";
 import { pushPing } from "./push.js";
 import { decryptFile, encryptFile } from "./files.js";
 import { openServer } from "../ui/navigation.js";
@@ -49,10 +51,18 @@ export function cleanFw(f) {
     dm: f.dm === 1 ? 1 : 0, // from a DM or group DM (no channel name worth showing)
   };
 }
+// Where it is from, for whoever reads it. Its channel is one of this server's that I can see: then this is what the channel (and
+// the thread) is called now, and m the message itself when it is loaded here, whatever the one who forwarded it says. What isn't
+// known here is as they said; nothing is loaded for it
+export function fwFrom(s, f) {
+  const t = f.cid && f.tid && s.thr && s.thr.byId.get(f.tid), cid = t ? t.chId : f.cid, c = cid && canSee(s, cid) && s.channels.get(cid);
+  const box = c && (f.tid ? t && t.box : s.msgs.get(cid)), m = (box && f.id && box.byId.get(f.id)) || null, dm = c ? s.dm : f.dm;
+  return { m, ch: dm ? "a direct message" : "#" + (c ? c.name : f.ch), tn: dm || (c && !f.tid) ? "" : c && t && !t.stub ? t.name : f.tn };
+}
 export function renderFwHead(s, m, body, text) {
-  const f = m.fw;
+  const f = m.fw, from = fwFrom(s, f), o = from.m, who = o ? (o.v ? dispName(s, o.s, o.n) : o.n) : f.n, at = o ? o.at : f.at;
   const head = mkEl("div", { class: "fwd-head" }, mkEl("span", { class: "fwd-ico", text: "↪" }), "Forwarded from ",
-    mkEl("b", { text: f.dm ? "a direct message" : "#" + f.ch + (f.tn ? " › " + f.tn : "") }), apart(" · " + f.n + (f.at && !isNaN(new Date(f.at)) ? " · " + new Date(f.at).toLocaleDateString() : "")));
+    mkEl("b", { text: from.ch + (from.tn ? " › " + from.tn : "") }), apart(" · " + who + (at && !isNaN(new Date(at)) ? " · " + new Date(at).toLocaleDateString() : "")));
   if (f.cid && f.id) { actsAs("link", head).classList.add("link"); head.title = "Jump to the original"; head.onclick = (e) => { e.stopPropagation(); jumpToMessage(s.id, f.cid, f.id, f.tid); }; }
   if (f.lost) head.append(mkEl("span", { class: "fwd-lost", text: ` · ${f.lost} attachment${f.lost > 1 ? "s" : ""} couldn't be forwarded` }));
   const meta = body.querySelector(":scope > .meta");

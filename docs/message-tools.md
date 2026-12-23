@@ -6,7 +6,7 @@ Forwarding, reminders, checklists, times, jumping to a date, exporting, message 
 
 - Right-click a message (or long-press it) → **Forward…**. Tick up to five places: the ones you wrote in last are on top, then your DMs, then every server with the channels you can write in. Type to find one (`#gen`, a server's name, a friend).
 - **Your own words** go as a message of yours right after the copy. Not in a channel with slowmode, which lets one message through at a time; the window says so.
-- The copy says where it came from and who wrote it; in the same server a click on that jumps to the original. Out of a DM it only says "a direct message". Attachments are downloaded, decrypted and encrypted again for each place.
+- The copy says where it came from and who wrote it; in the same server a click on that jumps to the original. There it names the channel as it is called now, and the author from the original itself when that is loaded on your device; a copy from another server says what the app that forwarded it said, which nobody can check. Out of a DM it only says "a direct message". Attachments are downloaded, decrypted and encrypted again for each place.
 - From an encrypted channel into one that isn't, the window warns and the button says **Forward anyway**. A disappearing message's copy disappears at the same time as the original; a view-once message can't be forwarded.
 - A poll goes as text without the voting, an event as text with its time, a checklist as it is now.
 - When it doesn't get through somewhere, the window stays open and says why: that place is still ticked, so **Forward** tries it again. One that was deleted meanwhile is marked as gone, and the others get it. Closing the window halfway stops it.
