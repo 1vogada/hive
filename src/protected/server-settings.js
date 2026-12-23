@@ -86,7 +86,8 @@ export function srvInvites(s, el) {
       acts: mod ? [!why && { words: true, label: "Let in", primary: true, aria: "Let in " + r.n, fbKey: "join-in:" + r.req, fb: { busy: "Letting in…", done: "Let in", fail: "Not let in" }, run: async () => { await grantJoin(s, r); toast(`${r.n} is in`); setTimeout(again, 900); } },
         { words: true, label: "Turn down", aria: "Turn down " + r.n, fbKey: "join-deny:" + r.req, fb: { busy: "Turning down…", done: "Turned down", fail: "Not turned down" }, run: async () => { await sendGov(s, { k: "join-deny", req: r.req, u: r.uid }); setTimeout(again, 900); } }] : [] };
   };
-  if (reqs.length || manual) el.append(fmGroup({ title: "Asking to join", bare: true }, lsList({ label: "Asking to join", few: 8, rows: reqs.map(reqRow), empty: { small: true, text: "Nobody is waiting." } })));
+  if (reqs.length) el.append(fmGroup({ title: "Asking to join", bare: true }, lsList({ label: "Asking to join", few: 8, rows: reqs.map(reqRow) })));
+  else if (manual) el.append(fmGroup({ title: "Asking to join" }, fmRow({ icon: "hourglass", title: "Nobody is waiting", desc: mod ? "Whoever opens a link shows up here, to let in or turn down." : "Whoever opens a link shows up here until a moderator lets them in." })));
 
   // the links: how often each was opened comes from the database, at most every 15 seconds
   const st = SD.invStats && SD.invStats.s === s ? SD.invStats : null;
