@@ -1,9 +1,10 @@
 import { clean } from "../shared/basics.js";
 import { P, permsIn, rolePos, topPos } from "../shared/governance.js";
 import { nickScopeWhy } from "../shared/gov-rules.js";
+import { $ } from "../core/constants.js";
 import { copy, rand } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
-import { sendGov } from "../ui/save-bar.js";
+import { saveHolds, sendGov } from "../ui/save-bar.js";
 import { mkEl } from "../kit/el.js";
 import { fmBtn, fmColor, fmField, fmGroup, fmPick } from "../kit/form.js";
 import { lsEmpty, lsRow, lsSort } from "../kit/list.js";
@@ -133,6 +134,7 @@ async function createRoleFlow(s) {
   if (await w.done && s.g.roles.has(rid) && SD.s === s) { roleTabGo("people"); srvGo("roles", rid); } // (how it looks and what it may do is said: who gets it is next)
 }
 async function copyRole(s, rid) {
+  if (saveHolds($("dlgServer"))) return; // (its page opens: what isn't saved on this one would be gone)
   const r = s.g.roles.get(rid), id = rand(9), name = clean(r.name, 35) + " copy";
   const ok = await withFeedback(null, () => sendGov(s, { k: "role", rid: id, name, color: r.color, perms: r.perms, pv: 1, pn: 1, nickSame: !!r.nickSame, nickHigher: !!r.nickHigher, hoist: !!r.hoist, mentionable: !!r.mentionable }),
     { done: `${name} is the lowest role now`, fail: "Not duplicated" });

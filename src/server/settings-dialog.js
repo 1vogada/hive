@@ -2,6 +2,7 @@ import { clean, UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
 import { colorFor, initials, secretFrom, unb64u } from "../core/helpers.js";
+import { saveHolds } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
@@ -103,10 +104,13 @@ export function rosterAll(s) { // everyone known: the roster plus whoever is onl
   return [...out.values()].sort((a, b) => nameOrder(a.name, b.name));
 }
 
-// tab: open that page; without it the first one (on a phone: the list of pages). sub: a page inside it
+// tab: open that page; without it the first one (on a phone: the list of pages). sub: a page inside it. False: it is open
+// already, with something on its page that isn't saved yet (that asks once more, saveHolds)
 export function openServerSettings(s, tab = "", sub = "") {
-  if (!s || !s.g) return;
+  if (!s || !s.g) return false;
   closeMenu();
+  const now = $("dlgServer");
+  if (now && now.open && saveHolds(now)) return false;
   const dlg = settingsDialog("dlgServer", "Server settings", (d) => {
     d.addEventListener("close", () => { SD.s = null; });
   });
@@ -115,6 +119,7 @@ export function openServerSettings(s, tab = "", sub = "") {
   renderServerSettings({ nav: !dlg.open });
   if (!dlg.open) dlg.showModal();
   frameFocus(dlg);
+  return true;
 }
 // another page of the open Server settings, or a page inside one
 export function srvGo(id, sub = "") {

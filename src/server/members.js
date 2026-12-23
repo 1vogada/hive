@@ -138,7 +138,7 @@ menuAdd("member", "edit", [
 // Open in Server settings: Members, only that person, with their menu and its Roles open
 function openMemberRoles(s, uid) {
   closeProfile();
-  openServerSettings(s, "members");
+  if (!openServerSettings(s, "members")) return;
   SD.memberQ = uidTag(uid); memOnly = "";
   renderServerSettings();
   const row = document.querySelector(`#dlgServer .ls-row[data-id="${CSS.escape(uid)}"]`), b = row && row.querySelector(".ls-act.more");

@@ -1,8 +1,9 @@
 import { clean } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
+import { $ } from "../core/constants.js";
 import { initials, toast } from "../core/helpers.js";
 import { fbReset } from "../ui/feedback.js";
-import { saveBar, sendGov } from "../ui/save-bar.js";
+import { saveBar, saveHolds, sendGov } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
@@ -167,7 +168,7 @@ const ovMe = (s) => fmGroup({ title: "You in this server" },
   fmMore({ label: "Your safety number", icon: "shield" }, fmText("Everything you send is signed with a key that lives in this browser. Whoever compares this number with the one on your profile, in person or on a call, knows that it is you.", "muted"), fmCopy({ value: safetyNumber(s.me), say: "Safety number copied" })));
 
 // ---- another one like it (copy-layout.js)
-const ovCopy = (s) => (s.g.secured && !locked(s) ? fmGroup({}, fmRow({ icon: "copy", title: "New server like this one…", desc: "The same channels, roles and settings. No messages and no members.", go: async () => { const at = S.current; await createFlow(s); if (S.current !== at) closeServerSettings(); } })) : null);
+const ovCopy = (s) => (s.g.secured && !locked(s) ? fmGroup({}, fmRow({ icon: "copy", title: "New server like this one…", desc: "The same channels, roles and settings. No messages and no members.", go: async () => { if (saveHolds($("dlgServer"))) return; const at = S.current; await createFlow(s); if (S.current !== at) closeServerSettings(); } })) : null);
 
 // ---- what can't be taken back
 const ovEnd = (s) => fmGroup({ title: "Leave or delete" },

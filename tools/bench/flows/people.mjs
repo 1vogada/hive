@@ -63,4 +63,18 @@ export const cases = {
     t.ok("one badge's failed Save isn't on another's page", !/Not saved/.test(await t.text("alice", "#dlgServer .save-bar")), await t.text("alice", "#dlgServer .save-bar"));
     meant(t, /newer Hive|Simulated network failure/);
   },
+  "unsaved changes to a role ask before the page is left": async (t) => {
+    await t.server({ people: ["bob"] });
+    const p = await t.page("alice"), box = p.locator(`${page} input[type=text]`).first();
+    const kept = async (how) => t.ok(how, (await t.text("alice", title)).join() === "Artist" && (await t.ev("alice", "return SD.draft && SD.draft.name")) === "Painter" && /Save or discard/.test(await t.text("alice", bar)), [await t.text("alice", title), await t.text("alice", bar)]);
+    await t.ev("alice", `roleTabGo("look"); openServerSettings(s, "roles", rid("Artist"))`); await box.fill("Painter");
+    await t.click("alice", "#dlgServer .role-more"); await t.click("alice", "[role^=menuitem]", "Duplicate"); await t.wait(300);
+    await kept("⋯, Duplicate");
+    t.ok("nothing was made yet", (await t.ev("alice", "return s.g.roleOrder.length")) === 2);
+    await t.ev("alice", `roleTabGo("people"); srvGo("roles", rid("Artist"))`);
+    await t.click("alice", `${page} .ls-main`, "Bob"); await t.click("alice", "#dlgProfile button[aria-label=More]");
+    await t.click("alice", "[role^=menuitem][data-id=roles]"); await t.click("alice", "[role^=menuitem]", "Open in Server settings"); await t.wait(300);
+    await kept("someone's card, Open in Server settings");
+    await t.ev("alice", "SD.draft = null");
+  },
 };
