@@ -167,8 +167,9 @@ export function devicesPart() {
 }
 async function outFlow(d) {
   const wipe = idVault.key ? fmTick({ id: "devWipe", title: "Also erase Hive on it", desc: "Lost it, or it's someone else's? It erases itself the next time Hive opens there with internet." }) : null;
+  const twin = (DEV.list || []).some((x) => x.id !== d.id && !x.me && devWhat(x) === devWhat(d)); // (two by the same name: say which one)
   if (!(await confirmBox({ title: `Sign out ${devWhat(d)}?`, ok: "Sign out", extra: () => wipe,
-    text: "It stops syncing with your account. What Hive already keeps on it (your identity and the servers you're in) stays there, so whoever has it could still read those servers.",
+    text: (twin ? `The one that signed in ${whenText(d.at)}. ` : "") + "It stops syncing with your account. What Hive already keeps on it (your identity and the servers you're in) stays there, so whoever has it could still read those servers.",
     run: async () => {
       const order = wipe && wipe.input.checked ? await idVault.seal("wipe", { dev: d.id, at: Date.now() }) : null;
       await accountRpc("hive_device_out", { p_token: account.token, p_id: d.id, p_wipe: order });
