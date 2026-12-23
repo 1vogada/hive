@@ -358,8 +358,10 @@ export function focusSpot(content) {
   return { i: [...content.querySelectorAll(CTL_SEL)].indexOf(a), says: ctlSays(a) };
 }
 export function focusBack(content, spot) {
-  const list = content.querySelectorAll(CTL_SEL), at = list[spot.i];
-  const el = at && ctlSays(at) === spot.says ? at : [...list].find((x) => ctlSays(x) === spot.says);
+  const list = [...content.querySelectorAll(CTL_SEL)], at = list[spot.i], far = (x) => Math.abs(list.indexOf(x) - spot.i);
+  const near = (fits) => list.filter((x) => !x.disabled && fits(x)).sort((a, b) => far(a) - far(b)).find((x) => x.getClientRects().length > 0 && getComputedStyle(x).visibility === "visible");
+  // (gone, with its row: the nearest button there is now, but none that takes something away, saves or closes: Enter may still be held)
+  const el = at && ctlSays(at) === spot.says ? at : near((x) => ctlSays(x) === spot.says) || near((x) => x.tagName === "BUTTON" && !x.matches(".danger, .us-danger, .us-close, .dlg-x, .save-bar *"));
   if (el && !el.disabled) el.focus({ preventScroll: true });
 }
 // a part of a page that draws itself again after a change: fmLive((again) => element). The focus stays where it was
