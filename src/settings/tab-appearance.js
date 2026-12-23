@@ -43,7 +43,7 @@ function usPreview(rich = false) {
     const text = mkEl("div", { class: "text" + (m.big ? " jumbo" : "") });
     fillText(text, m.t, { md: !rich || prefs.chat.md });
     text.dataset.es = !S.emojiMine && m.es ? m.es : S.emoji;
-    emojify(text, text.dataset.es);
+    emojify(text, text.dataset.es, true); // (as in a message: a theme that paints its words leaves the emoji alone)
     body.append(text, mkEl("span", { class: "mb-time", text: fmtShort(m.at) })); // (message style: time at the end of a bubble)
     const row = mkEl("div", { class: "msg" + (m.cont ? " cont" : " first") + (m.mine ? " mine" : "") }, gutter, body);
     if (m.cont && box.lastElementChild) box.lastElementChild.classList.add("mb-nx");

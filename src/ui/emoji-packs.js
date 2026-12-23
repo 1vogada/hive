@@ -79,9 +79,15 @@ function canDraw(e) {
   }, 1000);
   return ok;
 }
+// emoji ch as text; wrap: in a <span class="emo"> of its own (see emojify)
+function emojiText(ch, wrap) {
+  if (!wrap) return document.createTextNode(ch);
+  const sp = document.createElement("span"); sp.className = "emo"; sp.textContent = ch;
+  return sp;
+}
 // <img> for emoji ch from the pack at `base`. If that pack lacks it: the system's own glyph when it can draw
-// it, else the other packs' image, and only then the bare character.
-function emojiImg(ch, base, lazy) {
+// it, else the other packs' image, and only then the character as text (emojiText).
+function emojiImg(ch, base, lazy, wrap) {
   const cps = [...ch].map((c) => c.codePointAt(0).toString(16).padStart(4, "0"));
   const noVs = cps.filter((c) => c !== "fe0f").join("-");
   const names = [...new Set([cps.join("-"), noVs, cps.length === 1 ? noVs + "-fe0f" : null].filter(Boolean))];
@@ -95,10 +101,10 @@ function emojiImg(ch, base, lazy) {
   img.onerror = () => {
     i++;
     if (i >= tries.length && tries === own) {
-      if (canDraw(ch)) { img.replaceWith(document.createTextNode(ch)); return; }
+      if (canDraw(ch)) { img.replaceWith(emojiText(ch, wrap)); return; }
       tries = others; i = 0;
     }
-    if (i < tries.length) img.src = tries[i]; else img.replaceWith(document.createTextNode(ch));
+    if (i < tries.length) img.src = tries[i]; else img.replaceWith(emojiText(ch, wrap));
   };
   img.src = own[0];
   return img;
@@ -112,7 +118,7 @@ export function emojiGlyph(u, pack, lazy) {
 // Swap emoji characters inside root for images of `pack` (skips code). With the native pack only the emoji
 // the system can't draw become (fallback) images. Elements marked data-es inside root have their own
 // style and are emojified separately. wrap: the emoji left as text go in a <span class="emo"> too (message
-// text: so hovering one can show its :name:, see emojiHover).
+// text: so hovering one can show its :name:, see emojiHover, and a theme that paints the words leaves it alone).
 export function emojify(root, pack = S.emoji, wrap = false) {
   if (!graphemes || !root) return;
   // no emoji anywhere in it: nothing to swap, so no walk over its text nodes (most rows of a chat; a whole log
@@ -138,12 +144,11 @@ export function emojify(root, pack = S.emoji, wrap = false) {
       const textStyle = [...segment].length === 1 && cp < 0x2600; // ©, ®, ™, arrows etc. stay text
       if (EMOJI_TEST.test(segment) && !textStyle && (base || !canDraw(segment))) {
         if (buf) { frag.append(buf); buf = ""; }
-        frag.append(emojiImg(segment, base || FALLBACK_BASE));
+        frag.append(emojiImg(segment, base || FALLBACK_BASE, false, wrap));
         changed = true;
       } else if (wrap && EMOJI_TEST.test(segment) && !textStyle) {
         if (buf) { frag.append(buf); buf = ""; }
-        const sp = document.createElement("span"); sp.className = "emo"; sp.textContent = segment;
-        frag.append(sp);
+        frag.append(emojiText(segment, true));
         changed = true;
       } else buf += segment;
     }
