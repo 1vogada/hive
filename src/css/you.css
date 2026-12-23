@@ -64,5 +64,7 @@ dialog .bk-msg p { margin: 1px 0 0; white-space: pre-wrap; overflow-wrap: anywhe
 .ls-row.lv-in { padding-left: 34px; } :is(dialog, .home-page) button.lv-b { display: flex; align-items: center; gap: 7px; min-width: 166px; } .lv-b > span:not(.ui-ico) { flex: 1 1 0; text-align: left; white-space: nowrap; } .lv-b > .ui-ico:last-child { color: var(--muted); } .lv-b.quiet { color: var(--muted); }
 @container (max-width: 460px) { :is(dialog, .home-page) button.lv-b { min-width: 0; padding-inline: 10px 8px; } .ls-row:has(.lv-b) .ls-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } } /* (a very long name: three lines of it beside the button) */
 
-/* the clock's three styles, each as it writes 14:05 (settings/tab-more.js) */
+/* the clock's three styles, each as it writes 14:05 (settings/tab-more.js); lines under each other where three don't fit in a row */
 .clk-c > .clk { order: -1; font-size: 26px; font-weight: 700; letter-spacing: -.5px; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.fm-pick:has(> .fm-opts > .clk-c) { container-type: inline-size; }
+@container (max-width: 469px) { .cards > .fm-opts:has(> .clk-c) { grid-template-columns: minmax(0, 1fr); } .cards > .fm-opts > .fm-opt.clk-c { flex-direction: row; align-items: center; gap: 16px; } .cards > .fm-opts > .fm-opt.clk-c > .fm-text { flex: 1 1 0; } .clk-c > .clk { min-width: 120px; } }
