@@ -192,4 +192,18 @@ export const cases = {
     t.ok("its window says so, no second message", /This device was signed out/.test(words) && v.length === 0, [words, v]);
     calm(t, /signed out/i);
   },
+
+  "signing in: an account from before November 2026, and a new one": async (t) => {
+    await kim(t); await t.ev("alice", `await signOut(); await demoAccountRpc("hive_signup", { p_username: "oldanna", p_password: "purple monkey dishwasher" });`);
+    const p = await t.page("alice"), words = () => t.ev("alice", `const x = document.querySelector("#dlgAccount .dlg-say"); return x && !x.hidden ? x.textContent : ""`);
+    const fill = async (user) => { await t.ev("alice", `accountDialog("signin");`); await p.locator("#dlgAccount input").first().fill(user); await p.locator("#dlgAccount input[type=password]").first().fill("purple monkey dishwasher"); await t.click("alice", "#dlgAccountOk"); };
+    await fill("oldanna"); const q = await t.until("alice", `const d = $("dlgConfirm"); return d && d.innerText`), a = await words();
+    t.ok("nothing says that the password stays here while Hive asks if it may be sent", /sends your password/.test(q) && !a, [q, a]);
+    await t.click("alice", "#dlgConfirmCancel"); await t.until("alice", `return !$("dlgConfirm")`);
+    await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d._w.close(); const real = pwKeys; pwKeys = async (...x) => { await new Promise((r) => setTimeout(r, 400)); return real(...x); };`);
+    await fill("kim"); const b = await t.until("alice", `const x = document.querySelector("#dlgAccount .dlg-say"); return x && !x.hidden && x.textContent`, 2500);
+    t.ok("for an account that uses the new way it does", /^Securing your password on this device/.test(b), b);
+    await t.until("alice", `return /wrong/i.test($("dlgAccount").innerText)`);
+    calm(t, /Not signed in/);
+  },
 };

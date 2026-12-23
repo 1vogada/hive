@@ -262,7 +262,6 @@ export function accountDialog(mode = "signin", { reason = "" } = {}) {
       if (weak) { no(f.next, weak); f.meter.tell(u, f.next.value, true); } else if (f.next.value !== f.twice.value) no(f.twice, "The two passwords don't match.");
     }
     if (wrong.length) { wrong[0].input.focus(); return false; }
-    w.say("Securing your password on this device…", "note");
     return WORK[m](u).finally(() => w.say("")).catch((e) => {
       if (!account.token && m === "change") { w.close(); return false; } // (the session ended meanwhile: accountRpc says so)
       const b = /username is taken|^usernames are/i.test(e.message) ? f.user : /recovery code/i.test(e.message) ? f.code : /password is wrong|username or password|wrong tries/i.test(e.message) ? f.pw || f.code : /password (needs|is too long)/i.test(e.message) ? f.next : null;
@@ -272,6 +271,8 @@ export function accountDialog(mode = "signin", { reason = "" } = {}) {
     });
   };
 
+  // (said once it is sure: an account from before November 2026 sends its password one last time)
+  const securing = () => w.say("Securing your password on this device…", "note");
   // Downgrade guard: hive_kdf = 1 makes this window send the plain password (and, in recovery, the code) to the
   // database, the old accounts' way. The database's answer isn't proof, so a database that lies could collect it.
   // Once this device has used an account the v2 way it refuses the old way for that name (kdfPin), and for any
@@ -313,6 +314,7 @@ export function accountDialog(mode = "signin", { reason = "" } = {}) {
         await signedIn(r.token, r.username, up && up.raw, !!up);
         return up ? newCode(up.code, "Signed in. One thing first.", ACC_UPGRADED) : true;
       }
+      securing();
       const pk = await pwKeys(u, password);
       const r = await accountRpc("hive_login", { p_username: u, p_password: pk.auth });
       const v = await accountRpc("hive_get", { p_token: r.token, p_key: "vault" });
@@ -322,6 +324,7 @@ export function accountDialog(mode = "signin", { reason = "" } = {}) {
       return true;
     },
     signup: async (u) => {
+      securing();
       const rc = newRecoveryCode();
       const [pk, rk] = await Promise.all([pwKeys(u, f.next.value), rcKeys(u, rc)]);
       const raw = crypto.getRandomValues(new Uint8Array(32));
@@ -338,6 +341,7 @@ export function accountDialog(mode = "signin", { reason = "" } = {}) {
         await signedIn(r.token, r.username, up && up.raw, !!up);
         return newCode(up ? up.code : r.recovery_code, "Your password is changed.", up ? ACC_UPGRADED : "");
       }
+      securing();
       const old = await rcKeys(u, typed);
       const { vault: v } = await accountRpc("hive_recover_vault", { p_username: u, p_rc_auth: old.auth });
       // no readable vault: a new, empty one (this device's identity and servers fill it)
@@ -360,6 +364,7 @@ export function accountDialog(mode = "signin", { reason = "" } = {}) {
         await idVault.open(raw); sync = inside = true;
         return newCode(rc, "Your password is changed.", ACC_UPGRADED);
       }
+      securing();
       const [ok0, nk] = await Promise.all([pwKeys(u, now), pwKeys(u, next)]);
       const v = await accountRpc("hive_get", { p_token: token, p_key: "vault" });
       let raw = await unwrapVault(v, ok0.vault, "pw");
