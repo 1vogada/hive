@@ -208,6 +208,8 @@ The parts do this by themselves; a hand-built control has to do all of it, which
 
 - On a phone (≤ 680 px) a menu and a window are sheets along the bottom that can be dragged down, a big window and a side
   panel take the screen, rows are at least 44 px high, and text boxes are 16 px so the page doesn't zoom.
+- On a low screen (≤ 420 px high: a phone on its side, a page at 200 %) a window scrolls as a whole, title and all, and its
+  buttons stay in sight at the bottom.
 - Every menu, list, tab bar and grid moves with the arrow keys, and so do the lists in a side panel; Esc closes the topmost
   thing and the focus goes back to where it was.
 - A bar or a grid of buttons (tools, symbols) is one stop of Tab, and the arrows move in it: `lsKeys(el)`.

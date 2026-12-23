@@ -341,4 +341,16 @@ export const cases = {
   },
   "the longest names stay inside": longNames,
   "the longest names stay inside (phone)": longNames,
+  "a low screen (a phone on its side, a page at 200 %): a window's buttons stay in sight": async (t) => {
+    await t.server({ people: [] });
+    const p = await t.page("alice"), foot = `const d = [...document.querySelectorAll("dialog[open]")].pop(), f = d.querySelector(".dlg-foot"), b = f.getBoundingClientRect(), a = document.activeElement.getBoundingClientRect(); return { below: Math.round(b.bottom - innerHeight), line: getComputedStyle(f).borderTopColor !== "rgba(0, 0, 0, 0)", under: d.querySelector(".dlg-body").contains(document.activeElement) && a.bottom > b.top + 1 }`;
+    for (const [w, h] of [[844, 390], [640, 400]]) {
+      await p.setViewportSize({ width: w, height: h }); await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); openPollDialog("main"); await new Promise((r) => setTimeout(r, 300))`);
+      const r = await t.ev("alice", foot); t.ok(`${w} by ${h}: Post poll is there at once, with a line that says there is more`, r.below <= 0 && r.line, r);
+      let under = 0; await p.locator(`${top} input`).first().focus(); for (let i = 0; i < 14; i++) { await p.keyboard.press("Tab"); if ((await t.ev("alice", foot)).under) under++; }
+      t.ok("what has the focus is never behind them", !under, under);
+    }
+    await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); renameChannel(s, s.current); await new Promise((r) => setTimeout(r, 300))`); const r = await t.ev("alice", foot);
+    t.ok("a small window has no line", !r.line && r.below <= 0, r);
+  },
 };

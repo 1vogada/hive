@@ -79,3 +79,5 @@ dialog.dlg-at::backdrop { background: transparent; }
 }
 /* a phone on its side: the whole height for what is in it */
 @media (max-height: 420px) { dialog.dlg:not(.dlg-at) { max-height: 100dvh; } dialog.dlg:not(.dlg-at, .dlg-xl, .dlg-full) { overflow-y: auto; } .dlg:not(.dlg-at, .dlg-xl, .dlg-full) > .dlg-form { flex: none; } .dlg:not(.dlg-at, .dlg-xl, .dlg-full) .dlg-body { overflow: visible; } .dlg-head { --pad: 10px; } .dlg-body { padding-top: 10px; } .dlg-foot { padding-block: 8px; } }
+/* (its top and its middle scroll there; the buttons stay in sight, unless that leaves too little for what is above them) */
+@media (min-height: 300px) and (max-height: 420px) { dialog.dlg:not(.dlg-at, .dlg-xl, .dlg-full) { scroll-padding-bottom: 72px; } .dlg:not(.dlg-at, .dlg-xl, .dlg-full) .dlg-foot { position: sticky; bottom: 0; z-index: 2; background: var(--panel); } .dlg.down:not(.dlg-at, .dlg-xl, .dlg-full) .dlg-foot { border-top-color: var(--line); } }

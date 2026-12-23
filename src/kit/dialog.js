@@ -87,7 +87,7 @@ export function dialogBox(o) {
     if (lost && Date.now() - held > 6000) { held = Date.now(); w.say(lost + " Do it again to throw it away.", "warn"); return motion.nudge(el); }
     return w.close();
   };
-  const marks = () => { moreMarks(body); };
+  const marks = () => { moreMarks(body); moreMarks(el); }; // (el: on a low screen the window itself scrolls, not its middle)
 
   // ---- the parts
   const drawHead = () => {
@@ -148,7 +148,7 @@ export function dialogBox(o) {
     if (["title", "sub", "icon", "pic", "head", "tone", "tools", "back", "step"].some((k) => k in p)) drawHead();
     if ("acts" in p) drawActs();
     if ("body" in p) {
-      w.say(""); drawBody(); body.scrollTop = el.scrollTop = 0; w.clean(); // (el: on a phone on its side all of the window scrolls)
+      w.say(""); drawBody(); body.scrollTop = el.scrollTop = 0; w.clean(); // (el: on a low screen all of the window scrolls)
       if (p.dir) motion.in(body, p.dir > 0 ? "from-right" : "from-left");
       if (had || p.dir) land();
     }
@@ -174,7 +174,7 @@ export function dialogBox(o) {
   const off = (e) => { const r = el.getBoundingClientRect(); return e.target === el && (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right); };
   el.addEventListener("pointerdown", (e) => { beside = off(e); });
   el.addEventListener("click", (e) => { if (beside && off(e)) leave(true); beside = false; });
-  body.addEventListener("scroll", marks, { passive: true });
+  for (const x of [body, el]) x.addEventListener("scroll", marks, { passive: true });
   if (window.ResizeObserver) new ResizeObserver(marks).observe(body);
 
   const land = () => {
