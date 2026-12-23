@@ -141,7 +141,7 @@ export function aboveKeys(el) {
     el.style.setProperty("--kb", Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) + "px");
     el.style.setProperty("--vh", Math.round(vv.height) + "px");
   };
-  fit();
+  fit(); requestAnimationFrame(fit); // (what was on the page for a moment only can have made it higher: nothing tells when that is over)
   vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit);
   return () => { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); };
 }
