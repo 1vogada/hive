@@ -78,10 +78,11 @@ export function srvRoles(s, el, sub) {
   const all = rosterAll(s), count = new Map([["everyone", all.length]]), owner = isOwner(s), manage = iCan(s, P.MANAGE_ROLES);
   for (const m of all) for (const rid of g.memberRoles.get(m.uid) || []) count.set(rid, (count.get(rid) || 0) + 1);
   const order = (roleMoved && roleMoved.s === s ? roleMoved.ids : g.roleOrder).filter((rid) => g.roles.has(rid)), picks = new Set(rpLive(g).flatMap((x) => x.roles));
+  const free = order.filter((rid) => canEditRole(s, rid)); // (only what may be moved takes part: what stands above it and Everyone stay where they are)
   const row = (rid) => {
     const r = g.roles.get(rid), every = rid === "everyone", may = canEditRole(s, rid), why = roleLockWhy(s, rid), n = count.get(rid) || 0, gist = every ? "what everybody may do, whatever their roles" : roleGist(g, r);
     const x = lsRow({
-      id: rid, title: every ? "Everyone" : r.name, ...(every ? { icon: "users" } : { pic: rolePic(r) }), grip: may && !every, go: true, run: () => srvGo("roles", rid),
+      id: rid, title: every ? "Everyone" : r.name, ...(every ? { icon: "users" } : { pic: rolePic(r) }), grip: may && !every && free.length > 1, go: true, run: () => srvGo("roles", rid),
       sub: [every || n ? peopleN(n) : "Nobody yet", gist && mkEl("span", { class: "role-gist", text: " · " + gist })],
       badges: every ? [] : [!!(r.perms & P.ADMIN) && { text: "Administrator", tone: "warn" }, r.hoist && mkEl("span", { class: "fm-pill role-gist", text: "Shown separately" }), picks.has(rid) && "People pick it"],
       acts: manage && !may ? [mkEl("span", { class: "role-lock", role: "img", ico: "lock", title: why, "aria-label": why })] : [], menu: every || !manage ? null : () => roleMenu(s, rid),
@@ -90,10 +91,13 @@ export function srvRoles(s, el, sub) {
     return x;
   };
   const list = mkEl("div", { class: "ls fm-card", role: "group", "aria-label": "Roles, the highest first" }, order.map(row), row("everyone"));
-  // (only what may be moved takes part: what stands above it and Everyone stay where they are)
-  const free = order.filter((rid) => canEditRole(s, rid));
   lsSort(list, { row: ":scope > .ls-row:has(> .ls-grip)", done: (ids) => roleOrderSoon(s, [...order.filter((rid) => !free.includes(rid)), ...ids]) });
-  el.append(fmGroup({ bare: true, desc: "A role outranks the ones below it. " + (owner ? "Drag one to move it." : manage ? "You can change, give and move the ones below your own top role." : "Changing them needs Manage roles.") }, list), ...[rpSummary(s)].filter(Boolean)); // (role picker)
+  if (!order.length) { // a new server
+    el.append(lsEmpty({ icon: "tag", title: "No roles yet", text: "A role gives the people who have it more rights, a colour for their name, or a channel of their own.", act: manage && { label: "New role", icon: "plus", run: () => createRoleFlow(s) } }), list);
+    return;
+  }
+  const rank = order.length > 1 ? "A role outranks the ones below it. " : "";
+  el.append(fmGroup({ bare: true, desc: rank + (owner ? rank && "Drag one to move it." : manage ? "You can change, give and move the ones below your own top role." : "Changing them needs Manage roles.") }, list), ...[rpSummary(s)].filter(Boolean)); // (role picker)
 }
 // a role's ⋯, in the list and on its page
 export function roleMenu(s, rid) {
