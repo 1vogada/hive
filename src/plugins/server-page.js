@@ -14,7 +14,9 @@ import {
   fmtDate, openServerSettings, refreshServerSettings, renderServerSettings, SD, srvGo,
 } from "../server/settings-dialog.js";
 import { changeRows } from "../bots/changes.js";
+import { frameLive } from "../settings/frame.js";
 import { PL, plDeclared, plIsOpt, PLUGIN_BUILTIN_REG, PLUGIN_PERMS } from "./plugins.js";
+import { plFail } from "./manifests.js";
 import { plSource } from "./source.js";
 import { plForgetBuilt, plLoadMissing, plName, plRegEntry } from "./pictures.js";
 import { plPermText } from "./runtime.js";
@@ -98,10 +100,12 @@ function srvPluginPage(s, id, may) {
   if (neu.length) out.push(fmNote({ icon: "info", title: `Version ${man.version} could do more`, text: `It can ${neu.map((p) => plPermText(id, p)).join(", ")}, if you allow it here.`,
     act: fmBtn({ label: "Allow", small: true, primary: true, fbKey: `spl-${id}-new`, fb: { busy: "Saving…", done: "Allowed", fail: "Not saved" }, run: async () => { if (!(await splAllow(s, id, neu))) throw new Error("it wasn't changed"); } }) }));
   if (man && b.stale) out.push(fmNote({ icon: "download", title: "A saved copy runs", text: `${b.stale}. This device keeps ${b.version}, the last version that was checked.` }));
-  const who = `${e.by ? nameOf(s, e.by) : "someone"}, ${fmtDate(e.on ? e.since || e.at : e.at)}`;
-  out.push(fmGroup({},
-    fmSwitch({ title: "On for everyone here", id: `spl-${id}-on`, on: e.on, desc: `${e.on ? "Turned on" : "Turned off"} by ${who}`, set: (v) => (v ? splTurnOnFlow(s, id) : splTurnOffFlow(s, id)) }),
-    t && fmSwitch({ title: "On for you", on: !splMine(s.id, id).off, desc: "Only on this device. Everyone else keeps it.", set: (v) => splSetMine(s.id, id, { off: !v }) })));
+  out.push(frameLive(() => {
+    const e = s.g.plugins.get(id), who = `${e.by ? nameOf(s, e.by) : "someone"}, ${fmtDate(e.at)}`, later = e.on && e.since && e.since !== e.at; // (later: what it may do was changed after that, maybe by someone else)
+    return fmGroup({},
+      fmSwitch({ title: "On for everyone here", id: `spl-${id}-on`, on: e.on, desc: later ? `On since ${fmtDate(e.since)}. Last changed by ${who}.` : `${e.on ? "Turned on" : "Turned off"} by ${who}`, set: (v) => (v ? splTurnOnFlow(s, id) : splTurnOffFlow(s, id)) }),
+      t && e.on && fmSwitch({ title: "On for you", on: !splMine(s.id, id).off, desc: "Only on this device. Everyone else keeps it.", set: (v) => splSetMine(s.id, id, { off: !v }) }));
+  }));
   const perms = man && e.on ? srvPluginPerms(s, e, man) : {};
   if (perms.rows) out.push(...perms.rows);
   if (t) out.push(fmGroup({}, fmRow({ icon: "user", title: "What it may do for you", desc: "Your own choices, inside what is allowed here.", go: () => { splDialog(s, id); } })));
@@ -129,7 +133,11 @@ function srvPluginPerms(s, e, man) {
   const same = (a, b) => a.length === b.length && a.every((p) => b.includes(p)), was = { perms: decl.filter((p) => e.perms.includes(p)), req: (e.req || []).filter((p) => req.has(p)) };
   const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": "spl-" + id });
   save.onclick = () => withFeedback(save, async () => {
-    await sendGov(s, { k: "server-plugin", id, on: true, ...now() });
+    const c = s.g.plugins.get(id), n = now(); // (c: as it is by now. Someone else may have changed it since this page was drawn)
+    if (!c.on) throw plFail(`${c.by === s.me ? "You" : nameOf(s, c.by)} turned it off meanwhile. Turn it on again to choose what it may do`);
+    // only what was changed here goes on top of that
+    const put = (k) => [...c[k].filter((p) => n[k].includes(p) || !was[k].includes(p)), ...n[k].filter((p) => !was[k].includes(p) && !c[k].includes(p))], perms = put("perms");
+    await sendGov(s, { k: "server-plugin", id, on: true, perms, req: put("req").filter((p) => perms.includes(p)) });
     splMarkSeen(s);
     if (PLUGIN_BUILTIN_REG[id] && PLUGIN_BUILTIN_REG[id].since) splSetAsked(s, id, Object.keys(PLUGIN_BUILTIN_REG[id].since)); // (decided here: no "allow?" notice later)
     setTimeout(() => { if (SD.s === s && SD.tab === "plugins") spgAgain(); }, 50);

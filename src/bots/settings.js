@@ -89,6 +89,17 @@ export function botEvent(uid, d) {
   return { k: "bot-config", uid, on: d.on, abilities: { ...d.abl }, commands: Object.fromEntries(Object.entries(d.cmd).map(([k, v]) => [k, { on: v.on, channels: v.ch }])), channels: d.ch, rate: d.rate, ...(d.word ? { word: d.word } : {}), ...(d.direct ? { direct: true } : {}) }; // direct: Apply without approval (bot approvals)
 }
 export const botSame = (a, b) => JSON.stringify(botEvent("", a)) === JSON.stringify(botEvent("", b));
+// c with what was changed between was and d put into it: someone else may have changed other things of this bot meanwhile. On or
+// off is never part of that: Active works at once, on its own
+export function botPut(c, was, d) {
+  const out = botClone(c), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // (channels: null is everywhere. Of a list it is what was added and what was taken out)
+  const chans = (c, was, d) => (same(was, d) ? c : !c || !was || !d ? d : [...c.filter((id) => d.includes(id) || !was.includes(id)), ...d.filter((id) => !was.includes(id) && !c.includes(id))]);
+  for (const k of Object.keys(d.abl)) if (d.abl[k] !== was.abl[k]) out.abl[k] = d.abl[k];
+  for (const [k, x] of Object.entries(d.cmd)) out.cmd[k] = { on: x.on !== was.cmd[k].on ? x.on : out.cmd[k].on, ch: chans(out.cmd[k].ch, was.cmd[k].ch, x.ch) };
+  for (const k of ["rate", "word", "direct"]) if (d[k] !== was[k]) out[k] = d[k];
+  return { ...out, ch: chans(out.ch, was.ch, d.ch) };
+}
 // "Claude can: read, post, react · Commands: @mention, replies, /claude ask, /claude summarize"
 export function botSummary(d, word, name, s = null) {
   if (!d.on) return `${name} is paused: it does nothing here.`;

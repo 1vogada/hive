@@ -152,4 +152,42 @@ export const cases = {
     const note = (await t.text("carol", "#dlgServer .fm-note")).join();
     t.ok("and the page says what was done", /Alice turned it down.*step 1 of 2/.test(note), note);
   },
+  "bots: Save on a bot's page after someone paused it": async (t) => {
+    await bots(t);
+    await run(t, "alice", `openServerSettings(s, "bots", uid("Dave"))`);
+    const at = "#bot-" + (await run(t, "alice", `return uid("Dave").replace(/[^\\w-]/g, "")`)), sw = (x) => t.ev("alice", `return document.querySelector("${at}-${x}").checked`);
+    await t.click("alice", `${at}-a-react`);
+    await run(t, "carol", `const u = uid("Dave"), d = botClone(botCfgOf(s, u)); d.abl.files = false; d.rate = 3; await sendGov(s, botEvent(u, { ...d, on: false }))`);
+    await t.until("alice", `return !botCfgOf(s, uid("Dave")).on`);
+    await t.wait(100);
+    t.ok("its page says at once that it is paused, and keeps what isn't saved", !(await sw("on")) && !(await sw("a-react")) && (await t.text("alice", "#dlgServer .us-content .fm-card"))[0].includes("Paused"), (await t.text("alice", "#dlgServer .us-content .fm-card"))[0]);
+    await t.click("alice", "#dlgServer .save-bar button", "Save");
+    await t.until("alice", `return !botCfgOf(s, uid("Dave")).abl.react`);
+    const c = await t.ev("carol", `const c = await new Promise((r) => { const go = () => { const c = botCfgOf(s, uid("Dave")); c.abl.react ? setTimeout(go, 50) : r(c); }; go(); }); return { on: c.on, rate: c.rate, files: c.abl.files, react: c.abl.react }`);
+    t.ok("Save changes only what was changed there: it stays paused, and Carol's other changes stay too", JSON.stringify(c) === `{"on":false,"rate":3,"files":false,"react":false}`, c);
+  },
+  "a server's plugin: Save on its page after someone turned it off": async (t) => {
+    await bots(t);
+    const may = (who, on, ...perms) => run(t, who, `await sendGov(s, { k: "server-plugin", id: "dice", on: ${on}, perms: ${JSON.stringify(perms)} })`), is = () => t.ev("alice", `const e = s.g.plugins.get("dice"); return [e.on, ...e.perms.map((p) => p.slice(3))].join()`);
+    const checked = (id) => t.ev("alice", `return document.querySelector("#spl-dice-${id}").checked`);
+    await may("alice", true, "ui:command", "ui:composer", "ui:message");
+    await run(t, "alice", `openServerSettings(s, "plugins", "dice")`);
+    await t.click("alice", "#spl-dice-ui-composer");
+    await run(t, "alice", "await plCheckUpdates(); await new Promise((r) => setTimeout(r, 100))");
+    t.ok("what isn't saved stays when Hive looks for updates", !(await checked("ui-composer")));
+    await may("carol", true, "ui:composer", "ui:message");
+    await t.until("alice", `return !s.g.plugins.get("dice").perms.includes("ui:command")`);
+    await t.click("alice", "#dlgServer .save-bar button", "Save");
+    await t.until("alice", `return !s.g.plugins.get("dice").perms.includes("ui:composer")`);
+    t.ok("Save leaves what Carol changed meanwhile", (await is()) === "true,message", await is());
+    await t.until("alice", `return !document.querySelector("#dlgServer .save-bar.dirty") && !document.querySelector("#spl-dice-ui-command").checked`);
+    await t.click("alice", "#spl-dice-ui-composer");
+    await may("carol", false, "ui:message");
+    await t.until("alice", `return !s.g.plugins.get("dice").on`);
+    await t.wait(100);
+    t.ok("off for everyone: its page says so at once, and who did it", !(await checked("on")) && (await t.text("alice", "#dlgServer .us-content .fm-card"))[0].includes("Turned off by Carol"), (await t.text("alice", "#dlgServer .us-content .fm-card"))[0]);
+    await t.click("alice", "#dlgServer .save-bar button", "Save");
+    const said = await t.until("alice", `const x = document.querySelector("#dlgServer .save-bar"); return /Not saved/.test(x.textContent) && x.textContent`);
+    t.ok("Save doesn't turn it on again, and says why", /Carol turned it off meanwhile/.test(said || "") && (await is()).startsWith("false"), { said, is: await is() });
+  },
 };

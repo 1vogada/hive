@@ -15,7 +15,9 @@ import { dialogBox } from "../kit/dialog.js";
 import { enqueue, sendMeta } from "../server/lifecycle.js";
 import { handleRow, iCan } from "../server/governance.js";
 import { sendSealed } from "../protected/keys.js";
-import { fmtDate, openServerSettings, renderServerSettings, SD } from "../server/settings-dialog.js";
+import {
+  fmtDate, openServerSettings, refreshServerSettings, renderServerSettings, SD,
+} from "../server/settings-dialog.js";
 import { cur } from "../render/render.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { fmtAgo } from "../threads/rules.js";
@@ -236,14 +238,16 @@ export async function splTurnOnFlow(s, id, w = null) {
   });
   if (!ok) return false;
   if (!w) toast(`${b.man.name} is on for everyone in ${s.name}`);
-  if (SD.s === s && SD.tab === "plugins") setTimeout(() => renderServerSettings(), 50);
+  splShow(s, id);
   return true;
 }
+// the server's page under it: at once when it is about this plugin; what isn't saved about another one stays
+const splShow = (s, id) => { if (SD.s === s && SD.tab === "plugins") setTimeout(() => (SD.sub === id ? renderServerSettings : refreshServerSettings)(), 50); };
 export async function splTurnOffFlow(s, id) {
   const e = splEntry(s, id);
   if (!e) return false;
   const ok = await confirmBox({ title: `Turn ${plName(id)} off for everyone in ${s.name}?`, text: "It stops for every member at once. You can turn it on again at any time.", ok: "Turn off", fb: { busy: "Turning off…" }, run: () => sendGov(s, { k: "server-plugin", id, on: false, perms: e.perms, req: e.req || [] }) });
-  if (ok && SD.s === s && SD.tab === "plugins") setTimeout(() => renderServerSettings(), 50);
+  if (ok) splShow(s, id);
   return ok;
 }
 // the admin's review: a switch per permission, as each reads for a server plugin (what it had here before starts as it

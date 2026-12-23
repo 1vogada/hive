@@ -2,10 +2,10 @@ import { clean } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
 import { DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
-import { sendGov } from "../ui/save-bar.js";
+import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { iCan } from "../server/governance.js";
-import { renderServerSettings, SD } from "../server/settings-dialog.js";
+import { refreshServerSettings, SD } from "../server/settings-dialog.js";
 import { cur } from "../render/render.js";
 import {
   PL, plDeclared, plIsOpt, plStateOk, PLUGIN_BUILTIN_REG, PLUGIN_PERMS, PLUGIN_SDATA, PLUGIN_SRV,
@@ -126,15 +126,15 @@ export function splNewPerms(s, id) {
 // an admin's one click: the server's grant plus these (a signed settings event like Save in Server settings → Plugins)
 export async function splAllow(s, id, perms) {
   const e = splEntry(s, id);
-  if (!e || !iCan(s, P.MANAGE_PLUGINS)) { toast("You need Manage plugins to change this"); return false; }
+  if (!e || !iCan(s, P.MANAGE_PLUGINS)) { toast(e ? "You need Manage plugins to change this" : `${plName(id)} isn't on in ${s.name} any more`); return false; }
   let ok = true;
   try {
     await sendGov(s, { k: "server-plugin", id, on: true, perms: [...new Set([...e.perms, ...perms])], req: e.req || [] });
     splMarkSeen(s);
     splSetAsked(s, id, perms);
     toast(`${plName(id)} may now ${perms.map((p) => plPermText(id, p)).join(", ")} in ${s.name}`);
-  } catch (err) { ok = false; toast("Not saved: " + (err.refusal || err.message || err), { ms: 5000 }); }
-  if (SD.s === s && SD.tab === "plugins") setTimeout(() => renderServerSettings(), 50);
+  } catch (err) { ok = false; toast(fbText(err), { ms: 5000 }); }
+  if (SD.s === s && SD.tab === "plugins") setTimeout(refreshServerSettings, 50);
   return ok;
 }
 // admins (Manage plugins), once per server, plugin and permission on this device: "Dice now offers slash commands:

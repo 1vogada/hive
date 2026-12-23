@@ -16,7 +16,9 @@ ask it, what it may do, what it may not do and how far it goes, and at the top w
 
 Click a bot in the list. A box at the top finds an ability or a command by a word. What is changed here is saved together
 with **Save** (**Discard** takes it back), except **Active**, which works at once. What isn't saved yet stays while you
-look at another page. **Reset to defaults** at the top fills in the defaults; Save keeps them.
+look at another page. When someone else changes the bot in the meantime, Save keeps that and adds only what you changed, and
+a bot they paused stays paused (the page shows it at once). **Reset to defaults** at the top fills in the defaults; Save
+keeps them.
 
 - **Active** is the pause switch, and **Its roles** shows what it could do at most (a click opens its profile).
 - **Reading**, **Writing**, **Issues (moderation)** and **Management (risky)** are what it may do, a switch each. The "?"

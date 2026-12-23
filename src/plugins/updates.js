@@ -4,7 +4,7 @@ import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { fmBtn, fmGroup, fmNote, fmPoints, fmRow, fmSwitch } from "../kit/form.js";
 import { dialogBox } from "../kit/dialog.js";
-import { renderServerSettings, SD } from "../server/settings-dialog.js";
+import { refreshServerSettings, SD } from "../server/settings-dialog.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
 import { fmtAgo } from "../threads/rules.js";
 import { usIsOpen, usRefresh } from "../settings/page.js";
@@ -87,7 +87,7 @@ export function plCheckUpdates({ manual = false } = {}) {
     }
     splSoon();
     usRefresh();
-    if (SD.s && SD.tab === "plugins") renderServerSettings();
+    if (SD.tab === "plugins") refreshServerSettings();
     const waiting = plPending().filter((u) => !u.down).length;
     if (!x.ok) return "Couldn't reach the plugin site";
     const bad = [...PL.built.values()].find((b) => b && b.stale);
