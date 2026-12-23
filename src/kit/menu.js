@@ -17,7 +17,8 @@ import { motion } from "../ui/motion.js";
 //          side, align, gap   where it goes (placeFloat); wide: more room for long lines
 //          search  true or a placeholder: a box on top that narrows the list
 //          back    the element that has the focus once it closes (else what had it before): the text box an emoji went into
-//          stay    it stays when the window changes its size, and finds its place again (something is being typed in it)
+//          stay    something is being typed in it: it stays when the window changes its size (and finds its place again), when
+//                  another window comes to the front, and when what is scrolled doesn't take its button along
 //          fill    (openPop) its element fills it and scrolls by itself: a search box that stays on top, a list, a line at the bottom
 //          onclose()   it closed, whatever way
 // openPop(at, make, o) is the same for anything that isn't a list of entries
@@ -368,7 +369,19 @@ export function wireMenuEngine() {
     if (!lv.o.stay) return closeMenu();
     closeFrom(1); requestAnimationFrame(again); clearTimeout(placeT); placeT = setTimeout(again, 150); // (what it belongs to finds its own new place a little later)
   });
-  addEventListener("blur", () => { if (!sheet) closeMenu(); });
+  // another window came to the front, or a click went into a frame (a plugin, a video): that one closes every menu
+  addEventListener("blur", () => {
+    const lv = levels[0];
+    if (sheet || !lv) return;
+    if (!lv.o.stay) return closeMenu();
+    setTimeout(() => { if (levels.includes(lv) && document.activeElement && document.activeElement.tagName === "IFRAME") closeMenu(); });
+  });
   // scrolling what is behind it closes it; a chat that moves by itself (a new message) doesn't
-  document.addEventListener("wheel", (e) => { if (menuEl && !sheet && !inMenu(e.target)) closeMenu(); }, { capture: true, passive: true });
+  document.addEventListener("wheel", (e) => { const lv = levels[0]; if (lv && !sheet && !inMenu(e.target) && !(lv.o.stay && !takesAlong(e.target, lv.at))) closeMenu(); }, { capture: true, passive: true });
+}
+// does the wheel over node move at, what a menu belongs to? (of a point nobody knows)
+function takesAlong(node, at) {
+  if (!at || !at.getBoundingClientRect) return true;
+  for (let n = node; n && n !== document.body && at.nodeType; n = n.parentElement) if (n.contains(at) && n.scrollHeight > n.clientHeight && /auto|scroll/.test(getComputedStyle(n).overflowY)) return true;
+  return false;
 }
