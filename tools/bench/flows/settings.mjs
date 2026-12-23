@@ -194,4 +194,12 @@ export const cases = {
       }
     }
   },
+  "the theme that follows the device has the same name everywhere": async (t) => {
+    const p = await t.page("alice"), names = [];
+    await t.ev("alice", `setTheme("system"); openUserSettings("appearance")`); names.push(await t.ev("alice", `return document.querySelector("#dlgUser .us-content input[value=system]").closest("label").innerText.trim()`));
+    await t.ev("alice", `usGo("accessibility")`); names.push(await t.ev("alice", `return document.querySelector("#dlgUser .us-content input[value=system]").closest("label").innerText.trim().split("\\n")[0]`));
+    await t.ev("alice", `$("dlgUser").close(); $("meAvatar").click()`); await t.wait(150); const row = p.getByRole("menuitem", { name: /^Theme/ }).first(); names.push((await row.innerText()).trim().split("\n").pop());
+    await row.click(); await t.wait(150); names.push(await t.ev("alice", `return [...document.querySelectorAll(".mn .mn-i[aria-checked=true] .mn-t")].pop().textContent`));
+    t.ok("Appearance, Accessibility, my menu and its list", names.length === 4 && new Set(names).size === 1, names);
+  },
 };

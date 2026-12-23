@@ -193,7 +193,7 @@ let showing = "all"; // the ones to see, while Hive is open
 // every theme as a card: {id, name, tip, pic, dark, fx, own}. Yours come first
 function apThemes() {
   const one = (id, o) => { const r = HiveTheme.resolve(id, prefs.themes); return { id, name: r.name, pic: themePic(id), dark: r.t.dark, fx: r.fx, ...o }; };
-  return [one("system", { name: "My system", tip: "Light or dark, following your device", fx: null }), ...prefs.themes.map((th) => one("c:" + th.id, { tip: "Your theme", own: th })),
+  return [one("system", { tip: "Light or dark, following your device", fx: null }), ...prefs.themes.map((th) => one("c:" + th.id, { tip: "Your theme", own: th })),
     ...HiveTheme.PRESET_ORDER.filter((k) => k !== "system").map((k) => one(k, { tip: HiveTheme.PRESETS[k].desc || HiveTheme.PRESETS[k].name }))];
 }
 const themeMenu = (th) => [

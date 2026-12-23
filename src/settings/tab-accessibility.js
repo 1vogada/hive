@@ -36,7 +36,7 @@ const contrastCard = (pv) => fmLive((again) => {
   const back = is ? (before && HiveTheme.known(before, prefs.themes) ? before : "system") : now, r = HiveTheme.resolve(S.theme, prefs.themes), checks = HiveTheme.checks(r.t, prefs.fx === "off" ? null : r.fx, r.ms), low = checks.filter(([, x, min]) => x < min).length;
   return fmGroup({ title: "Contrast", bare: true, more: "With Windows high contrast (forced colours) on, Hive uses your system's colours and switches theme effects and motion off by itself. A busy background picture can be dimmed and blurred in Appearance, Background." },
     fmPick({ look: "pics", size: [200, 62], label: "Contrast", value: now, set: (id) => { setTheme(id); pv.redraw(); again(); toast("Theme: " + themeName(id)); },
-      options: [back, ...strong].map((id, i) => ({ value: id, label: id === "system" ? "My system" : themeName(id), desc: i === 0 ? (is ? "The one you had" : "Your theme now") : id === "contrast" ? "White on black, strong lines" : "The same, with effects", pic: themePic(id) })) }),
+      options: [back, ...strong].map((id, i) => ({ value: id, label: themeName(id), desc: i === 0 ? (is ? "The one you had" : "Your theme now") : id === "contrast" ? "White on black, strong lines" : "The same, with effects", pic: themePic(id) })) }),
     matchMedia("(forced-colors: active)").matches && fmNote({ text: "Your system's high contrast is on: Hive uses its colours, and theme effects are off." }),
     fmMore({ label: "How readable your theme is", value: low ? `${low} to check` : `All ${checks.length} fine` }, contrastFacts(checks)));
 });

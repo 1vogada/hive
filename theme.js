@@ -307,7 +307,7 @@ function resolve(id, themes) {
   const c = customOf(id, themes);
   if (c) return { id, name: c.name, css: false, t: derive(c.c, null, c.scroll), fx: themeFx(c), ms: normMs(themeMs(c)) };
   if (id !== "system" && own(PRESETS, id)) return { id, name: PRESETS[id].name, css: !!PRESETS[id].css, t: presetTokens(id), fx: presetFx(id), ms: presetMs(id) };
-  return { id: "system", name: "Match my system", css: true, t: presetTokens(sysDark() ? "dark" : "light"), fx: null, ms: null };
+  return { id: "system", name: "My system", css: true, t: presetTokens(sysDark() ? "dark" : "light"), fx: null, ms: null };
 }
 // a theme's message style (a copy), to start a custom one from it
 const msOf = (id, themes) => { const m = resolve(id, themes).ms; return m ? clone(m) : null; };

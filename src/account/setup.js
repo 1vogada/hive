@@ -239,7 +239,7 @@ export function setupWizard({ again = false, step = "how", signin = false, signu
     if (rest.includes(now)) all = true;
     const card = (k) => {
       const p = HiveTheme.PRESETS[k];
-      return { value: k, label: k === "system" ? "Same as my device" : p.name, tip: k === "system" ? "Light or dark, whichever your device uses" : p.desc, cls: SETUP_LOOKS.includes(k) ? "" : "rest",
+      return { value: k, label: k === "system" ? "My system" : p.name, tip: k === "system" ? "Light or dark, whichever your device uses" : p.desc, cls: SETUP_LOOKS.includes(k) ? "" : "rest",
         pic: k === "system" ? mkEl("span", { class: "us-tsw-split" }, usPresetSwatch("light"), usPresetSwatch("dark")) : usPresetSwatch(k), extra: usFxBadge(k !== "system" && HiveTheme.presetFx(k)) };
     };
     // one group of radio buttons, so the arrow keys go through all that are on show

@@ -51,7 +51,7 @@ menuAdd("me", "notify", [
   { id: "sound", name: "Sounds", icon: "volume", at: 20, make: () => ({ icon: S.sound ? "volume" : "volume-off", value: S.sound ? soundName(soundPref.name) : "Off", sub: soundList }) },
 ]);
 menuAdd("me", "edit", [
-  { id: "theme", name: "Theme", icon: "palette", at: 10, make: () => ({ value: S.theme === "system" ? "System" : themeName(S.theme), search: "Search themes", sub: themeList }) },
+  { id: "theme", name: "Theme", icon: "palette", at: 10, make: () => ({ value: themeName(S.theme), search: "Search themes", sub: themeList }) },
   { id: "size", name: "Text size", icon: "text", at: 20, make: () => ({ range: { min: 12, max: 20, value: prefs.look.font, def: 15, unit: " px", input: (v) => setLook("font", v) } }) },
   { id: "emoji", name: "Emoji style", short: "Emoji", icon: "smile", at: 30, make: () => ({ value: ((EMOJI_PACKS[S.emoji] || {}).label || "").replace(/ \(.*/, ""), sub: () => [...Object.entries(EMOJI_PACKS).map(([k, p]) => ({ label: p.label, picked: S.emoji === k, keep: true, run: () => setEmojiStyle(k) })),
     { title: "Other people's emoji" }, { label: "As each sender chose", picked: !S.emojiMine, keep: true, run: () => setEmojiMine(false) }, { label: "Always in my style", picked: S.emojiMine, keep: true, run: () => setEmojiMine(true) }] }) },
@@ -79,7 +79,7 @@ const themeDot = (id) => { const t = HiveTheme.resolve(id, prefs.themes).t; retu
 function themeList() {
   const row = (id, label) => ({ label, dot: id === "system" ? "linear-gradient(135deg, #fff 50%, #1e1f22 50%)" : themeDot(id), picked: S.theme === id, keep: true, run: () => setTheme(id) });
   return [
-    row("system", "Match my system"), ...HiveTheme.PRESET_ORDER.filter((k) => k !== "system").map((k) => row(k, themeName(k))),
+    ...HiveTheme.PRESET_ORDER.map((k) => row(k, themeName(k))),
     prefs.themes.length > 0 && { title: "Yours" }, ...prefs.themes.map((t) => row("c:" + t.id, t.name)),
     "-", { label: "Make your own, backgrounds", icon: "palette", run: () => openUserSettings("appearance") },
   ];
