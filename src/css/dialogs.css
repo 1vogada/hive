@@ -55,10 +55,6 @@ dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none
 .role-list li { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: var(--r-sm); cursor: pointer; border: 2px solid transparent; }
 .role-list li:hover { background: var(--hover); }
 .role-list li.on { background: var(--active); font-weight: 600; }
-.role-list li.dragging { opacity: .4; }
-.role-list li.drop-above { border-top-color: var(--accent); }
-.role-list li.drop-below { border-bottom-color: var(--accent); }
-.role-list .grip-dots { color: var(--muted); font-size: 11px; letter-spacing: -2px; cursor: grab; width: 10px; }
 .role-list li:not(.movable) .nm { margin-left: 18px; }
 .role-list .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .role-list .n { color: var(--muted); font-size: var(--fs-cap); }
@@ -106,26 +102,15 @@ dialog.welcome-dlg .save-bar { bottom: -18px; margin: 0 -18px -18px; padding: 12
 .perm small { font-size: var(--fs-cap); }
 .perm:last-child { border-bottom: 0; }
 .perm b { font-weight: 500; }
-.perm.admin b { color: var(--bad); }
-/* Manage nicknames' two drop-downs (nickScopeEditor), indented under that permission */
-.perm-sub { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 10px 12px; border-bottom: 1px solid var(--line); border-left: 2px solid var(--line); margin-left: 4px; }
-.perm-sub .perm-scope { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin: 0; }
-.perm-sub .perm-scope > span { font-size: var(--fs-help); }
-.perm-sub select { min-width: 140px; max-width: 100%; }
-.role-members, .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .role-chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: var(--fs-cap); background: var(--bg); max-width: 100%; }
 .role-chip .x { border: 0; background: none; padding: 0 0 0 2px; color: var(--muted); font-size: 11px; }
 .role-chip .x:hover { color: var(--bad); }
 .mem-table { display: flex; flex-direction: column; }
 .mem-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 10px; align-items: center; padding: 8px 6px; border-bottom: 1px solid var(--line); }
-.mem-row.focus { background: var(--active); border-radius: var(--r-md); }
 .mem-row .nm { font-weight: 600; }
 .mem-row .avatar { position: relative; }
-.mem-row.online .avatar::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); border: 2px solid var(--bg); }
 .crown { margin-left: 4px; font-size: var(--fs-cap); flex: none; }
-.audit { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.audit li { display: flex; gap: 10px; align-items: flex-start; padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: var(--fs-row); }
-.audit li > div { min-width: 0; overflow-wrap: anywhere; }
 .tag.unverified { background: transparent; color: var(--muted); border: 1px solid var(--line); font-weight: 600; cursor: help; }
 .member-list li.mgroup { font-size: var(--fs-cap); font-weight: 600; color: var(--muted); padding: 14px 8px 4px; min-height: 0; cursor: default; } /* (sentence case, like the channel categories) */
 .member-list li.mgroup:hover { background: none; }
@@ -162,13 +147,7 @@ dialog.welcome-dlg .save-bar { bottom: -18px; margin: 0 -18px -18px; padding: 12
 .member-list li .mem-acc.off:hover { color: var(--muted); background: var(--hover); }
 @media (hover: none) { .member-list li .mem-acc { opacity: 1; } .member-list li .mem-acc.off { opacity: .5; } }
 .chan-acc-opts { display: grid; gap: 6px; margin: 4px 0 8px; }
-dialog.profile-dlg { width: min(360px, calc(100vw - 24px)); }
-.profile-top { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
-.profile-top h3 { margin: 0; }
 .avatar.lg { width: 56px; height: 56px; font-size: 20px; }
-.profile-dlg h4 { margin: 14px 0 4px; }
-.profile-dlg p { margin: 6px 0; }
-.profile-dlg .chips { margin: 4px 0; }
 .safety { font: 600 15px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .04em; background: var(--code); border-radius: var(--r-md); padding: 8px 10px; text-align: center; }
 .banner.claim { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--text); background: var(--accent-soft); }
 .banner.claim span { flex: 1; min-width: 200px; }

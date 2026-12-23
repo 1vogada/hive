@@ -1,22 +1,27 @@
 import { clean, UID_RE } from "../shared/basics.js";
 import { permsIn, RID_RE, topPos, WARN_PERMS } from "../shared/governance.js";
-import { $, DEMO } from "../core/constants.js";
+import { DEMO } from "../core/constants.js";
 import { rand, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmMore, fmText } from "../kit/form.js";
+import { lsList, lsRow } from "../kit/list.js";
+import { dialogBox } from "../kit/dialog.js";
 import { closePanel, panelOf, pnItem, sidePanel } from "../kit/panel.js";
 import { isOwner } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { quietError } from "./role-picker.js";
 import { memberAvatar } from "./settings-dialog.js";
+import { modAsk } from "./moderation.js";
+import { closeProfile } from "../people/profile-card.js";
 import { dispName, srvName } from "../people/profiles.js";
 import { away } from "../chat/notifications.js";
 import { cur } from "../render/render.js";
 import { fmtWhen } from "../render/message.js";
 import { openServer } from "../ui/navigation.js";
-import { ask, confirmBox } from "../ui/dialogs.js";
+import { confirmBox } from "../ui/dialogs.js";
 import { T } from "../threads/rules.js";
 
 // ---------- warnings: /warn, !warn, /warnings, /unwarn ----------
@@ -52,6 +57,8 @@ export function warnApply(s, e, actor) {
   warnRedraw(s);
 }
 const warnsOf = (s, uid) => (s && s.g && s.g.warns.get(uid)) || [];
+// how many warnings of theirs I may see (mine always, others' as a moderator)
+export const warnCount = (s, uid) => (s && s.g && s.g.secured && !s.dm && (uid === s.me || !!(permsIn(s.g, s.me, null, Date.now()) & WARN_PERMS)) ? warnsOf(s, uid).length : 0);
 // the server a message box is in (the thread panel's own one)
 export const warnSrv = (k = "main") => (k === "thread" ? T.s : cur()) || null;
 // may I warn anyone at all here (the command list shows /warn and /unwarn)
@@ -160,17 +167,22 @@ menuAdd("member", "main", { id: "warnings", name: "Warnings", icon: "list", at: 
 } });
 menuAdd("member", "mod", { id: "warn", name: "Warn", icon: "warn", at: 40, make: ({ s, uid, shown, signed }) => !!s.g && !s.dm && s.g.secured && signed && mayWarn(s, uid) && { danger: true, run: () => warnFlow(s, uid, shown) } });
 async function warnFlow(s, uid, name) {
-  const pc = $("dlgProfile");
-  if (pc && pc.open) pc.close();
-  const n = warnsOf(s, uid).length;
+  closeProfile();
   let msg = "";
-  const res = await ask({ title: `Warn ${name}`, hint: `They're told right away, and it stays on their record in ${s.name}${n ? ` (they have ${n} already)` : ""}. Moderators can remove it later.`,
-    placeholder: "Reason (they see it)", ok: "Warn", max: WARN_REASON, danger: true,
-    run: async (r) => { msg = await warnSend(s, uid, name, r); }, fb: { busy: "Warning…", done: "Warned", fail: "Not warned" } });
-  if (res !== null && msg) toast("⚠ " + msg);
+  const did = await modAsk(s, uid, name, { title: "Warn", icon: "warn", sub: "They're told right away, and it stays on their record until a moderator removes it.", placeholder: "They see it too", rows: 2, max: WARN_REASON,
+    ready: ["Spam", "Insults", "Arguing", "Off topic"], fb: { busy: "Warning…", done: "Warned", fail: "Not warned" } }, async (r) => { msg = await warnSend(s, uid, name, r); });
+  if (did && msg) toast("⚠ " + msg);
+}
+// a warning as a row: for what, from whom, when
+const warnRow = (s, w) => lsRow({ title: w.reason || "No reason given", sub: `by ${nameOf(s, w.by)} · ${fmtWhen(w.at)}`, pic: memberAvatar(nameOf(s, w.by), w.by, "avatar", s) });
+// what they were warned for so far, folded: for the windows that ask about them (moderation.js modAsk)
+const WARN_SHOWN = 5;
+export function warnFold(s, uid) {
+  const n = warnCount(s, uid), l = n > 0 && warnsOf(s, uid).slice(-WARN_SHOWN).reverse();
+  return l && fmMore({ label: n === 1 ? "1 warning so far" : `${n} warnings so far`, icon: "warn" }, l.map((w) => warnRow(s, w)), n > l.length && fmText(`And ${n - l.length} earlier.`, "muted"));
 }
 // the list: a panel next to the messages, newest first, numbered like /unwarn takes them (oldest = 1)
-function openWarnings(s, uid) {
+export function openWarnings(s, uid) {
   if (S.current !== s.id) { openServer(s.id).then(() => openWarnings(s, uid)); return; }
   const o = () => { // (what it says about uid now)
     const n = warnsOf(s, uid).length, self = uid === s.me, may = mayWarn(s, uid), name = nameOf(s, uid);
@@ -216,6 +228,9 @@ function warnNotice(s) {
     try { new Notification("⚠ " + title, { body: text, tag: "hive-warn-" + s.id, icon: "icon-192.png" }); } catch {}
   }
   if (document.querySelector("dialog[open]")) toast("⚠ " + title, { action: "Show", run: () => openWarnings(s, s.me), ms: 10000 });
-  else confirmBox({ title: "⚠ " + title, text, ok: "OK" });
+  else dialogBox({ id: "dlgWarned", title, icon: "warn", tone: "warn", focus: "none", // (not on a button: they may be typing)
+    sub: `${total > fresh.length ? `That makes ${total} here. ` : ""}A moderator can remove ${total > 1 ? "them" : "it"} again.`,
+    body: lsList({ label: "What for", rows: fresh.slice(-3).reverse().map((x) => warnRow(s, x)) }),
+    acts: [{ label: "Your warnings", run: () => { openWarnings(s, s.me); } }, { label: "I understand", primary: true, run: () => true }] });
 }
 if (DEMO) window.hiveWarn = { warnTarget, warnSend, unwarnSend, warnsOf, warnBang, warnRefusal, openWarnings, cur: () => cur() }; // test handle

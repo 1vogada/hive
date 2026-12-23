@@ -4,20 +4,27 @@ import { cleanRp, RP_GROUPS, rpGroups, rpSafe, rpWhy, rsWhy, SELF_SAFE } from ".
 import { DEMO } from "../core/constants.js";
 import { rand, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
-import { saveBar, sendGov } from "../ui/save-bar.js";
+import { sendGov } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
+import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
+import {
+  fmField, fmGroup, fmLabel, fmMore, fmNote, fmPick, fmPoints, fmPreview, fmRow, fmSwitch, fmTicks,
+} from "../kit/form.js";
+import { lsEmpty } from "../kit/list.js";
+import { fmChoose } from "../kit/choose.js";
+import { dialogBox } from "../kit/dialog.js";
 import { iCan, isOwner, PERM_INFO } from "./governance.js";
-import { srvSwitch } from "./settings-dialog.js";
+import { roleChip, srvGo } from "./settings-dialog.js";
 import { canSee } from "../channels/private.js";
 import { cur } from "../render/render.js";
 import { sendEvent } from "../chat/actions.js";
-import { cfDialog } from "../settings/prefs.js";
+import { chanItems } from "../ui/choosers.js";
 
-// ---------- role picker (UI): Pick your roles…, the join step, role picker messages ----------
-// The rules are in "role picker: self-assignable roles (rules)". Here: the chips members pick with (the server menu's
-// "Pick your roles…", the welcome screen, a one-time step for newcomers), the role editor's "Members can pick this
-// role themselves" (Server settings → Roles), and role picker messages.
+// ---------- role picker (UI): Pick your roles, the join step, role picker messages ----------
+// The rules are in src/shared/gov-rules.js ("role picker"). Here: the chips people pick with (the server menu's "Pick your
+// roles", the welcome screen, a one-time step for newcomers), a role's "Pick it yourself" (Server settings → Roles → a
+// role: role-page.js), and role picker messages.
 // A role picker message: {k:"msg", t: plain-text fallback, rp: {g: group id | "*" (every group)}}, posted with
 // /rolepicker [group] or Server settings → Roles → Post a role picker. It only counts as a card when its signed sender
 // had Manage roles at that row (msgExtras); the card is drawn from the CURRENT groups (renders follow govChanged), and
@@ -40,23 +47,17 @@ function rpNewcomer(s) {
   const g = s.g, r = g.roster.get(s.me), mine = new Set(g.memberRoles.get(s.me) || []);
   return r.joinedId > g.pickSince && !rpLive(g).some((x) => x.roles.some((rid) => mine.has(rid)));
 }
-// the chips: pick: a Set of role ids (changed in place); every click redraws
+const howMany = (x) => (x.one ? "pick one" : "pick any");
+// the chips, a group each. pick: a Set of role ids (changed in place)
 export function rpChips(s, pick, groups = rpLive(s.g)) {
   const g = s.g, wrap = mkEl("div", { class: "rp-groups" });
-  const draw = () => {
-    wrap.textContent = "";
-    for (const x of groups) {
-      const chips = mkEl("div", { class: "chips wel-roles", role: x.one ? "radiogroup" : "group", "aria-label": x.name });
-      for (const rid of x.roles) {
-        const r = g.roles.get(rid), on = pick.has(rid);
-        chips.append(mkEl("button", { type: "button", class: "role-chip pick" + (on ? " on" : ""), [x.one ? "aria-checked" : "aria-pressed"]: String(on), role: x.one ? "radio" : null,
-          onclick: () => { if (on) pick.delete(rid); else { if (x.one) for (const o of x.roles) pick.delete(o); pick.add(rid); } draw(); } },
-          mkEl("i", { style: `background:${r.color || "var(--muted)"}` }), (on ? "✓ " : "") + r.name));
-      }
-      wrap.append(mkEl("div", { class: "rp-group" }, mkEl("div", { class: "rp-gname" }, mkEl("b", { text: x.name }), mkEl("small", { class: "muted", text: x.one ? " · pick one" : " · pick any" })), chips));
-    }
-  };
-  draw();
+  for (const x of groups) {
+    const title = [x.name, " ", mkEl("small", {}, howMany(x))], label = `${x.name}, ${howMany(x)}`;
+    const options = x.roles.map((rid) => { const r = g.roles.get(rid); return { value: rid, label: r.name, color: r.color || "var(--muted)" }; });
+    wrap.append(x.one ? fmPick({ title, label, look: "chips", value: x.roles.find((rid) => pick.has(rid)) || "", options: [...options, { value: "", label: "None" }], set: (v) => { for (const rid of x.roles) pick.delete(rid); if (v) pick.add(v); } })
+      : fmTicks({ title, label, look: "chips", on: pick, options, set: (rid, on) => { if (on) pick.add(rid); else pick.delete(rid); } }));
+  }
+  emojify(wrap);
   return wrap;
 }
 // what I hold now among the pickable roles
@@ -68,31 +69,16 @@ export async function rpSend(s, pick) {
   await sendGov(s, { k: "role-self", add, rm });
   return true;
 }
-// Pick your roles… (server menu, and the newcomer step: first)
+// Pick your roles (server menu, and the newcomer step: first)
 export function openRolePicker(s, { first = false } = {}) {
-  if (!rpOffered(s)) return toast("This server has no roles to pick");
-  const why = rpBlock(s);
+  const why = rpOffered(s) ? rpBlock(s) : "This server has no roles to pick";
   if (why) return toast(why);
-  const dlg = cfDialog("dlgRolePick");
-  dlg.classList.add("welcome-dlg", "rp-pick-dlg");
   const pick = rpHeld(s);
-  const go = mkEl("button", { type: "submit", class: "primary", text: "Save", "data-fb": "rp-save:" + s.id });
-  const form = mkEl("form", { noValidate: true },
-    mkEl("h3", { itext: "🏷 Pick your roles" }),
-    mkEl("p", { class: "muted small", text: (first ? `Optional: what you're into in ${s.name}. ` : "") + "Roles can show you more channels, give you a colour and let people @mention you by them. You can change them any time from the server menu." }),
-    rpChips(s, pick),
-    saveBar(go, { before: mkEl("button", { type: "button", class: "ghost", text: first ? "Skip" : "Cancel", onclick: () => dlg.close() }),
-      dirty: () => { const held = rpHeld(s); return held.size !== pick.size || [...pick].some((rid) => !held.has(rid)); } }));
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    let sent = false;
-    if (!(await withFeedback(go, async () => { sent = await rpSend(s, pick); return sent ? "Saved" : "No changes"; }, { done: "Saved", fail: "Roles not changed" }))) return;
-    if (sent) await new Promise((r) => setTimeout(r, 600));
-    dlg.close();
-  };
-  dlg.append(form);
-  emojify(dlg);
-  dlg.showModal();
+  return dialogBox({
+    id: "dlgRolePick", title: first ? `What are you into in ${s.name}?` : "Pick your roles", icon: "tag", size: "md",
+    sub: "For more channels, a colour for your name, or to be @mentioned with it. You can change this any time in the server's menu.",
+    body: rpChips(s, pick), acts: [{ label: first ? "Skip" : "Cancel", close: true }, { label: "Save", primary: true, run: async () => ((await rpSend(s, pick)) ? "Saved" : "No changes"), fb: { fail: "Roles not changed" } }],
+  });
 }
 // composerExtras' hook: the newcomer step opens by itself once (after the rules, if the server has a welcome screen)
 export function rpOfferStep(s, c) {
@@ -117,20 +103,20 @@ function rpText(g, rp) {
 // the card that replaces the text of a role picker message (appendMessage)
 export function rpCard(s, m, rp) {
   const g = s.g, gs = g && g.secured ? rpGroupsOf(g, rp) : [];
-  const card = mkEl("div", { class: "rp-card" }, mkEl("div", { class: "rp-title", itext: "🏷 Pick your roles" }));
-  if (!gs.length) { card.append(mkEl("p", { class: "muted small", text: "This role picker has no roles to pick any more." })); return card; }
+  const card = mkEl("div", { class: "rp-card" }, mkEl("div", { class: "rp-title" }, icon("tag"), "Pick your roles"));
+  if (!gs.length) { card.append(mkEl("p", { class: "rp-say", text: "There are no roles to pick here any more." })); return card; }
   const why = rpBlock(s), held = rpHeld(s);
   for (const x of gs) {
-    const row = mkEl("div", { class: "rp-btns" });
+    const row = mkEl("div", { class: "rp-btns", role: "group", "aria-label": `${x.name}, ${howMany(x)}` });
     for (const rid of x.roles) {
       const r = g.roles.get(rid), on = held.has(rid);
       row.append(mkEl("button", { type: "button", class: "rp-btn" + (on ? " on" : ""), "aria-pressed": String(on), disabled: !!m.local || !!why, title: why || (on ? `Drop ${r.name}` : `Take ${r.name}`),
         "data-fb": `rp:${m.id}:${rid}`, onclick: (e) => { e.stopPropagation(); rpToggle(s, rid, !on, e.currentTarget); } },
-        mkEl("i", { style: `background:${r.color || "var(--muted)"}` }), (on ? "✓ " : "") + r.name));
+        on ? icon("check") : mkEl("i", { style: `background:${r.color || "var(--muted)"}` }), r.name));
     }
-    card.append(mkEl("div", { class: "rp-group" }, mkEl("div", { class: "rp-gname" }, mkEl("b", { text: x.name }), mkEl("small", { class: "muted", text: x.one ? " · pick one" : " · pick any" })), row));
+    card.append(mkEl("div", { class: "rp-group" }, mkEl("div", { class: "rp-gname" }, mkEl("b", { text: x.name }), mkEl("small", { text: howMany(x) })), row));
   }
-  if (why) card.append(mkEl("p", { class: "muted small", text: why }));
+  if (why) card.append(mkEl("p", { class: "rp-say", text: why }));
   return card;
 }
 async function rpToggle(s, rid, on, btn) {
@@ -144,45 +130,39 @@ export function rpGroupWhy(v, partial) {
   if (!s || !s.g || !n || rpFindGroup(s, n) || (partial && rpLive(s.g).some((x) => x.name.toLowerCase().startsWith(n)))) return "";
   return `No role group "${v}": ${["all", ...rpLive(s.g).map((x) => x.name)].join(", ")}`;
 }
-export const rpPre = () => { const s = cur(); return !s || !s.g || !s.g.secured || s.dm ? "Only in servers with an owner" : !iCan(s, P.MANAGE_ROLES) ? "Needs Manage roles" : !rpLive(s.g).length ? "No self-assignable roles yet: Server settings → Roles" : ""; };
+export const rpPre = () => { const s = cur(); return !s || !s.g || !s.g.secured || s.dm ? "Only in servers with an owner" : !iCan(s, P.MANAGE_ROLES) ? "Needs Manage roles" : !rpLive(s.g).length ? "No roles to pick yet: Server settings → Roles" : ""; };
 function rpFindGroup(s, name) {
   const n = String(name || "").trim().toLowerCase();
   if (!n || n === "all") return "*";
   const gs = rpLive(s.g), x = gs.find((y) => y.name.toLowerCase() === n) || gs.find((y) => y.name.toLowerCase().startsWith(n));
   return x ? x.id : null;
 }
-async function rpPost(s, chId, gid, btn = null) {
-  const rp = { g: gid };
-  return withFeedback(btn, () => sendEvent(s, chId, { k: "msg", t: rpText(s.g, rp), rp }), { busy: "Posting…", done: "Posted", fail: "Not posted" });
-}
+function rpPost(s, chId, gid) { const rp = { g: gid }; return sendEvent(s, chId, { k: "msg", t: rpText(s.g, rp), rp }); }
 export function slashRolePicker(k, arg) {
   const s = cur(), why = rpPre();
   if (why) return toast(why);
   if (k !== "main") return toast("Post a role picker in the channel itself, not in a thread");
   const gid = rpFindGroup(s, arg);
   if (!gid) return toast(`No role group called "${arg}"`);
-  rpPost(s, s.current, gid);
+  withFeedback(null, () => rpPost(s, s.current, gid), { busy: "Posting…", done: "Posted", fail: "Not posted" });
 }
-// Server settings → Roles → Post a role picker…: which channel, which group
+// Server settings → Roles → Post a role picker: which channel, which groups, and how it will look
 function rpPostDialog(s) {
-  const dlg = cfDialog("dlgRpPost");
-  const chs = s.chOrder.filter((id) => canSee(s, id) && iCan(s, P.SEND, id));
-  const ch = mkEl("select", { class: "cf-select", "aria-label": "Channel" }, chs.map((id) => mkEl("option", { value: id, text: "#" + s.channels.get(id).name, selected: id === s.current })));
-  const grp = mkEl("select", { class: "cf-select", "aria-label": "Roles" }, mkEl("option", { value: "*", text: "Every group" }), rpLive(s.g).map((x) => mkEl("option", { value: x.id, text: x.name })));
-  const go = mkEl("button", { type: "submit", class: "primary", text: "Post", "data-fb": "rp-post:" + s.id });
-  const form = mkEl("form", { noValidate: true, class: "rp-post-form" }, mkEl("h3", { itext: "🏷 Post a role picker" }),
-    mkEl("p", { class: "muted small", text: "A message with a button per role: members click to take or drop a role. It always shows the roles as they are set up now." }),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Channel" }), ch), mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Roles" }), grp),
-    mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => dlg.close() }), go));
-  if (!chs.length) go.disabled = true;
-  form.onsubmit = async (e) => { e.preventDefault(); if (await rpPost(s, ch.value, grp.value, go)) setTimeout(() => dlg.close(), 700); };
-  dlg.append(form);
-  emojify(dlg);
-  dlg.showModal();
+  const items = chanItems(s, { only: (c) => canSee(s, c.id) && iCan(s, P.SEND, c.id) }), has = (id) => items.some((x) => x.value === id);
+  let ch = has(s.current) ? s.current : items.length ? items[0].value : "", gid = "*";
+  const look = fmPreview(), paint = () => { look.replaceChildren(rpCard(s, { id: "sample" }, { g: gid })); emojify(look); }, live = rpLive(s.g);
+  paint();
+  dialogBox({
+    id: "dlgRpPost", title: "Post a role picker", icon: "tag", size: "md", sub: "A message with a button for each role: one click takes it, another drops it.",
+    body: [fmLabel({ label: "Channel" }, fmChoose({ items, value: ch, hold: "Pick a channel", empty: { icon: "hash", title: "No channel you can write in" }, set: (v) => { ch = v; } })),
+      live.length > 1 && fmPick({ title: "Roles", look: "chips", value: gid, options: [["*", "All of them"], ...live.map((x) => [x.id, x.name])], set: (v) => { gid = v; paint(); } }),
+      fmLabel({ label: "How it looks", hint: "It follows the roles as they are set up, also when you change them later." }, look)],
+    acts: [{ label: "Cancel", close: true }, { label: "Post", primary: true, off: items.length ? "" : "There is no channel you can write in", run: () => rpPost(s, ch, gid), fb: { busy: "Posting…", done: "Posted", fail: "Not posted" } }],
+  });
 }
 
-// --- Server settings → Roles: the role editor's "Members can pick this role themselves", and the summary card
-// d.pk: {on, group (name), one} in the role editor's draft; saveRole sends role-pick when it changed (rpEditSave)
+// --- Server settings → Roles: a role's "Pick it yourself", and the groups under the list
+// d.pk: {on, group (name), one} in the role's draft (role-page.js); saveRole sends role-pick when it changed (rpEditSave)
 export function rpDraft(g, rid) {
   const x = (g.pick || []).find((y) => y.roles.includes(rid));
   return x ? { on: true, group: x.name, one: x.one } : { on: false, group: "", one: false };
@@ -204,32 +184,31 @@ const selfSafeNames = () => PERM_INFO.filter(([k]) => SELF_SAFE & P[k]).map(([, 
 // what makes a role unpickable ("" when it's pick-safe), for the editor (perms: the draft's)
 function rpUnsafeWhy(s, rid, perms) {
   const extra = PERM_INFO.filter(([k]) => perms & ~SELF_SAFE & P[k]).map(([, n]) => n);
-  if (extra.length) return `It has ${extra.slice(0, 3).join(", ")}${extra.length > 3 ? "…" : ""}: only roles with nothing beyond ${selfSafeNames()} can be self-assignable.`;
-  for (const [id, c] of s.g.chans) { const o = c.ow && c.ow.r.get(rid); if (o && (o[0] & ~SELF_SAFE)) return `A channel override in #${(s.channels.get(id) || {}).name || "a channel"} gives it more than ${selfSafeNames()}, so it can't be self-assignable.`; }
+  if (extra.length) return `It allows too much for that: ${extra.slice(0, 3).join(", ")}${extra.length > 3 ? ` and ${extra.length - 3} more` : ""}.`;
+  for (const [id, c] of s.g.chans) { const o = c.ow && c.ow.r.get(rid); if (o && (o[0] & ~SELF_SAFE)) return `The permissions of #${(s.channels.get(id) || {}).name || "a channel"} give it too much for that.`; }
   return "";
 }
-export function rpEditorSection(s, d, editable) {
-  const g = s.g, rid = d.id;
-  if (!d.pk) d.pk = rpDraft(g, rid);
-  const pk = d.pk, legacy = g.welcome.on && g.welcome.roles.includes(rid) && !(g.pick || []).some((x) => x.roles.includes(rid));
-  const unsafe = rpUnsafeWhy(s, rid, d.perms);
-  const names = [...new Set((g.pick || []).map((x) => x.name))];
-  const dl = mkEl("datalist", { id: "rpGroupNames" }, names.map((n) => mkEl("option", { value: n })));
-  const off = () => !editable || !pk.on || !!unsafe;
-  const mode = mkEl("select", { "aria-label": "Group mode", disabled: off(), onchange: () => { pk.one = mode.value === "one"; } },
-    mkEl("option", { value: "any", text: "pick any of them" }), mkEl("option", { value: "one", text: "pick one of them" }));
-  mode.value = pk.one ? "one" : "any";
-  const grp = mkEl("input", { value: pk.group, maxLength: 40, placeholder: "Roles", "aria-label": "Group", disabled: off(),
-    oninput: () => { pk.group = grp.value; const x = (g.pick || []).find((y) => y.name.toLowerCase() === clean(grp.value, 40).toLowerCase()); if (x) { pk.one = x.one; mode.value = x.one ? "one" : "any"; } } });
-  grp.setAttribute("list", "rpGroupNames");
-  const on = mkEl("input", { type: "checkbox", checked: (pk.on || legacy) && !unsafe, disabled: !editable || !!unsafe || legacy,
-    onchange: () => { pk.on = on.checked; grp.disabled = mode.disabled = off(); } });
-  return mkEl("div", { class: "rp-edit" }, mkEl("h4", { itext: "🏷 Self-assignable" }),
-    srvSwitch(on, "Members can pick this role themselves"),
-    unsafe ? mkEl("p", { class: "small warn-text", text: unsafe + (pk.on ? " Saving takes it out of the role picker." : "") }) : null,
-    legacy ? mkEl("p", { class: "muted small", text: "Picked on the welcome screen's older list (Server settings → Welcome)." }) : null,
-    mkEl("div", { class: "rp-edit-row" }, mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Group (optional)" }), grp, dl), mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Members in this group" }), mode)),
-    mkEl("p", { class: "muted small", text: "Members pick from the server menu (Pick your roles…), when they join, and on role picker messages. A group's mode is the same for all its roles." }));
+export function rpRolePart(s, d, may, again) {
+  const g = s.g, rid = d.id, pk = d.pk, groups = g.pick || [], unsafe = rpUnsafeWhy(s, rid, d.perms), on = pk.on && !unsafe;
+  const legacy = g.welcome.on && g.welcome.roles.includes(rid) && !groups.some((x) => x.roles.includes(rid));
+  const byName = (n) => groups.find((x) => x.name.toLowerCase() === clean(n, 40).toLowerCase()), known = byName(pk.group);
+  const mates = known ? known.roles.filter((x) => x !== rid && g.roles.has(x)).map((x) => g.roles.get(x)) : [];
+  const into = (x) => { pk.group = x.name; pk.one = x.one; };
+  const name = !known && fmField({ label: "Name of the group", value: pk.group, placeholder: "Roles", max: 40, off: !may, hint: "People see it above its roles: Colours, Interests…", input: (v) => { pk.group = v; }, set: (v) => { const x = byName(v); if (x) { into(x); again(); } } });
+  const parts = () => [
+    groups.length > 0 && fmPick({ title: "Group", look: "chips", off: !may, value: known ? known.id : "", options: [...groups.map((x) => ({ value: x.id, label: x.name })), { value: "", label: "New group", icon: "plus" }],
+      set: (v) => { const x = groups.find((y) => y.id === v); if (x) into(x); else pk.group = ""; again(); } }),
+    name, fmPick({ title: "How many of its roles can someone have?", desc: known && mates.length ? `The same for every role in ${known.name}: also ${mates.map((x) => x.name).join(", ")}.` : null, look: "seg", off: !may, value: pk.one ? "one" : "any", options: [["any", "As many as they like"], ["one", "Only one"]], set: (v) => { pk.one = v === "one"; } })];
+  return [
+    legacy && !unsafe && fmNote({ text: "People pick it on the welcome screen, from its older list.", act: iCan(s, P.MANAGE_SERVER) ? { label: "Open Welcome", run: () => srvGo("welcome") } : null }),
+    fmGroup({}, fmSwitch({ title: "People can pick it themselves", desc: "Nobody has to give it to them, and they can drop it again.", on: (pk.on || legacy) && !unsafe, off: unsafe ? unsafe + (d.was.pk.on ? " Saving takes it out of the role picker." : "") : !may || legacy,
+      more: `Only for a role that allows no more than ${selfSafeNames()}: so nobody can give themselves more rights.`,
+      set: (v) => { pk.on = v; if (v && !pk.group && groups.length) into(groups[0]); again(); }, sub: on ? parts() : undefined })),
+    fmMore({ label: "Where people pick their roles", icon: "hand" }, fmPoints([
+      { icon: "menu", title: "In the server's menu", text: "Pick your roles, any time." },
+      { icon: "user-plus", title: "When they join", text: "New people are asked once, and can skip it." },
+      { icon: "send", title: "On a message in a channel", text: "A button for each role: Post a role picker, under the list of roles, or /rolepicker." }])),
+  ].filter(Boolean);
 }
 // saveRole's hook, after the role itself is saved: the role picker list, when this role's part changed
 export async function rpEditSave(s, d) {
@@ -238,13 +217,13 @@ export async function rpEditSave(s, d) {
   const groups = rpEditList(s.g, d.id, pk);
   if (groups) await sendGov(s, { k: "role-pick", groups });
 }
-// the Roles tab's card under the list: the groups, Post a role picker…
+// the card under the list of roles: the groups people pick from
 export function rpSummary(s) {
-  const g = s.g, gs = rpLive(g);
-  return mkEl("div", { class: "rp-summary" }, mkEl("h4", { itext: "🏷 Role picker" }),
-    gs.length ? mkEl("ul", { class: "rp-sum-list" }, gs.map((x) => mkEl("li", {}, mkEl("b", { text: x.name }), mkEl("small", { class: "muted", text: (x.one ? " · pick one: " : " · pick any: ") + x.roles.map((rid) => g.roles.get(rid).name).join(", ") }))))
-      : mkEl("p", { class: "muted small", text: "No self-assignable roles yet. Open a role and tick “Members can pick this role themselves”." }),
-    gs.length && iCan(s, P.MANAGE_ROLES) ? mkEl("button", { type: "button", class: "ghost", itext: "🏷 Post a role picker…", onclick: () => rpPostDialog(s) }) : null);
+  const g = s.g, gs = rpLive(g), manage = iCan(s, P.MANAGE_ROLES);
+  if (s.dm || (!gs.length && !manage)) return null;
+  return fmGroup({ title: "Roles people pick themselves", act: gs.length && manage ? { label: "Post a role picker…", icon: "send", run: () => { rpPostDialog(s); } } : null },
+    gs.length ? gs.map((x) => fmRow({ title: x.name, desc: mkEl("span", { class: "chips" }, x.roles.map((rid) => roleChip(g.roles.get(rid)))), value: x.one ? "Pick one" : "Pick any" }))
+      : lsEmpty({ small: true, icon: "hand", title: "None yet", text: "For a colour, an interest, or a channel to opt in to: open a role and turn on “People can pick it themselves”." }));
 }
 if (DEMO) window.hiveRolePick = { rpGroups, rpLive, rpSafe, rpWhy, rsWhy, rpNewcomer, openRolePicker, rpText, rpEditList, gov: (ev) => sendGov(cur(), ev).then(() => true), state: () => cur() && cur().g }; // test handle (gov: a settings event in the open server)
 

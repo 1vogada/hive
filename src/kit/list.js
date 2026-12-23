@@ -21,7 +21,8 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   lsLines({label, values, min, max, ...})     a list of short texts someone types: poll answers, things to tick off
 //   fuzzy(q, text), nameOrder(a, b)             how well a text fits what was typed; names in order, with their numbers
 // A row: {title (words, or an element with them), pic | icon, sub, badges, value, when, run, acts, menu, on, tone, off, id, grip}
-//   run    a click on it (all of it)          acts  [{icon, label, run, danger, off}] small buttons at its right end (one that is
+//   run    a click on it (all of it, but a link in it, a tooltip and the grip still work)
+//   acts   [{icon, label, run, danger, off}] small buttons at its right end (one that is
 //                                                   on or off: on: true | false, and name: what stays the same about it)
 //   menu   () => items: a ⋯ button and a right-click with those (kit/menu-rows.js)
 //   menuAt (at, row) => ...: the same, for a menu of its own kind that it opens itself (a person's: kit/menu-parts.js openKind)
@@ -49,6 +50,7 @@ export function lsRow(o) {
     acts.length > 0 && mkEl("span", { class: "ls-acts" }, acts),
     o.run && o.go && mkEl("span", { class: "fm-go", "aria-hidden": "true" })));
   if (tick) row.onclick = (e) => { if (!e.target.closest("button, a, input")) tick.click(); };
+  else if (o.run) row.onclick = (e) => { if (!e.target.closest("button, a, input, select, .ls-acts")) { title.focus({ preventScroll: true }); title.click(); } }; // (something in it with a tooltip of its own lies above the title's button)
   emojify(row);
   return row;
 }
@@ -227,7 +229,7 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
 }
 
 // ---- rows in an order of your own: drag one by its grip, or focus the grip and press ↑ ↓. done(ids) after each move
-function lsSort(box, { done, row = ":scope > .ls-row", grip = ".ls-grip" }) {
+export function lsSort(box, { done, row = ":scope > .ls-row", grip = ".ls-grip" }) {
   let d = null;
   const rows = () => [...box.querySelectorAll(row)];
   const place = (el, all, to) => { const rest = all.filter((x) => x !== el); if (rest[to]) rest[to].before(el); else rest[rest.length - 1].after(el); };

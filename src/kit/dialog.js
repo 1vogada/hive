@@ -13,6 +13,8 @@ import { motion } from "../ui/motion.js";
 // one the whole screen.
 //   title, sub     what it is, and a quieter line under it (text, or an element)
 //   icon | pic     left of the title: an icon on a tinted square, or a picture (an avatar, a server's icon)
+//   head           elements (or (w) => elements) in place of icon, title and sub, from edge to edge: a banner, a picture. The
+//                  title is still the window's name for a screen reader; ✕ and the tools lie on it as round buttons
 //   tone           "danger" | "warn" | "ok": the icon's colour
 //   size           "sm" a question (the default), "md" a form, "lg", "xl", "full" the whole window
 //   body           what is in it: elements, or (w) => elements (kit/form.js and kit/list.js have the parts)
@@ -49,7 +51,7 @@ export function dialogBox(o) {
   const head = mkEl("header", { class: "dlg-head" }), body = mkEl("div", { class: "dlg-body" }), foot = mkEl("footer", { class: "dlg-foot row" });
   const say = mkEl("p", { class: "dlg-say", role: "alert", hidden: true });
   const form = mkEl("form", { class: "dlg-form", id: name + "Form", noValidate: true, autocomplete: "off" }, head, body, foot);
-  const el = mkEl("dialog", { id: name, class: ["dlg", "dlg-" + o.size, o.top && "dlg-top", o.cls].filter(Boolean).join(" "), tabindex: "-1", "aria-labelledby": name + "Title" }, !full && mkEl("div", { class: "mn-grab", "aria-hidden": "true" }), form);
+  const el = mkEl("dialog", { id: name, class: ["dlg", "dlg-" + o.size, o.top && "dlg-top", o.cls].filter(Boolean).join(" "), tabindex: "-1", "aria-labelledby": o.head ? null : name + "Title", "aria-label": o.head ? o.title : null }, !full && mkEl("div", { class: "mn-grab", "aria-hidden": "true" }), form);
   // the box someone was writing in: the browser gives it the focus back when the window goes, but with the caret at the start
   const from = document.activeElement, caret = from && from.selectionStart != null ? [from.selectionStart, from.selectionEnd, from.selectionDirection] : null;
   // the button on a settings page that opened it: the page may be drawn again while the window is up
@@ -84,15 +86,15 @@ export function dialogBox(o) {
   const drawHead = () => {
     const pic = o.pic ? mkEl("span", { class: "dlg-pic" }, o.pic) : o.icon ? mkEl("span", { class: "dlg-ico" + (o.tone ? " " + o.tone : "") }, icon(o.icon)) : null;
     const tools = partsOf(o.tools || []).map((t) => (t.nodeType ? t : mkEl("button", { type: "button", class: "icon-btn dlg-tool", ico: t.icon, title: t.label, "aria-label": t.label, id: t.id, onclick: (e) => t.run(w, e.currentTarget) })));
+    head.classList.toggle("own", !!o.head);
     head.replaceChildren(...[
       o.back && mkEl("button", { type: "button", class: "icon-btn dlg-tool dlg-back", ico: "back", title: "Back", "aria-label": "Back", onclick: () => o.back(w) }),
-      pic,
-      mkEl("div", { class: "dlg-t" }, mkEl("h3", { id: name + "Title" }, o.title), o.sub && mkEl(o.sub.nodeType ? "div" : "p", { class: "dlg-sub", id: name + "Text" }, o.sub)),
+      ...(o.head ? partsOf(o.head, w) : [pic, mkEl("div", { class: "dlg-t" }, mkEl("h3", { id: name + "Title" }, o.title), o.sub && mkEl(o.sub.nodeType ? "div" : "p", { class: "dlg-sub", id: name + "Text" }, o.sub))]),
       (tools.length || o.shut) && mkEl("div", { class: "dlg-tools" }, tools, o.shut && mkEl("button", { type: "button", class: "icon-btn dlg-tool dlg-x", ico: "x", title: "Close (Esc)", "aria-label": "Close", onclick: () => (own() ? leave(true) : w.close()) })),
       o.step && mkEl("div", { class: "dlg-steps", role: "img", "aria-label": `Step ${o.step[0]} of ${o.step[1]}` }, Array.from({ length: o.step[1] }, (_, i) => mkEl("i", { class: i < o.step[0] ? "on" : "" }))),
     ].filter(Boolean));
     head.style.setProperty("--tools", tools.length + (o.shut ? 1 : 0));
-    if (o.sub) el.setAttribute("aria-describedby", name + "Text"); else el.removeAttribute("aria-describedby");
+    if (o.sub && !o.head) el.setAttribute("aria-describedby", name + "Text"); else el.removeAttribute("aria-describedby");
     emojify(head);
   };
   const press = async (a, b) => {
@@ -131,7 +133,7 @@ export function dialogBox(o) {
   w.set = (p) => {
     const at = document.activeElement, had = body.contains(at), btn = foot.contains(at) && at.textContent;
     Object.assign(o, p);
-    if (["title", "sub", "icon", "pic", "tone", "tools", "back", "step"].some((k) => k in p)) drawHead();
+    if (["title", "sub", "icon", "pic", "head", "tone", "tools", "back", "step"].some((k) => k in p)) drawHead();
     if ("acts" in p) drawActs();
     if ("body" in p) {
       w.say(""); drawBody(); body.scrollTop = 0; w.clean();

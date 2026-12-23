@@ -15,6 +15,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Custom commands](commands.md): a server's own /commands with a fixed answer
 - [Invites that give a role](invites.md): a role and a name on an invite link
 - [Friends and direct messages](friends-and-dms.md): Home, friends and their requests, DMs and group DMs, blocking
+- [Roles, members, bans and the audit log](roles-and-members.md): who may do what, who is in, who is out, and who changed what
 - [Role picker](role-picker.md): members give themselves roles
 - [Nicknames](nicknames.md): a name for one server, and who may set it
 - [Panic button](panic-button.md): one click against a raid: no new members, slowmode on, links off

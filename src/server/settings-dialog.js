@@ -16,8 +16,11 @@ import { inviteFrom } from "../protected/invites.js";
 import { inviteAsk } from "../protected/joins.js";
 import { inviteTools, joinsWaiting, protCard, srvInvites } from "../protected/server-settings.js";
 import { srvWelcome } from "./welcome.js";
-import { srvRoles } from "./roles.js";
-import { deleteServerFlow, srvAudit, srvBans, srvMembers, transferFlow } from "./members.js";
+import { roleTools, srvRoles } from "./roles.js";
+import { roleHead } from "./role-page.js";
+import { deleteServerFlow, memberTools, srvMembers, transferFlow } from "./members.js";
+import { banTools, srvBans } from "./moderation.js";
+import { srvAudit } from "./audit.js";
 import { fmtEnd } from "./ends.js";
 import { srvCommands } from "./commands.js";
 import { srvBadges } from "./badges.js";
@@ -50,7 +53,7 @@ export const SD = { s: null, tab: "overview", role: null, draft: null, auditUser
 // (settings regroup) the nav shows the tabs in groups (grp, in this order); ids are unchanged, so every
 // openServerSettings(s, "<id>") from elsewhere still lands on its tab
 // A page: {id, label, icon, lead: the line under its title, render(s, el, sub), show(s), badge(s), grp}. tools(s) → buttons
-// beside the title ("New role"); sub(s, id) → {label, lead, icon, tools} for a page inside the page (one role, one bot):
+// beside the title ("New role"); sub(s, id) → {label, lead, icon, pic, tools} for a page inside the page (one role, one bot):
 // srvGo("roles", rid) opens it, and render gets its id. Null when there is no such thing any more.
 export const SRV_TABS = [
   { id: "overview", label: "Overview", icon: "home", lead: "What this server is called, how it looks, and who owns it.", render: srvOverview, grp: "Server" },
@@ -60,11 +63,11 @@ export const SRV_TABS = [
   { id: "commands", label: "Commands", icon: "terminal", lead: "Answers of your own, such as /wifi or /rules. Anyone here can use them.", render: (s, el) => srvCommands(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom commands)
   { id: "badges", label: "Badges", icon: "medal", lead: "Small marks after someone's name, such as a trophy for a winner. They give no rights.", render: (s, el) => srvBadges(s, el), show: (s) => !s.dm, grp: "Server" }, // (badges)
   { id: "stats", label: "Statistics", icon: "poll", lead: "Counted on your device, from the messages you can read. Nobody else gets these numbers.", render: (s, el) => srvStats(s, el), show: (s) => !s.dm, grp: "Server" }, // (server statistics)
-  { id: "roles", label: "Roles", icon: "tag", lead: "What people may do here, and the colors of their names.", render: srvRoles, grp: "People" },
-  { id: "members", label: "Members", icon: "users", lead: "Everyone who joined this server.", render: srvMembers, grp: "People" },
+  { id: "roles", label: "Roles", icon: "tag", lead: "Who may do what here.", render: srvRoles, tools: (s) => roleTools(s), sub: (s, rid) => roleHead(s, rid), grp: "People" },
+  { id: "members", label: "Members", icon: "users", lead: "The people in this server.", render: srvMembers, tools: (s) => memberTools(s), grp: "People" },
   { id: "invites", label: "Invites", icon: "link", lead: "The links that let people in.", render: srvInvites, tools: (s) => inviteTools(s), badge: (s) => joinsWaiting(s), grp: "People" },
   { id: "panic", label: "Panic button", icon: "alert", lead: "For when the server is raided or spammed. It holds until someone lifts it.", render: (s, el) => srvPanic(s, el), show: (s) => mayPanic(s), badge: (s) => (s.g.panic ? 1 : 0), grp: "Moderation" },
-  { id: "bans", label: "Bans", icon: "hammer", lead: "People who can't come back.", render: srvBans, show: (s) => s.g.secured && iCan(s, P.BAN), grp: "Moderation" },
+  { id: "bans", label: "Bans", icon: "hammer", lead: "Who can't come back.", render: srvBans, tools: (s) => banTools(s), show: (s) => s.g.secured && iCan(s, P.BAN), grp: "Moderation" },
   { id: "audit", label: "Audit log", icon: "history", lead: "Who changed what in this server.", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG), grp: "Moderation" },
   { id: "receipts", label: "Read receipts", icon: "checks", lead: "What the sender of a message sees about who got it.", render: (s, el) => srvReceipts(s, el), grp: "Privacy" }, // the server menu's "Message receipts", as a page too
   { id: "viewonce", label: "View-once mode", icon: "hourglass", lead: "Messages that go away once everyone has seen them.", render: (s, el) => srvViewOnce(s, el), grp: "Privacy" }, // everyone sees the rules; Manage server changes them

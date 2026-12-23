@@ -4,6 +4,7 @@ import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
+import { fmFacts, fmPill } from "../kit/form.js";
 import { fmtDate, roleChip, uidTag } from "../server/settings-dialog.js";
 import { badgeChip } from "../server/badges.js";
 import { bdText, tzText } from "./local-time.js";
@@ -73,33 +74,51 @@ export async function uploadImage(s, bytes, own) {
 }
 
 // --- the profile card (the popup, and the live preview in Edit profile)
-// info: {uid, name, nick, pr, about, av, bn, ac, cs, roles: [role], joined, owner, you}; av/bn: ref or blob: url
-export function profileCardEl(s, info) {
-  const banner = mkEl("div", { class: "pc-banner" + (info.bn ? " has-banner" : "") });
-  banner.style.background = info.ac || colorFor(info.uid || info.name || "?");
+// info: {uid, name, nick: what they are called here in place of their name, here: their nickname in this server while mine for
+// them is shown, pr, about, av, bn, ac, cs, st, tz, bd, ns, badges, roles: [role], ends, joined, owner, you, friend: "" or what
+// stands between us, bot}; av/bn: ref or blob: url. The card has two parts: who it is (cardTop) and what there is to know (cardMore).
+// The popup (profile-card.js) puts its buttons between them.
+const CARD_ST = { online: "Online", idle: "Idle", dnd: "Do not disturb", invisible: "Invisible", offline: "Offline" };
+// o.say(): for me: the bubble with my status is a button that changes it (and is there without one)
+export function cardTop(s, info, o = {}) {
+  const shown = info.nick || info.name || "someone", tint = info.ac || colorFor(info.uid || info.name || "?");
+  const banner = mkEl("div", { class: "pc-banner" + (info.bn ? " has-banner" : ""), style: `--pc:${tint}` });
   paintImg(banner, s, info.bn);
-  const av = mkEl("div", { class: "avatar pc-av", text: initials(info.nick || info.name || "?") });
+  const st = CARD_ST[info.st] ? info.st : "", av = mkEl("div", { class: "avatar pc-av", text: initials(shown), role: "img", title: CARD_ST[st], "aria-label": [shown, CARD_ST[st]].filter(Boolean).join(", ") });
   av.style.background = colorFor(info.uid || info.name || "?");
   paintImg(av, s, info.av);
-  if (info.st) av.dataset.st = info.st;
-  const sec = (title, ...kids) => mkEl("section", { class: "pc-sec" }, mkEl("h4", { text: title }), ...kids);
-  const about = info.about ? mkEl("div", { class: "pc-about", text: info.about }) : null;
-  const nm = mkEl("span", { text: info.nick || info.name || "someone" });
+  if (st) av.dataset.st = st;
+  const cs = info.cs, says = (cs || o.say) && mkEl(o.say ? "button" : "div", { type: o.say ? "button" : null, class: "pc-says" + (cs ? "" : " none"), title: cs ? [cs.e, cs.t].filter(Boolean).join(" ") : null, onclick: o.say || null },
+    cs ? customLine(cs) : [icon("smile"), " Add a status"]);
+  const nm = mkEl("span", { class: "pc-nm", text: shown });
   paintNs(nm, info.ns); // (name styles)
-  const body = mkEl("div", { class: "pc-body" },
+  const sub = [info.nick && info.name, info.here && `${info.here} here`, info.uid && uidTag(info.uid), info.pr].filter(Boolean);
+  return [banner, mkEl("div", { class: "pc-head" }, av, says),
     mkEl("div", { class: "pc-names" },
-      mkEl("h3", { class: "pc-name" }, nm, info.bot ? [" ", mkEl("span", { class: "tag bot-tag", text: "BOT", title: info.bot })] : null), // (AI modes)
-      mkEl("div", { class: "pc-sub" }, info.nick ? mkEl("span", { text: info.name + " " }) : null, info.uid ? mkEl("span", { class: "uid", text: uidTag(info.uid) }) : null,
-        info.pr ? mkEl("span", { class: "pc-pr", text: " · " + info.pr }) : null,
-        info.owner ? mkEl("span", {}, " · ", icon("crown"), " owner") : null, info.you ? mkEl("span", { class: "muted", text: " · you" }) : null)),
-    info.cs ? mkEl("div", { class: "pc-cs" }, customLine(info.cs)) : null,
-    info.badges && info.badges.length ? mkEl("div", { class: "chips pc-badges" }, info.badges.map(badgeChip)) : null, // (badges)
-    about && sec("About me", about),
-    info.tz ? sec("Local time", mkEl("div", { text: tzText(info.tz) })) : null, // (local time and birthday)
-    info.bd ? sec("Birthday", mkEl("div", { text: bdText(info.bd, info.tz) })) : null,
-    info.joined ? sec("Member since", mkEl("div", { text: fmtDate(info.joined) })) : null,
-    info.roles && info.roles.length ? sec("Roles", mkEl("div", { class: "chips" }, info.roles.map((r) => roleChip(r, null, info.ends ? info.ends.get(r.id) : 0)))) : null);
-  const card = mkEl("div", { class: "pcard" }, banner, mkEl("div", { class: "pc-head" }, av), body);
+      mkEl("h3", { class: "pc-name" }, nm, info.bot && mkEl("span", { class: "tag bot-tag", text: "BOT", title: info.bot }), // (AI modes)
+        info.owner && mkEl("span", { class: "pc-crown", role: "img", ico: "crown", title: "Owner of this server", "aria-label": "Owner of this server" }), info.you && fmPill("you"), info.friend && fmPill(info.friend)),
+      sub.length > 0 && mkEl("p", { class: "pc-sub" }, sub.flatMap((x, i) => [i ? " · " : null, mkEl("span", { class: info.uid && x === uidTag(info.uid) ? "uid" : null, text: x })])),
+      info.badges && info.badges.length > 0 && mkEl("div", { class: "chips pc-badges" }, info.badges.map(badgeChip)))]; // (badges)
+}
+// o.facts: more lines like "Member since"; o.role: a button after the roles
+const CARD_ROLES = 9; // (more than that are folded)
+export function cardMore(s, info, o = {}) {
+  const line = (title, ...kids) => mkEl("div", { class: "pc-line" }, mkEl("h4", { text: title }), ...kids);
+  const roles = (info.roles || []).map((r) => roleChip(r, null, info.ends ? info.ends.get(r.id) : 0)), rest = roles.length > CARD_ROLES + 1 ? roles.slice(CARD_ROLES) : [];
+  const all = rest.length > 0 && mkEl("button", { type: "button", class: "pc-rest", text: `+${rest.length} more`, onclick: () => { for (const x of rest) x.hidden = false; all.remove(); } });
+  for (const x of rest) x.hidden = true;
+  const [time, off] = info.tz ? tzText(info.tz).split(" · ") : []; // (local time and birthday)
+  const facts = [
+    time && { icon: "clock", label: "Local time", value: [time, off && mkEl("small", { text: off })] },
+    info.bd && { icon: "party", label: "Birthday", value: bdText(info.bd, info.tz) },
+    info.joined && { icon: "calendar", label: "Member since", value: fmtDate(info.joined) },
+    ...(o.facts || [])].filter(Boolean);
+  const rows = [info.about && line("About me", mkEl("div", { class: "pc-about", text: info.about })),
+    (roles.length > 0 || o.role) && line("Roles", mkEl("div", { class: "chips" }, roles, all, o.role)), facts.length > 0 && fmFacts(facts)].filter(Boolean);
+  return rows.length ? mkEl("div", { class: "fm-card pc-card" }, rows) : null;
+}
+export function profileCardEl(s, info) {
+  const more = cardMore(s, info), card = mkEl("div", { class: "pcard" }, cardTop(s, info), more && mkEl("div", { class: "pc-body" }, more));
   emojify(card);
   return card;
 }

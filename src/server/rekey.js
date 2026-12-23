@@ -1,13 +1,13 @@
 import { clean, enc, UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { INV_LABEL, normRole, normRoleList, selfable, setChan } from "../shared/gov-rules.js";
+import { INV_LABEL, normOrder, normRole, normRoleList, selfable, setChan } from "../shared/gov-rules.js";
 import { b64u, channelSlug, store, toast, unb64u } from "../core/helpers.js";
 import { canon, ECDSA_SIG, ID, importPk } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { redrawMenu } from "../kit/menu.js";
 import { prevIdentities } from "../account/vault.js";
 import { catName, leaveServer, sendMeta } from "./lifecycle.js";
-import { endSoon, modReason } from "./governance.js";
+import { endSoon, modReason, PERM_INFO } from "./governance.js";
 import { OW_INFO } from "./gov-apply.js";
 import { fmtSlow, renderGovHead } from "./legacy-claim.js";
 import { locked } from "../protected/keys.js";
@@ -133,6 +133,21 @@ export function nameOf(s, uid) {
   const p = s.members.find((x) => x.s === uid);
   return p ? p.n : "#" + uid.slice(0, 6);
 }
+// what a role's change did, in words: who gave whom which right is what people come to the audit log for. old: the role before (none: a new one)
+function roleWords(m, old) {
+  const nr = normRole(m.rid, m, old), names = (bits) => PERM_INFO.filter(([k]) => bits & P[k]).map(([, n]) => n).join(", "), did = [];
+  if (!old) return `created the role ${nr.name}` + (nr.perms ? ` with ${names(nr.perms)}` : "");
+  const add = names(nr.perms & ~old.perms), del = names(old.perms & ~nr.perms), renamed = nr.name !== old.name;
+  if (add) did.push("added " + add);
+  if (del) did.push("removed " + del);
+  for (const [k, who] of [["nickSame", "with the same top role"], ["nickHigher", "with a higher role"]]) if (!!nr[k] !== !!old[k]) did.push(`${nr[k] ? "may also" : "may no longer"} rename people ${who}`);
+  if (nr.color !== old.color) did.push(nr.color ? "a new colour" : "no colour any more");
+  if (nr.hoist !== !!old.hoist) did.push(nr.hoist ? "shown separately in the member list" : "no longer shown separately in the member list");
+  if (nr.mentionable !== !!old.mentionable) did.push(nr.mentionable ? "anyone can mention it" : "not everyone can mention it any more");
+  if (renamed && !did.length) return `renamed the role ${old.name} to ${nr.name}`;
+  if (renamed) did.unshift(`renamed to ${nr.name}`);
+  return (m.rid === "everyone" ? "changed what everyone may do" : `updated the role ${old.name}`) + (did.length ? ": " + did.join("; ") : "");
+}
 // the audit log's line, made before the event is applied (so it can name what was there before)
 export function describeMeta(s, m) {
   const g = s.g;
@@ -159,6 +174,8 @@ export function describeMeta(s, m) {
       if (m.key === "viewonce" && (m.value === "on" || m.value === "off")) { const v = voNorm(m); return m.value === "on" ? `turned on view-once mode (gone ${fmtTtl(v.grace)} after everyone saw it, at the latest after ${fmtTtl(v.max)})` : "turned off view-once mode"; }
       if (m.key === "edithist" && (m.value === "on" || m.value === "off")) return m.value === "on" ? "turned on edit history (members can see earlier versions of messages edited from now on)" : "turned off edit history (earlier versions are hidden again)";
       if (m.key === "panic" && (m.value === "on" || m.value === "off")) return m.value === "on" ? "pressed the panic button" : "lifted the panic button";
+      if (m.key === "receipts") return m.value === "read" ? "turned on read receipts (who sent a message sees who read it)" : "turned off read receipts (who sent a message only sees that it arrived)";
+      if (m.key === "approval") return m.value === "manual" ? "made people with an invite wait until a moderator lets them in" : "let people with an invite in at once";
       return `set ${clean(m.key, 30)} to ${clean(String(m.value), 30)}`;
     case "channel": return `created ${m.plain ? "the not-encrypted channel" : "channel"} #${channelSlug(m.name)}`;
     case "rename-channel": return `renamed ${ch(m.id)} to #${channelSlug(m.name)}`;
@@ -203,22 +220,19 @@ export function describeMeta(s, m) {
     case "nick": { const n = clean(m.nick, NICK_MAX), self = m.uid === m.s; return n ? (self ? `set their nickname to ${n}` : `set ${nameOf(s, m.uid)}'s nickname to ${n}`) : self ? "reset their nickname" : `reset ${nameOf(s, m.uid)}'s nickname`; }
     case "owner": return `transferred ownership to ${nameOf(s, m.uid)}`;
     case "delete-server": return "deleted the server";
-    case "role": {
-      const old = g.roles.get(m.rid);
-      if (!old) return `created the role ${clean(m.name, 40) || "new role"}`;
-      const nr = normRole(m.rid, m, old), nk = []; // nickname rights are spelled out (who may rename whom)
-      if ((nr.perms ^ old.perms) & P.CHANGE_NICKNAME) nk.push(nr.perms & P.CHANGE_NICKNAME ? "may change their own nickname" : "may no longer change their own nickname");
-      if (!!nr.nickSame !== !!old.nickSame) nk.push(nr.nickSame ? "may change nicknames of members with the same top role" : "may no longer change nicknames of members with the same top role");
-      if (!!nr.nickHigher !== !!old.nickHigher) nk.push(nr.nickHigher ? "may change nicknames of members with a higher role" : "may no longer change nicknames of members with a higher role");
-      return `updated the role ${role(m.rid)}` + (nk.length ? ": " + nk.join(", ") : "");
-    }
+    case "role": return roleWords(m, g.roles.get(m.rid));
     case "role-delete": return `deleted the role ${role(m.rid)}`;
-    case "role-order": return "reordered the roles";
+    case "role-order": { // one role moved: say which and where to (a higher role outranks a lower one)
+      const was = g.roleOrder, now = normOrder(g, m.ids), without = (l, r) => l.filter((x) => x !== r).join();
+      const i = now.findIndex((r, at) => at !== was.indexOf(r) && without(was, r) === without(now, r));
+      return i < 0 ? "reordered the roles" : `moved the role ${role(now[i])} ${i ? "below " + role(now[i - 1]) : "to the top"}`;
+    }
     case "member-roles": {
-      const before = new Set(g.memberRoles.get(m.uid) || []), after = normRoleList(g, m.roles);
-      const add = after.filter((r) => !before.has(r)).map(role), del = [...before].filter((r) => !after.includes(r)).map(role);
-      return `changed ${nameOf(s, m.uid)}'s roles` + (add.length ? `: added ${add.join(", ")}` : "") + (del.length ? `${add.length ? "," : ":"} removed ${del.join(", ")}` : "")
-        + (m.ends && typeof m.ends === "object" ? Object.entries(m.ends).map(([rid, v]) => (v ? `${add.length || del.length ? "," : ":"} ${role(rid)} until ${fmtEnd(v)}` : `${add.length || del.length ? "," : ":"} ${role(rid)} has no end any more`)).join("") : "");
+      const before = new Set(g.memberRoles.get(m.uid) || []), after = normRoleList(g, m.roles), ends = new Map(m.ends && typeof m.ends === "object" ? Object.entries(m.ends) : []);
+      const add = after.filter((r) => !before.has(r)), del = [...before].filter((r) => !after.includes(r)).map(role);
+      const did = [add.length && "added " + add.map((r) => role(r) + (ends.get(r) ? ` (until ${fmtEnd(ends.get(r))})` : "")).join(", "), del.length && "removed " + del.join(", "),
+        ...[...ends].filter(([r]) => !add.includes(r)).map(([r, v]) => (v ? `${role(r)} until ${fmtEnd(v)}` : `${role(r)} has no end any more`))].filter(Boolean);
+      return `changed ${m.uid === m.s ? "their own" : nameOf(s, m.uid) + "'s"} roles` + (did.length ? ": " + did.join("; ") : "");
     }
     case "member": return "joined the server";
     case "profile": { const r = g.roster.get(m.s); return r && r.name === clean(m.name, 30) ? "updated their profile" : `changed their name to ${clean(m.name, 30)}`; }

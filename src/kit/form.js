@@ -375,7 +375,7 @@ export function fmFiles({ label, hint, icon: ic = "upload", accept, many, big, a
 }
 
 // ---- words and buttons
-const fmText = (text, cls = "") => mkEl("p", { class: named("fm-p", cls) }, text);
+export const fmText = (text, cls = "") => mkEl("p", { class: named("fm-p", cls) }, text);
 // what something does, point by point, each with its icon: instead of a paragraph. [{icon, title, text, tone}]
 export const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter(Boolean).map((x) => mkEl("li", {}, mkEl("span", { class: named("fm-point-i", x.tone) }, icon(x.icon)), mkEl("div", { class: "fm-text" }, x.title && mkEl("b", {}, x.title), x.text && mkEl("span", {}, x.text)))));
 // keys to press together, as key caps

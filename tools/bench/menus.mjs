@@ -46,8 +46,8 @@ const menu = (p) => p.evaluate(() => {
 });
 
 // what was drawn by hand before there was src/kit/ (docs/menu-style.md): none of it should come back
-const OLD = ".us-row, .us-h, .us-desc:not(.us-lead), .us-hr, .us-radios, .us-range, .us-select, .us-copy, .srv-card, .srv-sec, .srv-row, .srv-note, .acc-field, .acc-err, .mf-row, .mf-dlg, .cf-dlg, p.muted, .save-bar.sticky:not(.us-content .save-bar)"; // (a settings page saves with the save bar, a window with its buttons)
-// what is wrong with the window on top: wider than its box, a control without a name; on a phone: too small for a finger
+const OLD = ".us-row, .us-h, .us-desc:not(.us-lead), .us-hr, .us-radios, .us-range, .us-select, .us-copy, .srv-card, .srv-sec, .srv-row, .srv-note, .acc-field, .acc-err, .mf-row, .mf-dlg, .cf-dlg, p.muted:not(.fm-p), .save-bar.sticky:not(.us-content .save-bar)"; // (a settings page saves with the save bar, a window with its buttons)
+// what is wrong with the window on top: wider than its box, a control without a name or under something else; on a phone: too small for a finger
 const faults = (p, phone) => p.evaluate(async ([phone, OLD]) => {
   const d = [...document.querySelectorAll("dialog[open]")].pop(), out = [], seen = (x) => { const c = x.getBoundingClientRect(); return c.width > 0 && c.height > 0; }, name = (x) => `${x.tagName.toLowerCase()}.${String(x.className).split(" ").slice(0, 2).join(".")}`;
   if (!d) return ["nothing open"];
@@ -58,6 +58,8 @@ const faults = (p, phone) => p.evaluate(async ([phone, OLD]) => {
   for (const x of d.querySelectorAll("*")) { const c = getComputedStyle(x); if (x.scrollWidth > x.clientWidth + 1 && x.clientWidth > 30 && !/hidden|clip|auto|scroll/.test(c.overflowX) && c.display !== "inline" && !x.closest("svg, code, textarea, input, select, .msg, table") && seen(x)) out.push(`wide: ${name(x)} ${x.scrollWidth}>${x.clientWidth}`); }
   for (const x of d.querySelectorAll("button, input:not([type=hidden]), select, textarea")) if (seen(x) && !(x.getAttribute("aria-label") || x.getAttribute("aria-labelledby") || x.title || x.textContent.trim() || (x.labels && x.labels.length) || x.placeholder)) out.push(`no name: ${name(x)}`);
   if (phone) for (const x of d.querySelectorAll("button, select, input:not([type=hidden], [type=checkbox], [type=radio], [type=range], [type=color])")) { const r = (x.matches(".ls-main") ? x.closest(".ls-row") || x : x).getBoundingClientRect(); /* (a row's own button covers the row) */ if (seen(x) && !x.closest("p, .msg, .mn-emojis, table") && !x.matches(".fm-q") && r.height < 31.5) out.push(`small for a finger: ${name(x)} ${Math.round(r.width)}x${Math.round(r.height)} "${(x.getAttribute("aria-label") || x.textContent).trim().slice(0, 20)}"`); }
+  // (in a row that is a button all over, the other buttons lie above it)
+  for (const x of d.querySelectorAll(":is(.ls-row, .fm-row) :is(button:not(.ls-main), a[href], input, select)")) { const c = x.getBoundingClientRect(), hit = seen(x) && document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2), l = hit && hit.closest("label"); if (hit && !x.contains(hit) && !hit.contains(x) && !(l && l.contains(x)) && x.closest(".ls-row, .fm-row").contains(hit)) out.push(`can't be reached: ${name(x)} under ${name(hit)}`); }
   const old = [...new Set([...d.querySelectorAll(OLD)].filter(seen).map((x) => "." + [...x.classList].join(".")))];
   return [...new Set(out)].slice(0, 5).concat(old.length ? `old parts: ${old.slice(0, 5).join(" ")}` : []);
 }, [phone, OLD]);
@@ -285,7 +287,7 @@ const parts = {
         await p.waitForTimeout(150);
         const r = threw ? ["threw: " + threw] : await faults(p, phone);
         if (!threw && r[0] !== "nothing open") {
-          const kit = await p.evaluate(() => { const d = [...document.querySelectorAll("dialog[open]")].pop(); return d.matches(".dlg") ? [!(d.querySelector(".dlg-head h3") || {}).textContent && "no title", !d.querySelector(".dlg-x") && "no ✕", !d.querySelector(".dlg-ico, .dlg-pic") && "no icon"].filter(Boolean) : ["not made with dialogBox"]; });
+          const kit = await p.evaluate(() => { const d = [...document.querySelectorAll("dialog[open]")].pop(); return d.matches(".dlg") ? [!(d.querySelector(".dlg-head h3") || {}).textContent && "no title", !d.querySelector(".dlg-x") && "no ✕", !d.querySelector(".dlg-ico, .dlg-pic, .dlg-head.own") && "no icon"].filter(Boolean) : ["not made with dialogBox"]; });
           r.push(...kit);
           await p.keyboard.press("Escape"); await p.waitForTimeout(60);
           if (await p.locator("dialog[open]").count()) { await p.keyboard.press("Escape"); await p.waitForTimeout(60); }
@@ -304,13 +306,14 @@ const parts = {
   async pages() {
     await Promise.all([["computer", false], ["phone", true]].map(async ([w, phone]) => {
       const { p, done, e } = await start("pages, " + w, phone ? { view: PHONE } : {});
-      const list = await e(`[...US_TABS.filter((t) => t.id).map((t) => ["user", t.id]), ...SRV_TABS.filter((t) => !t.show || t.show(cur())).map((t) => ["server", t.id]), ...CH_TABS.filter((t) => !t.show || t.show(cur())).map((t) => ["channel", t.id])]`);
+      await e(SETUP); // (roles to list and to open, a badge)
+      const list = await e(`[...US_TABS.filter((t) => t.id).map((t) => ["user", t.id]), ...SRV_TABS.filter((t) => !t.show || t.show(cur())).map((t) => ["server", t.id]), ...CH_TABS.filter((t) => !t.show || t.show(cur())).map((t) => ["channel", t.id]), ["server", "roles", cur().g.roleOrder[0]]]`);
       const wrong = [];
-      for (const [who, id] of list.filter((x) => NAMED.test(x.join("/")))) {
-        await e(who === "user" ? `openUserSettings("${id}")` : who === "server" ? `openServerSettings(cur(), "${id}")` : `openChannelSettings(cur(), cur().current, "${id}")`);
+      for (const [who, id, sub] of list.filter((x) => NAMED.test(x.join("/")))) {
+        await e(who === "user" ? `openUserSettings("${id}")` : who === "server" ? `openServerSettings(cur(), "${id}"${sub ? `, "${sub}"` : ""})` : `openChannelSettings(cur(), cur().current, "${id}")`);
         await p.waitForTimeout(120);
         const r = await faults(p, phone);
-        if (r.length) wrong.push([who + "/" + id, ...r]);
+        if (r.length) wrong.push([who + "/" + id + (sub ? "/one" : ""), ...r]);
       }
       for (const x of wrong) console.log(`     ${w}: ${JSON.stringify(x)}`);
       check(`${w}: ${list.length} settings pages, nothing too wide or without a name`, wrong.length === 0, wrong.length + " have something");

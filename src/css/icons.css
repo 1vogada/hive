@@ -40,8 +40,7 @@ html:not(.emoji-icons) .thread-pane .input-box.important::after { content: "impo
 .channel-list li .ch-ai-open { color: var(--warn); opacity: .9; }
 .banner.ai { color: var(--text); background: var(--accent-soft); }
 .banner.ai .ui-ico { color: var(--accent); }
-.member-list li .bot-tag, .pc-name .bot-tag { vertical-align: middle; margin-left: 4px; }
-.pc-name .bot-tag { font-size: 11px; }
+.member-list li .bot-tag { vertical-align: middle; margin-left: 4px; }
 /* encrypting an open channel: the banner button, "sent before encryption" */
 #plainBanner .enc-btn { margin-left: 6px; padding: 2px 10px; font-size: 12px; vertical-align: middle; }
 .edited.pre-enc { color: var(--warn); }

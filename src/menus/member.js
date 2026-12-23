@@ -5,7 +5,7 @@ import { isOwner, rolesOf } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { closeServerSettings, memberAvatar, uidTag } from "../server/settings-dialog.js";
 import { transferTo } from "../server/members.js";
-import { openProfile } from "../people/profile-card.js";
+import { closeProfile, openProfile } from "../people/profile-card.js";
 import { dispName, rosterOf, srvName } from "../people/profiles.js";
 import { editProfileDialog } from "../people/edit-profile.js";
 import { insertMention } from "../chat/actions.js";
@@ -40,9 +40,9 @@ export function memberMenu(s, who, at, o = {}) {
 
 menuKind("member", { at: 20, name: "Person", icon: "user", where: "Right-click a name or a picture", quick: ["profile", "message", "mention"], open: ["main"], head: personHead });
 menuAdd("member", "main", [
-  { id: "profile", name: "View profile", short: "Profile", icon: "user", at: 10, make: (c) => c.signed && { run: () => openProfile(c.s, c.uid, c.name) } },
+  { id: "profile", name: "View profile", short: "Profile", icon: "user", at: 10, make: (c) => c.signed && { run: () => openProfile(c.s, c.uid, c.name, null, c.into) } },
   { id: "message", name: "Message", icon: "chat", at: 20, make: (c) => c.signed && !c.me && DM.social && { run: () => { if (c.table) closeServerSettings(); dmOpenFrom(c.s, c.uid); } } },
-  { id: "mention", name: "Mention", icon: "at", at: 30, make: (c) => !c.me && !c.table && { run: () => insertMention(c.said, c.into) } }, // (the name others see)
+  { id: "mention", name: "Mention", icon: "at", at: 30, make: (c) => !c.me && !c.table && { run: () => { closeProfile(); insertMention(c.said, c.into); } } }, // (the name others see; from the ⋯ of the card, which is in the way)
   { id: "profile-edit", name: "Edit profile", short: "Edit", icon: "edit", at: 40, make: (c) => c.me && { run: () => editProfileDialog() } },
 ]);
 menuAdd("member", "share", [
