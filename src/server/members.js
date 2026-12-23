@@ -59,7 +59,7 @@ function memRow(s, m, on) {
     id: uid, title: uid === s.me ? mkEl("span", {}, nm, mkEl("span", { class: "mem-you", text: " (you)" })) : nm, pic, run: () => openProfile(s, uid, m.name, pic), menuAt: (at, row) => memberActions(s, m, at, row),
     badges: [marks, g.secured && uid === g.owner && mkEl("span", { class: "fm-pill" }, icon("crown"), "Owner"), aiMemberTag(s, uid), until > 0 && { text: `Timed out until ${whenText(until)}`, tone: "warn" }, n > 0 && { text: n === 1 ? "1 warning" : `${n} warnings`, tone: "warn" }].filter(Boolean),
     sub: [[name !== m.name && m.name, uidTag(uid), m.joined && `joined ${fmtDate(m.joined)}`].filter(Boolean).join(" · "), on && mkEl("span", { class: "fm-heard", text: ` · ${STATUSES[pic.dataset.st] || "Online"}` })], // (the dot on the picture, in words)
-    when: roles.length ? mkEl("span", { class: "mem-roles" }, roles.slice(0, 2).map((rid) => roleChip(g.roles.get(rid), null, roleEnd(g, uid, rid))), roles.length > 2 && mkEl("span", { class: "fm-pill", title: roles.slice(2).map((rid) => g.roles.get(rid).name).join(", "), text: "+" + (roles.length - 2) })) : null,
+    when: roles.length ? mkEl("span", { class: "mem-roles" }, roles.slice(0, 2).map((rid) => roleChip(g.roles.get(rid), roleEnd(g, uid, rid))), roles.length > 2 && mkEl("span", { class: "fm-pill", title: roles.slice(2).map((rid) => g.roles.get(rid).name).join(", "), text: "+" + (roles.length - 2) })) : null,
   });
 }
 export function srvMembers(s, el) {

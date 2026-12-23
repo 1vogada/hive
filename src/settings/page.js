@@ -35,8 +35,8 @@ import { usAi } from "../plugins/ai-provider.js";
 // Phones (≤ 680 px): the nav is the first screen and a section opens over it with a back button.
 const US_TAB_KEY = "hive-us-tab"; // the last section, this browser only
 // (settings regroup) three groups: about you, how the app looks and behaves, plugins. lead: the line under a page's
-// title (pages that open with their own explanation have none). Every page's sections are an usH heading, mostly
-// followed by one usP line; the settings search (US_FIND) jumps to those headings and to row titles.
+// title (pages that open with their own explanation have none). The settings search (US_FIND) jumps to the headings of
+// a page's cards and to the titles of their rows.
 export const US_TABS = [
   { group: "User settings" },
   { id: "account", label: "My Account", icon: "user", render: usAccount, lead: "Your Hive account, password, recovery and the key that signs what you send." },

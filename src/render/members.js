@@ -10,6 +10,7 @@ import { netBraked, netBrakeText } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmTick } from "../kit/form.js";
 import { iCan, isOwner } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { openChannelSettings } from "../channels/settings.js";
@@ -165,20 +166,17 @@ async function chanAccFlow(s, uid) {
   if (pc && pc.open) pc.close();
   const g = s.g, c = x.c, ch = "#" + c.name, name = dispName(s, uid, nameOf(s, uid)), V = P.VIEW_CHANNEL, o = x.o;
   const own = g.prot && !c.plain && !!ckCur(g, c.id), mine = isOwner(s) ? P_ALL : permsIn(g, s.me);
-  const boxes = x.add ? [[P.SEND, "send messages"], [P.REACT, "add reactions"]].map(([bit, l]) => {
-    const ok = !!(mine & bit), cb = mkEl("input", { type: "checkbox", checked: ok, disabled: !ok });
-    return { bit, cb, el: mkEl("label", { class: "check", title: ok ? null : "You don't have this permission yourself, so you can't give it" }, cb, mkEl("span", { text: "Also let them " + l })) };
-  }) : [];
+  const boxes = x.add ? [[P.SEND, "send messages"], [P.REACT, "add reactions"]].map(([bit, l]) => ({ bit, el: fmTick({ title: "Also let them " + l, on: !!(mine & bit), off: mine & bit ? "" : "You don't have this permission yourself, so you can't give it" }) })) : [];
   await confirmBox({
     title: x.add ? `Add ${name} to ${ch}?` : `Remove ${name} from ${ch}?`,
     text: x.add ? `${name} gets their own permission in ${ch}: View channel allowed.` + (own ? ` ${ch} has its own key: the next Hive online that has it shares it with ${name}, history included.` : "")
       : `${name} gets their own permission in ${ch}: View channel denied. They stop seeing it and its threads.` + (own ? ` ${ch} gets a new key without them; what they already read, they keep.` : ""),
     ok: x.add ? "Add to " + ch : "Remove from " + ch,
-    extra: boxes.length ? () => mkEl("div", { class: "chan-acc-opts" }, boxes.map((b) => b.el)) : null,
+    extra: boxes.length ? () => boxes.map((b) => b.el) : null,
     run: () => {
       let a, d;
       if (x.add) {
-        const more = boxes.reduce((n, b) => (b.cb.checked ? n | b.bit : n), 0);
+        const more = boxes.reduce((n, b) => (b.el.input.checked ? n | b.bit : n), 0);
         a = o[0] | V | more; d = o[1] & ~(V | more);
       } else { a = o[0] & ~V; d = o[1] | V; }
       return sendGov(s, { k: "channel-perms", id: c.id, t: "m", tid: uid, a, d });

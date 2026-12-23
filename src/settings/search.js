@@ -312,7 +312,7 @@ export function setSearchBox({ entries, onQuery = () => {}, q = "", label = "Sea
 // scroll to the heading / setting called title inside root and flash it; the focus goes to the control itself: its box, its
 // choice, its switch, else its button (on a touch screen not into a text box, which would open the keyboard), else to the
 // heading. false: not on the page
-const FLASH_SEL = ".fm-h, .fm-t, .fm-lab, .us-h, legend, .us-row-title, .cb-lay-title, .us-card b, .us-btns > button, .srv-sec > h3, .srv-content h4, .srv-field > span, .check b, .check > span";
+const FLASH_SEL = ".fm-h, .fm-t, .fm-lab, legend";
 // title: "Dim|Background" tries Dim, then its section (a row that only shows sometimes)
 export function setFlash(root, title) {
   // (one that is folded away counts too: its fold is opened)
@@ -328,7 +328,7 @@ export function setFlash(root, title) {
   for (const d of folds(hit)) d.open = true;
   // (a heading over one thing alone is the name of that)
   const under = hit.matches("h3.fm-h") && hit.closest(".fm-group"), alone = under && under.querySelectorAll(".fm-field, .fm-row, .fm-pick, .fm-note, .ls-row, .ls-empty").length === 1 ? under.querySelector(".fm-field, .fm-row, .fm-pick") : null;
-  const box = alone || (hit.matches("h3.fm-h, h2.us-h, h3.us-h, button") ? hit : hit.closest(".fm-item, .fm-row, .fm-opt, .fm-field, .fm-tick, .fm-picture, .us-row, fieldset, .us-form, .srv-field, label.check, .srv-sec, .srv-card, .us-card") || hit);
+  const box = alone || (hit.matches("h3.fm-h") ? hit : hit.closest(".fm-item, .fm-row, .fm-opt, .fm-field, .fm-tick, .fm-picture, fieldset") || hit);
   box.scrollIntoView({ block: "center" });
   hit.scrollIntoView({ block: "nearest" }); // (a group higher than the screen: its name is what was looked for)
   box.classList.remove("set-flash");
@@ -337,7 +337,7 @@ export function setFlash(root, title) {
   setTimeout(() => box.classList.remove("set-flash"), 2200);
   // (what only explains, puts back, takes out or adds an emoji is not the control)
   const first = (sel) => [...box.querySelectorAll(sel)].find((c) => !c.disabled && c.getClientRects().length);
-  const own = hit.matches("button") ? hit : box.matches("button:not(:disabled)") ? box : first("input[type=radio]:checked") || first("input:not([type=file]), select, textarea") || first("button:not(.fm-q, .fm-undo, .fm-chip-x, .fm-in-b, .fm-dots, .ls-act)");
+  const own = box.matches("button:not(:disabled)") ? box : first("input[type=radio]:checked") || first("input:not([type=file]), select, textarea") || first("button:not(.fm-q, .fm-undo, .fm-chip-x, .fm-in-b, .fm-dots, .ls-act)");
   const ctl = own && !(isTouch && own.matches("textarea, input:not([type=checkbox], [type=radio], [type=range], [type=color])")) ? own : null;
   if (ctl) ctl.focus({ preventScroll: true });
   else { if (!hit.hasAttribute("tabindex")) hit.tabIndex = -1; hit.focus({ preventScroll: true }); }

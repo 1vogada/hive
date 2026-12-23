@@ -68,7 +68,6 @@ dialog input.us-switch:disabled { opacity: .45; cursor: not-allowed; }
 }
 /* tick boxes in settings: the accent, a little bigger than the browser's */
 .us-dlg input[type="checkbox"]:not(.us-switch):disabled { cursor: not-allowed; }
-.us-dlg .check:has(input:disabled) { color: var(--muted); cursor: not-allowed; }
 
 /* appearance preview: real message markup, so it follows compact / font size / spacing / emoji */
 .us-preview-wrap { margin: 0 0 24px; }

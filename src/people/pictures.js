@@ -104,7 +104,7 @@ export function cardTop(s, info, o = {}) {
 const CARD_ROLES = 9; // (more than that are folded)
 export function cardMore(s, info, o = {}) {
   const line = (title, ...kids) => mkEl("div", { class: "pc-line" }, mkEl("h4", { text: title }), ...kids);
-  const roles = (info.roles || []).map((r) => roleChip(r, null, info.ends ? info.ends.get(r.id) : 0)), rest = roles.length > CARD_ROLES + 1 ? roles.slice(CARD_ROLES) : [];
+  const roles = (info.roles || []).map((r) => roleChip(r, info.ends ? info.ends.get(r.id) : 0)), rest = roles.length > CARD_ROLES + 1 ? roles.slice(CARD_ROLES) : [];
   const all = rest.length > 0 && mkEl("button", { type: "button", class: "pc-rest", text: `+${rest.length} more`, onclick: () => { for (const x of rest) x.hidden = false; all.remove(); } });
   for (const x of rest) x.hidden = true;
   const [time, off] = info.tz ? tzText(info.tz).split(" · ") : []; // (local time and birthday)

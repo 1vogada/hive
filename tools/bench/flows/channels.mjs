@@ -478,6 +478,22 @@ export const cases = {
     t.ok("then it goes out by itself, in order", await t.until("alice", `const l = boxFor(s, ${G}).rows.filter((m) => m.v && !m.local && m.n === "Bob").map((m) => m.t).join(); return l === "hello, I am new,and a second one"`, 9000), await log("alice"));
     t.ok("and what was written before is there", await t.until("bob", 'const l = document.querySelector("#log"); return /written before/.test(l.innerText) && !l.querySelector(".local-status") && /This is the start of the channel/.test(l.innerText)'), await log("bob"));
   },
+  "someone added to a private channel from the list of members": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await t.ev("alice", `${SHUT} await openChannel(s, ${D}); return 0`); await sees(t, "carol", false);
+    const box = (who) => t.text(who, "#dlgConfirm label.fm-tick"), may = (what) => t.ev("carol", `return !!(permsIn(s.g, s.me, ${D}) & P.${what})`);
+    await t.ev("alice", 'hiveChanAcc.chanAccFlow(s, uid("Carol")); return 0');
+    t.ok("it asks what else they may do there", (await box("alice")).join() === "Also let them send messages,Also let them add reactions", await box("alice"));
+    await t.click("alice", "#dlgConfirm label.fm-tick", "reactions"); await t.click("alice", "#dlgConfirm button", /^Add to #design$/);
+    t.ok("they see it now, and may write", await sees(t, "carol", true) && await may("SEND"));
+    t.ok("only what was ticked is written down", (await t.ev("alice", `const c = chanOf(s.g, ${D}); return c.ow.m.get(uid("Carol"))[0] === (P.VIEW_CHANNEL | P.SEND)`)) === true);
+    // someone who may do this, but may not react himself
+    await t.ev("alice", `await sendGov(s, { k: "channel-perms", id: ${D}, t: "m", tid: uid("Carol"), a: 0, d: 0 }); const e = s.g.roles.get("everyone"); await sendGov(s, { ...e, k: "role", rid: "everyone", perms: e.perms & ~P.REACT, pv: 1, pn: 1 }); return 0`);
+    await boss(t, "Bob"); await t.ev("alice", `${perms("rid('Boss')", "P.VIEW_CHANNEL | P.SEND", 0)} return 0`); await sees(t, "bob", true); await sees(t, "carol", false);
+    await t.ev("bob", `await openChannel(s, ${D}); hiveChanAcc.chanAccFlow(s, uid("Carol")); return 0`);
+    t.ok("what he may not do himself can't be ticked, and says why", (await box("bob"))[1] === "Also let them add reactions | You don't have this permission yourself, so you can't give it" && await t.p.bob.locator("#dlgConfirm label.fm-tick input").nth(1).isDisabled(), await box("bob"));
+    await t.click("bob", "#dlgConfirm button", /^Add to #design$/); t.ok("and it works without that", await sees(t, "carol", true));
+  },
   "what I write without internet": async (t) => {
     await t.server({ people: ["bob"] });
     const write = async (words) => { await t.p.alice.locator("#text").fill(words); await t.p.alice.keyboard.press("Enter"); await t.wait(150); };

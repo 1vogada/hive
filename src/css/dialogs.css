@@ -20,8 +20,6 @@ dialog input:is([type="checkbox"]:not(.us-switch), [type="radio"]) { width: 16px
 /* the buttons of a dialog, a row or a save bar: one size */
 dialog :is(.row, .save-bar, .pl-ask-btns) > button:not(.icon-btn, .link-btn, .x) { min-height: 34px; padding: 5px 14px; font-size: var(--fs-row); }
 dialog button:disabled:not(.busy, .fb-busy, .fb-done, .us-tab) { opacity: .5; cursor: not-allowed; }
-.check { display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-row); margin: -4px 0 14px; cursor: pointer; }
-.check input { margin-top: 3px; }
 
 /* server settings (full screen), roles, members, audit log, profile */
 dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--bg); }
@@ -29,11 +27,9 @@ dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none
 .srv-content input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"]), .srv-content textarea, .srv-content select {
   width: 100%; border: 1px solid var(--ctl-line); border-radius: var(--r-md); padding: 7px 10px; background-color: var(--field); color: var(--text); margin: 0;
 }
-.srv-content .row select { width: auto; flex: 1; min-width: 0; }
 .srv-content textarea { resize: vertical; }
 .srv-content .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: flex-start; }
 .srv-content .row.end { justify-content: flex-end; }
-.srv-content .check { margin: 0; }
 .uid { font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--muted); }
 .small { font-size: var(--fs-cap); }
 .role-chip i { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
@@ -61,15 +57,8 @@ html.m-ready .us-content .save-bar.dirty { transition-duration: var(--m-in); }
 dialog:not(.srv-dlg) .save-bar { bottom: -20px; margin: 10px -20px -20px; padding: 12px 20px; background: var(--panel); border-radius: 0 0 var(--r-lg) var(--r-lg); }
 /* a phone on its side, or a short window: the bar would take too much of the height, so it scrolls with the page */
 @media (max-height: 420px) { .save-bar { position: static; } }
-.perm { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
-.perm > span { display: flex; flex-direction: column; min-width: 0; }
-.perm small { font-size: var(--fs-cap); }
-.perm:last-child { border-bottom: 0; }
-.perm b { font-weight: 500; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .role-chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: var(--fs-cap); background: var(--bg); max-width: 100%; }
-.role-chip .x { border: 0; background: none; padding: 0 0 0 2px; color: var(--muted); font-size: 11px; }
-.role-chip .x:hover { color: var(--bad); }
 .crown { margin-left: 4px; font-size: var(--fs-cap); flex: none; }
 .tag.unverified { background: transparent; color: var(--muted); border: 1px solid var(--line); font-weight: 600; cursor: help; }
 .member-list li.mgroup { font-size: var(--fs-cap); font-weight: 600; color: var(--muted); padding: 14px 8px 4px; min-height: 0; cursor: default; } /* (sentence case, like the channel categories) */
@@ -107,7 +96,6 @@ dialog:not(.srv-dlg) .save-bar { bottom: -20px; margin: 10px -20px -20px; paddin
 .member-list li .mem-acc[aria-disabled=true] { cursor: not-allowed; }
 .member-list li .mem-acc.off:hover { color: var(--muted); background: var(--hover); }
 @media (hover: none) { .member-list li .mem-acc { opacity: 1; } .member-list li .mem-acc.off { opacity: .5; } }
-.chan-acc-opts { display: grid; gap: 6px; margin: 4px 0 8px; }
 .avatar.lg { width: 56px; height: 56px; font-size: 20px; }
 .safety { font: 600 15px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .04em; background: var(--code); border-radius: var(--r-md); padding: 8px 10px; text-align: center; }
 .banner.claim { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--text); background: var(--accent-soft); }

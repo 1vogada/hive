@@ -92,10 +92,9 @@ export function memberAvatar(name, uid, cls = "avatar sm", s = SD.s || cur()) {
   if (s && UID_RE.test(uid || "")) paintImg(av, s, avatarRef(s, uid));
   return av;
 }
-export function roleChip(r, onRemove, end = 0) {
+export function roleChip(r, end = 0) {
   const c = mkEl("span", { class: "role-chip" }, mkEl("i", { style: `background:${r.color || "var(--muted)"}` }), mkEl("span", { class: "rc-n", text: r.name }));
   if (end) { c.title = `Until ${fmtEnd(end)}`; c.append(icon("hourglass")); }
-  if (onRemove) c.append(mkEl("button", { type: "button", class: "x", title: "Remove role", "aria-label": "Remove " + r.name, ico: "x", onclick: onRemove }));
   return c;
 }
 export function rosterAll(s) { // everyone known: the roster plus whoever is online with a user id
