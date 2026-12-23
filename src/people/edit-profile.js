@@ -69,11 +69,12 @@ export function profileEditor({ srv = null, changed = null } = {}) {
   const see = (v) => { view = v; live.replaceChildren(...[one && lsTabs({ look: "seg", label: "How people see you", on: v, set: (id) => see(id), tabs: [{ id: "all", label: "Everywhere" }, { id: "one", label: one.name }] }), card].filter(Boolean)); draw(); };
 
   const noPic = !any && "Join or create a server first: pictures are stored with your servers.";
-  const picture = (x, key, o) => fmLive((again) => (key === "av" && !faces.length && faces.push(again), fmPicture({ ...o, on: !!x[key], off: noPic, hint: noPic || o.hint, make: () => { const el = o.empty(); paintImg(el, any, x[key]); return el; },
-    pick: async () => { const f = await pickImage(), blob = f && (await cropImage(f, o.crop)); if (!blob) return; x[key] = URL.createObjectURL(blob); x[key + "Blob"] = blob; again(); draw(); },
-    clear: () => { x[key] = null; again(); draw(); } })));
-  const faces = [], face = () => memberAvatar(d.name || S.name || "?", ID.uid, "avatar", null); // faces: draw my initials again (another name)
-  const name = fmField({ id: "pfName", label: "Display name", value: d.name, max: 30, input: (v) => { d.name = clean(v, 30); draw(); }, set: () => { for (const f of faces) f(); }, check: (v) => (clean(v, 30) ? "" : "Your name can't be empty.") });
+  const picture = (x, key, o) => fmLive((again) => (faces[key] = again, fmPicture({ ...o, on: !!x[key], off: noPic, hint: noPic || o.hint, make: () => { const el = o.empty(); paintImg(el, any, x[key]); return el; },
+    pick: async () => { const f = await pickImage(), blob = f && (await cropImage(f, o.crop)); if (!blob) return; x[key] = URL.createObjectURL(blob); x[key + "Blob"] = blob; again(); if (key === "av") redrawFaces(); draw(); },
+    clear: () => { x[key] = null; again(); if (key === "av") redrawFaces(); draw(); } })));
+  // my initials, or my usual picture where a server has none of its own: drawn again with another name or picture
+  const faces = {}, face = () => memberAvatar(d.name || S.name || "?", ID.uid, "avatar", null), redrawFaces = () => { for (const k of ["av", "sav"]) if (faces[k]) faces[k](); };
+  const name = fmField({ label: "Display name", value: d.name, max: 30, input: (v) => { d.name = clean(v, 30); draw(); }, set: () => redrawFaces(), check: (v) => (clean(v, 30) ? "" : "Your name can't be empty.") });
   const pr = fmField({ label: "Pronouns", optional: true, value: d.pr, max: PRONOUNS_MAX, placeholder: "they/them", input: (v) => { d.pr = clean(v, PRONOUNS_MAX); draw(); } });
   const about = fmField({ label: "About me", rows: 4, value: d.about, max: ABOUT_MAX, count: true, placeholder: "A little about you", input: (v) => { d.about = normAbout(v); draw(); } });
   const bnCol = fmLive((again) => fmColor({ title: "Banner colour", desc: d.bn ? "Your picture covers it." : "For a banner without a picture.", palette: PF_COLORS, def: "Your own colour", value: d.ac, live: (c) => { d.ac = c; draw(); }, set: () => again() }));
@@ -83,7 +84,7 @@ export function profileEditor({ srv = null, changed = null } = {}) {
   const onePart = one && fmLive((again) => {
     const x = mine(one), nw = nickWhyMe(one, one.me); // Change nickname off for my roles: the field stays, greyed, with the reason
     const why = nw && refusalText(nw).replace(/^./, (c) => c.toUpperCase()) + ".";
-    nick = fmField({ id: "pfNick", label: "Nickname", optional: true, value: x.nick, max: NICK_MAX, placeholder: d.name || "nickname", off: why || "", hint: why || "", input: (v) => { x.nick = clean(v, NICK_MAX); draw(); } });
+    nick = fmField({ label: "Nickname", optional: true, value: x.nick, max: NICK_MAX, placeholder: d.name || "nickname", off: why || "", hint: why || "", input: (v) => { x.nick = clean(v, NICK_MAX); draw(); } });
     if (why) nick.querySelector(".fm-hint").dataset.nickWhy = "";
     return fmGroup({ title: servers.length > 1 ? "Only in one server" : "Only in " + one.name, desc: "Shown there instead of your name and picture.", cls: "pf-one" },
       servers.length > 1 && fmLabel({ label: "Server" }, fmChoose({ label: "Server", items: list, value: one.id, set: (id) => { one = S.servers.get(id) || one; again(); see("one"); } })),
@@ -117,27 +118,23 @@ export function imgPicker(d, key, label, crop, draw) {
   return mkEl("div", { class: "srv-field" }, mkEl("span", { text: label }), mkEl("div", { class: "row" }, up, rm));
 }
 let justSavedProfile = null; // {at}: the editor shows this device's saved copy for a while after Save
-// uploads new pictures (a blob: url in d means "new"), stores the profile and syncs every server
+// uploads new pictures (a blob: url in d means "new"), stores the profile and syncs every server. d.per: the nickname and
+// picture of each server that has other ones now. The nicknames go last: one that comes back makes that server's profile go
+// out once more (rosterSync), and it has to be the new one by then.
 export async function saveProfile(d) {
-  const s = cur() || [...S.servers.values()][0] || null;
-  const up = async (key) => {
-    if (typeof d[key] !== "string") return d[key] || null;
-    if (!s) throw new Error("Join or create a server first: pictures are stored with your servers.");
-    return uploadImage(s, new Uint8Array(await d[key + "Blob"].arrayBuffer()), true);
+  const s = cur() || [...S.servers.values()][0] || null, per = (d.per || []).filter((x) => S.servers.has(x.srv.id));
+  const up = async (x, key, srv) => {
+    if (typeof x[key] !== "string") return x[key] || null;
+    if (!srv) throw new Error("Join or create a server first: pictures are stored with your servers.");
+    return uploadImage(srv, new Uint8Array(await x[key + "Blob"].arrayBuffer()), true);
   };
-  const av = await up("av"), bn = await up("bn");
+  const av = await up(d, "av", s), bn = await up(d, "bn", s), own = [];
+  for (const x of per) own.push(await up(x, "sav", x.srv));
   store.set(PROFILE_KEY, JSON.stringify({ about: normAbout(d.about), pr: clean(d.pr, PRONOUNS_MAX), av, bn, ac: normColor(d.ac), tz: normTz(d.tz), bd: normBd(d.bd), ns: normNs(d.ns) }));
+  per.forEach((x, i) => { if (own[i]) store.set("hive-sav-" + x.srv.id, JSON.stringify(own[i])); else store.del("hive-sav-" + x.srv.id); });
   justSavedProfile = { at: Date.now() };
-  for (const x of d.per || [d]) await saveProfileExtras(x); // (d.per: the nickname and picture of each server that has other ones now)
   if (d.name && d.name !== S.name) setName(d.name); // re-syncs every server too
   else for (const sv of S.servers.values()) { sv.rosterTry = null; rosterSync(sv); }
   renderMe();
-}
-async function saveProfileExtras(d) {
-  const s = d.srv;
-  if (!s || !S.servers.has(s.id)) return;
-  let sav = d.sav || null;
-  if (typeof sav === "string") sav = await uploadImage(s, new Uint8Array(await d.savBlob.arrayBuffer()), true);
-  if (sav) store.set("hive-sav-" + s.id, JSON.stringify(sav)); else store.del("hive-sav-" + s.id);
-  if ((d.nick || "") !== nickOf(s, s.me) && mayNick(s, s.me)) await sendGov(s, { k: "nick", uid: s.me, nick: d.nick || "" });
+  for (const { srv, nick } of per) if ((nick || "") !== nickOf(srv, srv.me) && mayNick(srv, srv.me)) await sendGov(srv, { k: "nick", uid: srv.me, nick: nick || "" });
 }

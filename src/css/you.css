@@ -12,7 +12,7 @@
 .pf-live { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; } .pf-live > .ls-tabs { align-self: stretch; } .pf-live .ls-tab { flex: 1 1 0; justify-content: center; min-width: 0; } .pf-live .ls-tab > span { overflow: hidden; text-overflow: ellipsis; }
 .pf-box .pf { grid-template-columns: minmax(0, 1fr) 256px; } .pf-box .pf-live { top: 0; } .pf-form > .fm-group:last-of-type { margin-bottom: 0; } .pf-form .fm-box.tall textarea.fm-in.fm-in { min-height: 84px; }
 .pf-form .fm-picture.wide { flex-direction: row; align-items: center; gap: 16px; } .pf-form .fm-pic.wide { flex: none; width: 128px; height: 52px; aspect-ratio: auto; } .pf-banner { width: 100%; height: 100%; background: var(--pf-bn); } .pf-banner > img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.pf-bd { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 8px; } .pf-bd > select:only-child { grid-column: 1 / -1; }
+.pf-bd { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 8px; } .pf-bd > select.fm-select { min-height: 38px; } .pf-bd > select:only-child { grid-column: 1 / -1; }
 .ns-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: var(--fs-row); } .ns-line > b { font-size: var(--fs-body); }
 @container (max-width: 560px) { .pf, .pf-box .pf { grid-template-columns: minmax(0, 1fr); } .pf-live { position: static; order: -1; width: 100%; max-width: 340px; margin: 0 auto 8px; } }
 
