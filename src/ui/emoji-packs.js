@@ -11,6 +11,8 @@ export const PACK_KEYS = new Set(Object.keys(EMOJI_PACKS));
 export const EMOJI_TEST = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u;
 export const ONLY_EMOJI = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\s)+$/u;
 const graphemes = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+// the last character of text as a person sees it: 👨‍👩‍👧 is one
+export const lastSign = (text) => (graphemes ? [...graphemes.segment(text.slice(-40))].map((x) => x.segment) : [...text]).pop() || "";
 // The style a message's own text is drawn in: the sender's (payload `es`), unless the viewer picked
 // "always use my emoji style" or the message is older than `es` (then the viewer's style).
 export function msgPack(m) { return !S.emojiMine && m && m.es ? m.es : S.emoji; }

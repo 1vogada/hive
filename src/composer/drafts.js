@@ -11,7 +11,8 @@ import { expTrack, replyGone } from "../features/disappearing.js";
 import {
   CMP, composeOf, editingIn, lenCount, mdPreview, refreshComposer, togglePreview, updatePreview,
 } from "../chat/extras.js";
-import { acceptSlash, hideSlash, slash, slashCommand, updateSlash } from "./slash.js";
+import { slashCommand } from "./slash.js";
+import { sgAgain } from "./suggest.js";
 import { openPollDialog } from "../features/polls.js";
 import { openChecklistDialog } from "../features/checklists.js";
 import { openEventDialog } from "../features/events.js";
@@ -60,38 +61,23 @@ export function wrapComposer(k) {
       if (r && r.err) { // a wrong or missing argument, or a plugin's command without the plugin here: the text stays (slash commands)
         const a = r.miss && r.miss.acts[0];
         toast(r.err, a ? { action: a.label, run: () => Promise.resolve(a.run()).catch(() => {}), ms: 7000 } : r.miss ? { ms: 6000 } : undefined);
-        updateSlash(k); return;
+        sgAgain(k); return;
       }
       if (r && r.run) { ta.value = ""; ta.dispatchEvent(new Event("input")); stashDraft(k); r.run(k); return; }
       if (r) { if (!r.text.trim()) return toast(r.usage); ta.value = r.text; }
     }
     await orig.call(form, e);
     refreshComposer(k);
+    if (/^\/\w/.test(ta.value) && !editingIn(k) && document.activeElement === ta) sgAgain(k); // (/later with a time that isn't one stays: so does what is wrong with it)
     stashDraft(k);
   };
   let saveT = 0;
   ta.addEventListener("input", () => {
-    updateSlash(k);
     lenCount(k);
     cancelAnimationFrame(mdPreview.raf);
     mdPreview.raf = requestAnimationFrame(() => updatePreview(k));
     clearTimeout(saveT); saveT = setTimeout(() => stashDraft(k), 300);
   });
-  ta.addEventListener("click", () => updateSlash(k));
-  ta.addEventListener("keyup", (e) => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) updateSlash(k); }); // the caret moved to another argument
-  ta.addEventListener("blur", () => setTimeout(() => hideSlash(k), 150));
-  // capture on the form: runs before the textarea's own Enter/Tab/Escape handling
-  form.addEventListener("keydown", (e) => {
-    if (e.target !== ta || $(c.pop).hidden || slash.k !== k) return;
-    const n = slash.list.length;
-    // with nothing to pick (a free-text argument) only Esc is ours: Tab moves focus, Enter sends, ↑↓ move the caret
-    if (e.key === "Escape") { slash.dismissed = k + ":" + ta.value; hideSlash(k); }
-    else if (!n) return;
-    else if (e.key === "ArrowDown" || e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey)) { slash.sel = (slash.sel + (e.key === "ArrowDown" ? 1 : -1) + n) % n; updateSlash(k); }
-    else if (e.key === "Tab" || (slash.mode === "cmd" && e.key === "Enter" && !e.shiftKey && !e.isComposing)) acceptSlash(k); // arguments: Enter sends
-    else return;
-    e.preventDefault(); e.stopPropagation();
-  }, true);
   $(c.btn).onclick = togglePreview;
   $(c.poll).onclick = () => openPollDialog(k, "");
   $(c.evt).onclick = () => openEventDialog(k, "");

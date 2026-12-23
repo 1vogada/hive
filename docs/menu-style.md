@@ -14,12 +14,14 @@ to be styled again. The comment at the top of each file lists every option; this
 | Something to fill in or to set | `fmGroup`, `fmSwitch`, `fmSelect`, `fmField`, `fmPick`... | `kit/form.js` |
 | One or several out of a longer list (a person, a role, a channel) | `fmChoose({items: personItems(s)})`, in a window of its own: `pickBox({...})` | `kit/choose.js`, the items: `ui/choosers.js` |
 | An emoji, allow or deny, a list of short words | `fmEmoji`, `fmTri`, `fmWords` | `kit/choose.js` |
+| An emoji outside of a form | `openEmojiPicker(button, {title, pick})` | `ui/emoji-picker.js` |
 | A day, a time, "in 1 hour", "for 7 days" | `fmDate`, `fmTime`, `fmWhen`, `fmAmount`, `calMonth` | `kit/when.js` |
 | Files to add: dropped, pasted or chosen | `fmFiles({label, accept, add})` | `kit/form.js` |
 | Rows of people, servers, files, things with a ⋯ | `lsList`, `lsRow`, `lsFind`, `lsTabs`, `lsEmpty`... | `kit/list.js` |
 | A list beside the chat | `sidePanel(kind, {title, icon, btn, draw})` | `kit/panel.js` |
 | A page in User, Server or Channel settings | an entry in `US_TABS`, `SRV_TABS`, `CH_TABS` + the form parts | `settings/frame.js` |
-| Something else that floats by a button | `openPop(button, () => element, {label})` | `kit/menu.js` |
+| Something else that floats by a button | `openPop(button, () => element, {label})`; `fill` when it has its own search box and scrolls by itself, `stay` and `back` when something is typed in it | `kit/menu.js` |
+| Something to offer while someone writes a message | a view for the one list above the box: `slashView`, `mentionView`, `emojiView` are three | `composer/suggest.js` |
 
 Never build one of these by hand, and never a second version of a part: when something is missing, add it to the part, so
 everyone gets it. Styles are in `src/css/kit-*.css`; a feature's own stylesheet only has what no part has (the grid of a
@@ -176,5 +178,7 @@ for p in keys touch windows mine boxes pages; do node tools/bench/menus.mjs http
 node tools/bench/menus.mjs http://127.0.0.1:8788/ boxes 'poll|event'      # only the windows with these names
 node tools/bench/menus.mjs http://127.0.0.1:8788/ pages 'server/roles'    # only these pages
 ```
+
+The emoji and the GIF picker and the list above the message box have a bench of their own, `tools/bench/pickers.mjs`.
 
 Then look at it: a computer and a phone (390 px), a light and a dark theme, with nothing in it and with a lot in it.

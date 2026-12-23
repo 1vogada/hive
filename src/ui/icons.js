@@ -169,6 +169,15 @@ export const ICON_SVG = {
   board: '<rect x="3.5" y="4" width="4.5" height="16" rx="1"/><rect x="9.75" y="4" width="4.5" height="10" rx="1"/><rect x="16" y="4" width="4.5" height="13" rx="1"/>', // the issue board (List | Board)
   checklist: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><path d="M5.3 7.1l1.5 1.5 3.4-3.7M13.5 7h7M13.5 17h7"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/>', // checklist messages, /checklist
   dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle class="f" cx="8.5" cy="8.5" r="1.4"/><circle class="f" cx="12" cy="12" r="1.4"/><circle class="f" cx="15.5" cy="15.5" r="1.4"/>', // dice messages, /roll
+  // the groups of the emoji picker (smile, hand and history are above)
+  leaf: '<path d="M19.8 4.2C10.8 3.7 5 7.6 5 13.6a5.4 5.4 0 0 0 5.4 5.4c6 0 9.9-5.4 9.4-14.8z"/><path d="M3.5 20.5c1.8-4.6 5.1-7.7 9.7-9.7"/>',
+  food: '<path d="M4.5 3.5v4.3a2.7 2.7 0 0 0 5.4 0V3.5M7.2 3.5v17"/><path d="M17.8 20.5v-17c-2.6 1.3-4 4.3-4 8.2v2.1h4"/>',
+  car: '<path d="M5 16.5H3.8a1 1 0 0 1-1-1v-2.9a1.5 1.5 0 0 1 1.1-1.4l2.4-.7 2.3-3.4a1.8 1.8 0 0 1 1.5-.8h4a1.8 1.8 0 0 1 1.4.7l2.8 3.5 1.8.5a1.5 1.5 0 0 1 1.1 1.4v3.1a1 1 0 0 1-1 1H19M9.5 16.5h5M6.5 10.5H18M12 6.4v4.1"/><circle cx="7.25" cy="16.5" r="2.2"/><circle cx="16.75" cy="16.5" r="2.2"/>',
+  ball: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M3.5 12h17M6 6c3.2 3.2 3.2 8.8 0 12M18 6c-3.2 3.2-3.2 8.8 0 12"/>',
+  bulb: '<path d="M9.2 17.2c0-2.3-3.4-3.4-3.4-7.7a6.2 6.2 0 0 1 12.4 0c0 4.3-3.4 5.4-3.4 7.7z"/><path d="M9.8 20.5h4.4"/>',
+  heart: '<path d="M12 20S3.5 15.2 3.5 9A4.6 4.6 0 0 1 12 6.5 4.6 4.6 0 0 1 20.5 9C20.5 15.2 12 20 12 20z"/>',
+  flag: '<path d="M5.5 21V3.5M5.5 4.8c4.2-2.4 7.6 1.8 13 0v8.6c-5.4 1.8-8.8-2.4-13 0"/>',
+  backspace: '<path d="M9 5.5h10.5a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9L3 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/>', // takes the last thing typed away
 };
 // the "Emoji" look: what each icon was before (typographic ones stay text, as they were)
 export const ICON_EMOJI = {
@@ -185,14 +194,16 @@ export const ICON_EMOJI = {
   age: "🔞", ruler: "📏", star: "☆", "star-fill": "★", dot: "●", "st-online": "🟢", "st-idle": "🌙", "st-dnd": "⛔",
   "st-off": "⚪", sparkle: "✨", stop: "■", issue: "◉", "file-text": "📄", "file-audio": "🎵", "file-pdf": "📕",
   "iss-open": "🟢", "iss-doing": "🟡", "iss-done": "🟣", "iss-wontfix": "⚪", puzzle: "🧩", pip: "🗗", dice: "🎲", board: "📋", calendar: "📅", checklist: "☑️",
+  leaf: "🌿", food: "🍔", car: "🚗", ball: "⚽", bulb: "💡", heart: "💛", flag: "🚩", backspace: "⌫",
 };
 // other glyphs the code used for the same things
 const ICON_ALIAS = {
   "⬇": "download", "✍": "edit", "🔐": "key", "⛔": "block", "📷": "image", "📁": "folder", "🌙": "moon", "🙋": "user",
   "🍏": "smile", "🎮": "smile", "🙂": "smile", "⏫": "upload", "🟩": "quote", "👥+": "user-plus", "⚙️": "gear", "🟢": "st-online", "⚪": "st-off",
 };
+const ICON_ONLY = ["leaf", "food", "car", "ball", "bulb", "heart", "flag"]; // (asked for by name; a heart someone wrote stays theirs)
 const ICON_OF = new Map();
-for (const [n, e] of Object.entries(ICON_EMOJI)) { ICON_OF.set(e, n); ICON_OF.set(e.replace(/️/g, ""), n); }
+for (const [n, e] of Object.entries(ICON_EMOJI)) if (!ICON_ONLY.includes(n)) { ICON_OF.set(e, n); ICON_OF.set(e.replace(/️/g, ""), n); }
 for (const [g, n] of Object.entries(ICON_ALIAS)) ICON_OF.set(g, n);
 export let iconMode = (store.json("hive-prefs", {}) || {}).icons === "emoji" ? "emoji" : "hive"; // prefs.icons (setIconMode)
 export function setIconModeNow(m) { iconMode = m; } // (applyIcons in prefs, when the setting changes; an imported variable can't be assigned to)

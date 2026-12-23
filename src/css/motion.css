@@ -30,16 +30,6 @@ dialog[data-m-in]::backdrop { animation: m-fade-in var(--m-in) var(--m-ease); }
 
 /* things that toggle `hidden`: in with @starting-style, out by keeping display a moment (allow-discrete).
    Only after the first screen is up (html.m-ready), so nothing animates on page load. */
-.mention-pop { transform-origin: 0 100%; }
-html.m-ready .mention-pop:not([hidden]) { transition: opacity var(--m-in) var(--m-ease), scale var(--m-in) var(--m-ease); }
-html.m-ready .mention-pop[hidden] {
-  opacity: 0; scale: .96; pointer-events: none; interactivity: inert;
-  transition: opacity var(--m-out) var(--m-ease-in), scale var(--m-out) var(--m-ease-in), display var(--m-out) allow-discrete;
-}
-@starting-style { html.m-ready .mention-pop:not([hidden]) { opacity: 0; scale: .96; } }
-html.m-ready .picker .pk-tones:not([hidden]) { transition: opacity var(--m-in) var(--m-ease), scale var(--m-in) var(--m-ease); }
-@starting-style { html.m-ready .picker .pk-tones:not([hidden]) { opacity: 0; scale: .96; } }
-
 html.m-ready .jump:not([hidden]) { transition: opacity var(--m-in) var(--m-ease), translate var(--m-in) var(--m-ease); }
 html.m-ready .jump[hidden] {
   opacity: 0; translate: 0 8px; pointer-events: none; interactivity: inert;

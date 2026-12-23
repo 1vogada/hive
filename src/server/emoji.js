@@ -1,6 +1,6 @@
 import { clean } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
-import { $, DEMO } from "../core/constants.js";
+import { DEMO } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
@@ -14,7 +14,7 @@ import { normImg } from "../people/profiles.js";
 import { imgKey, imgReady, imgUrl, uploadImage } from "../people/pictures.js";
 import { cropImage, pickImage } from "../people/crop.js";
 import { cur } from "../render/render.js";
-import { emojiSug, inCode } from "../ui/shortcodes.js";
+import { inCode } from "../ui/shortcodes.js";
 import { prefs } from "../settings/prefs.js";
 import { ownTools } from "./own-list.js";
 import { fileKind, filesPage } from "./own-files.js";
@@ -109,15 +109,15 @@ export function cemoImg(s, em, title = true) {
   if (!ready) imgUrl(s, em.img).then((u) => { img.src = u; }).catch(() => { if (img.isConnected) img.replaceWith(document.createTextNode(n)); });
   return img;
 }
-// the picker's glyph for a token (picture, or :name: when it isn't one of the open server's); null: not a token
-export function cemoGlyph(u) {
+// a token as the picker shows it (its picture, or :name: when it isn't one of s's); null: not a token
+export function cemoGlyph(u, s = cur()) {
   const t = cemoTok(u);
   if (!t) return null;
-  const [, name, id] = CEMO_ONE.exec(t), f = cemoFind(cur(), id);
+  const [, name, id] = CEMO_ONE.exec(t), f = cemoFind(s, id);
   return f ? cemoImg(f.s, f.em, false) : document.createTextNode(":" + name + ":");
 }
 // replaces the tokens in root's text (not in code, not in the name line) with pictures / ":name:"; counts them
-function cemoFill(s, root) {
+export function cemoFill(s, root) {
   const out = { n: 0, ok: 0 };
   if (!root || !root.textContent.includes("<:")) return out; // no token anywhere in it: no walk (most messages)
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
@@ -162,34 +162,25 @@ export function cemoMsg(s, body, m) {
     b.title = b.dataset.who;
   }
 }
-// --- the picker: the open server's emoji as a section of their own, and in search results
+// --- the picker: a server's emoji, for a part of their own and for what a search finds (ui/emoji-picker.js)
 export function cemoPickItems(s) {
   return cemoList(s).map((em) => ({ u: cemoToken(em), name: em.name, codes: [em.name], find: em.name + " " + em.name.replace(/_/g, " "), order: -1 }));
 }
-export function cemoPickSec(addSection) {
-  const s = cur(), items = cemoPickItems(s);
-  if (items.length) addSection("server", s.name || "This server", items[0].u, items);
-}
-// --- the composer: ":na" suggestions ({name, it: {u: token}, c: emoji, cs: server}, see updateEmojiSug), and ":name:"
-export function cemoSug(q) {
-  const s = cur();
+// --- the message box: ":na" suggestions ({name, it: {u: token}, c: emoji, cs: server}, see emojiView), and ":name:". s: the
+// server that box writes to
+export function cemoSug(q, s = cur()) {
   return cemoList(s).map((em) => ({ em, rank: em.name === q ? 0 : em.name.startsWith(q) ? 1 : em.name.includes(q) ? 2 : -1 }))
     .filter((x) => x.rank >= 0).sort((a, b) => a.rank - b.rank || a.em.name.length - b.em.name.length).slice(0, 8)
     .map((x) => ({ name: x.em.name, it: { u: cemoToken(x.em) }, c: x.em, cs: s }));
 }
-// the closing colon of ":name:" was just typed (m: SC_DONE's match before the caret)
-export function cemoTyped(ta, pos, m) {
-  const name = m[2].toLowerCase(), em = cemoList(cur()).find((x) => x.name === name);
-  if (!em) return false;
-  const start = pos - m[0].length + m[1].length;
-  if (inCode(ta.value, start)) return false;
-  ta.setRangeText(cemoToken(em), start, pos, "end");
-  emojiSug.list = []; $("emojiPop").hidden = true;
-  return true;
+// what ":name:" turns into when it is one of the server's (shortcodeTyped), "" when it isn't
+export function cemoTyped(name, s = cur()) {
+  const em = cemoList(s).find((x) => x.name === name.toLowerCase());
+  return em ? cemoToken(em) : "";
 }
-// on send: every ":name:" of one of the open server's emoji (not in code) becomes its token
-export function cemoOut(text) {
-  const list = cemoList(cur());
+// on send: every ":name:" of one of the server's emoji (not in code) becomes its token
+export function cemoOut(text, s = cur()) {
+  const list = cemoList(s);
   if (!list.length || typeof text !== "string" || !text.includes(":")) return text;
   const by = new Map(list.map((em) => [em.name, em]));
   const re = /(^|[^\w:/<]):([a-z0-9_]{2,32}):/gi;

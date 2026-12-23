@@ -144,9 +144,9 @@ export const motion = (() => {
   }
 
   // --- popups added to the page
-  const AUTO = [[".ctx.pk-sheet", "sheet", [0, 1]], [".ctx.picker", "reveal", [0, 1]], [".ctx", "pop", [0, 0]], [".gif-panel", "reveal", [1, 1]], [".mf-panel", "reveal", [1, 0]]];
+  const AUTO = [[".ctx.picker", "reveal", [0, 1]], [".ctx.gf-pop", "reveal", [1, 1]], [".ctx", "pop", [0, 0]], [".mf-panel", "reveal", [1, 0]]];
   const EDGE = { "from-bottom": [0, 12], "from-top": [0, -12], "from-left": [-12, 0], "from-right": [12, 0] };
-  const POPUPS = ".ctx, .gif-panel, .mf-panel, .viewer, [data-motion]";
+  const POPUPS = ".ctx, .mf-panel, .viewer, [data-motion]";
   function enter(el, force) {
     if ((seen.has(el) && !force) || leaving.has(el) || !el.isConnected) return;
     seen.add(el);
@@ -168,8 +168,7 @@ export const motion = (() => {
     const r = el.getBoundingClientRect();
     if (!r.width && !r.height) return; // not displayed
     [o.ox, o.oy] = originOf(r, fb);
-    if (kind === "sheet") o.dy = r.height;
-    animIn(el, kind, o, kind === "reveal" || kind === "sheet" ? timing().big : 0);
+    animIn(el, kind, o, kind === "reveal" ? timing().big : 0);
   }
 
   // --- the image viewer: zooms from the clicked thumbnail and back into it

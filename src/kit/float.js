@@ -4,8 +4,10 @@
 //   side  "bottom" | "top" | "right" | "left": where it goes; the other side when there is no room and more over there
 //   align "start" | "end" | "center": along that side
 //   gap   px between the two; pad: px kept free along the window's edges
-// It never covers the button it belongs to: a long menu gets the height that is left, and scrolls. At a click it opens
-// towards the side with room, like the system's own menus. Returns the side it ended up on.
+//   min   px of height it needs to be of use (160)
+// It doesn't cover the button it belongs to: a long menu gets the height that is left, and scrolls. Only in a window so low
+// that neither side has min it does. At a click it opens towards the side with room, like the system's own menus. Returns
+// the side it ended up on.
 const FLOAT_PAD = 8;
 const boxOf = (at) => {
   if (at && at.getBoundingClientRect) return at.getBoundingClientRect();
@@ -34,7 +36,7 @@ export function placeFloat(el, at, { side = "bottom", align = "start", gap = nul
       top = h <= room ? (side === "bottom" ? r.bottom : r.top - h) : into(r.top, h, H);
       left = r.left + w > W - pad && r.left - w >= pad ? r.left - w : into(r.left, w, W);
     } else {
-      const fit = Math.min(h, Math.max(min, room));
+      const fit = Math.min(h, Math.max(Math.min(min, H - pad * 2), room));
       if (fit < h) el.style.maxHeight = fit + "px";
       top = into(side === "bottom" ? r.bottom + g : r.top - g - fit, fit, H);
       left = into(align === "end" ? r.right - w : align === "center" ? r.left + r.width / 2 - w / 2 : r.left, w, W);

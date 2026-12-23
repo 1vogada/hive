@@ -16,7 +16,7 @@ import { updateTitle } from "./notifications.js";
 import { snippet } from "./files.js";
 import { cur, renderRail, renderSide } from "../render/render.js";
 import { confirmBox } from "../ui/dialogs.js";
-import { qrCount } from "../ui/emoji-picker.js";
+import { qrCount } from "../ui/quick-reactions.js";
 import { T } from "../threads/rules.js";
 import { sendFor } from "../threads/sending.js";
 import { setThreadCompose, threadStartEdit, threadStartReply } from "../threads/composer.js";

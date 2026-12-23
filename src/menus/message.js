@@ -16,7 +16,8 @@ import { copyImage, downloadFile, isImage, snippet } from "../chat/files.js";
 import { togglePin } from "../chat/read-markers.js";
 import { insertAtCaret } from "../composer/mentions.js";
 import { actsFill } from "../render/message.js";
-import { emojiChip, openEmojiPicker, quickRow } from "../ui/emoji-picker.js";
+import { emojiChip, quickRow } from "../ui/quick-reactions.js";
+import { openEmojiPicker } from "../ui/emoji-picker.js";
 import { personCtx, personHead } from "./member.js";
 import { deleteMessage, insertMention, markUnreadFrom, react, startEdit, startReply } from "../chat/actions.js";
 import { canStartThread, curThread, threadOf } from "../threads/rules.js";
@@ -51,7 +52,7 @@ export function messageMenu(s, m, at, target = null) {
   if (c.row) actsFill(c.row); // (its buttons show while the menu is open: made now if they weren't yet)
   return openKind("message", at, c);
 }
-export function emojiMenu(s, m, at) { openEmojiPicker(at, { title: "React", pick: (e) => react(s, m, e) }); }
+export function emojiMenu(s, m, at) { openEmojiPicker(at, { title: "React", s, more: true, pick: (e) => react(s, m, e) }); }
 menuKind("message", {
   at: 10, name: "Message", icon: "chat", where: "Right-click a message, or its ⋯", wide: false,
   quick: ["reply", "edit", "thread", "forward", "copy"], open: ["main", "edit", "share"],

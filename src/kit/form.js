@@ -257,7 +257,7 @@ export function fmField(o) {
   }
   if (o.emoji) {
     const b = mkEl("button", { type: "button", class: "icon-btn fm-in-b", ico: "smile", title: "Emoji", "aria-label": "Add an emoji", "aria-haspopup": "dialog", disabled: !!o.off });
-    b.onclick = () => openEmojiPicker(b, { title: "Emoji", pick: (e) => { const a = i.selectionStart === null ? i.value.length : i.selectionStart, z = i.selectionEnd === null ? a : i.selectionEnd; i.setRangeText(typeof e === "string" ? e : String(e), a, z, "end"); i.dispatchEvent(new Event("input", { bubbles: true })); i.focus(); } });
+    b.onclick = () => openEmojiPicker(b, { more: true, ta: i, pick: (e) => { const a = i.selectionStart === null ? i.value.length : i.selectionStart, z = i.selectionEnd === null ? a : i.selectionEnd; if (limit && !o.over && i.value.length - (z - a) + e.length > limit) return; i.setRangeText(e, a, z, "end"); i.dispatchEvent(new Event("input", { bubbles: true })); } }); // (one that would be too long stays out, like letters do)
     tail.push(b);
   }
   if (o.tool) tail.push(mkEl("button", { type: "button", class: "icon-btn fm-in-b", ico: o.tool.icon, title: o.tool.label, "aria-label": o.tool.label, "aria-haspopup": "dialog", disabled: !!o.off, onclick: (e) => o.tool.run(e.currentTarget, el) }));

@@ -6,7 +6,7 @@ import { emojify, msgPack } from "../ui/emoji-packs.js";
 import { icon, iconGlyph, setIconText } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
-import { closeGifs } from "../features/gifs.js";
+import { closeGifs } from "../features/gif-picker.js";
 import { fmtSlow } from "../server/legacy-claim.js";
 import { chanIcon } from "../channels/settings.js";
 import { slowExemptAt } from "../channels/slowmode.js";
@@ -54,7 +54,7 @@ export async function openThread(s, id) {
 export async function openThreadIn(serverId, id) { const s = S.servers.get(serverId); if (s) await openThread(s, id); }
 export function closeThread() {
   stashDraft("thread"); draftCtx.thread = null;
-  const g = $("gifPanel"); if (g && g.closest("#threadPane")) closeGifs();
+  closeGifs(true);
   T.s = null; T.id = null;
   setThreadCompose(null);
   clearThreadAttach();

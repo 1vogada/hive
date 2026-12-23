@@ -1,13 +1,13 @@
-import { emojiGroups } from "./emoji-picker.js";
+import { emojiGroups } from "./emoji-data.js";
 import { loadShortcodes, shortcodes, shortcodesWanted } from "./shortcodes.js";
 
-// --- :name: on hover: emoji in messages, reaction chips, the picker and the menu's quick reactions.
+// --- :name: on hover: emoji in messages, reaction chips and the menu's quick reactions (the picker writes it out at its bottom).
 // Reverse map emoji -> its first shortcode, built from the shortcode data on first use. Lookups ignore
 // VS16 and skin tones (👍🏽 is :+1: too). The data loads on the first emoji hover; the title is set as
 // the pointer comes in, so the browser's own tooltip shows it (and copy/paste and search see nothing new).
 let emojiByKey = null;
 const emojiKey = (u) => String(u).replace(/[️\u{1F3FB}-\u{1F3FF}]/gu, "");
-function emojiCodeOf(u) {
+export function emojiCodeOf(u) {
   if (!shortcodes || !emojiGroups || !u) return null;
   if (!emojiByKey) {
     emojiByKey = new Map();
@@ -18,7 +18,7 @@ function emojiCodeOf(u) {
 }
 // the hovered element that should get a :name: title, and the emoji it shows
 function emojiHoverEl(t) {
-  const r = t.closest(".react[data-e], .pk-e, .ctx .emojis button[data-e]");
+  const r = t.closest(".react[data-e], .ctx .emojis button[data-e]");
   if (r) return { el: r, u: r.dataset.e };
   const e = t.closest("img.emoji, .emo");
   const text = e && e.closest(".text"); // message text (also big emoji-only messages)
@@ -30,7 +30,6 @@ function emojiHoverEl(t) {
 function emojiTitle(el, u) {
   const code = emojiCodeOf(u);
   if (el.classList.contains("react")) el.title = code ? `${code} — reacted by ${el.dataset.who || ""}` : el.dataset.who || "";
-  else if (el.classList.contains("pk-e")) { el.title = code || el.dataset.n || ""; if (code) el.dataset.c = code; }
   else if (code) el.title = code;
 }
 function emojiHover(ev) {
@@ -41,4 +40,4 @@ function emojiHover(ev) {
   if (shortcodes) return emojiTitle(h.el, h.u);
   if (shortcodesWanted()) loadShortcodes().then(() => { if (h.el.isConnected) emojiTitle(h.el, h.u); }).catch(() => {});
 }
-document.addEventListener("pointerover", emojiHover, true); // capture: before the picker's own footer update
+document.addEventListener("pointerover", emojiHover, true);

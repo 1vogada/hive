@@ -4,6 +4,7 @@ import { toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { anonVoteKey, signEvent } from "../core/identity.js";
 import { icon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
 import { fmField, fmGroup, fmPick, fmSwitch } from "../kit/form.js";
 import { lsLines } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
@@ -21,7 +22,6 @@ import { sendFor } from "../threads/sending.js";
 import { scheduleThreadRender } from "../threads/panel.js";
 import { sendOptimistic } from "../chat/delivery.js";
 import { outExp } from "./disappearing.js";
-import { mfEl } from "../chat/extras.js";
 
 // ---- 5. polls: {k:"msg", t:"📊 <question>", poll:{q, a:[2-10 answers], multi, end: ms|null, anon?: true}}
 // Votes: {k:"vote", ref: poll message id, answers:[answer indexes]} in the same room; per sender the
@@ -84,20 +84,20 @@ export function renderPoll(s, box, m, poll, body, text, log) {
     if (ak && !ak.v) ak.then(() => pollRedraw(s, m), () => {});
   }
   const { counts, voters, total, mine } = pollTally(s, box, m, poll, me);
-  const card = mfEl("div", { className: "poll" + (ended ? " ended" : "") + (poll.multi ? " multi" : "") + (poll.anon ? " anon" : "") });
-  const q = mfEl("div", { className: "poll-q" });
+  const card = mkEl("div", { class: "poll" + (ended ? " ended" : "") + (poll.multi ? " multi" : "") + (poll.anon ? " anon" : "") });
+  const q = mkEl("div", { class: "poll-q" });
   fillInline(q, poll.q);
-  card.append(poll.anon ? mfEl("div", { className: "poll-tag", title: POLL_ANON_INFO }, icon("lock"), " Anonymous poll") : mfEl("div", { className: "poll-tag" }, icon("poll"), " Poll"), q,
-    mfEl("div", { className: "poll-sub", textContent: ended ? "Final results" : poll.multi ? "Select one or more answers" : "Select one answer" }));
+  card.append(poll.anon ? mkEl("div", { class: "poll-tag", title: POLL_ANON_INFO }, icon("lock"), " Anonymous poll") : mkEl("div", { class: "poll-tag" }, icon("poll"), " Poll"), q,
+    mkEl("div", { class: "poll-sub", text: ended ? "Final results" : poll.multi ? "Select one or more answers" : "Select one answer" }));
   poll.a.forEach((ans, i) => {
     const pct = total ? Math.round((counts[i] * 100) / total) : 0;
     const chosen = mine.includes(i);
-    const b = mfEl("button", { type: "button", className: "poll-opt" + (chosen ? " mine" : ""), disabled: ended });
-    const bar = mfEl("span", { className: "poll-bar" });
+    const b = mkEl("button", { type: "button", class: "poll-opt" + (chosen ? " mine" : ""), disabled: ended });
+    const bar = mkEl("span", { class: "poll-bar" });
     bar.style.width = pct + "%";
-    const lab = mfEl("span", { className: "poll-label" });
+    const lab = mkEl("span", { class: "poll-label" });
     fillInline(lab, ans);
-    b.append(bar, mfEl("span", { className: "poll-check", textContent: chosen ? "✓" : "" }), lab, mfEl("span", { className: "poll-num", textContent: `${counts[i]} · ${pct}%` }));
+    b.append(bar, mkEl("span", { class: "poll-check", text: chosen ? "✓" : "" }), lab, mkEl("span", { class: "poll-num", text: `${counts[i]} · ${pct}%` }));
     b.title = poll.anon ? `${counts[i]} vote${counts[i] === 1 ? "" : "s"} (anonymous: no names)` : voters[i].length ? voters[i].join(", ") : "No votes yet";
     b.onclick = (e) => {
       e.stopPropagation();
@@ -107,14 +107,14 @@ export function renderPoll(s, box, m, poll, body, text, log) {
     };
     card.append(b);
   });
-  const foot = mfEl("div", { className: "poll-foot", textContent: `${total} vote${total === 1 ? "" : "s"}` + (ended ? " · Poll ended" : poll.end ? " · ends in " + fmtUntil(poll.end) : "") });
+  const foot = mkEl("div", { class: "poll-foot", text: `${total} vote${total === 1 ? "" : "s"}` + (ended ? " · Poll ended" : poll.end ? " · ends in " + fmtUntil(poll.end) : "") });
   if (mine.length && !ended) {
-    const undo = mfEl("button", { type: "button", className: "link-btn", textContent: "Remove vote" });
+    const undo = mkEl("button", { type: "button", class: "link-btn", text: "Remove vote" });
     undo.onclick = (e) => { e.stopPropagation(); castVote(s, m, []); };
     foot.append(" · ", undo);
   }
   card.append(foot);
-  if (poll.anon) card.append(mfEl("div", { className: "poll-anon", textContent: POLL_ANON_LINE, title: POLL_ANON_INFO }));
+  if (poll.anon) card.append(mkEl("div", { class: "poll-anon", text: POLL_ANON_LINE, title: POLL_ANON_INFO }));
   if (text && text.parentNode) { for (const tag of text.querySelectorAll(":scope > .edited")) foot.append(tag); text.replaceWith(card); }
   else body.append(card);
   // redraw when it ends (timers past ~24 days would overflow)

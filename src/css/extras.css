@@ -17,15 +17,6 @@
 .md-preview-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 2px; }
 .preview-btn.on { color: var(--link); background: var(--accent-soft); }
 
-/* slash commands popup */
-.slash-pop { min-width: 280px; max-height: 320px; overflow-y: auto; }
-.slash-pop .slash-title { font-size: var(--fs-cap); font-weight: 700; color: var(--muted); padding: 4px 10px 2px; }
-.slash-pop button { display: flex; align-items: baseline; gap: 8px; }
-.slash-cmd { font-weight: 600; flex: none; }
-.slash-arg { color: var(--muted); font-size: var(--fs-cap); flex: none; }
-.slash-desc { color: var(--muted); font-size: var(--fs-help); margin-left: auto; padding-left: 12px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.slash-pop button.sel .slash-arg, .slash-pop button.sel .slash-desc, .slash-pop button:hover .slash-arg, .slash-pop button:hover .slash-desc { color: inherit; opacity: .85; }
-
 /* message link chip */
 .text a.msg-chip { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: var(--r-sm); background: var(--accent-soft); text-decoration: none; font-weight: 600; font-size: var(--fs-help); vertical-align: baseline; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .text a.msg-chip:hover { text-decoration: underline; }

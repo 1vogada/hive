@@ -10,7 +10,8 @@ import { setCompose } from "../chat/actions.js";
 import { curThread, T } from "../threads/rules.js";
 import { setThreadCompose } from "../threads/composer.js";
 import { CMP, composeOf, updatePreview } from "../chat/extras.js";
-import { SLASH, updateSlash } from "../composer/slash.js";
+import { SLASH } from "../composer/slash.js";
+import { sgUpdate } from "../composer/suggest.js";
 import { dmTitle } from "../dm/names.js";
 import { PL, plGranted, plLine, plReg, plText, PLUGIN_BUILTIN, PLUGIN_BUILTIN_REG } from "./plugins.js";
 import { plName } from "./pictures.js";
@@ -79,7 +80,7 @@ export function plSlash(k) {
 }
 // A command a plugin hosted with Hive offers (PLUGIN_BUILTIN_REG cmds), in a box where no running plugin has it right
 // now: {id, c, a, d, line: why and how to get it (one line), acts: [{label, run}]}, else null. slashCommand turns it
-// into an error (the text stays, nothing is posted), updateSlash shows it in the list and under the usage line, and
+// into an error (the text stays, nothing is posted), the list (composer/slash-list.js) shows it at its end and under the usage line, and
 // updatePreview shows no preview for it. Order: the server's plugin (turned off for me, not allowed to add commands,
 // stopped, starting), then my own (not allowed, stopped, starting, off or never turned on).
 export function plCmdMissing(name, k) {
@@ -129,7 +130,7 @@ export function plSlashChanged() {
     for (const k of ["main", "thread"]) {
       const ta = $(CMP[k].ta);
       if (!ta || !/^\s*\//.test(ta.value)) continue;
-      if (document.activeElement === ta) updateSlash(k);
+      if (document.activeElement === ta) sgUpdate(k);
       updatePreview(k);
     }
   }, 30);

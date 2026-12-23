@@ -1,36 +1,51 @@
-/* ===== the emoji picker (ui/emoji-picker.js): for the message box and for reactions. It floats like a menu (.ctx, kit-menu.css) ===== */
-.ctx.picker { width: min(360px, calc(100vw - 16px)); height: min(430px, calc(100dvh - 16px)); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
-.picker button { display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: inherit; cursor: pointer; }
-.picker button:hover, .picker button:focus-visible { background: var(--row-on); }
-.picker button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.picker .pk-top { display: flex; gap: 6px; align-items: center; padding: 8px 8px 6px; }
-.picker .pk-search { flex: 1; min-width: 0; border: 1px solid var(--ctl-line); background: var(--bg); border-radius: var(--r-md); padding: 6px 10px; font-size: var(--fs-row); }
-.picker .pk-skin, .picker .pk-tones button { width: 32px; height: 32px; flex: none; font-size: 20px; line-height: 1; }
-/* the skin tone pop-up: floats over the picker, anchored to the ✋ button (placed from app.js) */
-.picker .pk-tones { position: absolute; z-index: 3; display: flex; gap: 2px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--menu-shadow); transform-origin: 100% 0; }
-.ctx.picker .pk-tones button.on { background: var(--active); box-shadow: inset 0 0 0 2px var(--accent); }
-.picker .pk-skin[aria-expanded="true"] { background: var(--active); }
-.picker .pk-none { justify-content: flex-start; gap: 8px; margin: 0 8px 6px; padding: 7px 10px; font-size: var(--fs-row); } .picker .pk-none .ui-ico { color: var(--muted); } .pk-sheet .pk-none { min-height: 44px; margin: 0 12px 6px; }
-.picker .pk-tabs { display: flex; padding: 0 6px 4px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
-.picker .pk-tab { flex: 1 0 auto; min-width: 30px; height: 30px; font-size: 18px; line-height: 1; opacity: .5; filter: grayscale(.7); }
-.picker .pk-tab.on { opacity: 1; filter: none; background: var(--active); }
-.picker .pk-body { flex: 1; min-height: 0; overflow-y: auto; position: relative; padding: 0 6px 6px; overscroll-behavior: contain; }
-.picker .pk-h { position: sticky; top: 0; z-index: 1; background: var(--panel); font-size: var(--fs-cap); font-weight: 700; color: var(--muted); padding: 8px 4px 4px; }
-.picker .pk-grid { display: grid; grid-template-columns: repeat(auto-fill, 36px); justify-content: space-between; }
-.picker .pk-e { width: 36px; height: 36px; font-size: 24px; line-height: 1; }
-.picker img.emoji { width: 24px; height: 24px; margin: 0; vertical-align: middle; }
-.picker .pk-tab img.emoji, .picker .pk-skin img.emoji, .picker .pk-tones img.emoji { width: 20px; height: 20px; }
-.picker .pk-foot { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 12px; border-top: 1px solid var(--line); font-size: var(--fs-help); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.picker .pk-foot img.emoji { flex: none; }
-.picker .pk-code { margin-left: auto; font-family: ui-monospace, Consolas, monospace; font-size: var(--fs-cap); }
-.picker .pk-loading { padding: 32px 12px; text-align: center; color: var(--muted); }
-@media (hover: none) { .picker .pk-foot { display: none; } }
-/* on a phone: a sheet along the bottom (ui/emoji-picker.js puts it above the keyboard) */
-.ctx.picker.pk-sheet { inset: auto 0 0; width: 100%; max-width: 100%; height: min(64dvh, 540px); padding-bottom: env(safe-area-inset-bottom); border-width: 1px 0 0; border-radius: 20px 20px 0 0; }
-.pk-sheet .pk-top { padding: 6px 12px 8px; gap: 8px; }
-.pk-sheet .pk-search { height: 44px; padding: 0 14px; font-size: 16px; border-color: transparent; background: var(--tile); }
-.pk-sheet .pk-skin { width: 44px; height: 44px; font-size: 24px; }
-.pk-sheet .pk-tones button { width: 44px; height: 44px; font-size: 26px; }
-.pk-sheet .pk-tabs { padding: 0 8px 6px; } .pk-sheet .pk-tab { min-width: 40px; height: 40px; font-size: 20px; }
-.pk-sheet .pk-body { padding: 0 10px 12px; } .pk-sheet .pk-h { font-size: var(--fs-help); }
-.pk-sheet .pk-grid { grid-template-columns: repeat(auto-fill, 44px); } .pk-sheet .pk-e { width: 44px; height: 44px; font-size: 29px; } .pk-sheet .pk-e img.emoji { width: 29px; height: 29px; }
+/* ===== the emoji picker (ui/emoji-picker.js): a pop-up by its button, a sheet on a phone (kit/menu.js openPop). --cell: px of one emoji; --cols: how many in a line ===== */
+.ctx.picker { width: min(392px, calc(100vw - 16px)); max-width: none; height: min(456px, calc(100dvh - 16px)); }
+.pk { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; outline: none; user-select: none; -webkit-user-select: none; }
+.pk img.emoji { width: 24px; height: 24px; margin: 0; object-fit: contain; }
+.pk-top { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 8px 6px; } .pk-top > .ls-find { flex: 1 1 auto; min-width: 0; }
+.picker button.pk-skin { flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: var(--r-md); font-size: 20px; line-height: 1; } .pk-skin[aria-expanded="true"] { background: var(--row-on); }
+
+/* the line that takes the emoji away again */
+.picker button.pk-none { flex: none; display: flex; align-items: center; gap: 10px; min-height: 34px; margin: 0 8px 6px; padding: 5px 10px; border: 0; border-radius: var(--r-md); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } .pk-none > .ui-ico { width: 20px; color: var(--muted); font-size: 16px; }
+
+/* the groups: which one is on top, the way to each */
+.pk-tabs { flex: none; display: flex; gap: 2px; padding: 0 8px 6px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; } .pk-tabs[hidden] { display: none; } .pk.found > .pk-top { border-bottom: 1px solid var(--line); }
+.picker button.pk-tab { flex: 1 0 30px; max-width: 46px; display: grid; place-items: center; height: 30px; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--muted); font-size: 18px; cursor: pointer; } .picker button.pk-tab[aria-current] { background: var(--row-press); color: var(--text); } .pk-tab:disabled { opacity: .45; cursor: default; }
+.pk-tab > .srv-pic { width: 20px; height: 20px; border-radius: var(--r-sm); font-size: 9px; }
+.pk-note:not(:empty) { flex: none; padding: 8px 8px 0; }
+
+/* the emoji. A heading stays on top while its own are under it */
+.pk-body { position: relative; flex: 1 1 auto; min-height: 0; padding: 0 8px 8px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.pk-h { position: sticky; z-index: 1; top: 0; display: flex; align-items: center; height: 30px; padding: 0 6px; background: var(--panel); font-size: var(--fs-cap); font-weight: 650; color: var(--muted); white-space: nowrap; }
+.pk-sec { position: relative; } .pk-grid { position: absolute; left: 0; right: 0; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: var(--cell); }
+.picker button.pk-e { display: block; min-width: 0; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: inherit; font-size: 24px; line-height: var(--cell); text-align: center; overflow: hidden; cursor: pointer; } .picker .pk-e > img.emoji { display: block; margin: 0 auto; }
+.picker button.pk-e.at { background: var(--row-on); }
+.picker button:is(.pk-e, .pk-tab, .pk-none, .pk-skin):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pk-e.took { animation: pk-took var(--m-in-big) var(--m-ease); } @keyframes pk-took { 40% { scale: .8; } }
+html.reduce-motion .pk-e.took { animation: none; } @media (prefers-reduced-motion: reduce) { html:not(.full-motion) .pk-e.took { animation: none; } }
+.pk-body > .ls-empty { padding: 44px 16px; }
+.pk-wait i { place-self: center; width: 24px; height: 24px; border-radius: 50%; background: var(--row-press); animation: mn-wait 1.1s ease-in-out infinite alternate; }
+
+/* the marked one, big and with its name */
+.pk-foot { flex: none; display: grid; grid-template: "g n n" auto "g c h" auto / 36px minmax(0, 1fr) auto; align-content: center; align-items: center; gap: 1px 10px; height: 54px; padding: 0 12px; border-top: 1px solid var(--line); }
+.pk-big { grid-area: g; display: grid; place-items: center; height: 36px; font-size: 30px; line-height: 1; overflow: hidden; } .pk .pk-big > img.emoji { width: 32px; height: 32px; }
+.pk-name { display: contents; } .pk-name > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pk-name > b { grid-area: n; font-weight: 600; } .pk-name > span { grid-area: c; font-size: var(--fs-cap); color: var(--muted); }
+.pk-hint { grid-area: h; display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-cap); color: var(--muted); } .pk-hint .fm-keys { gap: 3px; } .pk-hint .fm-keys kbd { min-width: 18px; padding: 0 5px; border-bottom-width: 1px; font-size: 11px; line-height: 16px; color: inherit; }
+
+/* the skin tones: under the hand */
+.pk-tones { position: absolute; z-index: 3; top: 46px; right: 8px; display: flex; gap: 2px; padding: 4px; border: 1px solid var(--btn-line); border-radius: var(--r-lg); background: var(--panel); box-shadow: var(--menu-shadow); transform-origin: calc(100% - 18px) 0; }
+.picker .pk-tones > button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: var(--r-md); background: none; font-size: 22px; line-height: 1; cursor: pointer; } .picker .pk-tones > button[aria-checked="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); } .picker .pk-tones > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+html.m-ready .pk-tones { transition: opacity var(--m-quick) var(--m-ease), scale var(--m-quick) var(--m-ease); } @starting-style { html.m-ready .pk-tones { opacity: 0; scale: .96; } }
+
+/* a phone: along the bottom, over the keyboard while that is open; a finger's sizes. At the bottom what is in the text box it covers */
+.mn-sheet > .mn.picker { height: min(64dvh, 540px); }
+.mn-sheet .pk-top { padding: 6px 10px 8px; gap: 8px; } .mn-sheet .pk-top > .ls-find { min-height: 44px; } .mn-sheet .pk-top .fm-in { font-size: 16px; }
+.mn-sheet .picker button.pk-skin { width: 44px; height: 44px; font-size: 24px; } .mn-sheet .pk-tones { top: 54px; right: 10px; } .mn-sheet .picker .pk-tones > button { width: 44px; height: 44px; font-size: 26px; }
+.mn-sheet .picker button.pk-none { min-height: 48px; margin: 0 10px 6px; font-size: 16px; }
+.mn-sheet .pk-tabs { padding: 0 10px 6px; } .mn-sheet .picker button.pk-tab { flex-basis: 40px; height: 42px; font-size: 20px; }
+.mn-sheet .pk-body { padding: 0 10px 12px; } .mn-sheet .pk-h { font-size: var(--fs-help); } .mn-sheet .picker button.pk-e { font-size: 29px; } .mn-sheet .pk img.emoji { width: 30px; height: 30px; }
+.mn-sheet .pk-foot { display: flex; height: 52px; padding: 0 8px 0 16px; } .pk-said { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 16px; } .pk-said.none { color: var(--muted); } .mn-sheet .pk .pk-said img.emoji { width: 20px; height: 20px; vertical-align: -4px; } .mn-sheet .pk-foot > button { flex: none; width: 44px; height: 44px; font-size: 20px; }
+@media (hover: hover) { .picker button:is(.pk-e, .pk-none):hover, .picker .pk-tones > button:not([aria-checked="true"]):hover { background: var(--row-on); } .picker button.pk-tab:not([aria-current]):hover { background: var(--row-on); color: var(--text); } }
+@media (hover: none) { .picker button.pk-e.at:not(:focus-visible) { background: none; } }
+.picker button:is(.pk-e, .pk-none, .pk-tab):active { background: var(--row-press); }
+@media (forced-colors: active) { .pk-tab[aria-current], .pk-e.at { outline: 2px solid Highlight; outline-offset: -2px; } }
