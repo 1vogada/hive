@@ -22,6 +22,7 @@ import { sendFor } from "../threads/sending.js";
 import { setThreadCompose, threadStartEdit, threadStartReply } from "../threads/composer.js";
 import { outExp } from "../features/disappearing.js";
 import { EH_EDIT_NOTE } from "../features/edit-history.js";
+import { answerBox, boxOff } from "./extras.js";
 import { inSplit, SP, splitCompose, splitEdit, splitReply } from "../features/split.js";
 
 // ---------- message actions ----------
@@ -79,7 +80,7 @@ export function markUnreadFrom(s, m) {
 
 export function insertMention(name, intoThread = false) {
   const ta = $(intoThread === "split" ? "splitText" : intoThread ? "tText" : "text"); // ("split": the chat beside)
-  if (ta.closest("form").hidden) return;
+  if (boxOff(ta)) return;
   const add = "@" + name + " ";
   const at = ta.selectionStart ?? ta.value.length;
   const before = ta.value.slice(0, at);
@@ -99,14 +100,14 @@ export function setCompose(state) {
   else { b.textContent = "Editing message"; txt.append(b, cur() && cur().eh ? " · " + EH_EDIT_NOTE : "", " · Esc to cancel"); } // (edit history)
 }
 export function startReply(m) {
-  if (m.local) return;
+  if (m.local || boxOff(answerBox(m))) return;
   if (m.th) return threadStartReply(m);
   if (inSplit(S.servers.get(SP.sid), m)) return splitReply(m);
   setCompose({ mode: "reply", id: m.id, n: m.n, x: m.exp || 0 });
   $("text").focus();
 }
 export function startEdit(m) {
-  if (m.local) return;
+  if (m.local || boxOff(answerBox(m))) return;
   if (m.th) return threadStartEdit(m);
   if (inSplit(S.servers.get(SP.sid), m)) return splitEdit(m);
   setCompose({ mode: "edit", id: m.id, n: m.n, prev: $("text").value });

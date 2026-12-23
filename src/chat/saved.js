@@ -1,6 +1,6 @@
 import { clean } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
-import { store, toast } from "../core/helpers.js";
+import { isTouch, store, toast } from "../core/helpers.js";
 import { seal, unseal } from "../core/crypto.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
@@ -12,13 +12,14 @@ import { fmWhen, whenText } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { panelOf, pnItem, sidePanel } from "../kit/panel.js";
 import { account, accountRpc } from "../account/accounts.js";
+import { quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { dispName } from "../people/profiles.js";
 import { snippet } from "./files.js";
 import { ding } from "../settings/sound-theme.js";
-import { fmtWhen } from "../render/message.js";
+import { fmtTime, fmtWhen } from "../render/message.js";
 import { expTrack, savedExpire } from "../features/disappearing.js";
-import { ID_RE, jumpToMessage, whereOf } from "./message-links.js";
+import { ID_RE, jumpToMessage, msgGone, whereOf } from "./message-links.js";
 import { dmTitle } from "../dm/names.js";
 
 // ---- 8. saved messages: per account (hive_set 'saved'), or this browser while signed out.
@@ -27,44 +28,53 @@ import { dmTitle } from "../dm/names.js";
 // the text. Signing in moves the browser's list into the account.
 const SAVED_KEY = "saved", SAVED_LOCAL = "hive-saved", SAVED_MAX = 300;
 export const savedMsgs = {
-  items: [], src: "", gen: 0, timer: 0, saving: Promise.resolve(), loading: null,
+  items: [], src: "", gen: 0, edits: 0, timer: 0, saving: null, loading: null,
   clean(l) {
     if (!Array.isArray(l)) return [];
     const seen = new Set();
     return l.filter((x) => x && /^[0-9a-f]{64}$/.test(x.sv) && ID_RE.test(x.ch) && /^\d{1,18}$/.test(x.id) && (!x.th || ID_RE.test(x.th))
       && typeof x.iv === "string" && typeof x.ct === "string" && x.ct.length < 4000 && !seen.has(x.sv + x.id) && seen.add(x.sv + x.id)).slice(0, SAVED_MAX);
   },
-  has(sv, id) { return this.items.some((x) => x.sv === sv && x.id === id); },
+  at(x) { return this.items.findIndex((y) => y.sv === x.sv && y.id === x.id); }, // (by its message: after a load the entries are new objects)
+  has(sv, id) { return this.at({ sv, id }) >= 0; },
   load() {
     if (this.loading) return this.loading;
     const g = ++this.gen;
     const p = this.loading = (async () => {
-      const local = this.clean(store.json(SAVED_LOCAL, []));
-      if (!account.token) { this.items = local; this.src = "local"; return; }
-      try {
-        const v = await accountRpc("hive_get", { p_token: account.token, p_key: SAVED_KEY });
+      for (;;) {
+        while (this.timer || this.saving) await this.flush(); // (what was changed here a moment ago first: the answer would not have it)
         if (g !== this.gen) return;
-        const remote = this.clean(v);
-        this.items = this.clean([...local, ...remote].sort((a, b) => b.ts - a.ts));
-        this.src = "account";
-        if (local.length) { store.del(SAVED_LOCAL); this.save(); }
-      } catch (e) { console.error(e); if (g === this.gen) { this.items = local; this.src = "local"; } }
+        const local = this.clean(store.json(SAVED_LOCAL, [])), n = this.edits;
+        if (!account.token) { this.items = local; this.src = "local"; return; }
+        try {
+          const v = await accountRpc("hive_get", { p_token: account.token, p_key: SAVED_KEY });
+          if (g !== this.gen) return;
+          if (n !== this.edits) continue; // (changed here while it was on its way)
+          const remote = this.clean(v);
+          this.items = this.clean([...local, ...remote].sort((a, b) => b.ts - a.ts));
+          this.src = "account";
+          if (local.length) { store.del(SAVED_LOCAL); this.save(); }
+        } catch (e) { console.error(e); if (g === this.gen && !this.src) { this.items = local; this.src = "local"; } } // (what is on the screen stays there)
+        return;
+      }
     })().finally(() => { if (this.loading === p) this.loading = null; savedExpire([]); savedChanged(); });
     return p;
   },
-  reload() { clearTimeout(this.timer); this.loading = null; this.items = []; this.src = ""; this.load(); },
-  save() {
+  reload() { clearTimeout(this.timer); this.timer = 0; this.loading = null; this.items = []; this.src = ""; this.load(); },
+  save() { this.edits++; clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 300); }, // (a moment later, for several changes in a row)
+  // what still waits goes out now; done when it is kept
+  flush() {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
-      const l = this.items.slice(0, SAVED_MAX);
-      if (this.src !== "account" || !account.token) { store.set(SAVED_LOCAL, JSON.stringify(l)); return; }
-      const token = account.token;
-      this.saving = this.saving.then(() => accountRpc("hive_set", { p_token: token, p_key: SAVED_KEY, p_value: l })).catch((e) => {
-        console.error(e);
-        toast("Couldn't save to your account, kept in this browser: " + e.message);
-        store.set(SAVED_LOCAL, JSON.stringify(l));
-      });
-    }, 300);
+    if (!this.timer) return this.saving;
+    this.timer = 0;
+    const l = this.items.slice(0, SAVED_MAX), token = account.token;
+    if (this.src !== "account" || !token) { store.set(SAVED_LOCAL, JSON.stringify(l)); return this.saving; }
+    const p = this.saving = Promise.resolve(this.saving).then(() => accountRpc("hive_set", { p_token: token, p_key: SAVED_KEY, p_value: l })).catch((e) => {
+      console.error(e);
+      toast("Couldn't save to your account, kept in this browser: " + e.message);
+      store.set(SAVED_LOCAL, JSON.stringify(l));
+    }).finally(() => { if (this.saving === p) this.saving = null; });
+    return p;
   },
 };
 export function savedChanged() { const p = panelOf("saved"); if (p) drawSaved(p); }
@@ -73,7 +83,8 @@ async function toggleSaved(s, m, say = true) { // say: false: nothing on screen 
   const i = savedMsgs.items.findIndex((x) => x.sv === s.id && x.id === m.id);
   if (i >= 0) { savedMsgs.items.splice(i, 1); toast("Removed from saved"); }
   else {
-    const w = whereOf(s, m), c = s.channels.get(w.ch);
+    const gone = msgGone(s, m), w = whereOf(s, m), c = s.channels.get(w.ch);
+    if (gone) { toast(gone); return false; } // (deleted while its menu or the reminder's window was open: its words aren't kept)
     const sealed = await seal(s.key, "hive/saved/" + s.id, { n: m.n, t: snippet(m, 200), cn: c ? c.name : "", tn: w.tn || "" });
     // x: a disappearing message's expiry, so the entry goes when the message does (even unloaded)
     savedMsgs.items.unshift({ sv: s.id, ch: w.ch, id: m.id, th: w.th || undefined, at: m.at, ts: Date.now(), ...(m.exp ? { x: m.exp } : {}), ...sealed });
@@ -85,11 +96,13 @@ async function toggleSaved(s, m, say = true) { // say: false: nothing on screen 
   savedChanged();
 }
 export function openSaved() {
-  const p = sidePanel("saved", { title: "Saved messages", icon: "bookmark", btn: $("savedBtn"), sub: account.token ? "Yours, on all your devices" : "In this browser only: sign in to keep them on all your devices", draw: (q) => q._rows || lsWait(3) });
+  const p = sidePanel("saved", { title: "Saved messages", icon: "bookmark", btn: $("savedBtn"), sub: account.token ? "Yours, on all your devices" : "In this browser only", draw: (q) => q._rows || lsWait(3) });
   if (!p) return;
   drawSaved(p);
   savedMsgs.load();
 }
+// when it was written; on a phone the two buttons of a row leave room for the day alone
+const savedWhen = (at) => { const d = new Date(at), today = d.toDateString() === new Date().toDateString(); return today || isNaN(d) ? fmtWhen(at) : [d.toLocaleDateString(), mkEl("span", { class: "pn-hm" }, " " + fmtTime(d))]; };
 async function drawSaved(p) {
   const gen = (p._gen = (p._gen || 0) + 1);
   // reminders still to come first (soonest on top), then the rest as saved
@@ -99,15 +112,16 @@ async function drawSaved(p) {
     const s = S.servers.get(x.sv);
     let d = null;
     if (s) { try { d = await unseal(s.key, "hive/saved/" + x.sv, x.iv, x.ct); } catch {} }
-    const remove = { icon: "x", label: "Take it out of saved", run: () => { const i = savedMsgs.items.indexOf(x); if (i >= 0) savedMsgs.items.splice(i, 1); savedMsgs.save(); savedChanged(); } };
-    if (!s || !d) { out.push(pnItem({ icon: "bookmark", text: s ? "It can't be opened" : "From a server you're not in (any more)", where: s ? s.name : "", when: fmtWhen(x.at), off: true, acts: [remove] })); continue; }
+    const remove = { icon: "x", label: "Take it out of saved", run: () => { const i = savedMsgs.at(x); if (i >= 0) savedMsgs.items.splice(i, 1); savedMsgs.save(); savedChanged(); } };
+    if (!s || !d) { out.push(pnItem({ icon: "bookmark", text: s ? "It can't be opened" : "From a server you're not in (any more)", where: s ? s.name : "", when: savedWhen(x.at), off: true, acts: [remove] })); continue; }
     const c = s.channels.get(x.ch), who = clean(d.n, 30), m = s.msgs.has(x.ch) && s.msgs.get(x.ch).byId.get(x.id); // (their picture only while the message itself is here)
-    out.push(pnItem({ pic: memberAvatar(who, m ? m.s : "", "avatar", s), who, where: `${s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : clean(d.cn, 40) || "?"}`}${d.tn ? " › " + clean(d.tn, 100) : ""}`, text: clean(d.t, 200), when: fmtWhen(x.at),
+    out.push(pnItem({ pic: memberAvatar(who, m ? m.s : "", "avatar", s), who, where: `${s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : clean(d.cn, 40) || "?"}`}${d.tn ? " › " + clean(d.tn, 100) : ""}`, text: clean(d.t, 200), when: savedWhen(x.at),
       badges: remOk(x.rem) ? [mkEl("span", { class: "fm-pill" + (x.remFired ? "" : " accent") }, icon("alarm"), x.remFired ? " Reminded" : " " + whenText(x.rem))] : [],
-      run: () => jumpToMessage(x.sv, x.ch, x.id, x.th), acts: [{ icon: "alarm", label: remOn(x) ? "Change the reminder" : "Remind me", run: () => remindDialog(s, m && !m.deleted ? m : { id: x.id, n: who, t: clean(d.t, 200), at: x.at }) }, remove] }));
+      run: () => jumpToMessage(x.sv, x.ch, x.id, x.th), acts: [{ icon: "alarm", label: remOn(x) ? "Change the reminder" : "Remind me", run: () => remindDialog(s, m && !m.deleted ? m : { id: x.id, n: who, t: clean(d.t, 200), at: x.at, vch: x.ch, th: x.th }) }, remove] }));
   }
   if (gen !== p._gen || !p.isConnected) return;
-  p._rows = !savedMsgs.src ? null : out.length ? out : { icon: "bookmark", title: "Nothing saved yet", text: "Right-click a message and pick Save message, or Remind me to get it back at a time you choose." };
+  const here = account.token ? "" : "Sign in to your Hive account to have them on all your devices.";
+  p._rows = !savedMsgs.src ? null : out.length ? [...out, here && mkEl("p", { class: "pn-say" }, here)] : { icon: "bookmark", title: "Nothing saved yet", text: `${isTouch ? "Hold" : "Right-click"} a message and pick Save message, or Remind me to get it back at a time you choose. ${here}`.trim() };
   p.draw();
 }
 
@@ -131,12 +145,12 @@ menuAdd("message", "org", { id: "save", name: "Save message", short: "Save", ico
 menuAdd("message", "notify", { id: "remind", name: "Remind me", icon: "alarm", at: 20, make: ({ s, m }) => {
   const x = remOf(s.id, m.id);
   return !m.vo && { label: x ? "Reminder" : "Remind me", value: x ? whenText(x.rem) : "", sub: () => [
-    ...remChoices().map(([label, at]) => ({ label, value: whenText(at()), icon: "alarm", run: () => remindAt(s, m, at()) })),
+    ...remChoices().map(([label, at]) => ({ label, value: fmtTime(new Date(at())), icon: "alarm", run: () => remindAt(s, m, at()) })), // (the name says the day)
     { label: "Pick a time…", icon: "calendar", run: () => remindDialog(s, m) },
     x && "-", x && { label: "Remove reminder", icon: "x", run: () => remClear(x) },
   ] };
 } });
-// m: the message, or what its saved entry knows about it ({id, n, t, at})
+// m: the message, or what its saved entry knows about it ({id, n, t, at, vch, th})
 function remindDialog(s, m) {
   const old = remOf(s.id, m.id), hour = new Date(Date.now() + 2 * 36e5);
   hour.setMinutes(0, 0, 0);
@@ -145,11 +159,17 @@ function remindDialog(s, m) {
   dialogBox({ id: "dlgRemind", title: old ? "Change the reminder" : "Remind me", sub: "It pops up on whichever device has Hive open then.", icon: "alarm", size: "md",
     body: [msgQuote(s, m), when, mkEl("span", { class: "fm-hint" }, "The message is kept in Saved messages, with its reminder.")],
     acts: [old && { label: "Remove reminder", danger: true, left: true, run: () => remClear(old) }, { label: "Cancel", close: true },
-      { label: old ? "Save" : "Remind me", primary: true, run: () => when.ok() && remindAt(s, m, when.value).then(() => true) }] });
+      { label: old ? "Save" : "Remind me", primary: true, fb: { fail: "No reminder set" }, run: async () => {
+        if (!when.ok()) return false;
+        const gone = !savedMsgs.has(s.id, m.id) && msgGone(s, m); // (one that is saved already keeps its words)
+        if (gone) throw quietError(gone);
+        await remindAt(s, m, when.value);
+        return true;
+      } }] });
 }
 export async function remindAt(s, m, ms, say = true) {
   if (!savedMsgs.src) await savedMsgs.load();
-  if (!savedMsgs.has(s.id, m.id)) await toggleSaved(s, m, say);
+  if (!savedMsgs.has(s.id, m.id) && (await toggleSaved(s, m, say)) === false) return;
   const x = savedMsgs.items.find((y) => y.sv === s.id && y.id === m.id);
   if (!x) return toast("Couldn't set the reminder");
   x.rem = Math.round(ms); delete x.remFired;
@@ -161,7 +181,7 @@ export function remDrop(sv, id) {
   const i = savedMsgs.items.findIndex((x) => x.sv === sv && x.id === id && remOn(x));
   if (i >= 0) { savedMsgs.items.splice(i, 1); savedMsgs.save(); savedChanged(); }
 }
-function remClear(x) { delete x.rem; delete x.remFired; savedMsgs.save(); savedChanged(); toast("Reminder removed"); }
+function remClear(x) { const y = savedMsgs.items[savedMsgs.at(x)]; if (y) { delete y.rem; delete y.remFired; } savedMsgs.save(); savedChanged(); toast("Reminder removed"); }
 let remTimer = 0;
 function remSoon() {
   clearTimeout(remTimer);
@@ -171,8 +191,9 @@ function remSoon() {
 async function remTick() {
   try {
     const due = savedMsgs.items.filter((x) => remOn(x) && x.rem <= Date.now());
+    for (const x of due) x.remFired = true;
+    if (due.length) { savedMsgs.save(); savedChanged(); } // (first: the list may be loaded anew while the messages are opened)
     for (const x of due) {
-      x.remFired = true;
       const s = S.servers.get(x.sv), was = s && s.msgs.get(x.ch) && s.msgs.get(x.ch).byId.get(x.id);
       if (was && was.deleted) continue; // (an event that was called off, say)
       let d = null;
@@ -186,7 +207,6 @@ async function remTick() {
       }
       ding();
     }
-    if (due.length) { savedMsgs.save(); savedChanged(); }
   } catch (e) { console.error(e); }
   remSoon();
 }

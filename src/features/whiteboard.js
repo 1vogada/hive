@@ -329,7 +329,7 @@ function wbOpen(s, chId, t, wb) {
   const w = dialogBox({
     id: "dlgWb", size: "full", cls: "dr-dlg", icon: "easel", title: "Whiteboard", sub: who, body: [bar.el, view.el], focus: view.cv,
     tools: [{ icon: "download", label: "Save on this device", run: save }, { icon: "info", label: "How the board works", run: (_, x) => openPop(x, () => wbAbout(s, chId), { label: "How the board works", align: "end", cls: "dr-about" }) }],
-    acts: [{ label: "Close", close: true }, can && { label: "Post as a picture", primary: true, run: post, fb: { busy: "Posting", done: "Posted", fail: "Couldn't post the picture" } }],
+    acts: can ? [{ label: "Close", close: true }, { label: "Post as a picture", primary: true, run: post, fb: { busy: "Posting", done: "Posted", fail: "Couldn't post the picture" } }] : [],
     onclose: () => {
       if (view.typing) view.typing.end(true);
       if (drag) finish();

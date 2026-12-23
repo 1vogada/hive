@@ -30,7 +30,8 @@ import { slashView } from "./slash-list.js";
 //           title, more, sub: words or [words and elements]; side: at the right end; off: greyed; two: always on two lines;
 //           val: a value and what it means: in a narrow box still on one line when both fit
 //           acts: [{label, run}] buttons at the end (what makes it work); name: what a screen reader calls it
-//   pick(row, box)   takes it          enter: false: Enter sends the message, only Tab and a click take a row
+//   pick(row, box)   takes it          enter: false: Enter sends the message, only Tab and a click take a row ("moved": and
+//                                      Enter too, once a row was chosen with the arrow keys)
 //   slim    rows with little in them (names, emoji): a narrower list
 // A command's free text has no rows of its own: names and emoji come up under its arguments.
 const SG_BOX = new Map(); // "main" | "thread" | "split" → its box
@@ -38,7 +39,7 @@ const SG_PAGE = 8;
 const sgSeen = (v) => v && v.rows.length > 0;
 
 export function sgWire(k, o) {
-  const b = { k, id: "sg-" + k, ...o, el: null, view: null, sel: -1, no: [], pics: new Map(), took: false, told: "", tellT: 0 };
+  const b = { k, id: "sg-" + k, ...o, el: null, view: null, sel: -1, no: [], pics: new Map(), took: false, moved: false, told: "", tellT: 0 };
   SG_BOX.set(k, b);
   const { ta, form } = b;
   b.live = mkEl("span", { class: "fm-heard", role: "status" });
@@ -117,6 +118,7 @@ function sgDraw(b, v) {
   const was = b.view, same = was && was.key === v.key && was.q === v.q, had = same && was.rows[b.sel];
   if (!was) b.pics.clear();
   b.view = v;
+  if (!same) b.moved = false;
   b.el.classList.toggle("slim", !!v.slim);
   b.el.classList.toggle("bare", !v.rows.length);
   b.head.replaceChildren(...(v.head || []));
@@ -184,6 +186,7 @@ function sgTake(b, i) {
   const r = b.view && b.view.rows[i];
   if (r) b.view.pick(r, b);
 }
+const sgEnter = (b, v) => (v.enter === "moved" ? b.moved : v.enter !== false); // Enter takes the row
 function sgEsc(b) {
   if (b.view) b.no.push(b.view.key, b.view.over);
   sgShut(b);
@@ -193,14 +196,14 @@ function sgKeys(b, e) {
   if (e.isComposing || e.keyCode === 229) return; // (the key belongs to what is being written, in Japanese for one)
   if (e.key === "Enter" && e.repeat && b.took && e.target === b.ta) { e.preventDefault(); e.stopPropagation(); return; } // (still held from taking a row: it must not send)
   if (!v || e.target !== b.ta || e.altKey || e.ctrlKey || e.metaKey) return;
-  const n = v.rows.length, to = (i) => sgMark(b, Math.max(0, Math.min(n - 1, i)));
+  const n = v.rows.length, go = (i) => { sgMark(b, i); if (!b.moved) { b.moved = true; sgFoot(b, v); } }, to = (i) => go(Math.max(0, Math.min(n - 1, i)));
   if (e.key === "Escape") sgEsc(b);
   else if (e.key === "Tab" && !n) { const first = b.head.querySelector("button"); if (!first || e.shiftKey) return; first.focus(); }
   else if (!n) return; // free text: only Esc is the list's, the arrows move the caret
-  else if (e.key === "ArrowDown" || e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey)) sgMark(b, (b.sel + (e.key === "ArrowDown" ? 1 : -1) + n) % n);
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey)) go((b.sel + (e.key === "ArrowDown" ? 1 : -1) + n) % n);
   else if (e.shiftKey) return;
   else if (e.key === "PageDown" || e.key === "PageUp") to(b.sel + (e.key === "PageDown" ? SG_PAGE : -SG_PAGE));
-  else if (e.key === "Tab" || (e.key === "Enter" && v.enter !== false)) { b.took = e.key === "Enter"; sgTake(b, b.sel); }
+  else if (e.key === "Tab" || (e.key === "Enter" && sgEnter(b, v))) { b.took = e.key === "Enter"; sgTake(b, b.sel); }
   else return;
   e.preventDefault(); e.stopPropagation();
 }
@@ -208,7 +211,7 @@ function sgKeys(b, e) {
 // ---- what the keys do, for who has some
 function sgFoot(b, v) {
   const send = prefs.chat.enter === "ctrl" ? [MOD_KEY, "Enter"] : ["Enter"], n = v.rows.length, way = !n && b.head.querySelector("button");
-  const say = [n > 1 && [["↑", "↓"], "choose"], n > 0 && [v.enter === false ? ["Tab"] : ["Tab", "Enter"], "take it"], way && [["Tab"], way.textContent.trim()], !way && (!n || v.enter === false) && [send, "send"], [["Esc"], "close"]].filter(Boolean);
+  const say = [n > 1 && [["↑", "↓"], "choose"], n > 0 && [sgEnter(b, v) ? ["Tab", "Enter"] : ["Tab"], "take it"], way && [["Tab"], way.textContent.trim()], !way && (!n || !sgEnter(b, v)) && [send, "send"], [["Esc"], "close"]].filter(Boolean);
   const sig = JSON.stringify(say);
   if (b.foot.dataset.is === sig) return;
   b.foot.dataset.is = sig;

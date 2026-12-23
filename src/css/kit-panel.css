@@ -27,7 +27,9 @@
 .pn-pic.sym > * { width: auto; height: auto; }
 .pn-main { flex: 1; min-width: 0; }
 .pn-line { display: flex; align-items: baseline; gap: 7px; min-width: 0; font-size: var(--fs-cap); color: var(--muted); }
-.pn-line b { flex: 0 1 auto; min-width: 0; font-size: var(--fs-row); font-weight: 650; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (who wrote it keeps its room; where it is gives way) */
+.pn-line b { flex: none; max-width: 60%; font-size: var(--fs-row); font-weight: 650; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pn-line b:has(+ .pn-where) { max-width: 45%; }
 .pn-where { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pn-when { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; } .pn-when.late { color: var(--bad); font-weight: 600; }
 .pn-sub { font-size: var(--fs-cap); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -36,20 +38,26 @@
 .pn-item button.pn-go { width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; font-size: var(--fs-row); line-height: 1.42; text-align: left; cursor: pointer; }
 .pn-item button.pn-go::after { content: ""; position: absolute; inset: 0; border-radius: 10px; } .pn-item button.pn-go:focus-visible { outline: none; } .pn-item button.pn-go:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
 .pn-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
-/* its buttons come up over the time when the mouse or the keyboard is there; always there for a finger */
+/* its buttons come up in the place of the time when the mouse or the keyboard is there; always there for a finger */
 .pn-acts { position: absolute; top: 5px; right: 5px; z-index: 1; display: flex; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--panel); box-shadow: 0 0 0 1px var(--line); opacity: 0; }
 .pn-item:is(:hover, :focus-within) > .pn-acts { opacity: 1; }
+@media (hover: hover) { .pn-item:is(:hover, :focus-within):has(> .pn-acts:not(.words)) .pn-when { visibility: hidden; } } /* (half a time beside them says nothing) */
 .pn-acts.words { position: relative; top: 0; right: 0; align-self: center; padding: 0; background: none; box-shadow: none; opacity: 1; }
 .mf-panel .pn-act { width: 28px; height: 28px; min-height: 0; padding: 0; display: grid; place-items: center; font-size: 15.5px; } .pn-act.danger:hover { color: var(--bad); }
 @media (hover: none) {
   .pn-item { padding-block: 11px; } .pn-item:has(> .pn-acts) .pn-line { padding-right: 46px; }
+  .pn-item:has(> .pn-acts > .pn-act + .pn-act) .pn-line { padding-right: 90px; } .pn-item:has(> .pn-acts > .pn-act + .pn-act) .pn-hm { display: none; } /* (.pn-hm: the time of day behind a date) */
   .pn-acts { opacity: 1; background: none; box-shadow: none; top: 3px; } .mf-panel :is(.pn-act, .pn-tool) { width: 42px; height: 42px; }
 }
 @media (max-width: 680px) { .mf-panel { inset: 0; width: 100%; max-height: none; border: 0; border-radius: 0; box-shadow: none; } }
+/* a low window (a phone on its side, a page at 200 %): all of the panel scrolls under its title, or nothing would be left of the list. The calendar's month needs that sooner */
+@media (max-height: 700px) { .mf-panel[data-kind="cal"] { overflow-y: auto; } [data-kind="cal"] > .pn-head { position: sticky; top: 0; z-index: 2; background: var(--panel); } [data-kind="cal"] > .pn-body { flex: none; overflow: visible; } }
+@media (max-height: 480px) { .mf-panel { overflow-y: auto; } .pn-head { position: sticky; top: 0; z-index: 2; background: var(--panel); } .pn-body { flex: none; overflow: visible; } }
 
 /* search (chat/search.js): what narrows it down */
 .srch-tips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 0 12px; } .srch-tips::-webkit-scrollbar { display: none; }
 .mf-panel .srch-tip { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 3px 10px; border: 1px solid var(--btn-line); border-radius: 999px; background: none; color: var(--muted); font-size: var(--fs-cap); font-weight: 500; white-space: nowrap; }
+.mf-panel .srch-tip:focus-visible { outline-offset: -2px; } /* (the row cuts off what is outside of it) */
 .mf-panel .srch-tip:hover { color: var(--text); border-color: var(--muted); } .srch-tip .ui-ico { font-size: 13.5px; }
 .srch-more { display: flex; justify-content: center; padding: 8px 0 4px; }
 @media (hover: none) { .mf-panel .srch-tip { min-height: 36px; padding-inline: 13px; font-size: var(--fs-help); } }

@@ -1,7 +1,7 @@
 import { P } from "../shared/governance.js";
 import { S } from "../core/state.js";
 import { iCan } from "../server/governance.js";
-import { composerExtras, lastSent, slowLeft } from "../server/legacy-claim.js";
+import { composerBlock, composerExtras, lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
 import { boxFor, IMPORTANT_RE, SILENT_RE } from "./incoming.js";
 import { renderTray } from "../composer/attachments.js";
@@ -19,9 +19,11 @@ import { mfxCmd, mfxSet } from "../features/message-effects.js";
 export async function submitComposer(text) {
   const s = cur();
   if (!s || !s.current) return;
-  const c = S.compose, chId = s.current;
+  const c = S.compose, chId = s.current, no = composerBlock(s, curChannel());
+  if (no) throw quietError(no); // (a draft, or the right to write went away while it was written)
   if (c && c.mode === "edit") {
     const m = boxFor(s, chId).byId.get(c.id);
+    if (m && m.deleted) throw quietError("That message was deleted"); // (what was written stays in the box)
     if (m && text !== m.t) {
       const ev = gtMark({ k: "edit", ref: c.id, t: text });
       await sendCheck(s, "main", { payload: ev, box: boxFor(s, chId), chId, edit: m }); // preview before sending (chat box settings)

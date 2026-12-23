@@ -53,6 +53,7 @@ import { openUserSettings } from "./settings/page.js";
 import { cbOut, sendKey, wireChatbox } from "./settings/chatbox.js";
 import { cbAnchor } from "./composer/drawer.js";
 import { growTa } from "./composer/box.js";
+import { boxOff, boxShut } from "./chat/extras.js";
 import { sgWire } from "./composer/suggest.js";
 import { jumpToLink, msgLinkFromHash } from "./chat/message-links.js";
 import { wireMsgExtras } from "./chat/extras-wiring.js";
@@ -137,10 +138,10 @@ export async function main() {
   $("claimLater").onclick = () => { const s = cur(); if (s) { store.set("hive-claim-later-" + s.id, "1"); renderHead(); toast("You can still claim it in Server settings"); } };
   $("jump").onclick = () => { const log = $("log"); log.scrollTop = log.scrollHeight; S.jumpNew = 0; jumpState(); };
   $("log").addEventListener("scroll", () => jumpState(), { passive: true });
-  $("attachBtn").onclick = () => $("fileInput").click();
+  $("attachBtn").onclick = () => boxOff($("text")) || $("fileInput").click();
   $("fileInput").onchange = () => { addFiles([...$("fileInput").files]); $("fileInput").value = ""; };
-  $("gifBtn").onclick = () => openGifs();
-  $("emojiBtn").onclick = () => openEmojiPicker(cbAnchor($("emojiBtn")), { keep: true, ta: $("text"), side: "top", align: "end", pick: (e) => insertAtCaret(e) }); // (cbAnchor: composer drawer)
+  $("gifBtn").onclick = () => boxOff($("text")) || openGifs();
+  $("emojiBtn").onclick = () => boxOff($("text")) || openEmojiPicker(cbAnchor($("emojiBtn")), { keep: true, ta: $("text"), side: "top", align: "end", pick: (e) => insertAtCaret(e) }); // (cbAnchor: composer drawer)
   applyTheme();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
   document.addEventListener("pointerdown", unlockAudio, { once: true, capture: true });
@@ -162,7 +163,7 @@ export async function main() {
   const main = $("main");
   let dragDepth = 0;
   const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
-  main.addEventListener("dragenter", (e) => { if (!hasFiles(e) || !curChannel()) return; e.preventDefault(); dragDepth++; $("drop").hidden = false; });
+  main.addEventListener("dragenter", (e) => { if (!hasFiles(e) || !curChannel()) return; e.preventDefault(); if (boxShut($("text"))) return; dragDepth++; $("drop").hidden = false; });
   main.addEventListener("dragover", (e) => { if (hasFiles(e) && curChannel()) e.preventDefault(); });
   main.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").hidden = true; } });
   main.addEventListener("drop", (e) => {

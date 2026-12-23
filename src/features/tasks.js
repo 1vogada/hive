@@ -13,6 +13,7 @@ import { fmChoose } from "../kit/choose.js";
 import { dayStr, dayText, fmDate } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { panelOf, pnHead, pnItem, sidePanel } from "../kit/panel.js";
+import { quietError } from "../server/role-picker.js";
 import { canSee } from "../channels/private.js";
 import { dispName } from "../people/profiles.js";
 import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
@@ -24,7 +25,7 @@ import { sendFor } from "../threads/sending.js";
 import { inDnd } from "../settings/status.js";
 import { notifLevel } from "../settings/notify-levels.js";
 import { personItems } from "../ui/choosers.js";
-import { jumpToMessage } from "../chat/message-links.js";
+import { jumpToMessage, msgGone } from "../chat/message-links.js";
 import { clCanPost } from "./checklists.js";
 import { isBlocked } from "../dm/friends.js";
 import { dmTitle } from "../dm/names.js";
@@ -78,6 +79,8 @@ export function taskDialog(s, { m, key, text, task }) {
   };
   const save = async (as) => {
     if (same(as)) return true;
+    const gone = msgGone(s, m);
+    if (gone) throw quietError(gone);
     await taskSend(s, m, key === null ? { k: "issue", ref: m.id, as } : { k: "check", ref: m.id, i: key, as });
     const nm = as.u && (as.u === s.me ? "you" : taskWho(s, as.u));
     return nm ? `Given to ${nm.length > 20 ? nm.slice(0, 19) + "…" : nm}` : as.d ? "Day set" : "No longer a task";
@@ -142,7 +145,7 @@ export function taskRow(s, chId, t, box, row, p, live) {
 }
 export const taskJump = (x) => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null);
 export function openTasks() {
-  const p = sidePanel("tasks", { title: "My tasks", sub: "What people gave you, in every server", icon: "checklist", btn: $("tasksBtn"), tools: [{ icon: "calendar", label: "Calendar", run: () => openCalendar() }], draw: drawTasks });
+  const p = sidePanel("tasks", { title: "My tasks", sub: "Given to you, in every server", icon: "checklist", btn: $("tasksBtn"), tools: [{ icon: "calendar", label: "Calendar", run: () => openCalendar() }], draw: drawTasks });
   if (p) taskScan(p);
 }
 const taskLost = (s, box) => [box.checks, box.ist].some((map) => map && [...map].some(([ref, l]) => !box.byId.has(ref) && l.some((e) => e.as && e.as.u === s.me)));
@@ -175,7 +178,7 @@ const taskWhen = (d) => (!d ? 5 : d < dayStr() ? 0 : d === dayStr() ? 1 : d === 
 function drawTasks(p) {
   const all = myTasks(), open = all.filter((x) => !x.done), done = all.filter((x) => x.done), out = [];
   if (p._scan) out.push(mkEl("p", { class: "pn-say" }, "Checking all your channels…"));
-  if (!open.length) out.push(p._scan ? lsWait(2) : lsEmpty({ icon: "checklist", title: done.length ? "All done" : "Nothing for you yet", text: done.length ? "" : "Point at a checklist item and click the person icon to give it to someone. Issues have it in their status menu." }));
+  if (!open.length) out.push(p._scan ? lsWait(2) : lsEmpty({ icon: "checklist", title: done.length ? "All done" : "Nothing for you yet", text: done.length ? "" : `${isTouch ? "Tap the person icon beside a checklist item" : "Point at a checklist item and click the person icon"} to give it to someone. Issues have it in their status menu.` }));
   TASK_WHEN.forEach((label, i) => {
     const l = open.filter((x) => taskWhen(x.task.d) === i);
     if (l.length) out.push(pnHead(label, String(l.length)), ...l.map(taskItem));

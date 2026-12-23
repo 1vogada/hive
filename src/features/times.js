@@ -1,5 +1,4 @@
 import { $ } from "../core/constants.js";
-import { toast } from "../core/helpers.js";
 import { CLOCK } from "../core/identity.js";
 import { mkEl } from "../kit/el.js";
 import { fmCols, fmLive, fmPick } from "../kit/form.js";
@@ -7,7 +6,7 @@ import { dayValue, fmDate, fmTime } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { fmtTime } from "../render/message.js";
 import { laterParse } from "./send-later.js";
-import { CMP } from "../chat/extras.js";
+import { boxOff, CMP } from "../chat/extras.js";
 import { cmpButton } from "../composer/extra-buttons.js";
 import { putIn } from "./table-maths.js";
 
@@ -79,5 +78,5 @@ function timeDialog(k) {
   });
 }
 export function wireTimes() {
-  for (const k of ["main", "thread"]) cmpButton(k, { id: "timeBtn", tid: "tTimeBtn", ico: "clock", title: "Add a time everyone sees in their own time zone (or type /time)", run: () => { if ($(CMP[k].ta).disabled) return toast("You can't write here"); timeDialog(k); } });
+  for (const k of ["main", "thread"]) cmpButton(k, { id: "timeBtn", tid: "tTimeBtn", ico: "clock", title: "Add a time everyone sees in their own time zone (or type /time)", run: () => boxOff($(CMP[k].ta)) || timeDialog(k) });
 }

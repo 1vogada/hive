@@ -183,6 +183,8 @@ export function issueArchiveOne(s, m, un) {
   if (!issueMayArchive(s, m)) return toast("Only the person who posted it, or someone with Manage messages, can archive this issue");
   return withFeedback(null, () => issueArchive(s, m.vch, [m], un), { done: un ? "Unarchived" : "Archived: find it under View archived", fail: un ? "Not unarchived" : "Not archived" });
 }
+// the loaded issues that are over (Done, Won't fix) and still in the channel, and that I may archive
+const issueOver = (s, chId, box = boxFor(s, chId)) => box.rows.filter((m) => { const i = issueOf(s, box, m); return i && !i.arch && (i.st === "done" || i.st === "wontfix") && !(m.exp && m.exp <= nowSrv()) && issueMayArchive(s, m); });
 // /archive done: every Done and Won't fix issue of the channel (the loaded ones, after up to 10 older pages)
 async function issueArchiveDone(s, chId) {
   const c = s.channels.get(chId);
@@ -191,7 +193,7 @@ async function issueArchiveDone(s, chId) {
   if (!box.loaded) await loadChannel(s, chId);
   for (let i = 0; i < 10 && box.more; i++) { const was = box.firstId; await loadOlder(s, chId); if (box.firstId === was) break; }
   const mod = !s.g.secured || iCan(s, P.MANAGE_MESSAGES, chId);
-  const list = box.rows.filter((m) => { const i = issueOf(s, box, m); return i && !i.arch && (i.st === "done" || i.st === "wontfix") && !(m.exp && m.exp <= nowSrv()) && issueMayArchive(s, m); });
+  const list = issueOver(s, chId);
   if (!list.length) return toast(`No Done or Won't fix issues to archive in #${c.name}` + (mod ? "" : " (you can archive your own)"));
   const n = list.length, one = n === 1;
   await confirmBox({
@@ -270,12 +272,14 @@ export function issueHead(s, c) {
     if (strip.scrollWidth <= strip.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
     e.preventDefault(); strip.scrollLeft += e.deltaY;
   }, { passive: false });
-  bar.textContent = "";
-  bar.append(issueViewToggle(s, c), strip,
-    mkEl("button", { type: "button", id: "issueArchBtn", class: "iss-chip iss-arch-btn", title: "Archived issues of this channel", "aria-label": `View archived (${n.arch})`, onclick: () => openIssueArchive() },
-      mkEl("span", { ico: "archive" }), mkEl("span", { class: "hide-sm", text: "View archived" }), mkEl("span", { class: "n", text: String(n.arch) })));
+  // (the same button every time: the list that is open belongs to it)
+  const arch = bar.querySelector("#issueArchBtn") || mkEl("button", { type: "button", id: "issueArchBtn", class: "iss-chip iss-arch-btn", title: "Archived issues of this channel", onclick: () => openIssueArchive() }), onArch = document.activeElement === arch;
+  arch.setAttribute("aria-label", `View archived (${n.arch})`);
+  arch.replaceChildren(mkEl("span", { ico: "archive" }), mkEl("span", { class: "hide-sm", text: "View archived" }), mkEl("span", { class: "n", text: String(n.arch) }));
+  bar.replaceChildren(issueViewToggle(s, c), strip, arch);
   emojify(bar);
   strip.scrollLeft = left;
+  if (onArch) arch.focus({ preventScroll: true });
   if (had) { const b = strip.querySelector(`[data-k="${had}"]`); if (b) b.focus({ preventScroll: true }); }
   issFade(strip);
 }
@@ -291,10 +295,11 @@ export function openIssueArchive() {
   if (!s || !c || !issueMode(s, c.id)) return toast("Issue mode isn't on in this channel");
   const box = boxFor(s, c.id);
   const list = () => { const now = nowSrv(); return box.rows.filter((m) => !(m.exp && m.exp <= now) && (issueOf(s, box, m) || {}).arch).reverse(); }; // newest first
-  const sigOf = () => list().map((m) => m.id + issueOf(s, box, m).st + (issueMayArchive(s, m) ? 1 : 0)).join() + "|" + box.more;
+  const sigOf = () => { const l = list(); return l.map((m) => m.id + issueOf(s, box, m).st + (issueMayArchive(s, m) ? 1 : 0)).join() + "|" + box.more + "|" + (!l.length && issueOver(s, c.id).length > 0); };
   const p = sidePanel("issues", { title: "Archived issues", sub: "#" + c.name, icon: "archive", btn: $("issueArchBtn"), draw: () => {
     const l = list(), more = box.more && mkEl("div", { class: "srch-more" }, fmBtn({ label: "Load older messages", icon: "history", small: true, fb: { busy: "Loading…", done: "Loaded" }, run: async () => { await loadOlder(s, c.id); if (p) p.draw(); } }));
-    if (!l.length) return [lsEmpty({ icon: "archive", title: box.more ? "None among the loaded messages" : "No archived issues yet", text: box.more ? "Older messages may have some." : "/archive done archives every Done and Won't fix issue." }), more];
+    if (!l.length) return [lsEmpty({ icon: "archive", title: box.more ? "None among the loaded messages" : "No archived issues yet", text: box.more ? "Older messages may have some." : "What is done, or won't be fixed, can move here from the channel.",
+      act: issueOver(s, c.id).length > 0 && { label: "Archive what's finished…", primary: true, tip: "The same as /archive done", run: () => issueArchiveDone(s, c.id) } }), more];
     return [...l.map((m) => {
       const i = issueOf(s, box, m);
       return pnItem({ pic: memberAvatar(m.n, m.s, "avatar", s), who: m.v ? dispName(s, m.s, m.n) : m.n, when: fmtWhen(m.at), text: snippet(m, 200), badges: [mkEl("span", { class: "fm-pill iss-tag iss-" + i.st }, ISS_ST[i.st].label)], run: () => issueJump(s, c.id, m.id),

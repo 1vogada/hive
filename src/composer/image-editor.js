@@ -115,7 +115,7 @@ export async function openImageEditor(a, tray, list) {
   // --- what a stroke does
   const view = drawView({
     label: "The picture", cls: "ed-stage", size: () => [W(), H()], changed: () => bar.zoomed(), typed: () => show(),
-    paint: (g) => { g.drawImage(done, 0, 0); if (live) drawOp(g, live, small || done, W(), H()); },
+    paint: (g) => { if (src) g.drawImage(done, 0, 0); if (live) drawOp(g, live, small || done, W(), H()); },
     over: (g, k) => { if (sel && src) frame(g, k); },
     down: (p, e) => {
       if (!src) return false;
@@ -218,7 +218,7 @@ export async function openImageEditor(a, tray, list) {
   try { src = await edOpen(a.file); }
   catch {
     view.close();
-    return w.set({ sub: null, tools: [], body: lsEmpty({ icon: "image", title: "That picture can't be opened", text: "It stays in your message as it is." }), acts: [{ label: "Close", close: true }] });
+    return w.set({ sub: null, tools: [], body: lsEmpty({ icon: "image", title: "That picture can't be opened", text: "It stays in your message as it is." }), acts: [] });
   }
   delete view.el.dataset.wait;
   view.reset();

@@ -41,6 +41,7 @@ import { cbOut, gtMark, sendCheck, sendKey } from "../settings/chatbox.js";
 import { appendTtlNote, replyExp, replyGone, ttlNotes } from "./disappearing.js";
 import { vofOut } from "./view-once-files.js";
 import { growTa } from "../composer/box.js";
+import { boxOff } from "../chat/extras.js";
 import { SLASH } from "../composer/slash.js";
 import { sgClose, sgWire } from "../composer/suggest.js";
 import { dmTitle } from "../dm/names.js";
@@ -326,6 +327,7 @@ async function submitSplit(text) {
   if (why) throw quietError(why);
   if (c && c.mode === "edit") {
     const m = box.byId.get(c.id);
+    if (m && m.deleted) throw quietError("That message was deleted"); // (what was written stays in the box)
     if (m && text !== m.t) {
       const ev = gtMark({ k: "edit", ref: c.id, t: text });
       await sendCheck(s, "split", { payload: ev, box, chId, edit: m });
@@ -358,9 +360,9 @@ export function wireSplit() {
   $("splitSwap").onclick = splitSwap;
   $("splitMore").onclick = () => { const v = splitView(); if (v) channelMenu(v.s, v.chId, $("splitMore"), { align: "end" }); };
   $("splitBarCancel").onclick = () => { cancelSplitCompose(); ta.focus(); };
-  $("splitAttach").onclick = () => $("splitFile").click();
+  $("splitAttach").onclick = () => boxOff(ta) || $("splitFile").click();
   $("splitFile").onchange = () => { addFiles([...$("splitFile").files], "split"); $("splitFile").value = ""; };
-  $("splitEmoji").onclick = () => openEmojiPicker($("splitEmoji"), { keep: true, ta, s: splitS(), side: "top", align: "end", pick: (e) => insertAtCaret(e, ta) });
+  $("splitEmoji").onclick = () => boxOff(ta) || openEmojiPicker($("splitEmoji"), { keep: true, ta, s: splitS(), side: "top", align: "end", pick: (e) => insertAtCaret(e, ta) });
   sgWire("split", { ta, form, edit: () => !!SP.compose && SP.compose.mode === "edit", at: () => { const s = splitS(); return { s, chId: SP.chId, rows: s && SP.chId ? boxFor(s, SP.chId).rows : [] }; } });
   ta.addEventListener("input", () => {
     growTa(ta);

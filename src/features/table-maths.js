@@ -12,7 +12,7 @@ import { texInline, texNode } from "../render/tex.js";
 import { tableAt, tblCells } from "../render/tables.js";
 import { curThread, T } from "../threads/rules.js";
 import { cbAnchor } from "../composer/drawer.js";
-import { CMP } from "../chat/extras.js";
+import { boxOff, CMP } from "../chat/extras.js";
 import { cmpButton } from "../composer/extra-buttons.js";
 
 // ---------- writing a table or a formula ----------
@@ -265,12 +265,11 @@ export function mathsDialog(k, tex = "", old = null) {
       return mathsText(box.value, how === "own" || !!alone());
     } }] });
   fill(); draw();
-  ta.setSelectionRange(ta.value.length, ta.value.length); // (not all of it marked: the next key would write over it)
   w.done.then((x) => { if (x) { if (old) putOver(k, x, old); else putIn(k, x.startsWith("`") ? x + "\n" : x + " ", x.startsWith("`")); } });
 }
 export function wireTableMaths() {
   for (const k of ["main", "thread"]) cmpButton(k, { id: "sheetBtn", tid: "tSheetBtn", ico: "sigma", title: "Add a table or a formula (or type /table, /maths)", run: (b) => {
-    if ($(CMP[k].ta).disabled) return toast("You can't write here");
+    if (boxOff($(CMP[k].ta))) return;
     const t = tableIn(k), f = !t && mathsIn(k);
     return openMenu(cbAnchor(b), [
       t && { label: "Change this table…", icon: "edit", hint: tableFrom(t.text).rows[0].filter(Boolean).join(", ") || "The one in your message", run: () => tableDialog(k, "", t) },

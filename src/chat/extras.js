@@ -1,13 +1,19 @@
 import { $ } from "../core/constants.js";
-import { store } from "../core/helpers.js";
+import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { myMaxLen, tooLongText } from "../server/row-gate.js";
+import { composerBlock, composerExtras, lastSent, slowLeft } from "../server/legacy-claim.js";
+import { fmtLeft, quietError } from "../server/role-picker.js";
+import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
+import { isPostChan } from "../channels/forums.js";
+import { nsfwBlocked } from "../channels/options.js";
 import { IMPORTANT_RE, SILENT_RE } from "./incoming.js";
-import { cur } from "../render/render.js";
+import { cur, curChannel } from "../render/render.js";
 import { fillText } from "../render/highlight.js";
-import { curThread, T } from "../threads/rules.js";
+import { canPostInThread, curThread, T } from "../threads/rules.js";
+import { sendOptimistic } from "./delivery.js";
 import { prefs } from "../settings/prefs.js";
 import { cbChips, cbOut } from "../settings/chatbox.js";
 import { DISAPPEAR_RE, disDraw } from "../features/disappearing.js";
@@ -15,6 +21,7 @@ import { growTa } from "../composer/box.js";
 import { EFFECT_RE } from "../features/message-effects.js";
 import { slashCommand, slashStarts } from "../composer/slash.js";
 import { sgClose } from "../composer/suggest.js";
+import { inSplit, SP } from "../features/split.js";
 
 // ---------- messaging extras ----------
 // Composer extras (formatting preview, slash commands, drafts), message links, forwarding, polls,
@@ -32,6 +39,37 @@ export const CMP = {
 };
 export const composeOf = (k) => (k === "thread" ? T.compose : S.compose);
 export const editingIn = (k) => { const c = composeOf(k); return !!(c && c.mode === "edit"); };
+// the message box that m is answered in: the thread's, the one of the chat beside, or the main one
+export const answerBox = (m) => $(m.th ? "tText" : inSplit(S.servers.get(SP.sid), m) ? "splitText" : "text");
+// I can't write in it: it is locked, or not there at all. boxOff says so too, for what would put something in it
+const POSTS_ONLY = "Only posts show in this channel"; // (a forum: it has no message box)
+export const boxShut = (ta) => ta.disabled || ta.closest("form").hidden;
+export const boxOff = (ta) => { const off = boxShut(ta), c = curChannel(); if (off) toast(ta.id === "text" && c && isPostChan(cur(), c.id) ? POSTS_ONLY : "You can't write here"); return off; };
+
+// ---- what else is posted from a message box: a poll, a checklist, an event
+// why nothing of mine would arrive in channel chId (or its thread t) right now, or be seen there; "" when it would. Every app
+// drops what comes in past a lock, so it would stay "sending" for good, and a plain message in a forum shows nowhere
+export function postNo(s, t, chId) {
+  const c = s.channels.get(chId), lock = c ? composerBlock(s, c) : "That channel is gone";
+  if (lock) return lock.replace(/^[^\p{L}]+/u, ""); // (without its icon)
+  if (t) return canPostInThread(s, t, s.me) ? "" : "This thread is closed";
+  return isPostChan(s, chId) ? POSTS_ONLY : nsfwBlocked(s, c) ? "This channel is age-restricted: open it first" : "";
+}
+// the chat of box k as it is now, for a window that posts into it: {s, post(payload)}, or null (why not is said then). post asks
+// all of it again, for the window may have been open for a while, and throws what is wrong
+export function postTarget(k) {
+  const thread = k === "thread", s = thread ? T.s : cur(), t = thread ? curThread() : null, chId = t ? t.chId : s && s.current;
+  if (!s || !chId || (thread && !t)) return null;
+  const no = postNo(s, t, chId);
+  if (no) { toast(no); return null; }
+  return { s, post: (payload) => {
+    const away = t ? curThread() !== t && (curThread() ? "another thread is open now" : "the thread isn't open any more") : (cur() !== s || s.current !== chId) && "another channel is open now";
+    const why = away || postNo(s, t, chId), wait = why ? 0 : t ? threadSlowLeft(s, t) : slowLeft(s, chId);
+    if (why || wait) throw Object.assign(quietError(why || `you can post again in ${fmtLeft(wait)} (slowmode)`), { plain: true }); // (plain: "you're timed out" is about me, not about the network)
+    sendOptimistic(s, t ? { t } : { chId }, payload);
+    if (t) lastSentThread.set(t.id, Date.now()); else { lastSent.set(chId, Date.now()); composerExtras(s, curChannel()); }
+  } };
+}
 // after the text changed without an input event (draft restored, sent): height, tags, preview, the open list
 export function refreshComposer(k) {
   const ta = $(CMP[k].ta);

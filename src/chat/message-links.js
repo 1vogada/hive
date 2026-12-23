@@ -13,6 +13,8 @@ import { pinDrop } from "../render/message.js";
 import { openChannel, openServer } from "../ui/navigation.js";
 import { curThread, initThreads, loadOlderThread } from "../threads/rules.js";
 import { closeThread, openThread } from "../threads/panel.js";
+import { goneSet, nowSrv } from "../features/disappearing.js";
+import { clearedId } from "../channels/clear.js";
 import { boardJumpTo, issueBoardOn } from "../features/issue-board.js";
 
 // ---- 3. message links: <page>#msg=<first 16 hex of the server id>.<channel id>.<message id>[.<thread id>]
@@ -33,8 +35,16 @@ export function parseMsgLink(href) {
 const serverByPrefix = (p) => [...S.servers.values()].find((s) => s.id.startsWith(p)) || null;
 // where message m (from the channel on screen or the open thread) lives
 export function whereOf(s, m) {
-  if (m.th) { const t = s.thr && s.thr.byId.get(m.th); return { ch: t ? t.chId : s.current, th: m.th, tn: t ? t.name : "" }; }
+  if (m.th) { const t = s.thr && s.thr.byId.get(m.th); return { ch: t ? t.chId : m.vch || s.current, th: m.th, tn: t ? t.name : "" }; }
   return { ch: m.vch || s.current, th: null, tn: "" };
+}
+// why nothing can be done with message m any more, "" while it's there: a window or a menu about it may have been open for a
+// while, and its words would go somewhere after it was taken back
+export function msgGone(s, m) {
+  const { ch, th } = whereOf(s, m), t = th && s.thr ? s.thr.byId.get(th) : null, box = t ? t.box : s.msgs.get(ch), now = (box && box.byId.get(m.id)) || m;
+  if (!s.channels.has(ch)) return "That message's channel is gone";
+  if (now.deleted || clearedId(s, ch, m.id)) return "That message was deleted";
+  return goneSet(s).has(m.id) || (t && t.gone) || (now.exp && now.exp <= nowSrv()) ? "That message has disappeared" : "";
 }
 // fillInline's hook: a message link becomes a "jump to message" chip (clicks: see wireMsgExtras)
 export function msgChip(href) {

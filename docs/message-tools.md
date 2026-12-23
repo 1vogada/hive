@@ -9,7 +9,8 @@ Forwarding, reminders, checklists, times, jumping to a date, exporting, message 
 - The copy says where it came from and who wrote it; in the same server a click on that jumps to the original. Out of a DM it only says "a direct message". Attachments are downloaded, decrypted and encrypted again for each place.
 - From an encrypted channel into one that isn't, the window warns and the button says **Forward anyway**. A disappearing message's copy disappears at the same time as the original; a view-once message can't be forwarded.
 - A poll goes as text without the voting, an event as text with its time, a checklist as it is now.
-- When it doesn't get through somewhere, the window stays open and says why: that place is still ticked, so **Forward** tries it again. Closing the window halfway stops it.
+- When it doesn't get through somewhere, the window stays open and says why: that place is still ticked, so **Forward** tries it again. One that was deleted meanwhile is marked as gone, and the others get it. Closing the window halfway stops it.
+- A message that is deleted, or disappears, while the window is open isn't forwarded any more.
 - Forums and media channels aren't in the list (a message there needs a post of its own). Code: `src/chat/forwarding.js`.
 
 ## Remind me about a message
@@ -42,7 +43,7 @@ Forwarding, reminders, checklists, times, jumping to a date, exporting, message 
 ## Export messages
 
 - Right-click a channel or a DM → **Export messages…**. As **Text (.txt)**, easy to read, or **Data (.json)**, for programs; everything, or the last 7 days, 30 days or year.
-- Hive reads the history down to there (the bar says how far it is; closing the window stops it) and saves the file on your device, **decrypted**: anyone who gets the file can read it.
+- Hive reads the history down to there, and 30 days further for [scheduled messages](send-later.md) that show in those days (the bar says how far it is; closing the window stops it), and saves the file on your device, **decrypted**: anyone who gets the file can read it.
 - Not in it: threads, and deleted, view-once or disappearing messages. Attachments are only named. A very long channel gives its newest messages, and says so.
 - Code: `src/chat/export.js`.
 

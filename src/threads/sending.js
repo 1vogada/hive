@@ -2,6 +2,7 @@ import { clean } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
+import { fbText } from "../ui/save-bar.js";
 import { signEvent } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { PACK_KEYS } from "../ui/emoji-packs.js";
@@ -29,7 +30,9 @@ import { gtMark, sendCheck } from "../settings/chatbox.js";
 import { disappearCmd, outExp, replyExp } from "../features/disappearing.js";
 import { laterBase, laterCheck, laterCmd } from "../features/send-later.js";
 import { vofOut } from "../features/view-once-files.js";
+import { postTarget } from "../chat/extras.js";
 import { mfxCmd, mfxSet } from "../features/message-effects.js";
+import { msgGone } from "../chat/message-links.js";
 
 // ---- sending
 export async function sendThreadEvent(s, t, payload) {
@@ -56,6 +59,7 @@ export async function submitThread(text) {
   const st = T.compose;
   if (st && st.mode === "edit") {
     const m = t.box.byId.get(st.id);
+    if (m && m.deleted) throw quietError("That message was deleted"); // (what was written stays in the box)
     if (m && text !== m.t) {
       const ev = gtMark({ k: "edit", ref: st.id, t: text });
       await sendCheck(s, "thread", { payload: ev, box: t.box, chId: t.chId, t, edit: m }); // (chat box settings)
@@ -93,17 +97,15 @@ export async function submitThread(text) {
   sendOptimistic(s, { t }, payload, files);
 }
 export async function sendThreadGif(url) {
-  const t = curThread(), s = T.s;
-  if (!t || !GIF_HOST.test(url) || !canPostInThread(s, t, s.me)) return;
-  if (!(await ensureName())) return;
+  const t = curThread(), chat = GIF_HOST.test(url) && postTarget("thread"); // (says why, where I may not write)
+  if (!chat || !(await ensureName())) return;
   try {
-    const payload = { k: "msg", t: url };
+    const { s } = chat, payload = { k: "msg", t: url };
     if (T.compose && T.compose.mode === "reply") payload.re = T.compose.id;
     await sendCheck(s, "thread", { payload, box: t.box, chId: t.chId, t, gif: true }); // (chat box settings)
-    if (curThread() !== t) return;
+    chat.post(payload);
     setThreadCompose(null);
-    sendOptimistic(s, { t }, payload);
-  } catch (e) { if (e.keep) return; console.error(e); toast("Couldn't send the GIF"); }
+  } catch (e) { if (e.keep) return; if (!e.quiet) console.error(e); toast(fbText(e, "GIF not sent")); }
 }
 
 // ---- flows
@@ -124,6 +126,8 @@ export async function startThreadFlow(s, m) {
   const name = await ask({ title: "Start a thread", hint: `On ${m.n}'s message. Its replies go in a side panel.`, value: def, placeholder: "Thread name", ok: "Start thread", max: THREAD_NAME_MAX,
     run: async (n) => {
       if (threadOf(s, m.id)) return; // someone was quicker: open theirs
+      const gone = msgGone(s, m);
+      if (gone) throw quietError(gone);
       await sendEvent(s, chId, { k: "thread", id: rand(12), ref: m.id, name: clean(n, THREAD_NAME_MAX) || def });
       if (!threadOf(s, m.id)) throw quietError("you can't start threads here");
     }, fb: { busy: "Starting…", done: "Started", fail: "Thread not started" } });

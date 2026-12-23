@@ -36,7 +36,7 @@ import { countMention, keywordHit } from "../settings/notify-levels.js";
 import { cbAnchor } from "../composer/drawer.js";
 import { DIS, goneSet, nowSrv, outExp } from "./disappearing.js";
 import { voArrived } from "./view-once.js";
-import { CMP } from "../chat/extras.js";
+import { boxShut, CMP } from "../chat/extras.js";
 import { inboxSoon } from "../chat/inbox.js";
 import { dmTitle } from "../dm/names.js";
 import { clearedId } from "../channels/clear.js";
@@ -68,7 +68,8 @@ import { splitChat, splitSees } from "./split.js";
 // Only the last 200 rows of a channel load at first: a message scheduled more than 200 rows back shows only once
 // "load older" reaches it (placed at its time).
 // Demo: the shortest is 10 s instead of 1 min, and the ⏰ menu has "In 20 seconds". Handle window.hiveLater.
-const LATER_MIN = 60e3, LATER_MAX = 30 * 86400e3, LATER_DEMO_MIN = 10e3;
+const LATER_MIN = 60e3, LATER_DEMO_MIN = 10e3;
+export const LATER_MAX = 30 * 86400e3;
 const laterMin = () => (DEMO ? LATER_DEMO_MIN : LATER_MIN);
 const LATER = { next: { main: 0, thread: 0 }, timer: 0, at: Infinity };
 // a message row's deliver-at time (0: none, or not a usable one)
@@ -310,6 +311,11 @@ function laterPost(s, m, payload) {
   const t = s.thr && s.thr.byId.get(m.th);
   return t ? sendThreadEvent(s, t, payload) : Promise.reject(new Error("no thread"));
 }
+// its window may have been open while it went out, or was called off on another device
+function laterStill(m) {
+  if (m.deleted) throw quietError("it was deleted meanwhile");
+  if (m.lat <= nowSrv()) throw quietError("it has gone out already");
+}
 async function laterCancel(s, m) {
   await laterPost(s, m, { k: "del", ref: m.id });
   if (s.g && s.g.prot) realDelete(s, m).catch((e) => console.warn("send later: the row stays in the database:", e.message || e)); // a moderator: the row goes too
@@ -318,10 +324,11 @@ async function laterCancel(s, m) {
 // another time (at), another text, or right now (at = 0): the same message again, then the old one deleted (a failed delete
 // leaves two, a failed repost changes nothing)
 async function laterRepost(s, m, at, text = m.t) {
+  laterStill(m);
   const p = m.lp || {};
   const body = { k: "msg", t: text };
   if (Array.isArray(p.f) && p.f.length) body.f = p.f;
-  for (const key of ["re", "rex", "poll", "fw"]) if (p[key] != null) body[key] = p[key];
+  for (const key of ["re", "rex", "ef", "poll", "fw"]) if (p[key] != null) body[key] = p[key]; // (all a composer puts in one: also f, sl, im, gt, exp and at)
   if (m.sl) body.sl = true;
   if (m.im) body.im = true;
   if (m.gt) body.gt = true;
@@ -355,17 +362,20 @@ function laterPicks() {
     new Date(y, mo, d, 20, 0) - now > LATER_MIN && ["Tonight", local(d, 20)],
     ["Tomorrow morning", local(d + 1, 9)], monday > 1 && ["Monday morning", local(d + monday, 9)]].filter(Boolean);
 }
-// as menu entries; pick(at) gets the time, at: what it is set to now, quote: the message it is about
+// as menu entries (beside each its time alone: the name says the day); pick(at) gets the time, at: what it is set to now,
+// quote: the message it is about
 const laterPickItems = (title, pick, { at = 0, quote, ok } = {}) => [
-  ...laterPicks().map(([label, when]) => ({ label, value: laterFmt(when()), icon: "clock", run: () => pick(when()) })),
-  { label: "Pick a date and time…", icon: "calendar", value: at ? laterFmt(at) : "", run: async () => { const v = await laterCustom(title, { at, quote, ok }); if (v) pick(v); } },
+  ...laterPicks().map(([label, when]) => ({ label, value: fmtTime(laterLocal(when())), icon: "clock", run: () => pick(when()) })),
+  { label: "Pick a date and time…", icon: "calendar", run: async () => { const v = await laterCustom(title, { at, quote, ok }); if (v) pick(v); } },
 ];
+const laterSet = (k, at) => { LATER.next[k] = at; laterDraw(k); $(CMP[k].ta).focus(); }; // the next message from box k goes out then (0: right away)
+const laterWords = (k) => { const text = $(CMP[k].ta).value.trim(); return text && fmQuote({ icon: "chat", text }); }; // what is in the box already
 function laterMenu(k, b) {
+  if (boxShut($(CMP[k].ta))) return laterList(k); // (where I may not write there is no next message, only what I scheduled before)
   const now = LATER.next[k], s = laterSrv(k), n = laterMine(s, k).length;
-  const set = (at) => { LATER.next[k] = at; laterDraw(k); $(CMP[k].ta).focus(); };
   openMenu(cbAnchor(b), [ // (composer drawer: from ^ when it's in there)
-    ...laterPickItems("Send the next message later", set, { at: now, quote: () => { const text = $(CMP[k].ta).value.trim(); return text && fmQuote({ icon: "chat", text }); } }),
-    now > 0 && { label: "Send right away", icon: "x", hint: "Not scheduled any more", run: () => set(0) },
+    ...laterPickItems("Send the next message later", (at) => laterSet(k, at), { at: now, quote: () => laterWords(k) }),
+    now > 0 && { label: "Send right away", icon: "x", hint: "Not scheduled any more", run: () => laterSet(k, 0) },
     "-", { label: "Scheduled messages…", icon: "list", value: n ? String(n) : "", run: () => laterList(k) },
   ], { kind: "later", side: "top", head: { title: "Send the next message later", sub: now ? "Set for " + laterFmt(now) : "Hive sends it by itself", icon: "clock" } });
 }
@@ -399,7 +409,7 @@ function laterList(k) {
     { label: "Edit the text…", icon: "edit", run: () => ask({ title: "Edit the message", hint: "Shows " + laterFmt(m.lat), icon: "edit", label: "Message", value: m.t, rows: 3, max: myMaxLen(x, m.lch), emoji: true, ok: "Save", need: !(m.files && m.files.length), fb: { busy: "Saving…", done: "Saved", fail: "Not saved" }, run: (v) => (v === m.t ? true : laterRepost(x, m, m.lat, v)) }).then(draw) },
     { label: "Send now", icon: "send", run: () => act(m, ["Sending…", "Sent", "Not sent"], () => laterRepost(x, m, 0)) },
     all && { label: "Go to the channel", icon: "arrow", run: () => { w.close(); openServer(x.id, m.lch); } },
-    "-", { label: "Delete", icon: "trash", danger: true, run: () => act(m, ["Deleting…", "Deleted. Nobody gets it", "Not deleted"], () => laterCancel(x, m)) },
+    "-", { label: "Delete", icon: "trash", danger: true, run: () => act(m, ["Deleting…", "Deleted. Nobody gets it", "Not deleted"], async () => { laterStill(m); await laterCancel(x, m); }) },
   ];
   const row = ({ s: x, m }) => {
     const th = m.th && x.thr && x.thr.byId.get(m.th), ch = x.channels.get(m.lch), st = state.get(m.id);
@@ -407,11 +417,13 @@ function laterList(k) {
     return { id: m.id, cls: "later-row", title: fmtTime(laterLocal(m.lat)), badges: [mkEl("span", { class: "ls-s" }, "in " + fmtIn(m.lat - nowSrv())), st && !st.bad && st.text], menu: menu(x, m),
       body: [mkEl("p", {}, snippet(m, 300)), where && mkEl("span", { class: "ls-s" }, th && !t && icon("thread"), where), st && st.bad && mkEl("p", { class: "fm-say bad" }, st.text)] };
   };
+  // the first one: a time for what is written next in this box
+  const first = async () => { const at = await laterCustom("Send the next message later", { at: LATER.next[k], quote: () => laterWords(k) }); if (at) { w.close(); laterSet(k, at); } };
   const draw = () => {
-    const list = all ? laterAll() : laterMine(s, k).map((m) => ({ s, m })), days = new Map(), spot = focusSpot(box);
+    const list = all ? laterAll() : laterMine(s, k).map((m) => ({ s, m })), days = new Map(), spot = focusSpot(box), shut = boxShut($(CMP[k].ta));
     for (const x of list) { const day = dayValue(laterLocal(x.m.lat)); if (!days.has(day)) days.set(day, []); days.get(day).push(x); }
     box.replaceChildren(...[...days].map(([day, l]) => fmGroup({ title: dayText(day) }, l.map((x) => lsRow(row(x))))),
-      ...(list.length ? [] : box._scan ? [lsWait(2)] : [lsEmpty({ icon: "alarm", title: all ? "Nothing scheduled" : `Nothing scheduled in ${here}`, text: "The alarm clock by the message box sends your next message at a time you pick. Or type /later 3h and the message." })]),
+      ...(list.length ? [] : box._scan ? [lsWait(2)] : [lsEmpty({ icon: "alarm", title: all ? "Nothing scheduled" : `Nothing scheduled in ${here}`, text: shut ? "What you send later waits here until it goes out." : "Pick when your next message goes out, or type /later 3h and the message.", act: !shut && { label: "Pick a time…", primary: true, run: first } })]),
       ...(all && !box._scan && moreToScan() ? [scanMore(() => boxScan(box, 5, () => false, draw, draw))] : []));
     emojify(box);
     if (spot) focusBack(box, spot);

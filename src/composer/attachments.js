@@ -9,6 +9,7 @@ import { stripMeta } from "./strip-meta.js";
 import { curChannel } from "../render/render.js";
 import { curThread, T } from "../threads/rules.js";
 import { vofTray } from "../features/view-once-files.js";
+import { boxOff } from "../chat/extras.js";
 import { canEditImage, openImageEditor } from "./image-editor.js";
 import { SP } from "../features/split.js";
 
@@ -63,6 +64,7 @@ export async function attachOf(original) {
 // toThread: add them to the open thread's composer instead of the channel's
 export async function addFiles(list, toThread = false) {
   if (toThread === "split" ? !SP.sid : toThread ? !curThread() : !curChannel()) return;
+  if (boxOff($(toThread === "split" ? "splitText" : toThread ? "tText" : "text"))) return; // (they would wait there for the next chat I may write in)
   const into = toThread === "split" ? SP.attach : toThread ? T.attach : S.attach; // ("split": the chat beside)
   for (const original of list) {
     if (into.length >= MAX_FILES) { toast(`Max ${MAX_FILES} files per message`); break; }
@@ -84,7 +86,8 @@ export function renderTray(tray = $("tray"), list = S.attach) {
   tray.hidden = !list.length;
   list.forEach((a, i) => {
     const item = document.createElement("div"); item.className = "tray-item";
-    if (a.url) { const img = document.createElement("img"); img.src = a.url; img.alt = a.name; item.append(img);
+    const sym = () => { const ico = document.createElement("div"); ico.className = "tray-ico"; ico.append(icon("file")); return ico; };
+    if (a.url) { const img = document.createElement("img"); img.src = a.url; img.alt = a.name; img.onerror = () => img.replaceWith(sym()); item.append(img); // (a damaged one: like any file)
       if (canEditImage(a)) { // (edit a picture before sending)
         const b = document.createElement("button"); b.type = "button"; b.className = "tray-edit"; b.append(icon("edit")); b.title = "Edit: crop, draw, blur"; b.setAttribute("aria-label", "Edit " + a.name);
         img.classList.add("can-edit"); img.title = "Edit: crop, draw, blur";
@@ -92,7 +95,7 @@ export function renderTray(tray = $("tray"), list = S.attach) {
         item.append(b);
       }
     }
-    else { const ico = document.createElement("div"); ico.className = "tray-ico"; ico.append(icon("file")); item.append(ico); }
+    else item.append(sym());
     const nm = document.createElement("div"); nm.className = "tray-name"; nm.textContent = a.name; nm.title = `${a.name} · ${fmtSize(a.size)}`;
     const x = document.createElement("button"); x.className = "tray-x"; x.append(icon("x")); x.title = "Remove"; x.setAttribute("aria-label", "Remove " + a.name);
     x.onclick = () => { if (a.url) URL.revokeObjectURL(a.url); list.splice(i, 1); renderTray(tray, list); };

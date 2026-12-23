@@ -1,6 +1,6 @@
 import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
-import { store } from "../core/helpers.js";
+import { isTouch, store } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { S } from "../core/state.js";
 import { pnItem, sidePanel } from "../kit/panel.js";
@@ -37,7 +37,7 @@ export function pinsMenu() {
     const box = boxFor(s, c.id), may = !s.g || !s.g.secured || iCan(s, P.MANAGE_MESSAGES, c.id);
     // the pinned message itself when it's loaded: the pin row's own copy (pn, pt) is only the pinner's word for it
     const pins = [...box.pins.values()].map((x) => { const m = box.byId.get(x.id); return m && !m.deleted ? { ...x, n: m.n, t: snippet(m, 300), when: m.at, m } : x; }).sort((a, b) => (a.at < b.at ? 1 : -1));
-    if (!pins.length) return { icon: "pin", title: "Nothing pinned yet", text: may ? "Right-click a message (or hold it on a phone) and pick Pin message." : "Moderators can pin messages here." };
+    if (!pins.length) return { icon: "pin", title: "Nothing pinned yet", text: may ? `${isTouch ? "Hold" : "Right-click"} a message and pick Pin message.` : "Moderators can pin messages here." };
     return pins.map((x) => pnItem({ pic: memberAvatar(x.n, x.m ? x.m.s : "", "avatar", s), who: x.n, text: x.t, when: fmtWhen(x.when || x.at), run: () => jumpTo(x.id),
       acts: may && x.m ? [{ icon: "x", label: "Unpin", run: async () => { await togglePin(s, x.m); if (p.isConnected) p.draw(); } }] : [] }));
   } });

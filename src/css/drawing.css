@@ -1,6 +1,6 @@
 /* drawing (composer/drawing.js): the surface and the bar of tools that the picture editor and the whiteboard share, in a window
    as large as the screen. On a phone undo and zoom are over the surface, the colours and the tools under it, by the thumb */
-.dr-dlg .dlg-body { padding: 0; gap: 0; overflow: hidden; }
+.dr-dlg .dlg-body { padding: 0; gap: 0; overflow: hidden; } .dr-dlg .dlg-body:has(+ .dlg-foot[hidden]) { padding: 0; }
 .dr-dlg .dlg-head { padding-bottom: 12px; }
 .dr-dlg .dlg-foot { padding-top: 14px; }
 .dr-dlg .dlg-body > .dr-stage { flex: 1 1 0; }
