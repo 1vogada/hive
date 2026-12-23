@@ -28,44 +28,53 @@ import { dmTitle } from "../dm/names.js";
 // the text. Signing in moves the browser's list into the account.
 const SAVED_KEY = "saved", SAVED_LOCAL = "hive-saved", SAVED_MAX = 300;
 export const savedMsgs = {
-  items: [], src: "", gen: 0, timer: 0, saving: Promise.resolve(), loading: null,
+  items: [], src: "", gen: 0, edits: 0, timer: 0, saving: null, loading: null,
   clean(l) {
     if (!Array.isArray(l)) return [];
     const seen = new Set();
     return l.filter((x) => x && /^[0-9a-f]{64}$/.test(x.sv) && ID_RE.test(x.ch) && /^\d{1,18}$/.test(x.id) && (!x.th || ID_RE.test(x.th))
       && typeof x.iv === "string" && typeof x.ct === "string" && x.ct.length < 4000 && !seen.has(x.sv + x.id) && seen.add(x.sv + x.id)).slice(0, SAVED_MAX);
   },
-  has(sv, id) { return this.items.some((x) => x.sv === sv && x.id === id); },
+  at(x) { return this.items.findIndex((y) => y.sv === x.sv && y.id === x.id); }, // (by its message: after a load the entries are new objects)
+  has(sv, id) { return this.at({ sv, id }) >= 0; },
   load() {
     if (this.loading) return this.loading;
     const g = ++this.gen;
     const p = this.loading = (async () => {
-      const local = this.clean(store.json(SAVED_LOCAL, []));
-      if (!account.token) { this.items = local; this.src = "local"; return; }
-      try {
-        const v = await accountRpc("hive_get", { p_token: account.token, p_key: SAVED_KEY });
+      for (;;) {
+        while (this.timer || this.saving) await this.flush(); // (what was changed here a moment ago first: the answer would not have it)
         if (g !== this.gen) return;
-        const remote = this.clean(v);
-        this.items = this.clean([...local, ...remote].sort((a, b) => b.ts - a.ts));
-        this.src = "account";
-        if (local.length) { store.del(SAVED_LOCAL); this.save(); }
-      } catch (e) { console.error(e); if (g === this.gen) { this.items = local; this.src = "local"; } }
+        const local = this.clean(store.json(SAVED_LOCAL, [])), n = this.edits;
+        if (!account.token) { this.items = local; this.src = "local"; return; }
+        try {
+          const v = await accountRpc("hive_get", { p_token: account.token, p_key: SAVED_KEY });
+          if (g !== this.gen) return;
+          if (n !== this.edits) continue; // (changed here while it was on its way)
+          const remote = this.clean(v);
+          this.items = this.clean([...local, ...remote].sort((a, b) => b.ts - a.ts));
+          this.src = "account";
+          if (local.length) { store.del(SAVED_LOCAL); this.save(); }
+        } catch (e) { console.error(e); if (g === this.gen && !this.src) { this.items = local; this.src = "local"; } } // (what is on the screen stays there)
+        return;
+      }
     })().finally(() => { if (this.loading === p) this.loading = null; savedExpire([]); savedChanged(); });
     return p;
   },
-  reload() { clearTimeout(this.timer); this.loading = null; this.items = []; this.src = ""; this.load(); },
-  save() {
+  reload() { clearTimeout(this.timer); this.timer = 0; this.loading = null; this.items = []; this.src = ""; this.load(); },
+  save() { this.edits++; clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 300); }, // (a moment later, for several changes in a row)
+  // what still waits goes out now; done when it is kept
+  flush() {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
-      const l = this.items.slice(0, SAVED_MAX);
-      if (this.src !== "account" || !account.token) { store.set(SAVED_LOCAL, JSON.stringify(l)); return; }
-      const token = account.token;
-      this.saving = this.saving.then(() => accountRpc("hive_set", { p_token: token, p_key: SAVED_KEY, p_value: l })).catch((e) => {
-        console.error(e);
-        toast("Couldn't save to your account, kept in this browser: " + e.message);
-        store.set(SAVED_LOCAL, JSON.stringify(l));
-      });
-    }, 300);
+    if (!this.timer) return this.saving;
+    this.timer = 0;
+    const l = this.items.slice(0, SAVED_MAX), token = account.token;
+    if (this.src !== "account" || !token) { store.set(SAVED_LOCAL, JSON.stringify(l)); return this.saving; }
+    const p = this.saving = Promise.resolve(this.saving).then(() => accountRpc("hive_set", { p_token: token, p_key: SAVED_KEY, p_value: l })).catch((e) => {
+      console.error(e);
+      toast("Couldn't save to your account, kept in this browser: " + e.message);
+      store.set(SAVED_LOCAL, JSON.stringify(l));
+    }).finally(() => { if (this.saving === p) this.saving = null; });
+    return p;
   },
 };
 export function savedChanged() { const p = panelOf("saved"); if (p) drawSaved(p); }
@@ -101,7 +110,7 @@ async function drawSaved(p) {
     const s = S.servers.get(x.sv);
     let d = null;
     if (s) { try { d = await unseal(s.key, "hive/saved/" + x.sv, x.iv, x.ct); } catch {} }
-    const remove = { icon: "x", label: "Take it out of saved", run: () => { const i = savedMsgs.items.indexOf(x); if (i >= 0) savedMsgs.items.splice(i, 1); savedMsgs.save(); savedChanged(); } };
+    const remove = { icon: "x", label: "Take it out of saved", run: () => { const i = savedMsgs.at(x); if (i >= 0) savedMsgs.items.splice(i, 1); savedMsgs.save(); savedChanged(); } };
     if (!s || !d) { out.push(pnItem({ icon: "bookmark", text: s ? "It can't be opened" : "From a server you're not in (any more)", where: s ? s.name : "", when: fmtWhen(x.at), off: true, acts: [remove] })); continue; }
     const c = s.channels.get(x.ch), who = clean(d.n, 30), m = s.msgs.has(x.ch) && s.msgs.get(x.ch).byId.get(x.id); // (their picture only while the message itself is here)
     out.push(pnItem({ pic: memberAvatar(who, m ? m.s : "", "avatar", s), who, where: `${s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : clean(d.cn, 40) || "?"}`}${d.tn ? " › " + clean(d.tn, 100) : ""}`, text: clean(d.t, 200), when: fmtWhen(x.at),
@@ -169,7 +178,7 @@ export function remDrop(sv, id) {
   const i = savedMsgs.items.findIndex((x) => x.sv === sv && x.id === id && remOn(x));
   if (i >= 0) { savedMsgs.items.splice(i, 1); savedMsgs.save(); savedChanged(); }
 }
-function remClear(x) { delete x.rem; delete x.remFired; savedMsgs.save(); savedChanged(); toast("Reminder removed"); }
+function remClear(x) { const y = savedMsgs.items[savedMsgs.at(x)]; if (y) { delete y.rem; delete y.remFired; } savedMsgs.save(); savedChanged(); toast("Reminder removed"); }
 let remTimer = 0;
 function remSoon() {
   clearTimeout(remTimer);
@@ -179,8 +188,9 @@ function remSoon() {
 async function remTick() {
   try {
     const due = savedMsgs.items.filter((x) => remOn(x) && x.rem <= Date.now());
+    for (const x of due) x.remFired = true;
+    if (due.length) { savedMsgs.save(); savedChanged(); } // (first: the list may be loaded anew while the messages are opened)
     for (const x of due) {
-      x.remFired = true;
       const s = S.servers.get(x.sv), was = s && s.msgs.get(x.ch) && s.msgs.get(x.ch).byId.get(x.id);
       if (was && was.deleted) continue; // (an event that was called off, say)
       let d = null;
@@ -194,7 +204,6 @@ async function remTick() {
       }
       ding();
     }
-    if (due.length) { savedMsgs.save(); savedChanged(); }
   } catch (e) { console.error(e); }
   remSoon();
 }

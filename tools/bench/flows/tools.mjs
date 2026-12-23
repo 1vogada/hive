@@ -51,6 +51,15 @@ export const cases = {
     await page.locator("#composer .send").click(); await t.wait(200);
     t.ok("what I wrote for the edit is still in the box", (await page.locator("#text").inputValue()) === "written with care" && /was deleted/.test((await t.text("alice", "#toast")).join()), await t.text("alice", "#toast"));
   },
+  "Saved messages opened right after saving one": async (t) => {
+    await t.server({ people: [] });
+    await post(t, "alice", "the first one"); await t.ev("alice", `await toggleSaved(s, boxFor(s, s.current).rows.at(-1))`); await t.wait(400);
+    await post(t, "alice", "keep me too");
+    await t.ev("alice", `await toggleSaved(s, boxFor(s, s.current).rows.at(-1)); openSaved()`); await t.wait(500);
+    const l = await t.text("alice", "#mfPanel .pn-item");
+    t.ok("it is in the list", l.length === 2 && /keep me too/.test(l.join()), l);
+    t.ok("and it stays there", (await t.ev("alice", `await savedMsgs.load(); return savedMsgs.items.length`)) === 2);
+  },
   "the + of the calendar is there where I can write, and only there": async (t) => {
     await t.server({ people: ["bob"] });
     await t.ev("alice", `for (const x of [{ name: "news", ann: true }, { name: "ideas", type: "forum" }]) await sendGov(s, { k: "channel", id: rand(12), ...x })`);
