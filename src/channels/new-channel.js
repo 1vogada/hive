@@ -10,6 +10,7 @@ import { fmField, fmGroup, fmLabel, fmLive, fmMore, fmNote, fmPick, fmSelect, fm
 import { fmChoose } from "../kit/choose.js";
 import { dialogBox } from "../kit/dialog.js";
 import { isOwner } from "../server/governance.js";
+import { ACC_NAME, accSays } from "./access.js";
 import { CH_TYPES } from "./forums.js";
 import { aiPicker, isBotUid } from "../server/ai-modes.js";
 import { cur } from "../render/render.js";
@@ -28,7 +29,7 @@ export function chanKinds(s) {
   const own = !!(s.g && s.g.secured), calls = own && !!callsUrl(), of = (t, hint) => ({ id: t, label: CH_TYPES[t].label, icon: iconName(CH_TYPES[t].icon), hint, says: CH_TYPES[t].line });
   return [
     of("text", "Messages, files and threads"),
-    own && { id: "ann", label: "Announcements", icon: "megaphone", hint: "Only moderators post, everyone reads", says: "Only people who manage it write. Everyone reads and reacts." },
+    own && { id: "ann", label: "Announcements", icon: "megaphone", hint: "Only who manages it posts, everyone reads", says: "Only people who manage it write. Everyone reads and reacts." },
     own && of("forum", "Every post is a thread with a title"),
     own && of("media", "A gallery of pictures and videos"),
     calls && of("voice", "Talk, with camera and screen sharing"),
@@ -42,7 +43,7 @@ export const chanNameSays = (s, v, id = null) => {
   const n = channelSlug(v), same = [...s.channels.values()].some((c) => c.id !== id && c.name === n);
   return same ? `There is a #${n} already. Two with one name are easy to mix up.` : n === v.trim() ? "" : `It will be #${n}`;
 };
-const chanNameWhy = (v) => (clean(v, 40) ? "" : "Give it a name");
+export const chanNameWhy = (v) => (clean(v, 40) ? "" : "Give it a name");
 
 // The window. plain: an open channel; ann: announcements; type: another kind; cat: the category it goes into
 export async function addChannelFlow(s = cur(), plain = false, cat = null, ann = false, type = "text") {
@@ -60,12 +61,12 @@ export async function addChannelFlow(s = cur(), plain = false, cat = null, ann =
 
   // where it goes, who can open it, and who can read it
   const hidden = () => (!prot ? fmNote({ tone: "warn", title: "Hidden, not secret", text: "Anyone with the server's link could still read it. Only a protected server can keep a channel truly private." })
-    : fmNote({ icon: "key", title: "It gets its own key", text: "Only people who can open the channel get it, moderators included." }));
+    : fmNote({ icon: "key", title: "It gets its own key", text: "Only who can open the channel gets it: a moderator you don't let in can't read it." }));
   let again = null;
   const place = fmLive((redraw) => {
     again = redraw;
     const rows = [s.catOrder.length > 0 && fmSelect({ icon: "folder", title: "Category", value: st.cat, options: [["", "None"], ...s.catOrder.map((c) => [c, s.cats.get(c).name])], set: (v) => { st.cat = v; } }),
-      own && st.kind !== "open" && fmSwitch({ icon: "lock", title: "Private channel", desc: st.priv ? "Only who you let in can open it. Nobody else sees that it is there." : "Everyone in the server can open it.", on: st.priv, set: (on) => { st.priv = on; again(); },
+      own && st.kind !== "open" && fmSwitch({ icon: "lock", title: "Private channel", desc: st.priv ? accSays(s) : "Everyone in the server can open it.", more: ACC_NAME, on: st.priv, set: (on) => { st.priv = on; again(); },
         sub: st.priv && [fmLabel({ label: "Who can open it", hint: "Besides the owner and administrators, who always can." }, fmChoose({ many: true, add: "Add people or roles", value: st.see, items: () => letIn(s, reads()), set: (v) => { st.see = v; } })), hidden()] })].filter(Boolean);
     return rows.length ? fmGroup({}, rows) : mkEl("div", { hidden: true });
   });
@@ -108,9 +109,12 @@ function letIn(s, mode) {
   return [...roleItems(s, g.roleOrder.filter((r) => all || rolePos(g, r) < top)).map((r) => ({ ...r, value: "r:" + r.value, group: "Roles" })),
     ...personItems(s, { me: false, only: (r) => r.uid !== g.owner && (all || topPos(g, r.uid) < top) }).map((p) => ({ ...p, value: "m:" + p.value, group: "People", off: mode === "none" && isBotUid(s, p.value) ? "An AI, and this channel is only for people" : "" }))];
 }
-// makes a channel private: whoever is let in first, then everyone else goes, so whoever makes it never loses it halfway
+// makes a channel private: whoever is let in first, then everyone else goes, so whoever makes it never loses it halfway. A role
+// that was deleted since it was picked lets nobody in
 async function chanClose(s, id, see) {
-  const g = s.g, V = P.VIEW_CHANNEL, sure = isOwner(s) || permsIn(g, s.me) & P.ADMIN || (g.memberRoles.get(s.me) || []).some((r) => see.includes("r:" + r));
+  const g = s.g, V = P.VIEW_CHANNEL;
+  see = see.filter((q) => q[0] === "m" || g.roles.has(q.slice(2)));
+  const sure = isOwner(s) || permsIn(g, s.me) & P.ADMIN || (g.memberRoles.get(s.me) || []).some((r) => see.includes("r:" + r));
   for (const q of sure ? see : [...see, "m:" + s.me]) await sendGov(s, { k: "channel-perms", id, t: q[0], tid: q.slice(2), a: V, d: 0 });
   await sendGov(s, { k: "channel-perms", id, t: "r", tid: "everyone", a: 0, d: V });
 }
