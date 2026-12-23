@@ -2,6 +2,7 @@ import { $ } from "../core/constants.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "./el.js";
+import { spotOf } from "./float.js";
 import { openMenu } from "./menu.js";
 import { fmBtn, fmPill, focusBack, focusSpot } from "./form.js";
 import { lsEmpty } from "./list.js";
@@ -26,7 +27,7 @@ export function closePanel() {
   if (!p) return;
   const had = p.contains(document.activeElement);
   motion.out(p);
-  if (had && p._btn && p._btn.isConnected) p._btn.focus({ preventScroll: true });
+  if (had && p._btn && p._btn.isConnected) spotOf(p._btn).focus({ preventScroll: true });
 }
 export const panelOf = (kind) => { const p = $("mfPanel"); return p && p.isConnected && p.dataset.kind === kind ? p : null; };
 export function sidePanel(kind, o) {

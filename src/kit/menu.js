@@ -2,13 +2,14 @@ import { isTouch } from "../core/helpers.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "./el.js";
-import { aboveKeys, byKeys, cameUp, dragDown, floatHost, headingTo, moreMarks, placeFloat } from "./float.js";
+import { aboveKeys, byKeys, cameUp, dragDown, floatHost, headingTo, moreMarks, placeFloat, spotOf } from "./float.js";
 import { drawRows, menuHead } from "./menu-rows.js";
 import { motion } from "../ui/motion.js";
 
 // ---------- menus ----------
 // openMenu(at, items, o) opens a menu and returns it ({el, redraw(), close()}). Every menu in Hive is one of these.
-//   at     {x, y} for a right-click, or the button it belongs to (a second click on that button closes it)
+//   at     {x, y} for a right-click, or the button it belongs to (a second click on that button closes it). One that its bar
+//          has put into its ⋯ has no place of its own: the menu opens at the ⋯ (spotOf)
 //   items  what is in it (menu-rows.js), or a function that says it: a menu with switches in it asks again after each
 //   o      head    what the menu is about, on top (menuHead), or a function
 //          kind    its name ("message", "channel"...): data-kind, for the tests and for prefs.menus (menu-parts.js)
@@ -47,7 +48,7 @@ function opened(el, at, o) {
 
 export function closeMenu() {
   if (!menuEl) return;
-  const el = menuEl, all = levels, dlg = sheet, to = backTo, cb = onclose, a = document.activeElement;
+  const el = menuEl, all = levels, dlg = sheet, to = spotOf(backTo), cb = onclose, a = document.activeElement;
   if (menuOwner) menuOwner.classList.remove("menu-open");
   if (openBtn) openBtn.setAttribute("aria-expanded", "false");
   menuEl = null; menuOwner = null; openBtn = null; onclose = null; backTo = null; levels = []; sheet = null;
@@ -87,15 +88,15 @@ export function openMenu(at, items, o = {}) {
     sheet.showModal();
     sheet._off = aboveKeys(sheet); cameUp();
     levels = [lv];
-    opened(sheet, at, o);
+    opened(sheet, spotOf(at), o);
     backTo = o.back || back;
     if (o.pop) land(lv); else lv.el.focus({ preventScroll: true });
   } else {
     floatHost().append(lv.el);
     lv.at = at;
-    placeFloat(lv.el, at, o);
+    placeFloat(lv.el, spotOf(at), o);
     levels = [lv];
-    opened(lv.el, at, o);
+    opened(lv.el, spotOf(at), o);
     backTo = o.back || back;
     land(lv, keys);
   }
@@ -230,7 +231,7 @@ function openSub(up, b, it, focus) {
 function place(lv) {
   if (sheet) return fade(lv);
   if (!lv.up) {
-    let at = lv.at;
+    let at = spotOf(lv.at);
     if (at && at.getClientRects && !at.getClientRects().length) { const r = lv.el.getBoundingClientRect(); at = { x: r.left, y: r.top }; } // (its button is gone: where it was)
     placeFloat(lv.el, at, lv.o);
     return fade(lv);
