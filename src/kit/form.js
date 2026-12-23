@@ -74,8 +74,8 @@ export function fmRow(o) {
   const right = nodes(o.value !== undefined && o.value !== "" && mkEl("span", { class: "fm-v" }, String(o.value)), ctl, o.go && mkEl("span", { class: "fm-go", "aria-hidden": "true" }));
   const row = mkEl(o.go ? "button" : o.sw ? "label" : "div", { class: named("fm-row", ctl.some((x) => x.matches && x.matches(".fm-choose")) && "wide", o.go && "go", o.sw && "sw", o.off && "off", o.tone, o.stack && "stack", o.cls), type: o.go ? "button" : null, for: o.sw || null, disabled: !!(o.go && o.off), onclick: o.go ? (e) => o.go(e) : null },
     faceOf(o), text, right.length > 0 && mkEl("div", { class: "fm-ctl" }, right));
-  // the control says what it is and what it does (the row's own words)
-  const c = row.querySelector(".fm-ctl :is(input, select, textarea)");
+  // the control says what it is and what it does (the row's own words; of several choices the group says it, not the first of them)
+  const c = row.querySelector(".fm-ctl :is(fieldset, input, select, textarea)");
   if (c && c.type !== "hidden") { if (!label && !c.getAttribute("aria-label")) c.setAttribute("aria-labelledby", tid); if (desc) c.setAttribute("aria-describedby", did); }
   if (typeof o.title === "string") for (const x of ctl) if (x.named) x.named(o.title);
   if (o.sub === undefined) return row;
