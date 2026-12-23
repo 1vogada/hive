@@ -11,7 +11,8 @@ import { emojify } from "./emoji-packs.js";
 //   icon(name | glyph, {title, cls, mode}) → <span class="ui-ico" data-ico="name" aria-hidden="true">. A
 //     glyph (an old emoji like "🧵") is mapped to its name; one that isn't ours stays as text (emojified).
 //     title: a labelled image (role="img") instead of aria-hidden. mode: draw it in that mode always.
-//   iconText("🔒 Locked") → [icon("lock"), " Locked"] when the text starts with one of ours, else [text]
+//   iconText("🔒 Locked") → [icon("lock"), " Locked"] when the text starts with one of our glyphs, else [text]. Only for words of
+//     Hive's own: what people wrote (a name, a role) is put in as it is, their emoji stays an emoji
 //   setIcon(el, name), setIconText(el, text): replace el's content
 //   mkEl(tag, {ico: "lock", text: "Locked"}) puts the icon first; {itext: "🔒 Locked"} = iconText
 //   openMenu items: {icon: "lock"} (or the old glyph) goes through icon()
@@ -207,14 +208,16 @@ for (const [n, e] of Object.entries(ICON_EMOJI)) if (!ICON_ONLY.includes(n)) { I
 for (const [g, n] of Object.entries(ICON_ALIAS)) ICON_OF.set(g, n);
 export let iconMode = (store.json("hive-prefs", {}) || {}).icons === "emoji" ? "emoji" : "hive"; // prefs.icons (setIconMode)
 export function setIconModeNow(m) { iconMode = m; } // (applyIcons in prefs, when the setting changes; an imported variable can't be assigned to)
-export const iconName = (x) => (ICON_SVG[x] ? x : ICON_OF.get(x) || ICON_OF.get(String(x).replace(/️/g, "")) || null);
+const iconOwn = (o, k) => (Object.hasOwn(o, k) ? o[k] : ""); // ("constructor" is no icon of ours)
+const glyphName = (x) => ICON_OF.get(x) || ICON_OF.get(String(x).replace(/️/g, "")) || null;
+export const iconName = (x) => (Object.hasOwn(ICON_SVG, x) ? x : glyphName(x));
 const iconTpl = new Map(); // name → parsed <svg>, cloned for each use
 function iconFill(el) {
   const n = el.dataset.ico, mode = el.dataset.mode || iconMode;
   el.textContent = "";
-  if (mode === "emoji" || !ICON_SVG[n]) {
+  if (mode === "emoji" || !iconOwn(ICON_SVG, n)) {
     el.classList.add("emo");
-    el.textContent = ICON_EMOJI[n] || n;
+    el.textContent = iconOwn(ICON_EMOJI, n) || n;
     el.dataset.es = S.emoji; // its own style: an emojify of the menu / message around it leaves it alone
     emojify(el, S.emoji);
     return;
@@ -225,7 +228,7 @@ function iconFill(el) {
   if (!t) {
     t = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     t.setAttribute("viewBox", "0 0 24 24"); t.setAttribute("focusable", "false");
-    t.innerHTML = ICON_SVG[n];
+    t.innerHTML = iconOwn(ICON_SVG, n);
     iconTpl.set(n, t);
   }
   el.append(t.cloneNode(true));
@@ -241,7 +244,7 @@ export function icon(x, { title = "", cls = "", mode = "" } = {}) {
 }
 export function iconText(str) {
   const m = /^(\S+?)\s+([\s\S]*)$/.exec(str || "");
-  const n = m && iconName(m[1]);
+  const n = m && !/^[\x20-\x7e]+$/.test(m[1]) && glyphName(m[1]); // (a glyph, never the name of one: "crown Alice", "# general" stay words)
   return n ? [icon(n), " " + m[2]] : [str || ""];
 }
 export function setIcon(el, x) { if (el) el.replaceChildren(...(x ? [icon(x)] : [])); }
