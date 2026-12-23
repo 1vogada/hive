@@ -21,6 +21,7 @@ dialog input.ls-tick[type="checkbox"] { width: 17px; height: 17px; flex: none; a
 :is(dialog, .home-page, .mf-panel) .ls > button.ls-rest:hover { background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--text); } .ls > button.ls-rest:focus-visible { outline-offset: -2px; } :is(dialog, .home-page, .mf-panel) .ls.plain > button.ls-rest { border-top: 0; border-radius: var(--r-md); }
 .ls:has(> .ls-row > .ls-grip) > .ls-row:not(:has(> .ls-grip))::before { content: ""; flex: none; width: 24px; margin: 0 -4px 0 -8px; } /* (one that can't be moved lines up with the others) */
 .ls-gh { padding: 12px var(--sp-4) 6px; font-size: var(--fs-cap); font-weight: 650; color: var(--muted); } .ls-gh + .ls-row, .fm-card > .ls-end { border-top: 0; }
+.fm-fold-in > .ls-long.ls-long { padding: 0; } .fm-fold-in > .ls-long > .ls { border: 0; border-radius: 0; background: none; } /* (a long list in a fold is its rows, not a card in the card) */
 
 /* tiles in an order of your own (lsSlots) */
 .ls-slots { display: flex; flex-wrap: wrap; gap: 6px; } .ls-slots > * { touch-action: pan-y; user-select: none; -webkit-user-select: none; } .ls-slots.sorting, .ls-slots.sorting * { cursor: grabbing; } .ls-slots .lift { opacity: .45; } .ls-slots .drop { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); } @media (forced-colors: active) { .ls-slots .drop { outline: 2px solid Highlight; } }
