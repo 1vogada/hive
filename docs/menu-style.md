@@ -166,7 +166,10 @@ What was decided once, so that no page or window has to choose again. The parts 
 - **Two in a row or more**: a button in a list says whose it is ("Delete: Moderator"). The kit does that for the small
   buttons of rows, fields and panels; a button of your own takes `aria`.
 - **People** are shown with their #tag wherever someone picks one (`personItems`), so that two with the same name can be told
-  apart. Where I am "You" beside other people's names, `youOr` gives somebody else by that name their #tag too. What people wrote (a name, a role, a channel, an answer) goes into a title, a pill or a choice as an element,
+  apart. Where I am "You" beside other people's names, `youOr` gives somebody else by that name their #tag too. A name on the
+  screen is `dispName(s, uid)`, and the one over a message `saidBy(s, m)`: they know my own nickname for someone and don't
+  believe what an unsigned message says about its sender. `srvName` is for what leaves this device (all four in
+  `people/profiles.js`). What people wrote (a name, a role, a channel, an answer) goes into a title, a pill or a choice as an element,
   `mkEl("span", { text: name })`: in plain words the kit turns a glyph at the start into one of Hive's icons.
 - **What plugins add** to a menu stands under a small heading "Plugins", with the plugin's own icon (or the puzzle piece)
   and "Plugin: its name" under it, so that nobody takes it for Hive's.
@@ -223,6 +226,12 @@ The parts do this by themselves; a hand-built control has to do all of it, which
 - A chat is one stop too ([its keys](shortcuts.md#the-messages)). What draws a chat again asks for the place of the focus before
   and puts it back after: `const back = msgSpot(log)`, then `back()` (`kit/form.js`). Whatever a message can hold needs nothing
   more than being a real button or link, or `actsAs`.
+- An arrow key or a letter means something to what has the focus only while the keys brought it there: `walked()`
+  (`kit/float.js`). After a click they scroll the chat or go into its message box, as always. `walkTo(el)` puts the focus
+  somewhere as the keys would.
+- The focus goes into a message box through `chat/type-on.js`, never by `ta.focus()` after a wait, when they may be writing
+  somewhere else already: `useBox(ta)` when a chat was opened by hand, `boxAgain(ta)` after a message was sent, `boxLost(ta)`
+  when the chat went away by itself, so that the rest of what is typed doesn't land in the next one.
 - What happens without the focus moving there is said with `heard("...")` (`kit/float.js`): "picked", "Loading older messages".
 - A line at the bottom whose button takes something back: `toast("...", { action: "Undo", undo: true, run })`
   (`core/helpers.js`). Ctrl+Z does it too, and the button says so.

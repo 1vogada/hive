@@ -19,25 +19,29 @@ The code: `src/settings/keys.js` (the list and the rules), `src/settings/shortcu
 
 ## Hive without a mouse
 
-**F6** goes to the next part of the window, **Shift+F6** to the one before: the servers, the channels, the buttons on top, the messages, the message box, the chat beside it, an open thread or side panel, the members. On many laptops that is **Fn+F6**; other keys for it can be picked in Settings → Keybinds.
+**F6** goes to the next part of the window, **Shift+F6** to the one before: the servers, the channels, the buttons on top, a call, the messages, the message box, the chat beside it, an open thread or side panel, the members. What isn't on the screen is left out. On many laptops that is **Fn+F6**; other keys for it can be picked in Settings → Keybinds.
 
 ### The messages
 
-However many links and buttons its messages have, a chat is one stop of Tab. From the message box **Shift+F6** goes to it (Shift+Tab does too, past the button in front of the box): to the newest message on the screen, or to the one you were on last while that is there.
+However many links and buttons its messages have, a chat is one stop of Tab. From the message box **Shift+F6** goes to it (Shift+Tab does too, past the buttons in front of the box): to the newest message on the screen, or to the one you were on last while that is there.
 
 - **↑ ↓** go from message to message, **Page up** and **Page down** a screen at a time, **Home** and **End** to the first and the last one that is loaded. ↑ on the first one loads what is older, ↓ on the last one goes into the message box.
 - **Enter** opens the message's menu, with everything in it: react, reply, edit, forward... On a run of messages that is folded away, it shows them.
 - **Tab** goes to the links, names and buttons in the message, **Esc** from there back to the message.
 - **Esc** goes back to the message box. So does a letter: just type.
 - A message you jumped to (from the search, a link, a reply) has the focus then, so you can go on from there.
+- After a click in the chat ↑ ↓, Space, Page up and Page down scroll it, as on any page.
 
 It is the same in a thread, in the [chat beside](split-view.md) and in your [notes](notes-to-self.md).
 
-**Typing with nothing selected**, for instance after a click on the chat, goes into the message box you used last. Ctrl+V too.
+**Typing with nothing selected**, for instance after a click on the chat, goes into the message box you used last. Ctrl+V too. Never into another one:
 
-**A screen reader** says for each message who wrote it, when, what it answers and what stands under it, like its reactions. Of a hidden spoiler it only says that there is one. A new message is read out while its chat is on the screen.
+- When you can't write in that box, or can't see it because something lies on it, the letters go nowhere.
+- When what you were writing in goes away by itself (a channel is deleted, a role is taken from you), the rest of what you type goes nowhere either, until you click somewhere. Hive says which channel is gone and offers **Copy what you wrote**.
 
-The code: `src/chat/row-keys.js`. Test: `tools/bench/flows.mjs <url> keys`.
+**A screen reader** says for each message who wrote it, when, what it answers and what stands under it, like its reactions. Of a poll it says the answers with their votes, of a checklist what is done, of a table its cells, of a hidden spoiler only that there is one. A new message is read out while its chat is on the screen.
+
+The code, in `src/chat/`: `row-keys.js` (the keys), `row-says.js` (a message in words), `type-on.js` (which box the letters go to), `areas.js` (F6). Test: `tools/bench/flows.mjs <url> keys`.
 
 ### The lists beside the chat
 

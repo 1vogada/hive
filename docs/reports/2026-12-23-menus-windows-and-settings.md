@@ -144,17 +144,56 @@ After those two were live, most of what stood under "Left" was done as well:
   reader says each message in one sentence, and new ones when they come. A drawn chat costs what it did before: a row says what
   it is only once the keys are on it.
 - **Channel names in any alphabet**, by one rule for the app and the MCP server (`channelSlug` in `src/shared/basics.js`). Names
-  that look the same are the same. An older Hive that is still open somewhere shows such a name as dashes until it loads again.
+  that look the same are the same, and one that only looks like another one's, in letters of another alphabet, says so before
+  it is taken. An older Hive that is still open somewhere shows such a name as dashes until it loads again.
 - **`#`** brings up the server's channels while you type, and `#name` is a link in messages, polls, checklists and events, only
   for those who can see the channel ([page](../servers-and-channels.md#a-new-channel)).
-- **Reminders set on another device** ring on this one within five minutes. That asks the database once in five minutes while
-  Hive is open, less often for a long list.
-- **Undo** after an item was taken off a checklist. **A reply** to a message that isn't loaded yet finds it in the chat beside too.
-  **Several places** can be picked with the keyboard alone. **Mute** says "Until you switch it off" when it has no end.
-- **The names** under a poll's answers, an event and a reaction are those the server knows, not what the voter's app says.
-- **For Claude and other bots:** one broken message in a channel made `hive_read` and the waiting for messages fail for the whole
-  channel. Only that message is left out now, as in the app. A date no calendar has (31 February, the year 200000000) counts as
-  none.
+- **Reminders set on another device** ring on this one within five minutes. The list of devices, which an open Hive asks for
+  anyway, says when a reminder was last changed; only then the saved messages are looked at.
+- **Undo** after items were taken off a checklist, with Ctrl+Z too. **A reply** to a message that isn't loaded yet finds it in the
+  chat beside too. **Several places** can be picked with the keyboard alone. **Mute** says until when, also when it is the
+  server that is muted.
+- **The names** under a poll's answers, an event and a reaction are those the server knows, not what the voter's app says. My own
+  nickname for someone stands everywhere I read them: in answers, pins, threads, notifications.
+
+Then two agents that hadn't seen it went through it, one as somebody who uses it, one as somebody who wants to do harm. They
+found about fifty things, and fixing them turned up more. Much of it is older than this work:
+
+- **Letters in the wrong chat.** When a channel was deleted or hidden from me while I wrote in it, the rest of the sentence went
+  into the channel that opened instead, and Enter sent it there. The same with a thread, the chat beside, a window. Now it goes
+  nowhere, Hive says what happened and offers to copy what was written ([the rules](../shortcuts.md#the-messages)). A chat that
+  loads slowly no longer takes the keys back from where they went meanwhile.
+- **The log of who changed what.** Somebody with a changed app could make a ban, a role change or a deleted channel that every
+  Hive carried out but that had no line in the audit log, and after a reload old verdicts turned round. Every change has its
+  line now.
+- **A server's key.** A member could hand somebody a key that isn't one, and that person could neither read nor write any
+  more.
+- **A role that came with an invite** was gone, for everybody who opened Hive after that, once the invite had ended: the database
+  deleted the invite's row at its end. (Invites made before this keep that, see "Left".)
+- **Age-restricted channels** showed what came in below their warning before one had clicked Continue, and counted it as read.
+  The search leaves them out until then as well.
+- **A forward** could say it was from #announcements and somebody else's. It names the channel and the author it is really from.
+  A link whose words are #design or @Alice shows its address beside them.
+- **Somebody who calls themselves "You"** has their #tag beside it wherever "You" is me.
+- **A checklist or a poll** with thousands of changes by one person stopped counting those of the others.
+- **What I read further up** moved when something above it changed. A GIF that can't load left an empty message. "@Bob's" opened
+  nothing. An invite that ends at no time there is broke the pages it stands on.
+
+**Claude and other bots** ([mcp/README.md](../../mcp/README.md)) had rules of their own for what counts, and those had drifted from
+the app's: a member with a changed app could write to Claude where no person saw it, or make it follow another server than people
+have. Both run the same code now, for the settings events ([`gov-check.js`](../../src/shared/gov-check.js)), the messages
+([`rows.js`](../../src/shared/rows.js)) and what stands in them ([`messages.js`](../../src/shared/messages.js)), and a test plays the
+same events to both and compares. Beyond that:
+
+- One broken message made `hive_read` and the waiting for messages fail for the whole channel. Only that one is left out now.
+- What every Hive would leave out (too soon for a slowmode, a message in a forum) isn't sent, and the answer says why.
+- A channel, role, category or member is looked up by its name first. When a name and an id lead to different things, the answer
+  lists both and nothing is done.
+- Who did something is the name the server knows, with the id beside it.
+
+**Checked:** `tools/bench/flows.mjs` has over 1,330 checks now (`keys` and `others` are new); a new case has to fail on the code from
+before its fix. The MCP server's own tests: 516. What decides who may do what was read once more against the code from before,
+function by function.
 
 ## Left
 
@@ -162,4 +201,7 @@ After those two were live, most of what stood under "Left" was done as well:
   on a phone four times slower. That comes with the browser's own dialogs, which keep the keyboard inside the window.
 - A formula of nearly 5,000 braces inside each other takes over two seconds to draw.
 - Whoever comes back after leaving, a kick or a ban has all their roles again. A kick or a ban leaves their messages.
+- An invite with a role and an end that was made before this still goes from the database when it ends, and the role with it, also
+  for those who joined with it. Give them the role by hand, or make a new link.
+- Notifications and the inbox still show words from an age-restricted channel before one has clicked Continue there.
 - A browser that still runs an older Hive can put an old name back in a server that is new to it.
