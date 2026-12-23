@@ -163,7 +163,7 @@ export function quickSwitcher(o = null) {
     const [now, typed] = qsPart(input.value);
     input.value = (now === kind ? "" : sign) + typed; input.dispatchEvent(new Event("input")); input.focus();
   } }, mkEl("b", { text: sign }), QS_NAME[kind])));
-  input.addEventListener("input", () => { const now = qsPart(input.value)[0]; for (const b of bar.children) { const on = QS_KIND[b.dataset.sign] === now; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); } });
+  input.addEventListener("input", () => { const now = qsPart(input.value)[0]; for (const b of bar.children) { const on = QS_KIND[b.dataset.sign] === now; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); if (on) b.scrollIntoView({ block: "nearest", inline: "center" }); } }); // (on a phone the signs are wider than the window)
   const w = dialogBox({ id: "dlgQuick", size: "md", top: true, cls: "qs-dlg", title: o ? o.title : "Quick switcher", icon: "search", body: list, focus: input,
     acts: [bar, !isTouch && mkEl("span", { class: "qs-keys" }, o ? "Enter opens it beside" : "Alt+Enter: beside")] });
 }

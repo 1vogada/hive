@@ -202,7 +202,7 @@ const ACC_WORDS = {
   signin: { title: "Sign in to Hive", ok: "Sign in", busy: "Signing in…", done: "Signed in" },
   signup: { title: "Create an account", sub: "Just a username and a password, no email. Your password never leaves this device.", ok: "Create account", busy: "Creating it…" },
   recover: { title: "Forgot the password?", sub: "The recovery code you saved sets a new one. You'll get a new code afterwards.", ok: "Reset password", busy: "Resetting it…" },
-  change: { title: "Change password", ok: "Change password", busy: "Changing it…", done: "Password changed" },
+  change: { title: "Change password", ok: "Change password", busy: "Changing it…", done: "Changed", toast: "Password changed" },
 };
 const ACC_UPGRADED = "Hive accounts got safer: your password and recovery code now never leave your devices. So your account has a NEW recovery code, and the old one no longer works.";
 export function accountDialog(mode = "signin", { reason = "" } = {}) {
@@ -245,7 +245,7 @@ export function accountDialog(mode = "signin", { reason = "" } = {}) {
       title: again() && m === "signin" ? "Enter your password" : t.title, pic: hiveMark(),
       sub: m === "signin" ? reason || "Your identity, servers, GIF favorites and settings on all your devices." : m === "change" ? `Signed in as ${account.user}. Your other devices will be signed out.` : t.sub,
       back: m === "recover" && (from || !account.token) ? () => show(from || "signin", -1) : null, body: boxes(),
-      acts: [{ label: "Cancel", close: true }, { label: t.ok, primary: true, fb: { busy: t.busy, done: t.done, fail: "" }, run: go }],
+      acts: [{ label: "Cancel", close: true }, { label: t.ok, primary: true, fb: { busy: t.busy, done: t.done, doneToast: t.toast, fail: "" }, run: go }],
     };
   };
   const first = () => (f.copy ? { input: f.copy } : m === "change" || (m === "signin" && name) ? f.pw : m === "recover" && name ? f.code : f.user).input;
