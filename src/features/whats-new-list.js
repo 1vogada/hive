@@ -44,7 +44,7 @@ export const NEWS = [
   { id: "easier-to-read", at: "2026-12-23", title: "Easier to read, and to use without a mouse", icon: "access", go: ["user", "accessibility", "How readable your theme is"],
     text: "Faint words, icons and edges are stronger in every theme, and every menu, window and picker works with the keyboard. Settings → Accessibility says how readable your own theme is." },
   { id: "put-right", at: "2026-12-23", title: "Things that went wrong, fixed", icon: "check",
-    text: "Two devices no longer undo each other's settings, and a new device keeps your name and pictures. A server you left no longer lists you. Two people changing the same server at once don't undo each other. A copy of a private channel is private too." },
+    text: "Two devices no longer undo each other's settings, and a new one keeps your name and pictures. Leaving a server takes you out of it on every device, and off its member list. Two admins can change the same page at once. A copy of a private channel stays private." },
   { id: "menus", at: "2026-12-22", title: "New menus everywhere", icon: "list", go: ["user", "menus", ""],
     text: "Right-click anything (or hold it on a phone): quick buttons on top, switches and sliders inside the menu, and a small Customise button to hide, move or star entries." },
   { id: "mute-for", at: "2026-12-22", title: "Mute for a while", icon: "bell-off",

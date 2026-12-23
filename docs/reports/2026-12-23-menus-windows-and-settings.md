@@ -59,7 +59,8 @@ Older than this work:
   (`src/settings/merge.js`).
 - **Your name on a new device.** Signing in somewhere new put the username in the place of your name and took your profile
   away, in every server.
-- **Leaving a server** put you back in its member list right after, in a protected one also on the list of who gets its key.
+- **Leaving a server** put you back in its member list right after, in a protected one also on the list of who gets its key,
+  and your other devices stayed in it. Now they leave it too.
 - **A copy of a private channel** was open to everyone when whoever made it wasn't allowed one of the things that are denied
   there.
 - **Saving a role** put back what someone else had changed in it meanwhile, or a role they had deleted.
