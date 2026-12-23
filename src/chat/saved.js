@@ -2,6 +2,7 @@ import { clean } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
 import { isTouch, store, toast } from "../core/helpers.js";
 import { seal, unseal } from "../core/crypto.js";
+import { TS_SKEW } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
@@ -20,21 +21,19 @@ import { snippet } from "./files.js";
 import { ding } from "../settings/sound-theme.js";
 import { fmtTime, fmtWhen } from "../render/message.js";
 import { mergeEntries, sameSettings } from "../settings/merge.js";
-import { expTrack, savedExpire } from "../features/disappearing.js";
+import { expTrack, nowSrv, savedExpire } from "../features/disappearing.js";
 import { ID_RE, jumpToMessage, msgGone, whereOf } from "./message-links.js";
 import { dmTitle } from "../dm/names.js";
+import { devicesRemind } from "../account/devices.js";
 
 // ---- 8. saved messages: per account (hive_set 'saved'), or this browser while signed out.
 // An entry is {sv: server id, ch, id, th?, at, ts, iv, ct}: ids in the clear (they mean nothing without
 // the secret), and who/what/where sealed with that server's key, so the account database never sees
 // the text. Signing in moves the browser's list into the account.
 const SAVED_KEY = "saved", SAVED_LOCAL = "hive-saved", SAVED_MAX = 300;
-// what was saved on another device, and above all a reminder set there, is looked up every five minutes while Hive is open. The
-// words are in the list, so a long one is looked up less often: 20 KB for each five minutes at most
-const SAVED_FRESH = 5 * 60000, SAVED_STEP = 20e3;
 const savedCopy = (l) => JSON.parse(JSON.stringify(l));
 export const savedMsgs = {
-  items: [], src: "", gen: 0, edits: 0, timer: 0, saving: null, loading: null, due: 0, // due: when the next look at it is
+  items: [], src: "", gen: 0, edits: 0, timer: 0, saving: null, loading: null, asked: 0, // asked: when the account was asked for this one
   base: [], // a copy of the list as it was when it was last loaded or saved
   clean(l) {
     if (!Array.isArray(l)) return [];
@@ -47,12 +46,11 @@ export const savedMsgs = {
   load() {
     if (this.loading) return this.loading;
     const g = ++this.gen;
-    this.due = Date.now() + SAVED_FRESH;
     const p = this.loading = (async () => {
       for (;;) {
         while (this.timer || this.saving) await this.flush(); // (what was changed here a moment ago first: the answer would not have it)
         if (g !== this.gen) return;
-        const local = this.clean(store.json(SAVED_LOCAL, [])), n = this.edits;
+        const local = this.clean(store.json(SAVED_LOCAL, [])), n = this.edits, asked = nowSrv();
         const here = () => { this.items = local; this.base = savedCopy(local); this.src = "local"; };
         if (!account.token) return here();
         try {
@@ -61,8 +59,7 @@ export const savedMsgs = {
           if (n !== this.edits) continue; // (changed here while it was on its way)
           const remote = this.clean(v);
           this.items = this.clean([...local, ...remote].sort((a, b) => b.ts - a.ts));
-          this.src = "account"; this.base = savedCopy(remote);
-          this.due = Date.now() + SAVED_FRESH * Math.max(1, JSON.stringify(remote).length / SAVED_STEP);
+          this.src = "account"; this.base = savedCopy(remote); this.asked = asked;
           if (local.length) { store.del(SAVED_LOCAL); this.save(); }
         } catch (e) { console.error(e); if (g === this.gen && !this.src) here(); } // (what is on the screen stays there)
         return;
@@ -70,7 +67,7 @@ export const savedMsgs = {
     })().finally(() => { if (this.loading === p) this.loading = null; savedExpire([]); savedChanged(); remSoon(); }); // (one may have come due while Hive was closed)
     return p;
   },
-  reload() { clearTimeout(this.timer); this.timer = 0; this.loading = null; this.items = []; this.base = []; this.src = ""; this.load(); },
+  reload() { clearTimeout(this.timer); this.timer = 0; this.loading = null; this.items = []; this.base = []; this.src = ""; remSaid = null; this.load(); },
   save() { this.edits++; clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 300); }, // (a moment later, for several changes in a row)
   // what still waits goes out now; done when it is kept
   flush() {
@@ -89,6 +86,7 @@ export const savedMsgs = {
     const p = this.saving = Promise.resolve(this.saving).then(async () => {
       const theirs = this.clean(await accountRpc("hive_get", { p_token: token, p_key: SAVED_KEY })), next = into(base, l, theirs);
       if (!sameSettings(next, theirs)) await accountRpc("hive_set", { p_token: token, p_key: SAVED_KEY, p_value: next });
+      if (remComing(next) !== remComing(theirs)) devicesRemind();
       if (token === account.token && this.src === "account") kept(next);
     }).catch((e) => {
       console.error(e);
@@ -155,6 +153,7 @@ export const msgQuote = (s, m) => { const who = m.v ? dispName(s, m.s, m.n) : m.
 const REM_MAX_AHEAD = 366 * 864e5;
 const remOk = (v) => Number.isFinite(v) && v > 0 && v < Date.now() + REM_MAX_AHEAD * 2;
 const remOn = (x) => remOk(x.rem) && !x.remFired;
+const remComing = (l) => l.filter((x) => remOn(x) && x.rem > Date.now()).map((x) => `${x.sv} ${x.id} ${x.rem}`).sort().join();
 export const remOf = (sv, id) => { const x = savedMsgs.items.find((y) => y.sv === sv && y.id === id); return x && remOn(x) ? x : null; };
 // the quick ones: [label, () => ms]
 function remChoices() {
@@ -203,6 +202,18 @@ export function remDrop(sv, id) {
   if (i >= 0) { savedMsgs.items.splice(i, 1); savedMsgs.save(); savedChanged(); }
 }
 function remClear(x) { const y = savedMsgs.items[savedMsgs.at(x)]; if (y) { delete y.rem; delete y.remFired; } savedMsgs.save(); savedChanged(); toast("Reminder removed"); }
+// Set, moved or taken away on another device (or in another tab): each of them says in its label when that was the last time there
+// (devicesRemind). The list, which can be long, is looked up once when one of them says something new, and not in between
+let remSaid = null; // device: what its label said when the list here was looked up
+export async function remNews(devices) {
+  await savedMsgs.loading;
+  const at = savedMsgs.asked, now = nowSrv();
+  // (the first time since the start the list here is from that start: only what was said since can be missing in it. The clocks of
+  // two devices may differ by some minutes)
+  const news = savedMsgs.src !== "account" || devices.some((d) => d.r && !d.mine && (remSaid ? remSaid.get(d.id) !== d.r : d.r > at - TS_SKEW && d.r < now + TS_SKEW));
+  if (news) { await savedMsgs.load(); if (savedMsgs.asked === at) return; } // (it didn't get through: the next time)
+  remSaid = new Map(devices.map((d) => [d.id, d.r]));
+}
 let remTimer = 0;
 function remSoon() {
   clearTimeout(remTimer);
@@ -211,7 +222,6 @@ function remSoon() {
 }
 async function remTick() {
   try {
-    if (savedMsgs.src === "account" && Date.now() >= savedMsgs.due) await Promise.race([savedMsgs.load(), sleep(4000)]);
     const now = () => (S.serversLoaded ? savedMsgs.items.filter((x) => remOk(x.rem) && x.rem <= Date.now()) : []); // (just started: without the servers it couldn't say what about)
     const mine = now().filter(remOn);
     // another device or tab may have moved one to later, taken it out or told it already since this one loaded the list: it is looked up first

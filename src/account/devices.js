@@ -15,6 +15,8 @@ import { sleep } from "../protected/keys.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { usRefresh } from "../settings/page.js";
 import { wipeDevice } from "../settings/tab-data.js";
+import { nowSrv } from "../features/disappearing.js";
+import { remNews } from "../chat/saved.js";
 import { guestWipe } from "./setup.js";
 import { resetRecheck } from "./resets.js";
 import { askStrip } from "./strip.js";
@@ -22,8 +24,9 @@ import { backupFlow } from "./backup.js";
 import { isInstalledApp } from "../ui/install-app.js";
 
 // ---------- your devices: where you're signed in, the new sign-in warning, deleting the account ----------
-// The database side is setup-devices.sql. Every sign-in (a session) has an id, when it was last here, and a name such as
-// "Chrome on Windows", sealed with the account's vault key: the database keeps it but can't read it.
+// The database side is setup-devices.sql. Every sign-in (a session) has an id, when it was last here, and a label sealed
+// with the account's vault key: the database keeps it but can't read it. {n: a name such as "Chrome on Windows", r: when a
+// reminder was last set, moved or taken away there (chat/saved.js remNews)}
 //
 // New sign-in warning: each device remembers which sign-ins it knows (DEV_KNOWN) and asks about any other. It's kept on
 // the device only, on purpose: whoever signs in with your password can open everything in the account, so a "that was
@@ -33,9 +36,9 @@ import { isInstalledApp } from "../ui/install-app.js";
 // What it already has (identity, server keys) stays there, unless you also ask it to erase itself. That order is sealed
 // with the vault key and names the one device, so neither the database nor someone with only a stolen session can make
 // one up; an order older than the device's own sign-in is ignored (nobody can play an old one again).
-const DEV_KNOWN = "hive-devices"; // {acct, me: this device's id, at: since when this device is signed in, ids: [known]}
+const DEV_KNOWN = "hive-devices"; // {acct, me: this device's id, at: since when this device is signed in, ids: [known], r: its label's}
 const DEV_POLL = 5 * 60000, DEV_PUT = 6 * 3600e3;
-const DEV = { list: null, missing: false, tried: 0, put: 0, fresh: [], names: {}, busy: null };
+const DEV = { list: null, missing: false, tried: 0, put: 0, fresh: [], names: {}, busy: null, r: 0 }; // r: when a reminder was last changed in this tab
 const devNo = (e) => e && (e.code === "PGRST202" || e.code === "42883"); // setup-devices.sql hasn't been run
 const devKnown = () => { const k = store.json(DEV_KNOWN, null); return k && k.acct === account.user && Array.isArray(k.ids) ? k : null; };
 const devSave = (k) => store.set(DEV_KNOWN, JSON.stringify({ ...k, ids: k.ids.slice(-60) }));
@@ -55,24 +58,42 @@ function devicesCheck(now = false) {
   DEV.tried = Date.now();
   return (DEV.busy = devicesAsk().catch((e) => { if (devNo(e)) DEV.missing = true; else if (now) throw e; }).finally(() => { DEV.busy = null; }));
 }
+async function devicePut(token) {
+  const r = Math.max(DEV.r, (devKnown() || {}).r || 0);
+  DEV.put = Date.now();
+  try { await accountRpc("hive_device_put", { p_token: token, p_label: idVault.key ? await idVault.seal("device", { n: deviceName(), ...(r ? { r } : {}) }) : null }); }
+  catch (e) { DEV.put = 0; throw e; }
+}
+// a reminder was changed here: the label says so a few seconds later, once for several in a row, and at once when Hive goes out of sight
+let remindWait = 0;
+export function devicesRemind() {
+  const k = devKnown();
+  DEV.r = Math.max(Math.round(nowSrv()), DEV.r + 1, ((k && k.r) || 0) + 1); // (another one than before, also with a clock that was set back)
+  if (k) devSave({ ...k, r: DEV.r }); // (for the next label, should this one not get through)
+  clearTimeout(remindWait);
+  remindWait = setTimeout(remindPut, document.hidden ? 0 : 3000);
+}
+function remindPut() {
+  clearTimeout(remindWait); remindWait = 0;
+  if (account.token && idVault.key && !DEV.missing) devicePut(account.token).catch((e) => { if (devNo(e)) DEV.missing = true; });
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden && remindWait) remindPut(); });
 async function devicesAsk() {
   const token = account.token;
-  if (Date.now() - DEV.put > DEV_PUT || !devKnown()) {
-    await accountRpc("hive_device_put", { p_token: token, p_label: idVault.key ? await idVault.seal("device", { n: deviceName() }) : null });
-    DEV.put = Date.now();
-  }
+  if (Date.now() - DEV.put > DEV_PUT || !devKnown()) await devicePut(token);
   const list = await accountRpc("hive_devices", { p_token: token });
   if (token !== account.token || !Array.isArray(list)) return;
   DEV.missing = false;
   DEV.list = [];
   for (const d of list) {
-    let n = "";
-    try { const l = await idVault.unseal("device", d.label); n = l ? clean(l.n, 60) : ""; } catch {}
-    DEV.list.push({ id: String(d.id), at: Date.parse(d.at) || 0, seen: Date.parse(d.seen) || 0, me: d.me === true, name: n });
+    let n = "", r = 0;
+    try { const l = await idVault.unseal("device", d.label); if (l) { r = Number.isFinite(l.r) ? l.r : 0; n = clean(l.n, 60); } } catch {}
+    DEV.list.push({ id: String(d.id), at: Date.parse(d.at) || 0, seen: Date.parse(d.seen) || 0, me: d.me === true, name: n, r, mine: d.me === true && r === DEV.r });
   }
+  remNews(DEV.list).catch(console.error);
   let k = devKnown();
   const me = DEV.list.find((d) => d.me);
-  if (!k) devSave(k = { acct: account.user, me: me ? me.id : "", at: Date.now(), ids: DEV.list.map((d) => d.id) }); // the first look: what's there now is taken as known
+  if (!k) devSave(k = { acct: account.user, me: me ? me.id : "", at: Date.now(), ids: DEV.list.map((d) => d.id), r: DEV.r }); // the first look: what's there now is taken as known
   else if (me && k.me !== me.id) devSave(k = { ...k, me: me.id, at: Date.now(), ids: [...k.ids, me.id] }); // signed in again here
   const before = new Set(DEV.fresh.map((d) => d.id));
   DEV.fresh = DEV.list.filter((d) => !d.me && !k.ids.includes(d.id));
@@ -112,7 +133,8 @@ async function notMe(d) {
 }
 export function devicesStart() {
   devicesCheck();
-  setInterval(() => { if (!document.hidden || DEV.fresh.length) devicesCheck(); else if (Date.now() - DEV.tried > DEV_POLL * 2) devicesCheck(); }, DEV_POLL);
+  // (out of sight every other time: a minute less than twice, a timer isn't that exact there)
+  setInterval(() => { if (!document.hidden || DEV.fresh.length) devicesCheck(); else if (Date.now() - DEV.tried > DEV_POLL * 2 - 60e3) devicesCheck(); }, DEV_POLL);
   addEventListener("focus", () => { if (Date.now() - DEV.tried > 60000) devicesCheck(); });
 }
 

@@ -16,7 +16,8 @@ Forwarding, reminders, checklists, times, jumping to a date, exporting, message 
 ## Remind me about a message
 
 - Right-click a message (or long-press it) → **Remind me** → in 20 minutes, 1 hour, 3 hours, tomorrow morning, Monday morning, or **Pick a time…** (up to a year ahead).
-- It pops up on whichever device has Hive open at that time, with a notification when you allowed those. With a Hive account that is also the one where you didn't set it: an open Hive looks for new ones every five minutes. One that you moved to later or took away on another device meanwhile doesn't ring. Nothing wakes a closed Hive.
+- It pops up on whichever device has Hive open at that time, with a notification when you allowed those. One that you moved to later or took away on another device meanwhile doesn't ring. Nothing wakes a closed Hive.
+- With a Hive account that is also the device where you didn't set it. An open Hive hears that a reminder was set, moved or taken away on another device within five minutes, in a tab in the background within about ten, and at once when you come back to it. It hears it from the list of your devices, which it asks for anyway ([Your devices](devices.md)), and only then looks at your saved messages. If the database hasn't had [setup-devices.sql](setup.md), it looks at them when Hive starts and when you open Saved messages.
 - The message goes into Saved messages (the bookmark at the top right, on a phone in the ⋯ there) with the time on it; the alarm button there changes the reminder, and also adds one to a message you saved before. **Remove reminder** is in the same window and in the message's menu.
 - Not for view-once messages: a copy would outlive them. Code: `src/chat/saved.js`.
 
