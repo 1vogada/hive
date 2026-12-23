@@ -96,7 +96,7 @@ export function openEventDialog(k, title = "", day = "") {
   if (!s || (thread ? !t : !s.current)) return;
   if (thread && !canPostInThread(s, t, s.me)) return toast("This thread is closed");
   let ends = "";
-  const onDay = new Map(), voice = s.dm ? [] : chanItems(s, { only: (c) => isVoiceChan(s, c.id) });
+  const chId = s.current, onDay = new Map(), voice = s.dm ? [] : chanItems(s, { only: (c) => isVoiceChan(s, c.id) });
   for (const x of calEvents()) onDay.set(x.day, (onDay.get(x.day) || 0) + 1);
   const draw = () => {
     const evt = read(clean(name.value, EVT_TITLE) || "What is it?");
@@ -122,7 +122,7 @@ export function openEventDialog(k, title = "", day = "") {
   dialogBox({ id: "dlgEvent", title: "Plan an event", sub: "People say if they're coming and get a reminder. Everyone sees it in their own time zone.", icon: "calendar", size: "md", guard: true,
     body: [name, fmCols(date, from), mkEl("div", { class: "fm-when" }, fmPick({ title: "How long", look: "chips", value: ends, options: EVT_ENDS, set: (v) => { ends = v; draw(); if (v === "own") to.input.focus(); } }), to),
       where, desc, fmLabel({ label: "How it will look" }, fmPreview(look))],
-    acts: [{ label: "Cancel", close: true }, { label: "Post event", primary: true, run: async () => {
+    acts: [{ label: "Cancel", close: true }, { label: "Post event", primary: true, run: async (w) => {
       const bad = (f, why) => { f.err(why); f.input.focus(); return false; };
       if (!clean(name.value, EVT_TITLE)) return bad(name, "Give it a name");
       if (!Number.isFinite(moment())) return bad(date.value ? from : date, date.value ? "Pick a time" : "Pick a day");
@@ -131,8 +131,8 @@ export function openEventDialog(k, title = "", day = "") {
       const evt = read(name.value);
       if (!evt) return bad(date, "Pick a day in the next five years");
       if (!(await ensureName())) return false;
-      if (thread ? curThread() !== t : (cur() !== s || !s.current)) { toast("The channel changed, event not sent"); return true; }
-      sendOptimistic(s, thread ? { t } : { chId: s.current }, { k: "msg", t: `📅 ${evt.t} <t:${Math.floor(evt.at / 1000)}:F>`, poll: evtPoll(evt), evt });
+      if (thread ? curThread() !== t : cur() !== s || s.current !== chId) { w.say("Not posted: another channel is open now"); return false; }
+      sendOptimistic(s, thread ? { t } : { chId }, { k: "msg", t: `📅 ${evt.t} <t:${Math.floor(evt.at / 1000)}:F>`, poll: evtPoll(evt), evt });
       return true;
     } }] });
 }

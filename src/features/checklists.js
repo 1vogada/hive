@@ -145,19 +145,19 @@ export function openChecklistDialog(k, title) {
   if (!s || (thread ? !t : !s.current)) return;
   if (thread && !canPostInThread(s, t, s.me)) return toast("This thread is closed");
   let open = true;
-  const two = !!(s.dm && s.dm.kind === "dm");
+  const chId = s.current, two = !!(s.dm && s.dm.kind === "dm");
   const name = fmField({ label: "Title", placeholder: "What is the list for?", value: clean(title || "", CL_TITLE), max: CL_TITLE });
   const items = lsLines({ label: "Items", values: ["", "", ""], max: CL_MAX, letters: CL_ITEM, placeholder: "Item", add: "Add an item", fix: clLine, each: clBox, hint: (n) => (n ? `${n} of ${CL_MAX}` : `Up to ${CL_MAX}`) });
   dialogBox({ id: "dlgChecklist", title: "New checklist", icon: "checklist", size: "md", guard: true, focus: () => (name.value && !isTouch ? items.querySelector("input") : null),
     body: [name, items, fmGroup({}, fmSwitch({ title: two ? "Both of you can add items" : "Everyone here can add items", desc: `${two ? "Both of you" : "Everyone who can post here"} can tick and untick them either way.`, on: open, set: (on) => { open = on; },
       more: s.g && s.g.secured ? "You and people with Manage messages can always add and remove items." : "You can always add and remove items." }))],
-    acts: [{ label: "Cancel", close: true }, { label: "Post checklist", primary: true, run: async () => {
+    acts: [{ label: "Cancel", close: true }, { label: "Post checklist", primary: true, run: async (w) => {
       const cl = { t: clean(name.value, CL_TITLE), i: items.values().map((x) => clean(x, CL_ITEM)).filter(Boolean).slice(0, CL_MAX), open };
       if (!cl.t) { name.err("Give the checklist a title"); name.input.focus(); return false; }
       if (!cl.i.length) { items.err("Write at least one item"); items.focus(); return false; }
       if (!(await ensureName())) return false;
-      if (thread ? curThread() !== t : (cur() !== s || !s.current)) { toast("The channel changed, checklist not sent"); return true; }
-      sendOptimistic(s, thread ? { t } : { chId: s.current }, { k: "msg", t: clText(cl), cl });
+      if (thread ? curThread() !== t : cur() !== s || s.current !== chId) { w.say("Not posted: another channel is open now"); return false; }
+      sendOptimistic(s, thread ? { t } : { chId }, { k: "msg", t: clText(cl), cl });
       return true;
     } }] });
 }
