@@ -45,7 +45,14 @@ function evtWhen(e) {
   const d = new Date(e.at), day = (x) => x.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", ...(x.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
   return `${day(d)}, ${evtClock(e.at)}` + (e.end ? " – " + (e.end - e.at < 864e5 ? "" : day(new Date(e.end)) + ", ") + evtClock(e.end) : "");
 }
-const evtSoon = (e) => { const now = Date.now(); return now >= evtOver(e) ? "Over" : now >= e.at ? "Now" : timeRel(e.at); };
+// how long until then. Up to ten days in days of the calendar: tomorrow evening is not "in 2 days"
+function evtSoon(e) {
+  const now = Date.now();
+  if (now >= e.at) return now >= evtOver(e) ? "Over" : "Now";
+  let n = 1;
+  while (n < 11 && dayStr(n) !== evtDay(e.at)) n++;
+  return n > 10 || e.at - now < 6 * 36e5 ? timeRel(e.at) : n === 1 ? "tomorrow" : `in ${n} days`;
+}
 const evtPoll = (e) => ({ q: "📅 " + e.t, a: EVT_ANSWERS, multi: false, end: evtOver(e) });
 
 // ---- where events still to come are: {v: 1, l: [{sv, ch, id, at}]}

@@ -192,6 +192,12 @@ export const cases = {
     await page.locator('#mfPanel [aria-label^="Plan an event"]').click(); await page.locator("#dlgEvent input").first().fill("Tea for two"); await page.locator("#dlgEventOk").click();
     t.ok("and it arrives there", await t.until("bob", `const d = cur(), m = d && d.dm && boxFor(d, d.current).rows.at(-1); return !!(m && m.evt && !m.local)`));
   },
+  "an event tomorrow evening": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `openEventDialog("main")`);
+    const l = await t.text("alice", "#dlgEvent .evt-line");
+    t.ok("is tomorrow, not in 2 days", /tomorrow$/.test(l[0] || ""), l);
+  },
   "a poll, a checklist and an event where I may not write": async (t) => {
     await t.server({ people: ["bob"] });
     await t.ev("alice", `await sendGov(s, { k: "channel", id: rand(12), name: "news", ann: true })`);
