@@ -15,8 +15,9 @@ where that setting is now.
   Language & Time (12 or 24 hours), Keybinds.
 - **Plugins & AI:** Plugins, AI keys.
 
-Server settings: Server (Overview, Emoji, Welcome), People (Roles, Members, Invites), Moderation (Bans, Audit log),
-Privacy (Read receipts, View-once mode, Edit history), Bots & plugins (Plugins, Bots, Bot approvals).
+Server settings: Server (Overview, Emoji, Sounds, Welcome, Commands, Badges, Statistics), People (Roles, Members,
+Invites), Moderation (Panic button, Bans, Audit log), Privacy (Read receipts, View-once mode, Edit history), Bots &
+plugins (Plugins, Bots, Bot approvals).
 
 Channel settings (right-click a channel or press the gear beside its name → **Settings**):
 
@@ -34,3 +35,4 @@ guidelines, who can open and who can read it, how long messages stay, slowmode).
 open it, and why.
 
 Each has a search box at the top. All three are drawn by `src/settings/frame.js`, so they look and behave the same.
+

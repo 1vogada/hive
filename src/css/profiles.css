@@ -28,10 +28,6 @@
 .rail-btn .pip, .rail-btn .badge { z-index: 1; }
 .server-banner { height: 84px; overflow: hidden; flex: none; background: var(--rail); }
 .server-banner > img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.srv-look { position: relative; height: 150px; border-radius: var(--r-md); overflow: hidden; background: var(--code); flex: none; }
-.srv-look-banner { position: absolute; inset: 0 0 40px; background: var(--accent-soft); }
-.srv-look-banner > img, .srv-look-icon > img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.srv-look-icon { position: absolute; left: 14px; bottom: 8px; width: 72px; height: 72px; border-radius: 20px; overflow: hidden; display: grid; place-items: center; background: var(--panel); border: 4px solid var(--panel); font-weight: 700; font-size: 22px; }
 .invite-card { display: flex; flex-direction: column; max-width: 400px; margin: 6px 0; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; background: var(--panel); white-space: normal; }
 .inv-banner { display: block; height: 70px; overflow: hidden; }
 .inv-banner > img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -46,12 +42,6 @@
 /* welcome screen */
 dialog.welcome-dlg { width: min(460px, calc(100vw - 24px)); padding: 0; overflow: hidden; }
 dialog.welcome-dlg form { display: flex; flex-direction: column; gap: 12px; padding: 0 18px 18px; max-height: calc(100dvh - 40px); overflow-y: auto; }
-.wel-head { margin: 0 -18px; }
-.wel-head .inv-row { padding: 14px 18px 4px; }
-.wel-head .inv-text b { font-size: 18px; }
-.wel-banner { height: 110px; overflow: hidden; background: var(--accent-soft); }
-.wel-banner > img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.wel-rules { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-row); background: var(--code); border-radius: var(--r-md); padding: 10px 12px; max-height: 40vh; overflow-y: auto; }
 .welcome-dlg .check { margin: 0; align-items: center; }
 .welcome-dlg p.small { margin: 0 0 6px; }
 .role-chip.pick { cursor: pointer; padding: 4px 10px; font-size: var(--fs-help); color: var(--text); }
@@ -62,8 +52,3 @@ dialog.welcome-dlg form { display: flex; flex-direction: column; gap: 12px; padd
 .role-chip > .ui-ico { width: 11px; height: 11px; opacity: .7; }
 .role-chip > .ui-ico svg { width: 11px; height: 11px; }
 
-/* custom commands (src/server/commands.js) */
-.scmd-row { display: flex; align-items: center; gap: 8px; }
-.scmd-txt { flex: 1; min-width: 0; }
-.scmd-ans { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.scmd-dlg textarea { width: 100%; box-sizing: border-box; resize: vertical; }

@@ -2,22 +2,22 @@ import { clean } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
 import { $, DEMO } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
-import { withFeedback } from "../ui/feedback.js";
-import { sendGov } from "../ui/save-bar.js";
+import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { EMOJI_TEST, ONLY_EMOJI } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
+import { nameOrder } from "../kit/list.js";
 import { iCan } from "./governance.js";
-import { nameOf } from "./rekey.js";
 import { quietError } from "./role-picker.js";
-import { fmtDate, renderServerSettings, srvCard } from "./settings-dialog.js";
+import { refreshServerSettings } from "./settings-dialog.js";
 import { normImg } from "../people/profiles.js";
 import { imgKey, imgReady, imgUrl, uploadImage } from "../people/pictures.js";
-import { cropImage } from "../people/crop.js";
+import { cropImage, pickImage } from "../people/crop.js";
 import { cur } from "../render/render.js";
-import { confirmBox } from "../ui/dialogs.js";
 import { emojiSug, inCode } from "../ui/shortcodes.js";
 import { prefs } from "../settings/prefs.js";
+import { ownTools } from "./own-list.js";
+import { fileKind, filesPage } from "./own-files.js";
 
 // ---------- custom server emoji ----------
 // A server's own emoji, Discord style: Server settings → Emoji uploads, renames and deletes them (up to CEMO_MAX).
@@ -48,7 +48,7 @@ export const CEMO_ONE = /^<:([a-z0-9_]{2,32}):([A-Za-z0-9_-]{8,24})>$/;
 const CEMO_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 const CEMO_BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"; // while it decrypts
 const cemoMap = (g) => g.emoji || (g.emoji = new Map()); // id -> {id, name, img, by, at}; made on first use (replays start fresh)
-const cemoList = (s) => (s && !s.dm && s.g && s.g.emoji ? [...s.g.emoji.values()].sort((a, b) => a.name.localeCompare(b.name)) : []);
+const cemoList = (s) => (s && !s.dm && s.g && s.g.emoji ? [...s.g.emoji.values()].sort((a, b) => nameOrder(a.name, b.name)) : []);
 const cemoToken = (em) => `<:${em.name}:${em.id}>`;
 export const cemoTok = (e) => (typeof e === "string" && e.length <= 64 && CEMO_ONE.test(e) ? e : null); // a reaction's key: one token, or null
 export const cemoPlain = (t) => (t && t.includes("<:") ? t.replace(CEMO_TOK, ":$1:") : t); // plain-text places (snippets)
@@ -200,70 +200,65 @@ export function cemoOut(text) {
   }
   return text;
 }
-// --- Server settings → Emoji
-export function srvEmoji(s, el) {
-  const list = cemoList(s), may = mayEmoji(s);
-  const nameIn = mkEl("input", { maxLength: 32, placeholder: "name (optional: else from the file name)", "aria-label": "Name for the new emoji", autocomplete: "off", spellcheck: "false" });
-  const file = mkEl("input", { type: "file", accept: [...CEMO_TYPES].join(","), class: "cemo-file", hidden: true, "aria-label": "Emoji picture" });
-  const up = mkEl("button", { type: "button", class: "primary", text: "Upload emoji", "data-fb": "cemo-upload", disabled: !may || list.length >= CEMO_MAX, onclick: () => file.click() });
-  file.onchange = async () => {
-    const f = file.files[0];
-    file.value = "";
-    if (!f) return;
-    if (!CEMO_TYPES.has(f.type)) return toast("Pick a PNG, JPEG, GIF or WebP picture");
-    const typed = nameIn.value.trim();
-    let name = cemoName(typed || f.name);
-    if (typed && name !== typed.toLowerCase()) return toast("Names are 2 to 32 letters, digits or _");
-    if (!name) name = "emoji";
-    const taken = new Set(cemoList(s).map((x) => x.name));
-    if (taken.has(name)) {
-      if (typed) return toast(`There's already an emoji called :${name}:`);
-      for (let i = 2; taken.has(name); i++) name = name.slice(0, 32 - String(i).length - 1) + "_" + i;
-      if (taken.has(name) || !CEMO_NAME.test(name)) return toast("Give it a name first");
-    }
-    let bytes = null;
-    if (f.type === "image/gif" && f.size <= CEMO_GIF_MAX) {
-      bytes = new Uint8Array(await f.arrayBuffer());
-      if (bytes[0] !== 0x47 || bytes[1] !== 0x49 || bytes[2] !== 0x46) return toast("That picture can't be read");
-    } else {
-      const blob = await cropImage(f, { w: CEMO_PX, h: CEMO_PX, title: "Crop the emoji" });
-      if (!blob) return;
-      bytes = new Uint8Array(await blob.arrayBuffer());
-    }
-    const ok = await withFeedback(up, async () => {
-      const img = await uploadImage(s, bytes, false);
-      await sendGov(s, { k: "emoji", id: rand(9), name, img });
-      return `Added :${name}:`;
-    }, { busy: "Uploading…", fail: "Not added" });
-    if (ok) { nameIn.value = ""; renderServerSettings(); }
-  };
-  const rows = mkEl("div", { class: "cemo-list" });
-  for (const em of list) {
-    const nm = mkEl("input", { value: em.name, maxLength: 32, disabled: !may, "aria-label": `Name of :${em.name}:`, autocomplete: "off", spellcheck: "false" });
-    const save = mkEl("button", { type: "button", text: "Rename", "data-fb": "cemo-ren-" + em.id, hidden: !may, onclick: () => withFeedback(save, async () => {
-      const n = nm.value.trim().toLowerCase();
-      if (n === em.name) return "No change";
-      if (!CEMO_NAME.test(n)) throw quietError("Names are 2 to 32 letters, digits or _");
-      await sendGov(s, { k: "emoji", id: em.id, name: n });
-      return "Renamed";
-    }, { busy: "Saving…", fail: "Not renamed" }) });
-    nm.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); save.click(); } };
-    const del = mkEl("button", { type: "button", class: "ghost danger", text: "Delete", hidden: !may, onclick: async () => {
-      if (await confirmBox({ title: `Delete :${em.name}:?`, text: "Messages and reactions that use it show :" + em.name + ": as text from then on.", ok: "Delete",
-        run: () => sendGov(s, { k: "emoji-delete", id: em.id }), fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } })) renderServerSettings();
-    } });
-    rows.append(mkEl("div", { class: "cemo-row", "data-id": em.id },
-      mkEl("span", { class: "cemo-pic" }, cemoImg(s, em)),
-      mkEl("div", { class: "cemo-name" }, may ? nm : mkEl("b", { text: ":" + em.name + ":" }),
-        mkEl("small", { class: "muted", text: `by ${em.by ? nameOf(s, em.by) : "someone"}${em.at ? " · " + fmtDate(em.at) : ""}` })),
-      may ? mkEl("div", { class: "cemo-acts" }, save, del) : null));
-  }
-  if (!list.length) rows.append(mkEl("p", { class: "muted", text: "No emoji yet." }));
-  el.append(
-    srvCard("Custom emoji",
-      mkEl("p", { class: "muted", text: `Up to ${CEMO_MAX} pictures everyone here can use as :name: in messages and reactions, and pick from the emoji picker. Stored encrypted with the server's key, like the server icon.` }),
-      may ? mkEl("div", { class: "cemo-up" }, nameIn, up, file) : mkEl("p", { class: "muted", text: "You need Manage emoji and sounds to add, rename or delete them." }),
-      may ? mkEl("p", { class: "muted small", text: "PNG, JPEG, GIF or WebP. Cropped to a 128 px square; a GIF under 190 KB stays as it is (animated). Names: a-z, 0-9 and _." }) : null),
-    srvCard(`Emoji — ${list.length} of ${CEMO_MAX}`, rows));
+// --- Server settings → Emoji (the page itself: own-list.js, own-files.js)
+// the name as someone may type it: ":Party Parrot:" → party_parrot
+const cemoFix = (text) => text.trim().toLowerCase().replace(/^:+|:+$/g, "").replace(/[\s-]+/g, "_");
+const cemoNameWhy = (s, name, x = null) => (!CEMO_NAME.test(name) ? "2 to 32 letters, digits or _" : cemoList(s).some((o) => o !== x && o.name === name) ? `There's already an emoji called :${name}:` : "");
+function cemoFree(s, base) { // a name nobody has yet: party, party_2, party_3
+  let name = base;
+  for (let i = 2; cemoList(s).some((x) => x.name === name); i++) name = base.slice(0, 32 - String(i).length - 1) + "_" + i;
+  return name;
 }
+// a picked file → the bytes that get uploaded, null when the cropping was called off. Alone and bigger than an emoji it is
+// cropped by hand; one of several, or a small square, is fitted in as it is, whole
+async function cemoBytes(f, only) {
+  if (!CEMO_TYPES.has(f.type)) throw quietError("Only PNG, JPEG, GIF and WebP pictures work here");
+  if (f.type === "image/gif" && f.size <= CEMO_GIF_MAX) {
+    const b = new Uint8Array(await f.arrayBuffer());
+    if (b[0] !== 0x47 || b[1] !== 0x49 || b[2] !== 0x46) throw quietError("That picture can't be read");
+    return b;
+  }
+  const bmp = await createImageBitmap(f).catch(() => { throw quietError("That picture can't be read"); }), { width: w, height: h } = bmp;
+  let blob;
+  if (only && (w !== h || w > 2 * CEMO_PX)) { bmp.close(); blob = await cropImage(f, { w: CEMO_PX, h: CEMO_PX, title: "Crop the emoji" }); } else {
+    const cv = mkEl("canvas", { width: CEMO_PX, height: CEMO_PX }), c = cv.getContext("2d"), k = CEMO_PX / Math.max(w, h);
+    c.imageSmoothingQuality = "high";
+    c.drawImage(bmp, (CEMO_PX - w * k) / 2, (CEMO_PX - h * k) / 2, w * k, h * k);
+    bmp.close();
+    blob = await new Promise((r) => cv.toBlob(r, "image/webp", 0.9));
+  }
+  return blob && new Uint8Array(await blob.arrayBuffer());
+}
+const cemoStill = (f) => (f.type === "image/gif" && f.size > CEMO_GIF_MAX ? "That GIF is over 190 KB, so it doesn't move any more" : "");
+const CEMO_PAGE = fileKind({
+  id: "emoji", many: "emoji", icon: "smile", max: CEMO_MAX, accept: [...CEMO_TYPES].join(","), box: "Emoji picture", add: "Add emoji", around: ":", copy: true,
+  hint: "Drop pictures anywhere on this page to add them, or paste one.", drop: "Drop them here to make emoji of them",
+  none: "Add pictures of your own. Everyone here can use them as :name: in messages and reactions.", none2: "This server has no pictures of its own to use as :name: in messages and reactions.",
+  about: "Everyone here can use them as :name: in messages and reactions, and finds them first in the emoji picker. They are stored encrypted with the server's key, like the server's icon. PNG, JPEG, GIF or WebP: a picture becomes a 128 px square, and a GIF under 190 KB stays as it is, so it keeps moving. A name is made of a to z, 0 to 9 and _.",
+  list: cemoList, may: mayEmoji, title: (x) => `:${x.name}:`, face: (s, x) => cemoImg(s, x, false), look: (f) => CEMO_TYPES.has(f.type),
+  make: async (s, f, only) => {
+    const bytes = await cemoBytes(f, only);
+    if (!bytes) return null;
+    const id = rand(9), img = await uploadImage(s, bytes, false);
+    await sendGov(s, { k: "emoji", id, name: cemoFree(s, cemoName(f.name) || "emoji"), img });
+    return { id, note: cemoStill(f) };
+  },
+  fix: cemoFix, why: cemoNameWhy, send: (s, x, name) => sendGov(s, { k: "emoji", id: x.id, name }), remove: (s, x) => sendGov(s, { k: "emoji-delete", id: x.id }),
+  gone: (s, x) => `Messages and reactions that use it show :${x.name}: as text from then on.`,
+  more: (s, x) => [{ label: "Change the picture…", icon: "image", hint: "Also where it was used", run: () => cemoSwap(s, x) }],
+});
+// another picture for the same emoji: everywhere it was used shows the new one
+async function cemoSwap(s, x) {
+  const f = await pickImage();
+  if (!f) return;
+  try {
+    const bytes = await cemoBytes(f, true);
+    if (!bytes) return;
+    await sendGov(s, { k: "emoji", id: x.id, name: x.name, img: await uploadImage(s, bytes, false) });
+    toast(cemoStill(f) || `:${x.name}: has a new picture`);
+  } catch (e) { if (!e || !e.quiet) console.error(e); toast(fbText(e, "Not changed")); }
+  refreshServerSettings();
+}
+export const srvEmoji = (s, el) => filesPage(s, el, CEMO_PAGE);
+export const emojiTools = (s) => ownTools(s, CEMO_PAGE);
 if (DEMO) window.hiveEmoji = { cemoList, cemoFind, cemoWhy, cemoOut, cemoToken, sendGov, P }; // test handle

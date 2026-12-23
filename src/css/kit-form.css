@@ -191,6 +191,7 @@ dialog button.fm-pic { position: relative; flex: none; width: 76px; height: 76px
 .fm-fold > summary:hover { background: color-mix(in srgb, var(--text) 4%, transparent); } .fm-fold > summary:focus-visible { outline-offset: -3px; border-radius: var(--r-lg); } .fm-fold-in { container-type: inline-size; } .fm-fold-in > * { border-top: 1px solid var(--line); } .fm-fold-in > :not(.fm-row, .fm-item, .fm-pick, .fm-sub) { margin: 0; padding: var(--sp-3) var(--sp-4); }
 .fm-fold > summary:has(> .fm-v:not(:empty)) > .fm-text { flex: 1 0 auto; max-width: 75%; } .fm-fold > summary > .fm-v { flex: 0 1 auto; min-width: 0; margin-left: auto; font-size: var(--fs-help); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fm-v.bad { color: var(--bad); font-weight: 600; } .fm-v.warn { color: var(--text); } .fm-fold > summary > .fm-v:empty { display: none; }
 .fm-card > .fm-fold { border: 0; border-radius: 0; background: none; } .fm-card > * + .fm-fold { border-top: 1px solid var(--line); }
+.fm-card > .fm-fold > summary { gap: 14px; } .fm-card:has(> .fm-row > .fm-ico.pic) > .fm-fold > summary > .fm-ico { width: 32px; } /* (a fold in a card: its icon and words stand under those of the rows) */
 .us-content > :is(.fm-fold, .fm-card, .fm-btns, .ls-bar, .ls-long) { margin-bottom: var(--sp-4); }
 /* a card or a fold without a title of its own goes with what is above it; a title after a fold starts something new */
 .us-content > :is(.fm-group, .fm-pick, .fm-fold, .fm-card):has(+ :is(.fm-fold, .fm-group.untitled)) { margin-bottom: var(--sp-3); }

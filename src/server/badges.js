@@ -1,17 +1,24 @@
 import { clean, UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
+import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
-import { sendGov } from "../ui/save-bar.js";
+import { saveBar, sendGov } from "../ui/save-bar.js";
 import { emojify, oneEmoji } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmBtn, fmField, fmGroup, fmLabel, fmPreview, fmProgress, fmRow } from "../kit/form.js";
+import { lsFind, lsLong, lsRow, nameOrder } from "../kit/list.js";
+import { fmChoose, fmEmoji, pickBox } from "../kit/choose.js";
+import { dialogBox } from "../kit/dialog.js";
 import { iCan } from "./governance.js";
 import { nameOf } from "./rekey.js";
-import { renderServerSettings, rosterAll, SD, srvCard } from "./settings-dialog.js";
+import { memberAvatar, refreshServerSettings, renderServerSettings, srvGo } from "./settings-dialog.js";
+import { openProfile } from "../people/profile-card.js";
 import { dispName } from "../people/profiles.js";
-import { confirmBox } from "../ui/dialogs.js";
-import { openEmojiPicker } from "../ui/emoji-picker.js";
+import { personItems } from "../ui/choosers.js";
+import { ownDelete, ownHere, ownPage, ownState, ownTools } from "./own-list.js";
+import { sampleMsg } from "./sample.js";
 
 // ---------- badges ----------
 // Small marks a server gives to people: "🏆 Winner 2026", "🌱 New here". They show after the name in messages and in the
@@ -52,7 +59,7 @@ export function badgeMarks(s, uid) {
   emojify(el);
   return el;
 }
-export const badgeChip = (b) => mkEl("span", { class: "chip bdg-chip" }, mkEl("span", { class: "bdg", text: b.e }), " " + b.n);
+export const badgeChip = (b) => mkEl("span", { class: "chip bdg-chip" }, mkEl("span", { class: "bdg", text: b.e }), b.n);
 const badgeSend = (s, key, value) => sendGov(s, { k: "server-setting", key, value });
 
 // a member's menu: a tick box per badge, sent right away
@@ -63,64 +70,92 @@ menuAdd("member", "edit", { id: "badges", name: "Badges", icon: "medal", at: 40,
     return withFeedback(null, () => badgeSend(s, "badge-give", { id: b.id, u: uid, on }), { done: on ? `Gave ${b.n}` : `Took ${b.n} back`, fail: "Not saved" });
   } })),
 } });
-const badgeDlg = (title, ...kids) => {
-  const dlg = mkEl("dialog", { class: "mf-dlg bdg-dlg", "aria-label": title }), close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
-  dlg.oncancel = (e) => { e.preventDefault(); close(); };
-  dlg.append(mkEl("form", { novalidate: true }, mkEl("h3", { text: title }), ...kids));
-  document.body.append(dlg);
-  dlg.showModal();
-  return { form: dlg.firstChild, close };
+// ---- Server settings → Badges: the list (own-list.js), and a page inside it for each: how it looks, who has it
+// everyone who has a badge, those who are here first, by name; gone: they left the server
+const badgeHas = (s, id) => [...(s.g.badgeOf || [])].filter(([, l]) => l.includes(id)).map(([uid]) => { const r = s.g.roster.get(uid); return { uid, name: dispName(s, uid, r && r.name), gone: !r || !!r.left }; }).sort((x, y) => x.gone - y.gone || nameOrder(x.name, y.name));
+const badgeN = (n) => (!n ? "Nobody has it yet" : n === 1 ? "1 person has it" : `${n} people have it`);
+const badgeStd = (e) => { if (oneEmoji(e)) return true; toast("Pick a standard emoji for a badge"); return false; }; // (one of the server's own would be a word on older apps)
+const BADGE_PAGE = {
+  id: "badges", many: "badges", icon: "medal", max: BADGE_MAX, add: "New badge", foot: "To make them and give them out you need Manage server.",
+  none: "Make one for a winner, a helper, or everyone who was here from the start.", none2: "Nobody has made one for this server yet.",
+  about: `They stand behind a name in messages and in the member list, the first ${BADGE_SHOW} of them; the profile card shows all, with their names. A badge is only a picture and gives no rights. Everyone here can see who has which.`,
+  list: badgeList, may: (s) => iCan(s, P.MANAGE_SERVER), title: (b) => b.n, words: (s, b) => [b.n, b.e, ...badgeHas(s, b.id).map((x) => x.name)].join(" "), run: (s) => badgeEdit(s),
+  row: (s, b) => {
+    const may = BADGE_PAGE.may(s), has = badgeHas(s, b.id), open = () => srvGo("badges", b.id);
+    const row = lsRow({ id: b.id, pic: mkEl("span", { class: "bdg-pic" }, b.e), title: b.n, badges: [ownState(s, BADGE_PAGE).fresh.has(b.id) && { text: "New", tone: "ok" }], sub: badgeN(has.length), acts: [badgeFaces(s, has)], run: open, go: true,
+      menu: may ? () => [{ label: "Give it to…", icon: "user-plus", run: () => badgeGive(s, b) }, { label: "Edit", icon: "edit", run: open }, "-", { label: "Delete…", icon: "trash", danger: true, run: () => ownDelete(s, BADGE_PAGE, b) }] : null });
+    row.querySelector(".ls-main").dataset.sub = b.id; // (the way back puts the focus on it again)
+    return row;
+  },
+  remove: (s, b) => badgeSend(s, "badge", { id: b.id, n: "" }), gone: (s, b) => { const n = badgeHas(s, b.id).length; return !n ? "Nobody has it." : n === 1 ? "One person has it and loses it." : `${n} people have it and lose it.`; },
 };
-// who has a badge
-function badgePeople(s, b) {
-  const list = mkEl("div", { class: "bdg-people" }), q = mkEl("input", { type: "search", placeholder: "Search members", "aria-label": "Search members", oninput: () => draw() });
-  const { form, close } = badgeDlg(`Who gets ${b.n}`, q, list);
-  const draw = () => {
-    const want = q.value.trim().toLowerCase(), all = rosterAll(s).filter((m) => UID_RE.test(m.uid) && (!want || dispName(s, m.uid, m.name).toLowerCase().includes(want)));
-    const has = (m) => badgesOf(s, m.uid).some((x) => x.id === b.id);
-    list.replaceChildren(...all.sort((x, y) => has(y) - has(x)).slice(0, 100).map((m) => mkEl("label", { class: "check" }, mkEl("input", { type: "checkbox", checked: has(m), onchange: async (e) => {
-      const box = e.target, on = box.checked;
-      if (!(await withFeedback(null, () => badgeSend(s, "badge-give", { id: b.id, u: m.uid, on }), { done: `${on ? "Given to" : "Taken from"} ${dispName(s, m.uid, m.name)}`, fail: "Not saved" }))) box.checked = !on;
-    } }), mkEl("span", { text: dispName(s, m.uid, m.name) }))), ...(all.length > 100 ? [mkEl("p", { class: "muted small", text: "Search to find the others." })] : all.length ? [] : [mkEl("p", { class: "muted", text: "Nobody matches." })]));
-  };
+export const srvBadges = (s, el, id) => { const b = id && s.g.badges.get(id); if (b) badgePage(s, el, b); else ownPage(s, el, BADGE_PAGE); };
+export const badgeTools = (s) => ownTools(s, BADGE_PAGE);
+export function badgeSub(s, id) {
+  const b = s.g.badges && s.g.badges.get(id);
+  return b ? { label: b.n, icon: "medal", pic: () => { const e = mkEl("span", { class: "bdg-pic big" }, b.e); emojify(e); return e; }, lead: badgeN(badgeHas(s, id).length), tools: () => (BADGE_PAGE.may(s) ? [fmBtn({ label: "Give it to…", icon: "user-plus", primary: true, off: badgeFree(s, b).length ? "" : "Everyone here has it", run: () => { badgeGive(s, b); } })] : null) } : null;
+}
+// a few of the faces, and how many more
+const badgeFaces = (s, has, max = 3) => has.length > 0 && mkEl("span", { class: "bdg-faces", "aria-hidden": "true" }, has.slice(0, max).map((x) => memberAvatar(x.name, x.uid, "avatar", s)), has.length > max && mkEl("span", { class: "bdg-n", text: "+" + (has.length - max) }));
+// the page of one: its emoji and name are saved together, giving and taking back work at once
+function badgePage(s, el, b) {
+  const may = BADGE_PAGE.may(s), st = ownState(s, BADGE_PAGE), has = badgeHas(s, b.id), look = mkEl("div", { class: "own-look" });
+  const d = st.edit && st.edit.id === b.id ? st.edit : (st.edit = { id: b.id, e: b.e, n: b.n });
+  const draw = () => { const marks = mkEl("span", { class: "bdg-marks" }, mkEl("span", { class: "bdg", text: d.e })); look.replaceChildren(fmPreview(sampleMsg(s, has.length ? has[0].uid : s.me, (text) => text.append("Thank you, everyone."), marks), mkEl("span", { class: "bdg-card" }, "On their profile", badgeChip({ e: d.e, n: clean(d.n, BADGE_NAME) || "Name" })))); };
   draw();
-  form.onsubmit = (e) => { e.preventDefault(); close(); if (SD.s === s) renderServerSettings(); };
-  form.append(mkEl("div", { class: "row end" }, mkEl("button", { type: "submit", class: "primary", text: "Done" })));
+  const pic = may && fmEmoji({ label: "Emoji of the badge", title: "Badge", value: d.e, set: (e) => { if (!badgeStd(e)) return false; d.e = oneEmoji(e); draw(); return true; } });
+  const name = may && fmField({ aria: "Name of the badge", front: pic, value: d.n, max: BADGE_NAME, placeholder: "Winner 2026", check: (v) => (clean(v, BADGE_NAME) ? "" : "Give it a name"), input: (v) => { d.n = v; draw(); } });
+  const save = may && fmBtn({ label: "Save", primary: true, fbKey: "badge-save", fb: { busy: "Saving…", fail: "Not saved" }, run: () => (name.ok() ? badgeSend(s, "badge", { id: b.id, e: d.e, n: clean(d.n, BADGE_NAME) }).then(() => { st.edit = null; setTimeout(refreshServerSettings, 0); return "Saved"; }) : null) });
+  // who has it
+  const box = lsLong({ items: has, label: "Who has it", row: (x) => ({
+    id: x.uid, pic: memberAvatar(x.name, x.uid, "avatar", s), title: x.name, sub: x.gone ? "Left the server" : "", tone: x.gone ? "dim" : "", run: x.gone ? null : (e) => openProfile(s, x.uid, x.name, e.currentTarget.closest(".ls-row")),
+    acts: [may && { icon: "x", label: "Take it back", run: (e) => badgeTake(s, b, x, e.currentTarget) }],
+  }), empty: () => (st.q.trim() ? { icon: "search", title: "Nobody found", text: "Try another name.", small: true } : { icon: "users", title: "Nobody has it yet", small: true, text: may ? "Give it to one person or to many at once." : "", act: may && { label: "Give it to…", icon: "user-plus", run: () => { badgeGive(s, b); } } }) });
+  const find = (v) => { st.q = v; const q = v.trim().toLowerCase(); box.items(q ? has.filter((x) => x.name.toLowerCase().includes(q)) : has); };
+  if (st.q) find(st.q);
+  el.append(...[
+    fmGroup({ title: "How it looks", bare: !may }, name, look),
+    fmGroup({ title: "Who has it", bare: true, foot: may ? "" : BADGE_PAGE.foot }, has.length > 9 && lsFind({ label: "Search who has it", value: st.q, input: find }), mkEl("div", { class: "bdg-who" }, box)),
+    may && fmGroup({}, fmRow({ title: "Delete this badge…", icon: "trash", tone: "danger", desc: BADGE_PAGE.gone(s, b), go: () => { ownDelete(s, BADGE_PAGE, b); } })),
+    may && saveBar(save, { dirty: () => d.e !== b.e || clean(d.n, BADGE_NAME) !== b.n, discard: () => { st.edit = null; renderServerSettings(); } })].filter(Boolean));
 }
-function badgeEdit(s, old = null) {
-  let e = old ? old.e : "🏆";
-  const pic = mkEl("button", { type: "button", class: "bdg-pick", "aria-label": "Pick the emoji", title: "Pick the emoji", onclick: () => {
-    openEmojiPicker(pic, { title: "Badge", pick: (x) => { const one = oneEmoji(x); if (!one) return toast("Pick a standard emoji for a badge"); e = one; show(); } });
-  } });
-  const show = () => { pic.textContent = e; emojify(pic); };
-  show();
-  const name = mkEl("input", { maxLength: BADGE_NAME, value: old ? old.n : "", placeholder: "Winner 2026", autocomplete: "off", "aria-label": "Name" }), err = mkEl("p", { class: "acc-err", hidden: true });
-  const ok = mkEl("button", { type: "submit", class: "primary", text: old ? "Save" : "Make badge" });
-  const { form, close } = badgeDlg(old ? "Change badge" : "New badge", mkEl("div", { class: "row bdg-new" }, pic, name), err,
-    mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => close() }), ok));
-  form.onsubmit = async (ev) => {
-    ev.preventDefault();
-    const n = clean(name.value, BADGE_NAME);
-    if (!n) { err.textContent = "Give it a name."; err.hidden = false; return; }
-    const b = { id: old ? old.id : rand(9), e, n };
-    if (!(await withFeedback(ok, async () => { await badgeSend(s, "badge", b); return old ? "Saved" : "Made"; }, { busy: "Saving…", fail: "Not saved" }))) return;
-    close(); renderServerSettings();
-    if (!old) badgePeople(s, b);
-  };
-  name.focus();
+async function badgeTake(s, b, x, btn) {
+  const row = btn.closest(".ls-row"), at = [...row.parentNode.children].indexOf(row);
+  row.classList.add("own-wait");
+  if (!(await withFeedback(null, () => badgeSend(s, "badge-give", { id: b.id, u: x.uid, on: false }), { done: `Took it back from ${x.name}`, fail: "Not saved" }))) { row.classList.remove("own-wait"); return; }
+  if (!ownHere(s, BADGE_PAGE)) return;
+  renderServerSettings();
+  const all = $("dlgServer").querySelectorAll(".bdg-who .ls-row"), next = all[Math.min(at, all.length - 1)], to = (next && next.querySelector(".ls-act")) || $("dlgServer").querySelector(".us-head-b button"); // (the keyboard goes on where it was)
+  if (to) to.focus({ preventScroll: true });
 }
-// Server settings → Badges
-export function srvBadges(s, el) {
-  const list = badgeList(s), may = iCan(s, P.MANAGE_SERVER), n = (b) => [...(s.g.badgeOf || new Map()).values()].filter((l) => l.includes(b.id)).length;
-  const rows = list.map((b) => mkEl("div", { class: "srv-row scmd-row" }, mkEl("div", { class: "scmd-txt" }, badgeChip(b), mkEl("span", { class: "muted small", text: ` ${n(b)} ${n(b) === 1 ? "person" : "people"}` })),
-    may && mkEl("button", { type: "button", text: "Who gets it…", onclick: () => badgePeople(s, b) }), may && mkEl("button", { type: "button", text: "Edit", onclick: () => badgeEdit(s, b) }),
-    may && mkEl("button", { type: "button", class: "danger", text: "Delete", "aria-label": "Delete " + b.n, onclick: async (e) => {
-      const btn = e.currentTarget;
-      if (!(await confirmBox({ title: `Delete ${b.n}?`, text: "Everyone who has it loses it.", ok: "Delete" }))) return;
-      if (await withFeedback(btn, async () => { await badgeSend(s, "badge", { id: b.id, n: "" }); return "Deleted"; }, { busy: "Deleting…", fail: "Not deleted" })) renderServerSettings();
-    } })));
-  el.append(srvCard(null, mkEl("p", { class: "muted", text: "A small mark after someone's name, such as 🏆 for a winner. It's only a picture and gives no rights." }),
-    may ? mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "primary", text: "New badge…", disabled: list.length >= BADGE_MAX, onclick: () => badgeEdit(s) })) : mkEl("p", { class: "muted small", text: "Making and giving them needs Manage server." })),
-  srvCard(`Badges (${list.length} of ${BADGE_MAX})`, rows.length ? rows : mkEl("p", { class: "muted", text: "None yet." })));
-  emojify(el);
+// who could still get it
+const badgeFree = (s, b) => personItems(s, { only: (r) => UID_RE.test(r.uid) && !badgesOf(s, r.uid).some((x) => x.id === b.id) });
+const badgeGiveAll = async (s, b, uids, step) => { let n = 0; for (const u of uids) { if (!badgesOf(s, u).some((x) => x.id === b.id)) await badgeSend(s, "badge-give", { id: b.id, u, on: true }); step(++n / uids.length, `${n} of ${uids.length}`); } };
+async function badgeGive(s, b) {
+  const bar = fmProgress({ label: "Giving it" });
+  bar.hidden = true;
+  const got = await pickBox({ id: "dlgBadgeGive", title: `Give ${b.n} to`, sub: "One person, or many at once", pic: mkEl("span", { class: "bdg-pic" }, b.e), items: badgeFree(s, b), many: true, ok: "Give it", search: "Search members", empty: { icon: "search", title: "Nobody found", text: "Try another name.", small: true }, extra: bar,
+    fb: { busy: "Giving it…", fail: "Not given" }, run: async (uids) => { bar.hidden = uids.length < 4; await badgeGiveAll(s, b, uids, bar.set); return uids.length === 1 ? `Given to ${dispName(s, uids[0])}` : `Given to ${uids.length} people`; } });
+  if (got && ownHere(s, BADGE_PAGE)) renderServerSettings();
+}
+// a new one: its emoji, its name, and who gets it straight away
+function badgeEdit(s) {
+  const bar = fmProgress({ label: "Giving it" }), id = rand(9);
+  bar.hidden = true;
+  let made = false;
+  const pic = fmEmoji({ label: "Emoji of the badge", title: "Badge", value: "🏆", set: badgeStd });
+  const name = fmField({ label: "Emoji and name", front: pic, max: BADGE_NAME, placeholder: "Winner 2026", check: (v) => (clean(v, BADGE_NAME) ? "" : "Give it a name") });
+  const who = fmChoose({ label: "Who gets it", many: true, value: [], add: "Add people", items: () => personItems(s, { only: (r) => UID_RE.test(r.uid) }) });
+  const w = dialogBox({ id: "dlgBadge", title: "New badge", sub: "A small mark behind someone's name. It gives no rights.", icon: "medal", size: "md", focus: name.input,
+    body: [name, fmLabel({ label: "Who gets it", optional: true }, who), bar],
+    acts: [{ label: "Cancel", close: true }, { label: "Make badge", primary: true, fb: { busy: "Making it…", fail: "Not made" }, run: async () => {
+      if (!name.ok()) return false;
+      const b = { id, e: oneEmoji(pic.value), n: clean(name.value, BADGE_NAME) };
+      await badgeSend(s, "badge", b);
+      made = true;
+      bar.hidden = who.value.length < 4;
+      await badgeGiveAll(s, b, who.value, bar.set);
+      return "Made";
+    } }] });
+  w.done.then(() => { if (made && ownHere(s, BADGE_PAGE)) srvGo("badges", id); });
 }

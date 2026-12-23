@@ -2,34 +2,31 @@ import { clean, UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
 import { colorFor, initials, secretFrom, unb64u } from "../core/helpers.js";
-import { withFeedback } from "../ui/feedback.js";
-import { saveBar, sendGov } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { closeMenu } from "../kit/menu.js";
-import { iCan, isOwner } from "./governance.js";
-import { nameOf } from "./rekey.js";
-import { claimable, claimFlow, claimOpensAt, isCreator, mayClaim } from "./legacy-claim.js";
+import { nameOrder } from "../kit/list.js";
+import { iCan } from "./governance.js";
 import { inviteFrom } from "../protected/invites.js";
 import { inviteAsk } from "../protected/joins.js";
-import { inviteTools, joinsWaiting, protCard, srvInvites } from "../protected/server-settings.js";
-import { srvWelcome } from "./welcome.js";
+import { inviteTools, joinsWaiting, srvInvites } from "../protected/server-settings.js";
+import { srvWelcome, welcomeTools } from "./welcome.js";
+import { srvOverview } from "./overview.js";
 import { roleTools, srvRoles } from "./roles.js";
 import { roleHead } from "./role-page.js";
-import { deleteServerFlow, memberTools, srvMembers, transferFlow } from "./members.js";
+import { memberTools, srvMembers } from "./members.js";
 import { banTools, srvBans } from "./moderation.js";
 import { srvAudit } from "./audit.js";
 import { fmtEnd } from "./ends.js";
-import { srvCommands } from "./commands.js";
-import { srvBadges } from "./badges.js";
+import { commandTools, srvCommands } from "./commands.js";
+import { badgeSub, badgeTools, srvBadges } from "./badges.js";
 import { mayPanic, srvPanic } from "./panic.js";
 import { srvBots } from "../bots/settings-page.js";
 import { baCount, baShow, srvApprovals } from "../bots/approvals.js";
 import { avatarRef } from "../people/profiles.js";
-import { paintImg, uploadImage } from "../people/pictures.js";
-import { imgPicker } from "../people/edit-profile.js";
+import { paintImg } from "../people/pictures.js";
 import { cur, serverPic } from "../render/render.js";
 import { phoneLayout } from "../render/panes.js";
 import { openServer } from "../ui/navigation.js";
@@ -41,8 +38,8 @@ import { srvViewOnce } from "../features/view-once.js";
 import { srvEditHist } from "../features/edit-history.js";
 import { pageBase } from "../chat/message-links.js";
 import { callsUrl } from "../calls/core.js";
-import { srvEmoji } from "./emoji.js";
-import { srvSounds } from "./sounds.js";
+import { emojiTools, srvEmoji } from "./emoji.js";
+import { soundTools, srvSounds } from "./sounds.js";
 import { srvPlugins } from "../plugins/server-plugins.js";
 import { srvStats } from "../features/stats.js";
 
@@ -57,11 +54,11 @@ export const SD = { s: null, tab: "overview", role: null, draft: null, auditUser
 // srvGo("roles", rid) opens it, and render gets its id. Null when there is no such thing any more.
 export const SRV_TABS = [
   { id: "overview", label: "Overview", icon: "home", lead: "What this server is called, how it looks, and who owns it.", render: srvOverview, grp: "Server" },
-  { id: "emoji", label: "Emoji", icon: "smile", lead: "Pictures of your own, for messages and reactions.", render: (s, el) => srvEmoji(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom server emoji)
-  { id: "sounds", label: "Sounds", icon: "music", lead: "Short sounds people can play in a call.", render: (s, el) => srvSounds(s, el), show: (s) => !s.dm && !!callsUrl(), grp: "Server" }, // (the soundboard)
-  { id: "welcome", label: "Welcome", icon: "hand", lead: "What new people see first: the rules, and roles to pick.", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER), grp: "Server" },
-  { id: "commands", label: "Commands", icon: "terminal", lead: "Answers of your own, such as /wifi or /rules. Anyone here can use them.", render: (s, el) => srvCommands(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom commands)
-  { id: "badges", label: "Badges", icon: "medal", lead: "Small marks after someone's name, such as a trophy for a winner. They give no rights.", render: (s, el) => srvBadges(s, el), show: (s) => !s.dm, grp: "Server" }, // (badges)
+  { id: "emoji", label: "Emoji", icon: "smile", lead: "Pictures of your own, for messages and reactions.", render: (s, el) => srvEmoji(s, el), tools: (s) => emojiTools(s), show: (s) => !s.dm, grp: "Server" }, // (custom server emoji)
+  { id: "sounds", label: "Sounds", icon: "music", lead: "Short sounds people can play in a call.", render: (s, el) => srvSounds(s, el), tools: (s) => soundTools(s), show: (s) => !s.dm && !!callsUrl(), grp: "Server" }, // (the soundboard)
+  { id: "welcome", label: "Welcome", icon: "hand", lead: "What new people see first: the rules, and roles to pick.", render: srvWelcome, tools: (s) => welcomeTools(s), show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER), grp: "Server" },
+  { id: "commands", label: "Commands", icon: "terminal", lead: "Answers of your own, such as /wifi or /rules. Anyone here can use them.", render: (s, el) => srvCommands(s, el), tools: (s) => commandTools(s), show: (s) => !s.dm, grp: "Server" }, // (custom commands)
+  { id: "badges", label: "Badges", icon: "medal", lead: "Small marks behind a name, such as a trophy. They give no rights.", render: (s, el, id) => srvBadges(s, el, id), tools: (s) => badgeTools(s), sub: (s, id) => badgeSub(s, id), show: (s) => !s.dm, grp: "Server" }, // (badges)
   { id: "stats", label: "Statistics", icon: "poll", lead: "Counted on your device, from the messages you can read. Nobody else gets these numbers.", render: (s, el) => srvStats(s, el), show: (s) => !s.dm, grp: "Server" }, // (server statistics)
   { id: "roles", label: "Roles", icon: "tag", lead: "Who may do what here.", render: srvRoles, tools: (s) => roleTools(s), sub: (s, rid) => roleHead(s, rid), grp: "People" },
   { id: "members", label: "Members", icon: "users", lead: "The people in this server.", render: srvMembers, tools: (s) => memberTools(s), grp: "People" },
@@ -103,7 +100,7 @@ export function rosterAll(s) { // everyone known: the roster plus whoever is onl
   const out = new Map();
   for (const r of s.g.roster.values()) if (!r.left) out.set(r.uid, { ...r });
   for (const m of s.members) if (UID_RE.test(m.s) && !out.has(m.s)) out.set(m.s, { uid: m.s, name: m.n, joined: null });
-  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return [...out.values()].sort((a, b) => nameOrder(a.name, b.name));
 }
 
 // tab: open that page; without it the first one (on a phone: the list of pages). sub: a page inside it
@@ -114,14 +111,14 @@ export function openServerSettings(s, tab = "", sub = "") {
     d.addEventListener("close", () => { SD.s = null; });
   });
   if (!dlg.open || SD.s !== s) SD.q = ""; // the search box starts empty
-  Object.assign(SD, { s, tab: tab || "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", pic: null, sub, inSection: !!tab || !phoneLayout() });
+  Object.assign(SD, { s, tab: tab || "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", pic: null, own: null, sub, inSection: !!tab || !phoneLayout() });
   renderServerSettings({ nav: !dlg.open });
   if (!dlg.open) dlg.showModal();
   frameFocus(dlg);
 }
 // another page of the open Server settings, or a page inside one
 export function srvGo(id, sub = "") {
-  Object.assign(SD, { tab: id, sub, inSection: true });
+  Object.assign(SD, { tab: id, sub, inSection: true, own: null });
   renderServerSettings();
   if (phoneLayout()) frameFocus($("dlgServer"));
 }
@@ -134,9 +131,10 @@ export function renderServerSettings({ nav = false } = {}) {
   if (!tabs.some((t) => t.id === SD.tab)) Object.assign(SD, { tab: "overview", sub: "" });
   const on = tabs.find((t) => t.id === SD.tab);
   if (SD.sub && !(on.sub && on.sub(s, SD.sub))) SD.sub = ""; // (that role is gone)
+  const n = [...s.g.roster.values()].filter((r) => !r.left).length;
   drawFrame(d, {
     key: s.id, title: "Server settings", label: "Server settings sections",
-    card: { key: s.name + "|" + canon(s.g.profile.icon || null) + s.g.roster.size, pic: () => serverPic(s), title: s.name, sub: `${[...s.g.roster.values()].filter((r) => !r.left).length} members`, }, cls: "srv-content", emoji: true, keepScroll: true, nav,
+    card: { key: s.name + "|" + canon(s.g.profile.icon || null) + s.g.roster.size, pic: () => serverPic(s), title: s.name, sub: n === 1 ? "1 member" : `${n} members` }, cls: "srv-content", emoji: true, keepScroll: true, nav,
     tabs: tabs.map((t) => ({ ...t, badge: t.badge ? t.badge(s) : 0, tools: t.tools && (() => t.tools(s)), sub: t.sub && ((id) => t.sub(s, id)) })), on: SD.tab, sub: SD.sub, up: () => srvGo(SD.tab), inSection: SD.inSection,
     go: (id) => srvGo(id), back: () => { SD.inSection = false; frameSection(d, false); }, close: closeServerSettings,
     render: (el) => on.render(s, el, SD.sub),
@@ -163,86 +161,14 @@ export function stickyWatch(content) {
 // a section of a settings page: its heading, then its panel (User settings' look: usH and a group of rows). No heading
 // when it would only repeat the page's title
 export function srvCard(title, ...kids) { return srvSection(title, mkEl("div", { class: "srv-card" }, ...kids)); }
-export function srvSection(title, card) { return title ? mkEl("section", { class: "srv-sec" }, mkEl("h3", { itext: title }), card) : card; }
+function srvSection(title, card) { return title ? mkEl("section", { class: "srv-sec" }, mkEl("h3", { itext: title }), card) : card; }
 // an on/off setting in a panel, the same row and switch as User settings' (usRow, usSwitch)
-export function srvSwitch(input, title, desc = "") {
+function srvSwitch(input, title, desc = "") {
   input.id = input.id || usId();
   input.classList.add("us-switch");
   input.setAttribute("role", "switch");
   return usRow({ id: input.id, title, desc, ctl: input });
 }
-function modeText(s) {
-  const g = s.g;
-  if (g.v2) return "Signed server: it was made with an owner, and only signed changes from people with the right permissions count.";
-  if (g.secured) return "Claimed server: it has an owner since the claim. Only signed changes from people with the right permissions count.";
-  return "Nobody owns this server yet (it was made with an older Hive). Until someone claims it, anyone with the invite link can change anything.";
-}
-
-function srvOverview(s, el) {
-  const g = s.g, manage = iCan(s, P.MANAGE_SERVER);
-  const name = mkEl("input", { value: s.name, maxLength: 60, disabled: !manage, "aria-label": "Server name" });
-  const desc = mkEl("textarea", { rows: 3, maxLength: 1000, disabled: !manage, placeholder: manage ? "What's this server about?" : "", "aria-label": "Description" });
-  desc.value = g.profile.desc || "";
-  const save = mkEl("button", { type: "button", class: "primary", text: "Save", disabled: !manage, "data-fb": "srv-overview-save", onclick: async () => {
-    const n = clean(name.value, 60), dsc = desc.value.trim().slice(0, 1000);
-    const ok = await withFeedback(save, async () => {
-      if (n && n !== s.name) await sendGov(s, { k: "rename-server", name: n });
-      const ev = {};
-      if (dsc !== (g.profile.desc || "")) ev.desc = dsc;
-      for (const k of ["icon", "banner"]) {
-        let v = pic[k];
-        if (typeof v === "string") v = await uploadImage(s, new Uint8Array(await pic[k + "Blob"].arrayBuffer()), false);
-        if (canon(v || null) !== canon(g.profile[k] || null)) ev[k] = v || null;
-      }
-      if (Object.keys(ev).length) await sendGov(s, { k: "server-profile", ...ev });
-    }, { done: "Saved", fail: "Not saved" });
-    if (ok) { SD.pic = null; renderServerSettings(); }
-  } });
-  // icon / banner: picked and cropped right away, uploaded (encrypted with the server key) on Save
-  const pic = SD.pic && SD.pic.s === s ? SD.pic : (SD.pic = { s, icon: g.profile.icon || null, banner: g.profile.banner || null });
-  // what was typed survives redraws (and a refused Save) until it's saved
-  if (pic.name != null) name.value = pic.name;
-  if (pic.desc != null) desc.value = pic.desc;
-  name.oninput = () => { pic.name = name.value; };
-  desc.oninput = () => { pic.desc = desc.value; };
-  const look = mkEl("div", { class: "srv-look" });
-  let bar = null;
-  const drawLook = () => {
-    look.textContent = "";
-    const ban = mkEl("div", { class: "srv-look-banner" }); paintImg(ban, s, pic.banner);
-    const ic = mkEl("div", { class: "srv-look-icon", text: initials(name.value || s.name) }); paintImg(ic, s, pic.icon);
-    look.append(ban, ic);
-    if (bar) bar.saveCheck(); // a picture picked or removed
-  };
-  // (save bar) what differs from the server: the typed draft and the pictures
-  const changed = () => (pic.name != null && clean(pic.name, 60) !== s.name) || (pic.desc != null && pic.desc.trim() !== (g.profile.desc || ""))
-    || ["icon", "banner"].some((k) => typeof pic[k] === "string" || canon(pic[k] || null) !== canon(g.profile[k] || null));
-  if (manage) bar = saveBar(save, { dirty: changed, discard: () => { SD.pic = null; renderServerSettings(); } });
-  drawLook();
-  const pickers = manage ? mkEl("div", { class: "row" }, imgPicker(pic, "icon", "Icon", { w: 256, h: 256, title: "Crop the server icon" }, drawLook), imgPicker(pic, "banner", "Banner", { w: 600, h: 240, title: "Crop the server banner" }, drawLook)) : null;
-  el.append(srvCard("Server", look, pickers, mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Name" }), name),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Description" }), desc),
-    manage ? bar : mkEl("p", { class: "muted", text: "You need Manage server to change these." })));
-
-  const own = mkEl("div", { class: "srv-card" }, mkEl("p", { class: "muted", text: modeText(s) }));
-  if (g.secured) {
-    own.append(mkEl("div", { class: "srv-owner" }, memberAvatar(nameOf(s, g.owner), g.owner), mkEl("b", { text: nameOf(s, g.owner) }), mkEl("span", { class: "uid", text: uidTag(g.owner) }), g.owner === s.me && mkEl("span", { class: "muted", text: "(you)" })));
-  } else if (claimable(s)) {
-    if (mayClaim(s)) own.append(mkEl("p", { text: isCreator(s) ? "You made this server, so you can claim it now." : "Its creator didn't claim it within 14 days, so anyone in it may now." }), mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "primary", text: "Claim ownership", onclick: () => claimFlow(s) })));
-    else own.append(mkEl("p", { class: "muted", text: `The person who made it can claim it now. Anyone else can from ${fmtDate(claimOpensAt(s))}.` }));
-  }
-  if (isOwner(s)) {
-    own.append(mkEl("div", { class: "row" },
-      mkEl("button", { type: "button", text: "Transfer ownership…", onclick: (e) => transferFlow(s, e.currentTarget) }),
-      mkEl("button", { type: "button", class: "danger-fill", text: "Delete server…", onclick: () => deleteServerFlow(s) })));
-  }
-  el.append(srvSection("Ownership", own));
-  el.append(protCard(s));
-  el.append(srvCard("Your identity", mkEl("p", { class: "muted", text: "Everything you send is signed with a key that lives in this browser. Others see you as:" }),
-    mkEl("div", { class: "srv-owner" }, memberAvatar(S.name || "?", s.me), mkEl("b", { text: S.name || "you" }), mkEl("span", { class: "uid", text: uidTag(s.me) })),
-    mkEl("p", { class: "muted", text: "Safety number: " + safetyNumber(s.me) })));
-}
-
 // the server's banner over the channel list (Discord-style), when it has one
 export function renderServerBanner(s) {
   let el = $("serverBanner");

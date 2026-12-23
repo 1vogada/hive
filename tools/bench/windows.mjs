@@ -34,7 +34,7 @@ export const WINDOWS = {
   // the server
   "invite people": "openInviteDialog(s)", "invite as a QR code": "qrDialog(s, 'https://hive.example/#join=abc', 'Works for 7 days')", "a link from outside": "inviteConfirm(true)", "asking to join": "joinDialog({ pid: 'x', g: 'y', n: 'Weekend sailors', at: Date.now() - 125000 })", "not let in": "cantJoin(new Error('This invite has expired.'), () => {})", "everyone who asks at once": "(s.joinReqs = new Map(['Gina', 'Henry'].map((n) => [n, { req: n, uid: n, n, inv: '' }])), joinsAll(s, [...s.joinReqs.values()], () => {}))", "welcome": "openWelcome(s)", "roles to pick": "openRolePicker(s)", "post the role picker": "rpPostDialog(s)",
   "new role": "createRoleFlow(s)", "give a role": "giveRole(s, s.g.roleOrder[0])", "delete a role": "deleteRoleFlow(s, s.g.roleOrder[0])",
-  "command": "scmdDialog(s)", "badge": "badgeEdit(s)", "delete server": "deleteServerFlow(s)",
+  "command": "scmdDialog(s)", "read a command": "scmdLook(s, { c: 'rules', d: 'The rules in short', t: 'Be kind.' })", "badge": "badgeEdit(s)", "give a badge": "badgeGive(s, badgeList(s)[0])", "delete server": "deleteServerFlow(s)",
   // the account
   "sign in": "accountDialog('signin')", "sign up": "accountDialog('signup')", "recovery code": "accountDialog('recover')", "change password": "accountDialog('change')", "setup": "setupWizard({ again: true })",
   "trust this device": "trustDialog()", "sign out": "usLogout()", "sign out a device": "outFlow({ id: 'x', name: 'Chrome on Windows', at: 1, seen: Date.now() })",

@@ -1,17 +1,20 @@
 import { P } from "../shared/governance.js";
 import { PANIC_SLOW, panicLinkNo } from "../shared/gov-rules.js";
+import { $ } from "../core/constants.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmBtn, fmGroup, fmNote, fmPoints, fmTick } from "../kit/form.js";
+import { whenText } from "../kit/when.js";
 import { authAt, iCan } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { openJoins, protSoon } from "../protected/invite-dialog.js";
 import { quietError } from "./role-picker.js";
-import { renderServerSettings, SD, srvCard } from "./settings-dialog.js";
-import { fmtWhen } from "../render/message.js";
+import { renderServerSettings, SD, srvGo } from "./settings-dialog.js";
 import { confirmBox } from "../ui/dialogs.js";
+import { setFlash } from "../settings/search.js";
 
 // ---------- the panic button ----------
 // For a raid: one click and nobody new gets in, every channel and thread has a slowmode and links are off, until it is
@@ -30,24 +33,21 @@ export function panicCheck(s, chId, payload) {
   if (s && s.g && panicLinkNo(s.g, s.me, chId, payload)) throw quietError("The panic button is on: links and GIFs are off until a moderator lifts it");
 }
 function panicOn(s, btn = null) {
-  return withFeedback(btn, () => sendGov(s, { k: "server-setting", key: "panic", value: "on" }), { busy: "Locking down…", done: "Panic button is on: no new members, slowmode and no links", fail: "Not turned on" });
+  return withFeedback(btn, () => sendGov(s, { k: "server-setting", key: "panic", value: "on" }), { busy: "Locking down…", done: btn ? "On" : "Panic button is on: no new members, slowmode and no links", fail: "Not turned on" });
 }
 // join requests that came in while it was on
 const panicJoins = (s) => (s.g.panic && s.joinReqs ? openJoins(s).filter((r) => Date.parse(r.at) >= Date.parse(s.g.panic.at)) : []);
 async function panicOff(s, btn = null) {
-  const wait = panicJoins(s);
+  const wait = panicJoins(s), n = wait.length;
   const lift = () => sendGov(s, { k: "server-setting", key: "panic", value: "off" });
-  const fb = { busy: "Lifting…", done: "Lifted: the server works as before", fail: "Not lifted" };
-  if (!wait.length) { if (await withFeedback(btn, lift, fb)) protSoon(s, 0); return; }
-  let deny = null;
-  await confirmBox({ title: "Lift the panic button?", ok: "Lift it",
-    text: `${wait.length === 1 ? "One person" : wait.length + " people"} asked to join while it was on: ${wait.slice(0, 5).map((r) => r.n).join(", ")}${wait.length > 5 ? " and more" : ""}.`,
-    extra: () => {
-      deny = mkEl("input", { type: "checkbox", checked: true });
-      return mkEl("label", { class: "check" }, deny, mkEl("span", { text: "Turn them down (otherwise they get in the usual way)" }));
-    },
+  const fb = { busy: "Lifting…", done: btn && !n ? "Lifted" : "Lifted: the server works as before", fail: "Not lifted" };
+  if (!n) { if (await withFeedback(btn, lift, fb)) protSoon(s, 0); return; }
+  const deny = fmTick({ title: n === 1 ? "Turn them down" : `Turn all ${n} down`, desc: "Otherwise they get in the usual way.", on: true });
+  await confirmBox({ title: "Lift the panic button?", ok: "Lift it", icon: "shield",
+    text: `${n === 1 ? "One person" : n + " people"} asked to join while it was on: ${wait.slice(0, 5).map((r) => r.n).join(", ")}${n > 5 ? ` and ${n - 5} more` : ""}.`,
+    extra: () => deny,
     run: async () => {
-      if (deny.checked) for (const r of wait) await sendGov(s, { k: "join-deny", req: r.req, u: r.uid }); // first, or the lift lets them in
+      if (deny.input.checked) for (const r of wait) await sendGov(s, { k: "join-deny", req: r.req, u: r.uid }); // first, or the lift lets them in
       await lift();
     }, fb });
   protSoon(s, 0);
@@ -61,18 +61,23 @@ export function panicLine(s) {
     ` Panic button is on: nobody new gets in, one message every ${PANIC_SLOW} seconds, no links.`, mkEl("span", { class: "panic-left" }),
     mayPanic(s) && [" ", mkEl("button", { type: "button", class: "link-btn", text: "Lift it", onclick: () => panicOff(s) })]);
 }
-// --- Server settings → Panic button
+// --- Server settings → Panic button: how it is now and the button, then what it does
 export function srvPanic(s, el) {
-  const on = s.g.panic, p = (text) => mkEl("p", { class: "muted", text });
-  const btn = mkEl("button", { type: "button", class: on ? "primary" : "danger-fill", "data-fb": "panic", text: on ? "Lift the panic button" : "Press the panic button" });
-  btn.onclick = async () => { if (on) await panicOff(s, btn); else await panicOn(s, btn); if (SD.s === s) renderServerSettings(); };
-  el.append(srvCard(null,
-    p(on ? `On since ${fmtWhen(on.at)}, pressed by ${nameOf(s, on.by)}.` : "For when the server is raided or spammed. One click, and until someone lifts it:"),
-    mkEl("ul", { class: "us-list" },
-      mkEl("li", { text: "Nobody new gets in. Requests to join wait." }),
-      mkEl("li", { text: `Everyone can send one message every ${PANIC_SLOW} seconds.` }),
-      mkEl("li", { text: "Links and GIFs are off." })),
-    p("The owner and people with a moderator permission (manage messages, channels or the server, kick, ban or timeout) can go on as usual. Messages from before stay."),
-    mkEl("div", { class: "row" }, btn)));
-  if (!s.g.prot) el.append(srvCard("This server isn't protected", p("In a server without protection, someone with the invite link can read along without joining. Protect it (Overview → Protection) to really keep new people out.")));
+  const on = s.g.panic, n = panicJoins(s).length;
+  const btn = fmBtn({ label: on ? "Lift it" : "Press the panic button", primary: true, danger: !on, fbKey: "panic", fb: false, run: async (e, b) => {
+    await (on ? panicOff(s, b) : panicOn(s, b));
+    if (SD.s !== s || SD.tab !== "panic") return;
+    renderServerSettings();
+    if (!$("dlgConfirm")) $("dlgServer").querySelector(".pan-now button").focus({ preventScroll: true });
+  } });
+  el.append(...[
+    mkEl("div", { class: "fm-card pan-now" + (on ? " on" : "") }, mkEl("span", { class: "pan-i" }, icon(on ? "alert" : "shield")),
+      mkEl("div", { class: "pan-t", role: "status" }, mkEl("b", {}, on ? "The panic button is on" : "Everything is normal"), mkEl("span", {}, on ? `Since ${whenText(Date.parse(on.at))}, pressed by ${nameOf(s, on.by)}.${n ? ` ${n === 1 ? "One person" : `${n} people`} asked to join meanwhile.` : ""}` : "The button works at once, for everyone. Whoever may manage the server can lift it again.")), btn),
+    !s.g.prot && fmNote({ tone: "warn", title: "This server isn't protected", text: "Someone with the invite link can still read along without joining.", act: { label: "Go to Protection", run: () => { srvGo("overview"); setFlash($("dlgServer"), "Protection"); } } }),
+    fmGroup({ title: on ? "While it is on" : "What it does" }, fmPoints([
+      { icon: "user-x", title: "Nobody new gets in", text: "Requests to join wait. Whoever lifts it decides about them." },
+      { icon: "slow", title: "Slow messages", text: `Everyone can send one message every ${PANIC_SLOW} seconds, in every channel and thread.` },
+      { icon: "link", title: "No links and GIFs", text: "Not in polls, forwarded messages and edits either." },
+      { icon: "shield", title: "Moderators go on as usual", text: "The owner and everyone who may manage messages, channels or the server, kick, ban or time out isn't held back." },
+      { icon: "history", title: "Messages from before stay", text: "Nothing is deleted." }]))].filter(Boolean));
 }

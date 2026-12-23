@@ -1,7 +1,6 @@
 import { P } from "../shared/governance.js";
 import { copy, isTouch, toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
-import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmBtn, fmGroup, fmMore, fmNote, fmPick, fmPoints, fmProgress, fmRow } from "../kit/form.js";
 import { lsEmpty, lsList } from "../kit/list.js";
@@ -9,59 +8,13 @@ import { whenText } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { iCan, isOwner } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
-import { locked, PROT, protAvailable, serverRpc, withWrite } from "./keys.js";
-import { keyless, keyMembers, protectServer, rotateKey } from "./wraps.js";
+import { locked, serverRpc, withWrite } from "./keys.js";
 import { copyInvite, inviteLink, invQrNote, qrDialog, revokeInvite, showInviteQr } from "./invites.js";
 import { grantJoin, joinWhy, openInviteDialog, openJoins } from "./invite-dialog.js";
 import {
-  memberAvatar, openServerSettings, refreshServerSettings, renderServerSettings, roleChip, SD, srvGo, srvSection,
-  uidTag,
+  memberAvatar, openServerSettings, refreshServerSettings, renderServerSettings, roleChip, SD, srvGo, uidTag,
 } from "../server/settings-dialog.js";
 import { confirmBox } from "../ui/dialogs.js";
-
-// ---------- protected servers in Server settings: the Protection card and the Invites tab ----------
-// Overview's Protection card: protected or not, and the way there
-export function protCard(s) {
-  const g = s.g, card = mkEl("div", { class: "srv-card" }), section = srvSection("Protection", card);
-  if (g.prot) {
-    const mod = isOwner(s) || iCan(s, P.KICK) || iCan(s, P.BAN) || iCan(s, P.MANAGE_SERVER);
-    const waiting = [...keyMembers(s).keys()].filter((u) => u !== s.me && (g.access.get(u) ?? -1) < g.epoch);
-    const without = keyless(s);
-    card.append(mkEl("p", { itext: `🛡 Protected server · key version ${g.epoch}` }),
-      mkEl("p", { class: "muted", text: "Kicks and bans are real here: the server key changes, the removed person can't read anything new, and the database refuses their posts. People join with invites that expire or can be revoked. What someone already read before they were removed, they keep." }));
-    if (waiting.length || without.length) card.append(mkEl("p", { class: "muted", text: [waiting.length && `Waiting for the current key: ${waiting.map((u) => nameOf(s, u)).join(", ")} (anyone online gives it to them).`, without.length && `On an older Hive, no key until they update: ${without.map((r) => r.name).join(", ")}.`].filter(Boolean).join(" ") }));
-    // force: the owner without the current key (nobody gives it to them; a moderator may have changed it
-    // and kept it to themselves): the owner token still lets them make a new one for everyone
-    const reset = (force) => mkEl("div", { class: "row" }, mkEl("button", { type: "button", text: force ? "Reset server key anyway…" : "Reset server key…", onclick: async () => {
-      let n = 0;
-      if (await confirmBox({ title: "Reset the server key?", text: force
-        ? "Only if nobody gives you the current key: a moderator may have changed it and kept it to themselves. Everyone in the server gets a new key from you. What was posted with the key you don't have stays unreadable to you, and people who join later can't read back past this point. Then check who has moderator roles."
-        : "Everyone in the server gets a new key; anyone who still has the old one (someone you removed, a device you lost) can't read or post anything new. Useful after taking moderator roles away, too.", ok: "Reset key",
-        run: async () => { n = await rotateKey(s, force); }, fb: { busy: "Changing the key…", done: "Done", fail: "Key not changed" } }))
-        toast(`New server key (version ${s.g.epoch}) for ${n} ${n === 1 ? "person" : "people"}`);
-      if (SD.s === s) renderServerSettings();
-    } }));
-    const ownerKey = isOwner(s) && !!s.ks.o;
-    if (locked(s)) card.append(mkEl("p", { class: "muted", itext: "🔒 This device doesn't have the current key." + (ownerKey ? " If nobody gives it to you, you can still reset it:" : "") }), ...(ownerKey ? [reset(true)] : []));
-    else if (mod) card.append(reset(false));
-    return section;
-  }
-  if (PROT.sql === false) {
-    card.append(mkEl("p", { class: "muted", text: "Server setup needed: protected servers (invites that expire, real kicks and bans) need setup-servers.sql in this Hive's database." }));
-    return section;
-  }
-  if (PROT.sql == null) protAvailable().then(() => { if (SD.s === s) refreshServerSettings(); });
-  card.append(mkEl("p", { class: "muted", text: "Not protected: the invite link is the key. Anyone who ever had it can read everything, kicks and bans only work on honest apps, and links can't expire or be revoked." }));
-  if (!g.secured) card.append(mkEl("p", { class: "muted", text: "Nobody owns this server yet. Claim it first (above); then the owner can protect it." }));
-  else if (!isOwner(s)) card.append(mkEl("p", { class: "muted", text: "Only the owner can protect this server." }));
-  else {
-    const without = keyless(s);
-    card.append(mkEl("p", { text: "Protecting it gives the server a new key that only current members get, invites instead of the secret link, and kicks and bans that lock people out for real. Old links stop letting new people in." }),
-      without.length ? mkEl("p", { class: "muted", itext: `⚠ On an older Hive (they get the key once they update): ${without.map((r) => r.name).join(", ")}` }) : null,
-      mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "primary", text: "Protect this server…", disabled: PROT.sql !== true, onclick: () => protectServer(s) })));
-  }
-  return section;
-}
 
 // ---- the page Invites (docs/invites.md): who asks to join, the links that work, who answers a request, and in a fold the
 // links that don't work any more. A server without protection has one link, which can't end
