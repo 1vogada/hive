@@ -4,7 +4,7 @@ import { S } from "../core/state.js";
 import { sideGroups } from "../server/lifecycle.js";
 import { canSee } from "../channels/private.js";
 import { nsfwBlocked } from "../channels/options.js";
-import { boxFor, loadChannel } from "../chat/incoming.js";
+import { boxFor, loadChannel, loadOlder, pastSilent } from "../chat/incoming.js";
 import { away, updateTitle } from "../chat/notifications.js";
 import { jumpState, markSeen, readAt } from "../chat/read-markers.js";
 import { cur, renderAll, renderRail, renderSide } from "../render/render.js";
@@ -63,7 +63,9 @@ export async function openChannel(s, chId) {
   const had = boxFor(s, chId).loaded;
   renderLog();
   if (!nsfwBlocked(s, s.channels.get(chId))) await loadChannel(s, chId); // (age-restricted: after the click-through)
-  if (S.current === s.id && s.current === chId) {
+  const here = () => S.current === s.id && s.current === chId;
+  if (!had) await pastSilent(s, chId, boxFor(s, chId), () => here() && loadOlder(s, chId));
+  if (here()) {
     if (!had) renderLog();
     renderHead();
     const line = $("log").querySelector(".new-line");

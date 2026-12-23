@@ -22,6 +22,18 @@ export const cases = {
     t.ok("and what comes in next shows at once", /one,two,three/.test(await seen()), await seen());
     meant(t, /Cannot convert object to primitive value/);
   },
+  "a page of rows that show nothing isn't an empty channel": async (t) => {
+    await t.server({ people: ["bob"] });
+    await run(t, "bob", `const c = chan("general"); await sendSealed(s, c.room, await signEvent(s, c.room, { k: "msg", t: "still here", es: "native", n: S.name, s: s.me }), { c: c.id })`);
+    await t.until("alice", `return document.querySelectorAll("#log .msg").length > 0`);
+    await run(t, "bob", `const c = chan("general"), all = demoRows(s.id); let id = Number(store.get("hive-demo-seq-all")) || 0, when = Date.now();
+      for (let i = 0; i < 210; i++) all.push({ id: ++id, server: s.id, room: c.room, ...await rowFor(s, c.room, await signEvent(s, c.room, { k: "react", ref: "1", e: "👍", n: S.name, s: s.me }), { c: c.id }), created_at: new Date(when++).toISOString() });
+      store.set("hive-demo-rows-" + s.id, JSON.stringify(all)); store.set("hive-demo-seq-all", String(id)); store.set("hive-demo-seq-" + s.id, String(id))`);
+    await (await t.page("alice")).reload();
+    await t.until("alice", `return !!(s.g && s.current && boxFor(s, s.current).loaded && boxFor(s, s.current).seen.size >= 200)`); await t.wait(400);
+    const seen = (await t.text("alice", "#log")).join();
+    t.ok("the messages before 200 reactions to something older are there", /still here/.test(seen), seen.slice(0, 200));
+  },
   "a formula with a word that every object has": async (t) => {
     const says = await run(t, "alice", `const d = mkEl("div"); fillText(d, String.raw\`$\\constructor$ and $\\toString^2$ and $\\alpha$\`); return d.textContent`);
     t.ok("shows it as typed, like any other sign Hive doesn't know", says.startsWith("\\constructor and \\toString") && says.endsWith("α"), says);

@@ -17,7 +17,7 @@ import { postTags } from "../channels/forums.js";
 import { threadArchived } from "../channels/options.js";
 import { panicDrop } from "../server/panic.js";
 import { botMsgMark } from "../bots/settings.js";
-import { applyFx, boxFor, insertSorted, mentionsMe, readForward } from "../chat/incoming.js";
+import { applyFx, boxFor, insertSorted, mentionsMe, pastSilent, readForward } from "../chat/incoming.js";
 import { alertFor, away } from "../chat/notifications.js";
 import { cleanFiles } from "../chat/files.js";
 import { renderSide } from "../render/render.js";
@@ -316,6 +316,7 @@ export function loadThread(s, t) {
       trackThreadIds(box, rows);
       await enqueue(s, async () => { box.batch = true; try { for (const r of rows) await handleRow(s, r, false); } finally { box.batch = false; } });
       ackLoaded(s, box, t.chId); // receipts, like loadChannel
+      await pastSilent(s, t.chId, box, () => loadOlderThread(s, t));
     } catch (e) { console.error(e); box.loaded = false; if (curThread() === t) toast("Couldn't load the thread"); }
     refreshThreadBar(s, t);
     if (curThread() === t) renderThread();

@@ -10,12 +10,12 @@ import { enqueue } from "../server/lifecycle.js";
 import { authAt, handleRow, metaArrived } from "../server/governance.js";
 import { govChanged } from "../server/rekey.js";
 import { gateEvent, govMsg, mentionsMyRole } from "../server/row-gate.js";
-import { openRow, rowAllowed } from "../protected/keys.js";
+import { locked, openRow, rowAllowed } from "../protected/keys.js";
 import { holdRow, unlockRows } from "../protected/wraps.js";
 import { lobbyRow } from "../protected/invite-dialog.js";
 import { canSee } from "../channels/private.js";
 import { slowDrop } from "../channels/slowmode.js";
-import { absorbChanKeys, ckHold, walkChanPrev } from "../channels/keys.js";
+import { absorbChanKeys, ckHold, ckMissing, walkChanPrev } from "../channels/keys.js";
 import { panicDrop } from "../server/panic.js";
 import { botMsgMark } from "../bots/settings.js";
 import { nickOf } from "../people/nicknames.js";
@@ -297,6 +297,11 @@ export async function loadChannel(s, chId) {
   } catch (e) { console.error(e); box.loaded = false; box.batch = false; toast("Couldn't load messages"); }
 }
 
+// A whole page of rows that show nothing by themselves (votes, reactions to something older) isn't an empty channel or thread:
+// on to the messages before them, a few pages at most. older: loads one more page (false: nobody is looking any more)
+export async function pastSilent(s, chId, box, older) {
+  for (let i = 0, n = 0; i < 5 && box.more && !box.rows.length && box.seen.size > n && !ckMissing(s, chId) && !locked(s); i++) { n = box.seen.size; if (await older() === false) return; } // (nothing new came: no connection)
+}
 export async function loadOlder(s, chId) {
   const box = boxFor(s, chId);
   const c = s.channels.get(chId);
