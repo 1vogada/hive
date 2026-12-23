@@ -36,14 +36,35 @@ import { inSplit, logFor } from "../features/split.js";
 // delete and pin others' messages here), thread, row, link and gif and file: what was clicked in it, sel: the words of it
 // that are marked}. Other features' entries: menuAdd("message", ...) in features/issues.js, plugins/activity.js...
 const canAnswer = ({ m }) => !boxShut(answerBox(m)); // (else its box couldn't take what the entry puts there)
+// the marked words of a row, as everyone would read them: a person I gave a nickname has their own name, a spoiler stays one until I
+// have opened it, an emoji that is a picture has its name. Only what the message says, not the names and labels around it
+const AROUND = ".meta, .actions, .reply-line, .fwd-head, .edited, .codeblock-bar, .poll-tag, .poll-sub, .poll-num, .poll-foot, .cl-by, .task-chip, .vostat, .reacts, .thread-bar, .seen-heads, .side-time, img:not(.emoji), [aria-hidden=true]";
+function markedIn(row) {
+  const x = getSelection();
+  if (!row || !x || x.isCollapsed || !row.contains(x.anchorNode) || !row.contains(x.focusNode)) return "";
+  const r = x.getRangeAt(0), line = () => { if (out && !out.endsWith("\n")) out += "\n"; };
+  let out = "";
+  (function add(n) {
+    if (!r.intersectsNode(n)) return;
+    if (n.nodeType === 3) { out += n.data.slice(n === r.startContainer ? r.startOffset : 0, n === r.endContainer ? r.endOffset : n.length); return; }
+    if (n.nodeType !== 1) return;
+    const look = getComputedStyle(n).display, hid = n.matches(".spoiler:not(.shown)") ? "||" : "", own = !/^(inline|table-cell|contents)/.test(look); // (own: in a line of its own)
+    if (look === "none" || n.matches(AROUND)) return;
+    const as = n.matches("br") ? "\n" : n.matches("img") ? n.alt : n.matches(".at[title]") ? n.title : n.matches(".tex-block") ? `$$${n.title}$$` : n.matches(".tex") ? `$${n.title}$` : null;
+    if (as !== null) { out += as; return; }
+    if (own) line();
+    out += hid; n.childNodes.forEach(add); out += hid || (look === "table-cell" ? " " : "");
+    if (own) line();
+  })(row);
+  return out.trim().slice(0, 2000);
+}
 function messageCtx(s, m, target) {
   const ch = m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : m.vch || s.current;
   const row = logFor(s, m).querySelector(`.msg[data-id="${CSS.escape(m.id)}"]`), at = (q) => (target && target.closest ? target.closest(q) : null);
-  const a = at("a[href]"), g = at(".files .gif img"), f = at(".files > *"), x = getSelection();
-  const inRow = x && !x.isCollapsed && row && row.contains(x.anchorNode) && row.contains(x.focusNode);
+  const a = at("a[href]"), g = at(".files .gif img"), f = at(".files > *");
   return {
     s, m, ch, row, mine: m.s === s.me, mod: !!s.g && s.g.secured && iCan(s, P.MANAGE_MESSAGES, ch), thread: m.th ? null : threadOf(s, m.id),
-    link: a ? a.href : null, gif: g ? g.getAttribute("src") : null, file: (f && f._file) || null, sel: inRow ? x.toString().trim().slice(0, 2000) : "",
+    link: a ? a.href : null, gif: g ? g.getAttribute("src") : null, file: (f && f._file) || null, sel: markedIn(row),
   };
 }
 export function messageMenu(s, m, at, target = null) {
@@ -72,7 +93,7 @@ menuAdd("message", "main", [
   { id: "reply", name: "Reply", icon: "reply", at: 10, make: (c) => canAnswer(c) && { run: () => startReply(c.m) } },
   { id: "thread", name: "Start a thread", short: "Thread", icon: "thread", at: 20, make: ({ s, m, thread, ch }) => (thread ? { label: "Open thread", value: thread.name, run: () => openThread(s, thread.id) }
     : !m.th && canStartThread(s, ch, s.me) && { run: () => startThreadFlow(s, m) }) },
-  { id: "quote", name: "Quote the marked words", short: "Quote", icon: "quote", at: 30, make: (c) => c.sel && canAnswer(c) && { hint: c.sel.length > 60 ? c.sel.slice(0, 60) + "…" : c.sel, run: () => quoteIn(c.m, c.sel) } },
+  { id: "quote", name: "Quote the marked words", short: "Quote", icon: "quote", at: 30, make: (c) => c.sel && canAnswer(c) && { hint: snippet({ t: c.sel }, 60), run: () => quoteIn(c.m, c.sel) } },
   { id: "gt", name: "Quote as >>number", short: ">>No.", icon: "quote", at: 40, make: (c) => prefs.chat.gt && canAnswer(c) && { label: "Quote as >>" + c.m.id, run: () => gtQuote(c.m) } }, // greentext post link (chat box settings)
   { id: "person", name: "The person who wrote it", short: "Person", icon: "user", at: 50, make: (c) => {
     const into = inSplit(c.s, c.m) ? "split" : !!c.m.th;
@@ -96,7 +117,7 @@ menuAdd("message", "edit", [
   { id: "history", name: "Edit history", short: "History", icon: "history", at: 20, make: ({ s, m }) => m.edited && ehVersions(s, m).length > 0 && { value: String(ehVersions(s, m).length), run: () => ehOpen(s, m, m.th ? (curThread() || {}).box : null) } },
 ]);
 menuAdd("message", "share", [
-  { id: "copy", name: "Copy text", short: "Copy", icon: "copy", at: 10, make: ({ m, sel }) => [m.t && { run: () => copy(m.t, "Message copied") }, sel && { id: "copy-sel", label: "Copy the marked words", hint: sel.length > 60 ? sel.slice(0, 60) + "…" : sel, run: () => copy(sel, "Copied") }] },
+  { id: "copy", name: "Copy text", short: "Copy", icon: "copy", at: 10, make: ({ m, sel }) => [m.t && { run: () => copy(m.t, "Message copied") }, sel && { id: "copy-sel", label: "Copy the marked words", hint: snippet({ t: sel }, 60), run: () => copy(sel, "Copied") }] },
   { id: "link-copy", name: "Copy link", icon: "link", at: 30, make: ({ link }) => link && { hint: shortUrl(link), run: () => copy(link, "Link copied") } },
   { id: "link-open", name: "Open link", icon: "external", at: 31, make: ({ link }) => link && { run: () => window.open(link, "_blank", "noopener,noreferrer") } },
   { id: "image", name: "Copy picture", short: "Picture", icon: "image", at: 40, make: ({ s, m, file }) => { const f = pictureOf(m, file); return f && !m.vo && { run: () => copyImage(s, f) }; } },

@@ -1,6 +1,7 @@
 // what somebody can do to you with what they send: any member may run a Hive of their own that puts anything into a message,
 // a status, a name or a setting. Bob is the one with the changed app here; nothing he sends may stop, hide or fake anything
 // in Alice's
+import { readFileSync } from "node:fs";
 
 const run = async (t, who, code, ms) => { const v = await t.ev(who, code, ms); if (typeof v === "string" && v.startsWith("ERR")) throw new Error(v); return v; };
 // what a case breaks on purpose is written to the console: not a fault then
@@ -210,6 +211,14 @@ export const cases = {
     await t.until("alice", `const b = boxFor(s, s.current), m = b.rows.at(-1); return pollTally(s, b, m, m.poll).counts[0] === 1`);
     await run(t, "alice", `const b = boxFor(s, s.current), m = b.rows.at(-1); for (let i = 0; i < 80; i++) onVote(b, { id: 9e9 + i, created_at: new Date(m.poll.end + 6000 + i).toISOString() }, { k: "vote", ref: m.id, answers: [], s: uid("Bob") }); return 0`);
     t.ok("80 of them that take it back: the vote from before the end stands", (await count()).join() === "1,0", await count());
+    // whoever opens Hive later gets the newest rows first, and the poll itself last
+    const later = await run(t, "alice", `const box = { byId: new Map() }, end = Date.now() - 1e5, poll = { q: "Tea?", a: ["yes", "no"], multi: false, end }, v = (id, at, a) => onVote(box, { id, created_at: new Date(end + at).toISOString() }, { k: "vote", ref: "7", answers: [a], s: "bob" });
+      for (let i = 0; i < 90; i++) v(1000 + i, 60000 + i, 0); v(20, -5000, 1); v(10, -9000, 0); return pollTally(s, box, { id: "7", poll }, poll).counts`);
+    t.ok("90 of them, read before the poll is there: the last one from before the end stands", later.join() === "0,1", later);
+    // an event whose message brings a poll that is over already, or asks something else
+    await run(t, "alice", `await sendEvent(s, s.current, { k: "msg", t: "Night", evt: { t: "Night", at: Date.now() + 864e5 }, poll: { q: "Pay me?", a: ["yes", "no"], multi: false, end: Date.now() - 36e5 } }); return 0`); await t.until("bob", `return !!boxFor(s, s.current).rows.at(-1)?.evt`);
+    await run(t, "bob", `const m = boxFor(s, s.current).rows.at(-1); await sendEvent(s, s.current, { k: "vote", ref: m.id, answers: [2] }); return 0`); await t.wait(300);
+    const comes = await run(t, "alice", `const b = boxFor(s, s.current), m = b.rows.at(-1); return [m.poll.a.join(), pollTally(s, b, m, m.poll).counts.join()]`); t.ok("an event asks who comes, whatever poll came with it", comes.join(" ") === "Coming,Maybe,Can't come 0,0,1", comes);
   },
   "my nickname for someone: on their message, in an answer to it, and in the bar while I answer": async (t) => {
     await t.server({ people: ["bob"] }); await run(t, "bob", `await sendEvent(s, s.current, { k: "msg", t: "first" }); const m = boxFor(s, s.current).rows.at(-1); await sendEvent(s, s.current, { k: "msg", t: "answer", re: m.id }); await sendEvent(s, s.current, { k: "msg", t: "@Bob's idea, @Bob’s plan, @Bob!" }); return 0`);
@@ -218,6 +227,30 @@ export const cases = {
     t.ok("@Bob's and @Bob’s are he too", (await t.text("alice", "#log .at")).join(" ") === "@Bobby's @Bobby’s @Bobby!", await t.text("alice", "#log .at"));
     await t.p.alice.locator("#log .at").first().click(); await t.until("alice", `return !!document.querySelector("#dlgProfile")`); t.ok("a click on it opens his card", /Bobby/.test((await t.text("alice", "#dlgProfile")).join()), await t.text("alice", "#dlgProfile")); await t.p.alice.keyboard.press("Escape");
     const q = t.p.alice.locator("#mfPanel .ls-find input"); await run(t, "alice", `cancelCompose(); openSearchPanel(""); return 0`); await q.fill("from:Bobby first"); await t.wait(500); t.ok("a search for from:Bobby finds his messages", (await t.text("alice", "#mfPanel .pn-say")).join() === "1 result", await t.text("alice", "#mfPanel"));
+  },
+  "what leaves Hive has people's own names, never my nickname for them": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"); await run(t, "alice", `myNickSet(uid("Bob"), "Zuckerschnute"); return 0`);
+    await run(t, "bob", `const say = (x) => sendEvent(s, s.current, { k: "msg", ...x }), c = {}; await say({ t: "ask @Bob, or not\\n- **one** \`two\`\\n||the secret|| :wave: $x^2$" });
+      await say({ t: "Trip", cl: { t: "Trip", i: ["tent", "stove"], open: true } }); const l = boxFor(s, s.current).rows.at(-1).id; await sendEvent(s, s.current, { k: "check", ref: l, i: "0", on: true }); await say({ t: "an answer", re: l }); return 0`);
+    await t.until("alice", `return document.querySelectorAll("#log > .msg").length >= 3 && document.querySelector("#log .cl-by")`); await t.wait(200);
+    // marks from one word to another (or all of the message) and takes an entry of its menu: what is in the message box or was copied, and the entry
+    await run(t, "alice", `window.__copied = ""; navigator.clipboard.writeText = async (x) => { __copied = x; }; return 0`);
+    const take = async (i, entry, from = "", to = "") => {
+      await p.evaluate(([i, from, to]) => { const ta = document.getElementById("text"), row = [...document.querySelectorAll("#log > .msg")].at(i), r = document.createRange(), at = (w) => document.evaluate(`.//div[@class="text"]//text()[contains(., "${w}")]`, row, null, 9).singleNodeValue; ta.value = ""; ta.blur(); r.selectNodeContents(row);
+        if (from) r.setStart(at(from), at(from).data.indexOf(from)); if (to) r.setEnd(at(to), at(to).data.indexOf(to) + to.length); getSelection().removeAllRanges(); getSelection().addRange(r); }, [i, from, to]);
+      await run(t, "alice", `messageMenu(s, boxFor(s, s.current).rows.at(${i}), { x: 600, y: 300 }); return 0`); await t.wait(120); const said = (await t.text("alice", ".ctx [role^=menuitem]")).find((x) => x.startsWith(entry)); await t.click("alice", ".ctx [role^=menuitem]", entry); await t.wait(120);
+      return [await p.locator("#text").inputValue(), await run(t, "alice", "return __copied"), said];
+    };
+    const [q, , said] = await take(-3, "Quote the marked"); t.ok("a quote: his own name, a hidden spoiler stays one, and nothing but the message's words", q === "> ask @Bob, or not\n> one two\n> ||the secret|| :wave: $x^2$\n", q);
+    t.ok("the entry doesn't give the spoiler away either", /▒▒▒/.test(said) && !/secret|Zucker/.test(said), said);
+    const [half] = await take(-3, "Quote the marked", "schnu", "or not"); t.ok("half of the name marked counts as all of it", half === "> @Bob, or not\n", half); const [, c] = await take(-3, "Copy the marked", "ask", "or not"); t.ok("copied: the same words", c === "ask @Bob, or not", c);
+    const [list] = await take(-2, "Quote the marked"), [re] = await take(-1, "Quote the marked"); t.ok("a checklist without who ticked it, an answer without the line above it", list === "> Trip\n> tent\n> stove\n" && re === "> an answer\n", [list, re]);
+    // a direct message with him: the file, and what a plugin is told
+    const ub = await run(t, "alice", `$("text").value = ""; return uid("Bob")`); await run(t, "bob", `const r = [...s.g.roster.values()].find((x) => x.name === "Alice"); await friendAdd(r.uid, r.ek, r.name); return 0`);
+    await t.until("alice", "return pendingIn().length === 1"); await run(t, "alice", `await friendAccept("${ub}"); await dmOpenWith("${ub}"); return 0`); await t.until("alice", "return !!(cur() && cur().dm && curChannel())"); await run(t, "alice", `await sendEvent(cur(), cur().current, { k: "msg", t: "hi" }); exportChannelFlow(cur(), cur().current); return 0`); await t.wait(250);
+    const shown = (await t.text("alice", "#dlgExport .fm-dsub, #dlgExport header")).join(), [d] = await Promise.all([p.waitForEvent("download"), t.click("alice", "#dlgExport button", "Export")]), file = readFileSync(await d.path(), "utf8");
+    t.ok("an exported DM: his own name in the file and in what it is called", /^hive-bob-/.test(d.suggestedFilename()) && /^Bob\b/.test(file) && !/Zucker/i.test(file + d.suggestedFilename()) && /Zuckerschnute/.test(shown), [d.suggestedFilename(), file.slice(0, 200), shown]);
+    t.ok("a plugin is told his own name", (await run(t, "alice", `return plChanInfo({ key: "x", man: { id: "x" }, rec: { salt: "x" }, salt: "x", ids: new Map(), sid: null }, cur(), curChannel()).title`)) === "Bob");
   },
   "an invite that has ended: its line stays in the settings, and with it the role that came with it": async (t) => {
     await t.server({ protect: true, people: [] }); await run(t, "alice", `await sendGov(s, { k: "role", rid: "sweepRole001", name: "Guest", color: "#3498db", perms: 0, pv: 1, pn: 1 }); await createInvite(s, 60, 5, null, null, { role: "sweepRole001" }); await sendEvent(s, s.current, { k: "msg", t: "bye", exp: Date.now() + 60000 }); return 0`);

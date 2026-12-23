@@ -1,7 +1,7 @@
 import { P } from "../shared/governance.js";
 import { cleanRp } from "../shared/gov-rules.js";
 import {
-  cleanChecklist, cleanDice, cleanEvent, cleanFw, cleanGame, cleanPoll, cleanWb, clEvent, clState, clText,
+  cleanChecklist, cleanDice, cleanEvent, cleanFw, cleanGame, cleanPoll, cleanWb, clEvent, clState, clText, evtPoll,
 } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
 import { S } from "../core/state.js";
@@ -40,9 +40,8 @@ import { renderWb, wireWhiteboard } from "../features/whiteboard.js";
 
 // ---- handleRow / handleThreadRow hook: extra fields of a msg (poll, checklist, forwarded-from, dice, role picker)
 export function msgExtras(s, msg, p, live) {
-  const poll = cleanPoll(p.poll);
-  if (poll) msg.poll = poll;
-  const evt = poll && cleanEvent(p.evt); // something planned: its poll asks who comes (events)
+  const poll = cleanPoll(p.poll), evt = poll && cleanEvent(p.evt); // evt: something planned, its poll asks who comes (events)
+  if (poll) msg.poll = evt ? evtPoll(evt) : poll;
   if (evt) { msg.evt = evt; evtArrived(s, msg); }
   const cl = cleanChecklist(p.cl); // a checklist (checklists)
   if (cl) msg.cl = cl;

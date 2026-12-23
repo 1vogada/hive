@@ -3,15 +3,15 @@ import { chanOf, cleanRp, panicLinkNo } from "../../src/shared/gov-rules.js";
 import { isBotIn, P, permsIn } from "../../src/shared/governance.js";
 import {
   cardOf, CARDS, cardText, cleanChecklist, cleanDice, cleanEvent, cleanFw, cleanGame, cleanPin, cleanPoll, cleanWb,
-  clEvent, clKeep, clState, expField, gifOnly, govFx, issKeep, mayDelete, mayEdit, oneEmoji, rowPlain, textLimit,
-  threadStart, voteLate, waitIn,
+  clEvent, clKeep, clState, evtPoll, expField, gifOnly, govFx, issKeep, mayDelete, mayEdit, oneEmoji, rowPlain,
+  textLimit, threadStart, waitIn,
 } from "../../src/shared/messages.js";
 import { botOver, mediaNo, postsOnly, rowGate, SLOW_GRACE, slowFor, slowSoon } from "../../src/shared/rows.js";
 import { fail, log } from "./core.mjs";
 import { plainUnzip } from "./crypto.mjs";
 import { rest, ROW, ts } from "./db.mjs";
 import {
-  addVote, clView, issueModeAt, issueOn, issueState, pollOut, pollTally, rpText, rpView, whoIs,
+  addVote, clView, issueModeAt, issueOn, issueState, nameSaid, pollOut, pollTally, rpText, rpView, whoIs,
 } from "./features.mjs";
 import { cleanFiles, fileType, VOF_GRACE, VOF_MAX, vofKinds, vofText } from "./files.mjs";
 import { authAt, mayRead } from "./gov.mjs";
@@ -76,9 +76,9 @@ function toMsg(srv, ch, ev) {
     pre: !!(ev.pt && ch.encAt) }; // sent while the channel was open (before it was encrypted): plain text in the database
   govMsg(srv, m, gate, !!ev.pt);
   if (gate.ok && gate.sec && panicLinkNo(authAt(srv, id, when), m.s, ch.id, p)) return null; // (the panic button)
-  const poll = cleanPoll(p.poll), rp = cleanRp(p.rp);
+  const poll = cleanPoll(p.poll), evt = poll && cleanEvent(p.evt), rp = cleanRp(p.rp);
   const x = {
-    evt: poll && cleanEvent(p.evt), poll, // something planned (docs/events.md): its poll says who comes
+    evt, poll: evt ? evtPoll(evt) : poll, // evt: something planned (docs/events.md), its poll says who comes
     cl: cleanChecklist(p.cl), // a checklist: its items as they are now come from its "check" events (buildChannel)
     game: cleanGame(p.game), // a plugin's game (docs/games.md): the board is only in the app
     wb: cleanWb(p.wb), // a whiteboard, the same
@@ -211,7 +211,7 @@ export function buildChannel(srv, ch, events) {
       if (fx) { pendingFx.delete(m.id); for (const f of fx) applyFx(m, f); }
     } else if (ev.kind === "vote") {
       const m = byId.get(String(p.ref));
-      if (!m || !voteLate(m.poll, ev.at)) addVote(votes, ev); // poll votes, counted below
+      if (!m || m.poll) addVote(votes, ev, m && m.poll); // poll votes, counted below
     } else if (ev.kind === "issue" || ev.kind === "issue-archive") {
       const rid = Number(ev.id); // issue mode: kept, judged against its message below
       issKeep(iss, p, rid, ev.at, gate, (chanOf(authAt(srv, rid), ch.id) || {}).issueTriage === "everyone");
@@ -276,12 +276,12 @@ const whoSaw = (m) => [...(m.seenBy || new Map()).keys()].filter((u) => u !== m.
 function fwView(srv, m, byId) {
   const f = m.fw, c = f.cid && srv.channels.get(f.cid), here = !!c && mayRead(srv, c), o = here && f.cid === m.ch && !f.tid && f.id && byId && byId.get(f.id), at = Date.parse(o ? o.at : f.at);
   const from = (here ? srv.dm : f.dm) ? { direct_message: true } : { channel: "#" + (here ? c.name : f.ch), ...(f.tn && (f.tid || !here) ? { thread: f.tn } : {}) };
-  return { ...from, author: o ? o.n : f.n, ...(o ? { author_id: o.s.slice(0, 40) } : {}), ...(at ? { time: isoOf(at) } : {}), ...(f.lost ? { attachments_lost: f.lost } : {}) };
+  return { ...from, author: o ? nameSaid(o.n, o.s) : nameSaid(f.n), ...(o ? { author_id: o.s.slice(0, 40) } : {}), ...(at ? { time: isoOf(at) } : {}), ...(f.lost ? { attachments_lost: f.lost } : {}) };
 }
 export function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   const o = { id: m.id, time: m.at };
   if (channel) o.channel = "#" + channel.name;
-  o.author = m.n; // the name the server knows for author_id (signed messages)
+  o.author = nameSaid(m.n, m.s); // the name the server knows for author_id (signed messages)
   // what the message itself says, when that is somebody else's name here. Any other name isn't worth it: no app shows it
   if (m.cn && m.cn !== m.n && [...srv.g.roster.values()].some((r) => r.uid !== m.s && r.name === m.cn)) o.claimed_name = m.cn;
   const nick = m.v && srv.g.nicks.get(m.s);
@@ -299,7 +299,7 @@ export function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   o.text = m.t; // (of a card: its words, cardWords)
   if (m.re) {
     const r = byId && byId.get(m.re), id = /^\d{1,18}$/.test(m.re) ? { id: m.re } : {}; // (anything else is only words of its sender's)
-    o.reply_to = r && !r.deleted ? { ...id, author: r.n, author_id: r.s, text: r.old ? "(an older message: what became of it since isn't loaded)" : snippet(r, 120), ...(r.s === srv.me ? { mine: true } : {}) } : { ...id, text: expired(m.rex) ? "(message disappeared)" : "(original not loaded or deleted)" };
+    o.reply_to = r && !r.deleted ? { ...id, author: nameSaid(r.n, r.s), author_id: r.s, text: r.old ? "(an older message: what became of it since isn't loaded)" : snippet(r, 120), ...(r.s === srv.me ? { mine: true } : {}) } : { ...id, text: expired(m.rex) ? "(message disappeared)" : "(original not loaded or deleted)" };
   }
   if (m.sched) o.scheduled_for = new Date(m.lat).toISOString(); // send later: mine, posted already, shown to the others at that time (time is when it shows)
   if (m.exp) o.disappears_at = new Date(m.exp).toISOString(); // a disappearing message: gone for everyone then
@@ -313,7 +313,7 @@ export function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   }
   if (m.edited) o.edited = true;
   if (m.gt) o.greentext = true; // the sender has greentext on: their lines starting with ">" are 4chan-style greentext, not quotes
-  if (m.reacts.size) o.reactions = [...m.reacts].map(([e, who]) => ({ emoji: e, count: who.size, by: [...who].map(([u, n]) => (srv.g.roster.get(u) || {}).name || n), by_ids: [...who.keys()], ...(who.has(srv.me) ? { mine: true } : {}) }));
+  if (m.reacts.size) o.reactions = [...m.reacts].map(([e, who]) => ({ emoji: e, count: who.size, by: [...who].map(([u, n]) => nameSaid((srv.g.roster.get(u) || {}).name || n, u)), by_ids: [...who.keys()], ...(who.has(srv.me) ? { mine: true } : {}) }));
   if (m.files.length) o.attachments = m.files.map((f, i) => ({ index: i, name: f.name, type: fileType(f), size: f.size, ...(f.w ? { width: f.w, height: f.h } : {}) }));
   if (pins && pins.has(m.id)) o.pinned = true;
   if (m.dice) o.dice = m.dice; // a /roll result: {spec, sides, rolls, mod, total} (the text says the same)

@@ -10,14 +10,14 @@
 //   icon   the picture in front: a name from src/ui/icons.js (without it: the icon of the page "Show me" opens)
 // Entries older than a few months can go; ids stay retired.
 export const NEWS = [
-  { id: "chan-links", at: "2026-12-23", title: "#channel is a link", icon: "hash", go: ["user", "chatbox", "@name and #channel suggestions"],
+  { id: "chan-links", at: "2026-12-24", title: "#channel is a link", icon: "hash", go: ["user", "chatbox", "@name and #channel suggestions"],
     text: "Type # in a message and take a channel from the list. Whoever can see that channel can click its name to go there. A channel's name can be in any alphabet now, like #общи-приказки: right-click a channel, then Rename channel." },
-  { id: "rings-everywhere", at: "2026-12-23", title: "Reminders on all your devices", icon: "alarm",
+  { id: "rings-everywhere", at: "2026-12-24", title: "Reminders on all your devices", icon: "alarm",
     text: "With a Hive account a reminder on a message rings wherever you have Hive open, not only where you set it: right-click a message, then Remind me. New too: take an item off a checklist, and Undo puts it back." },
-  { id: "chat-keys", at: "2026-12-23", title: "Messages with the keyboard", icon: "keyboard", go: ["user", "keybinds", "In the messages"],
+  { id: "chat-keys", at: "2026-12-24", title: "Messages with the keyboard", icon: "keyboard", go: ["user", "keybinds", "In the messages"],
     text: "Shift+F6 in the message box goes to the messages: ↑ ↓ from one to the next, Enter for everything you can do with it, Esc back. F6 goes on to the next part of the window. And just start typing: with nothing selected it goes into the message box." },
-  { id: "put-right-2", at: "2026-12-23", title: "More things that went wrong, fixed", icon: "check",
-    text: "When a channel is deleted while you write in it, the rest no longer lands in another one, and you can copy what you wrote. A role from an invite link stays when the link has ended. An age-restricted channel shows nothing before you press Continue. And Claude and other bots don't see what Hive hides from people." },
+  { id: "put-right-2", at: "2026-12-24", title: "More things that went wrong, fixed", icon: "check",
+    text: "When a channel is deleted while you write in it, the rest no longer lands in another one, and you can copy what you wrote. A role from an invite link stays when the link has ended, and a ban ends every open link. An age-restricted channel shows nothing before you press Continue, and neither do the Inbox and notifications. Your private nickname for someone stays out of what you quote or export. And Claude and other bots don't see what Hive hides from people." },
   { id: "made-again", at: "2026-12-23", title: "Every window and settings page, made again", icon: "sparkle", go: ["user", "chatbox", "Message box buttons"],
     text: "They all work the same way now: the ? beside a name tells more, a bar at the bottom says when something isn't saved, and many show what you change. In Settings → Chat box you drag the buttons in a picture of your message box." },
   { id: "new-pickers", at: "2026-12-23", title: "New emoji and GIF pickers", icon: "smile",

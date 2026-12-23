@@ -399,6 +399,8 @@ export const cases = {
     await run(t, "alice", `await openServer(${JSON.stringify(here)}, chan("general").id); return 0`); const words = async (x) => { await says(t, "alice", x); return (await t.text("alice", "#log .msg .text")).at(-1); };
     t.ok("a link whose words are a channel's name has its address beside it", (await words("[#design](https://evil.example/)")) === "#design (evil.example)" && (await words("[📢\u3164＃design](https://evil.example/)")).endsWith("design (evil.example)"), await t.text("alice", "#log .msg .text"));
     t.ok("nor with a person's", (await words("[@Alice](https://evil.example/)")) === "@Alice (evil.example)", await t.text("alice", "#log .msg .text"));
+    const as = await t.ev("alice", `return ["♯design", "see #design", "ask @Alice", "🧵 plans", "Bob › general › message", "PR #68", "the docs"].map((l) => { const el = document.createElement("div"); fillText(el, "[" + l + "](https://evil.example/)"); return el.textContent.slice(l.length); })`);
+    t.ok("nor with a sign that only looks like the #, further into it, or like the chip of a thread or a message; other words stay as they are", as.join() === " (evil.example), (evil.example), (evil.example), (evil.example), (evil.example),,", as);
     t.ok("other words don't", (await words("[the new design](https://good.example/) [PR #12](https://good.example/)")) === "the new design PR #12", await t.text("alice", "#log .msg .text"));
   },
   "a name with nothing in it isn't #channel": async (t) => {

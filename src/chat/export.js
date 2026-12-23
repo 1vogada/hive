@@ -51,7 +51,7 @@ function exportData(s, where, list, box) {
 export async function exportChannelFlow(s, chId) {
   const c = s.channels.get(chId);
   if (!c) return false;
-  const where = s.dm ? dmTitle(s) : `${s.name} › #${c.name}`, way = fmProgress({ label: "Reading the messages" });
+  const where = s.dm ? dmTitle(s, true) : `${s.name} › #${c.name}`, way = fmProgress({ label: "Reading the messages" });
   let fmt = "txt", days = 0, stop = false;
   way.hidden = true;
   const run = async () => {
@@ -75,7 +75,7 @@ export async function exportChannelFlow(s, chId) {
       const list = box.rows.filter((m) => !m.deleted && !m.local && !m.vo && !m.exp && !clearedId(s, chId, m.id) && Date.parse(m.at) >= from);
       if (!list.length) throw quietError(from ? "there's nothing from those days" : "there's nothing to export");
       const blob = fmt === "json" ? exportData(s, where, list, box) : exportText(s, where, list, box);
-      const a = mkEl("a", { href: URL.createObjectURL(blob), download: `hive-${fileWord(s.dm ? dmTitle(s) : s.name, "hive")}-${fileWord(c.name, "hive")}-${new Date().toISOString().slice(0, 10)}.${fmt}` });
+      const a = mkEl("a", { href: URL.createObjectURL(blob), download: `hive-${fileWord(s.dm ? where : s.name, "hive")}-${fileWord(c.name, "hive")}-${new Date().toISOString().slice(0, 10)}.${fmt}` });
       document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
       return { n: list.length, part: box.more !== false && oldest() > from }; // part: over EXPORT_PAGES, the oldest ones aren't in it
@@ -85,7 +85,7 @@ export async function exportChannelFlow(s, chId) {
     fmPick({ title: "File", look: "cards", value: fmt, options: [["txt", "Text (.txt)", "Easy to read, line by line", "file-text"], ["json", "Data (.json)", "For programs, with every detail", "terminal"]], set: (v) => { fmt = v; } }),
     fmPick({ title: "How far back", look: "chips", value: days, options: [[0, "Everything"], [7, "7 days"], [30, "30 days"], [365, "A year"]], set: (v) => { days = v; } }),
   ], busy = (on) => { for (const x of picks) x.disabled = on; way.hidden = !on; };
-  const w = dialogBox({ id: "dlgExport", title: "Export messages", sub: s.dm ? where : `#${c.name} in ${s.name}`, icon: "download", size: "md", focus: "ok",
+  const w = dialogBox({ id: "dlgExport", title: "Export messages", sub: s.dm ? dmTitle(s) : `#${c.name} in ${s.name}`, icon: "download", size: "md", focus: "ok",
     body: [picks, fmNote({ icon: "unlock", text: "The file is saved on this device, decrypted: anyone who gets it can read it." }), mkEl("span", { class: "fm-hint" }, "Not in it: threads, and deleted, view-once or disappearing messages. Attachments are only named."), way],
     acts: [{ label: "Cancel", close: true }, { label: "Export", primary: true, run, fb: { busy: "Exporting…", done: "Exported", fail: "Not exported" } }], onclose: () => { stop = true; } });
   const got = await w.done;

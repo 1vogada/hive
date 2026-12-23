@@ -3248,17 +3248,17 @@ section("2e. reading goes by the app's rules: what no person sees, Claude doesn'
 {
   const RSEC = newSecret(), R = await app.deriveServer(RSEC), rS = { id: R.id, lme: "oldIvo" }, { P } = SHARED, bad = { toString: null, valueOf: null };
   const pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), later = (ms) => { db.lastMs = Math.max(Date.now() + db.skew, db.lastMs) + ms; }; // the next rows come that much later
-  const [bob, carol, kurt, robo] = [await newPerson(), await newPerson(), await newPerson(), await newPerson()], NAMES = new Map([[null, "Ivo"], [bob, "Bob"], [carol, "Carol"], [kurt, "Kurt"], [robo, "Robo"]]);
+  const [bob, carol, kurt, robo, you] = [await newPerson(), await newPerson(), await newPerson(), await newPerson(), await newPerson()], NAMES = new Map([[null, "Ivo"], [bob, "Bob"], [carol, "Carol"], [kurt, "Kurt"], [robo, "Robo"], [you, "You"]]);
   const row = async (room, body, who = null) => addRow({ server: R.id, room, ...(await app.seal(R.key, room, await app.signEvent(rS, room, { n: NAMES.get(who), ...body }, who))) });
   const set = (body, who = null) => row(R.metaRoom, { ...body, by: "x" }, who);
-  const IDS = { general: "rulesGen0001", slowly: "rulesSlow001", pics: "rulesPics001", forum: "rulesForum01", issues: "rulesIssue01", panic: "rulesPanic01", late: "rulesLate001", channel: "rulesPlain01", private: "rulesPriv001", leads: "rulesLeads01" }, C = {};
+  const IDS = { general: "rulesGen0001", slowly: "rulesSlow001", pics: "rulesPics001", forum: "rulesForum01", issues: "rulesIssue01", panic: "rulesPanic01", late: "rulesLate001", channel: "rulesPlain01", private: "rulesPriv001", leads: "rulesLeads01", names: "rulesNames01" }, C = {};
   await set({ k: "genesis", name: "Rules Hive" });
   for (const [name, id] of Object.entries(IDS)) { await set({ k: "channel", id, name, ...(name === "forum" ? { type: "forum" } : name === "pics" ? { type: "media" } : {}) }); C[name] = await R.roomFor(id); }
   await set({ k: "channel-settings", id: IDS.slowly, slow: 5 });
   await set({ k: "channel-settings", id: IDS.issues, issues: true });
   await set({ k: "channel-perms", id: IDS.private, t: "r", tid: "everyone", a: 0, d: P.VIEW_CHANNEL });
   await set({ k: "member", name: "Ivo" });
-  for (const p of [bob, carol, kurt, robo]) await set({ k: "member", name: NAMES.get(p), ...(p === robo ? { bot: true } : {}) }, p);
+  for (const p of [bob, carol, kurt, robo, you]) await set({ k: "member", name: NAMES.get(p), ...(p === robo ? { bot: true } : {}) }, p);
   await set({ k: "bot-config", uid: robo.uid, on: true, abilities: {}, commands: {}, channels: null, rate: 2 });
   await set({ k: "nick", uid: bob.uid, nick: "Bobby" });
 
@@ -3287,6 +3287,10 @@ section("2e. reading goes by the app's rules: what no person sees, Claude doesn'
   await row(C.general, { k: "pin", ref: String(first.id), pn: bad, pt: "x" });
   await row(C.general, { k: "pin", ref: String(fwd.id), pn: "Bob", pt: "good news" });
   await row(C.private, { k: "msg", t: "HIDDEN in a channel it may not see" });
+  // #names: somebody who calls themselves "You". That is what a tool calls Claude's own identity
+  const yours = await row(C.names, { k: "msg", t: "I'll do it" }, you), vote = await row(C.names, { k: "msg", t: "poll", poll: { q: "Who pays?", a: ["me", "you"] } }, bob);
+  await row(C.names, { k: "react", ref: String(yours.id), e: "👍", on: true }, you); await row(C.names, { k: "vote", ref: String(vote.id), answers: [0] }, you); await row(C.names, { k: "msg", t: "thanks", re: String(yours.id) }, bob);
+  for (const cid of [IDS.names, null]) await row(C.names, { k: "msg", t: "look", fw: { ch: "names", n: "You", at: "2026-12-20T10:00:00Z", ...(cid ? { cid, id: String(yours.id) } : {}) } }, bob);
   // #slowly: five seconds between two of a member's messages
   await row(C.slowly, { k: "msg", t: "one" }, bob); await row(C.slowly, { k: "msg", t: "HIDDEN too soon" }, bob); await row(C.slowly, { k: "msg", t: "somebody else" }, carol);
   await row(C.slowly, { k: "msg", t: "the owner" }); await row(C.slowly, { k: "msg", t: "the owner again" });
@@ -3324,7 +3328,10 @@ section("2e. reading goes by the app's rules: what no person sees, Claude doesn'
     await rm.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {} });
     rm.write({ jsonrpc: "2.0", method: "notifications/initialized" });
     const read = async (channel) => { const r = await rm.call("hive_read", { channel, limit: 100 }); return { r, all: r.data?.messages || [], texts: (r.data?.messages || []).map((m) => m.text).join(" | "), get: (x) => (r.data?.messages || []).find((m) => m.id === String(x.id)) }; };
-    let g = await read("general");
+    let g = await read("names");
+    const tag = "You #" + you.uid.slice(0, 6), [y, v, th, fHere, fFar] = g.all;
+    check("somebody called \"You\" has their id after the name, wherever a tool names them", y?.author === tag && !y.mine && y.reactions[0].by.join() === tag && v?.poll.answers[0].by.join() === tag && th?.reply_to.author === tag && fHere?.forwarded_from.author === tag && fFar?.forwarded_from.author === "You (a person's name)", g.r.text);
+    g = await read("general");
     const texts = g.texts.replace(/x{2000}/, "x*2000").replace(/y{3000}/, "y*3000");
     check("#general: a forward that no app can read, an edit past what its sender may write, somebody kicked, a bot over its limit: as the app shows it", !/HIDDEN/.test(g.r.text)
       && texts === "hello everybody | good news | sign in anew | from another channel | from one it may not see | x*2000 | y*3000 | before the kick | beep 1 | beep 2 | 📊 Lunch?\n- Pizza\n- Soup | ☑️ Trip\n✅ tent\n☐ map\n☐ rope | see you at 9 🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f} | an answer | [GIF] | look: https://i.giphy.com/abc.gif", texts);

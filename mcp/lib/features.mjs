@@ -1,7 +1,7 @@
-import { clean, likeYou } from "../../src/shared/basics.js";
+import { likeYou } from "../../src/shared/basics.js";
 import { chanOf, rpGroups, rpSafe } from "../../src/shared/gov-rules.js";
 import { P } from "../../src/shared/governance.js";
-import { ISS_SELF, issState, POLL_MAX, voteLate } from "../../src/shared/messages.js";
+import { ISS_SELF, issState, voteFrom, voteKeep, voteOf } from "../../src/shared/messages.js";
 import { postsOnly } from "../../src/shared/rows.js";
 import { authAt, iCan } from "./gov.mjs";
 
@@ -9,43 +9,33 @@ import { authAt, iCan } from "./gov.mjs";
 // Who did something: the name that the server knows for their id, as for a message (the row's own is whatever its sender wrote
 // there: said, only for someone who isn't in the roster). Wherever a tool gives a name, the id stands beside it; "you" is this
 // server's own identity, so whoever goes by that name has their id after it, as in the app (otherName)
-export const whoIs = (srv, uid, said = "") => {
-  const tag = "#" + String(uid).slice(0, 6), n = (srv.g.roster.get(uid) || {}).name || said || tag;
-  return uid === srv.me ? "you" : likeYou(n) ? `${n} ${tag}` : n;
-};
+const idTag = (uid) => "#" + String(uid).slice(0, 6);
+export const nameSaid = (n, uid = "") => (likeYou(n) ? `${n} ${uid ? idTag(uid) : "(a person's name)"}` : n);
+export const whoIs = (srv, uid, said = "") => (uid === srv.me ? "you" : nameSaid((srv.g.roster.get(uid) || {}).name || said || idTag(uid), uid));
 // polls (app.js "5. polls"): {q, a: [2-10 answers], multi, end: ms|null, anon?: true}; votes {k:"vote", ref, answers,
 // an?: 1}. Per sender the latest vote (highest row id) from before the end counts, [] takes it back. An anonymous
 // poll's votes are signed with a one-off key per voter and poll and carry no name: nobody, this tool included, can
 // tell who cast them, so an anonymous poll counts only those (an: 1) and a normal poll only the others.
-// (cleanPoll, POLL_MAX, voteLate: src/shared/messages.js)
-// one vote event into votes (Map ref -> Map sender -> [{a, id, at, n, an}])
-export function addVote(votes, ev) {
+// (cleanPoll, voteFrom, voteKeep, voteOf: src/shared/messages.js)
+// one vote event into votes (Map ref -> Map sender -> their votes). poll: the message's, once it is there
+export function addVote(votes, ev, poll) {
   const p = ev.p, ref = String(p.ref || ""), sender = String(p.s || "");
   if (!/^\d{1,18}$/.test(ref) || !sender) return;
-  const an = !!(ev.gate && ev.gate.anon);
-  const answers = Array.isArray(p.answers) ? [...new Set(p.answers.filter((x) => Number.isInteger(x) && x >= 0 && x < POLL_MAX))] : [];
   let per = votes.get(ref);
   if (!per) votes.set(ref, (per = new Map()));
-  const list = per.get(sender) || [];
-  list.push({ a: answers, id: Number(ev.id), at: ev.at, n: an ? "" : clean(p.n, 30) || "someone", an });
-  list.sort((x, y) => x.id - y.id);
-  per.set(sender, list.slice(-50));
+  per.set(sender, voteKeep(per.get(sender) || [], voteFrom(p, ev.id, ev.at, !!(ev.gate && ev.gate.anon)), poll));
 }
 // the results: {total, counts, voters (names) and ids (theirs; both empty lists in an anonymous poll), mine (answer indexes)}
 export function pollTally(poll, per, me, roster = null) {
-  const counts = poll.a.map(() => 0), voters = poll.a.map(() => []), ids = poll.a.map(() => []), anon = !!poll.anon;
+  const counts = poll.a.map(() => 0), voters = poll.a.map(() => []), ids = poll.a.map(() => []);
   let total = 0, mine = [];
   if (per) for (const [sender, list] of per) {
-    let v = null;
-    for (let i = list.length - 1; i >= 0 && !v; i--) if (!!list[i].an === anon && !voteLate(poll, list[i].at)) v = list[i];
+    const v = voteOf(poll, list);
     if (!v) continue;
-    let a = v.a.filter((i) => i < poll.a.length);
-    if (!poll.multi) a = a.slice(0, 1);
-    if (!a.length) continue;
     total++;
-    const who = (roster && (roster.get(sender) || {}).name) || v.n; // (the name that the server knows, as for a message)
-    for (const i of a) { counts[i]++; if (!anon) { voters[i].push(who); ids[i].push(sender); } }
-    if (!anon && sender === me) mine = a;
+    const who = nameSaid((roster && (roster.get(sender) || {}).name) || v.n, sender); // (the name that the server knows, as for a message)
+    for (const i of v.a) { counts[i]++; if (!poll.anon) { voters[i].push(who); ids[i].push(sender); } }
+    if (!poll.anon && sender === me) mine = v.a;
   }
   return { total, counts, voters, ids, mine };
 }

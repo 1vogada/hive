@@ -85,6 +85,24 @@ export const POLL_MAX = 10;
 export const POLL_GRACE = 5000; // a vote clicked just before the end may get its row a moment later
 // did a vote come too late for this poll? (at: created_at of its row) It doesn't count, and doesn't push out one that does
 export const voteLate = (poll, at) => !!(poll && poll.end) && Date.parse(at) > poll.end + POLL_GRACE;
+// a vote as it is kept. an: one in an anonymous poll, without a name
+export function voteFrom(p, id, at, an) {
+  const a = Array.isArray(p.answers) ? [...new Set(p.answers.filter((x) => Number.isInteger(x) && x >= 0 && x < POLL_MAX))] : [];
+  return { a, rid: Number(id), at, n: an ? "" : clean(p.n, 30) || "someone", an };
+}
+// a person's votes with one more, in the order of their rows. poll: null while its message isn't loaded. Nobody knows then which of
+// them came too late, so none is dropped (many late ones would push out the one that counts, for whoever scrolls up from there)
+export function voteKeep(list, v, poll) {
+  let i = list.length;
+  while (i && list[i - 1].rid > v.rid) i--;
+  list.splice(i, 0, v);
+  return poll ? list.filter((x) => !voteLate(poll, x.at)).slice(-50) : list;
+}
+// the one that counts: the latest from before the end. {n, a: the answers it gives here}, or null (none, or taken back)
+export function voteOf(poll, list) {
+  const v = list.findLast((x) => x.an === !!poll.anon && !voteLate(poll, x.at)), a = v ? v.a.filter((i) => i < poll.a.length).slice(0, poll.multi ? POLL_MAX : 1) : [];
+  return a.length ? { n: v.n, a } : null;
+}
 export function cleanPoll(p) {
   if (!p || typeof p !== "object" || !Array.isArray(p.a)) return null;
   const a = p.a.slice(0, POLL_MAX).map((x) => clean(x, 100));
@@ -102,6 +120,7 @@ export function cleanEvent(x) {
   return t ? { t, at: x.at, end, w: clean(x.w, EVT_PLACE), d: String(typeof x.d === "string" ? x.d : "").replace(/\r/g, "").trim().slice(0, EVT_DESC) } : null;
 }
 export const evtOver = (e) => e.end || e.at + 36e5; // when it is over: an hour after it starts when nobody said
+export const evtPoll = (e) => ({ q: "📅 " + e.t, a: EVT_ANSWERS, multi: false, end: evtOver(e) }); // who comes. Always this, whatever poll a changed app sends with it
 
 // --- games (src/plugins/games.js, docs/games.md): a message that is a game of a plugin
 export const GAME_TITLE = 80, GAME_SETUP = 6000, GAME_MOVE = 300, GAME_STATUS = 80, GAME_SEATS = 8;

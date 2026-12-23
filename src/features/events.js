@@ -1,5 +1,5 @@
 import { clean } from "../shared/basics.js";
-import { cleanEvent, EVT_ANSWERS, EVT_DESC, EVT_PLACE, EVT_TITLE, evtOver } from "../shared/messages.js";
+import { cleanEvent, EVT_ANSWERS, EVT_DESC, EVT_PLACE, EVT_TITLE, evtOver, evtPoll } from "../shared/messages.js";
 import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
@@ -55,7 +55,6 @@ function evtSoon(e) {
   while (n < 11 && dayStr(n) !== evtDay(e.at)) n++;
   return n > 10 || e.at - now < 6 * 36e5 ? timeRel(e.at) : n === 1 ? "tomorrow" : `in ${n} days`;
 }
-const evtPoll = (e) => ({ q: "📅 " + e.t, a: EVT_ANSWERS, multi: false, end: evtOver(e) });
 
 // ---- where events still to come are: {v: 1, l: [{sv, ch, id, at}]}
 let evtSeen = null;

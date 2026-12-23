@@ -115,7 +115,7 @@ export function plCurrent(r) {
   return { s, c };
 }
 export function plChanInfo(r, s, c) {
-  return { id: plId(r, "c|" + s.id + "|" + c.id), name: c.name, title: s.dm ? dmTitle(s) : "#" + c.name,
+  return { id: plId(r, "c|" + s.id + "|" + c.id), name: c.name, title: s.dm ? dmTitle(s, true) : "#" + c.name,
     server: s.dm ? (s.dm.kind === "group" ? s.name : "") : s.name, kind: s.dm ? s.dm.kind : "channel",
     canSend: !composerBlock(s, c) && !isPostChan(s, c.id), plain: !!c.plain };
 }

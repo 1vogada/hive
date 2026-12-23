@@ -1,5 +1,5 @@
 import { clean } from "../shared/basics.js";
-import { POLL_MAX, voteLate } from "../shared/messages.js";
+import { POLL_MAX, voteFrom, voteKeep, voteLate, voteOf } from "../shared/messages.js";
 import { toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { anonVoteKey, CLOCK_WRONG, clockMissed, clockWrong, signEvent } from "../core/identity.js";
@@ -36,17 +36,12 @@ import { postTarget, reactNo } from "../chat/extras.js";
 export function onVote(box, row, p, gate = null) {
   const ref = String(p.ref || ""), sender = String(p.s || "");
   if (!/^\d{1,18}$/.test(ref) || !sender) return false;
-  const answers = Array.isArray(p.answers) ? [...new Set(p.answers.filter((x) => Number.isInteger(x) && x >= 0 && x < POLL_MAX))] : [], m = box.byId.get(ref);
-  if (m && voteLate(m.poll, row.created_at)) return false;
+  const m = box.byId.get(ref), poll = m ? m.poll : null;
+  if (m && (!poll || voteLate(poll, row.created_at))) return false;
   if (!box.votes) box.votes = new Map();
   let per = box.votes.get(ref);
   if (!per) { if (box.votes.size > 5000) return false; per = new Map(); box.votes.set(ref, per); }
-  const list = per.get(sender) || [];
-  if (list.length >= 50) list.shift();
-  const an = !!(gate && gate.anon); // an anonymous poll's vote: no name kept
-  list.push({ a: answers, rid: Number(row.id), at: row.created_at, n: an ? "" : clean(p.n, 30) || "someone", an });
-  list.sort((x, y) => x.rid - y.rid);
-  per.set(sender, list);
+  per.set(sender, voteKeep(per.get(sender) || [], voteFrom(p, row.id, row.created_at, !!(gate && gate.anon)), poll));
   return true;
 }
 const pollEnded = (poll) => !!poll.end && Date.now() >= poll.end;
@@ -54,17 +49,13 @@ const pollEnded = (poll) => !!poll.end && Date.now() >= poll.end;
 export function pollTally(s, box, m, poll, me = s.me) {
   const counts = poll.a.map(() => 0), voters = poll.a.map(() => []);
   let total = 0, mine = [];
-  const per = box.votes && box.votes.get(m.id), anon = !!poll.anon;
+  const per = box.votes && box.votes.get(m.id);
   if (per) for (const [sender, list] of per) {
-    let v = null;
-    for (let i = list.length - 1; i >= 0 && !v; i--) if (!!list[i].an === anon && !voteLate(poll, list[i].at)) v = list[i];
+    const v = voteOf(poll, list);
     if (!v) continue;
-    let a = v.a.filter((i) => i < poll.a.length);
-    if (!poll.multi) a = a.slice(0, 1);
-    if (!a.length) continue;
     total++;
-    for (const i of a) { counts[i]++; if (!anon) voters[i].push(youOr(s, sender, v.n)); }
-    if (me && sender === me) mine = a;
+    for (const i of v.a) { counts[i]++; if (!poll.anon) voters[i].push(youOr(s, sender, v.n)); }
+    if (me && sender === me) mine = v.a;
   }
   return { counts, voters, total, mine };
 }

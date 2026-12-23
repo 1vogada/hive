@@ -157,12 +157,15 @@ After those two were live, most of what stood under "Left" was done as well:
   nickname for someone stands everywhere I read them: in answers, pins, threads, notifications.
 
 Then two agents that hadn't seen it went through it, one as somebody who uses it, one as somebody who wants to do harm. They
-found about fifty things, and fixing them turned up more. Much of it is older than this work:
+found about fifty things, and fixing them turned up more. Two others did the same with what had changed by then: 22 more. Much of
+it is older than this work:
 
 - **Letters in the wrong chat.** When a channel was deleted or hidden from me while I wrote in it, the rest of the sentence went
   into the channel that opened instead, and Enter sent it there. The same with a thread, the chat beside, a window. Now it goes
   nowhere, Hive says what happened and offers to copy what was written ([the rules](../shortcuts.md#the-messages)). A chat that
-  loads slowly no longer takes the keys back from where they went meanwhile.
+  loads slowly no longer takes the keys back from where they went meanwhile. One module decides which box takes the letters
+  (`src/chat/type-on.js`), and one sends from all three of them (`src/composer/submit.js`): Enter, Esc, ↑, attached files and a
+  message that was refused are the same in the channel, a thread and the chat beside.
 - **The log of who changed what.** Somebody with a changed app could make a ban, a role change or a deleted channel that every
   Hive carried out but that had no line in the audit log, and after a reload old verdicts turned round. Every change has its
   line now.
@@ -170,12 +173,21 @@ found about fifty things, and fixing them turned up more. Much of it is older th
   more.
 - **A role that came with an invite** was gone, for everybody who opened Hive after that, once the invite had ended: the database
   deleted the invite's row at its end. (Invites made before this keep that, see "Left".)
+- **A ban** ended only the open invites among a server's newest 200. Whoever was banned could come back with an older one. In a
+  server that has had hundreds of links, people who ask to join show up at once now, not after 12 seconds.
 - **Age-restricted channels** showed what came in below their warning before one had clicked Continue, and counted it as read.
-  The search leaves them out until then as well.
+  Their words and the names of their threads also stood in notifications, the Inbox, My tasks, the calendar, the search, the
+  pins, the list of threads, Ctrl+K and on Home. Nothing of them shows anywhere before Continue now
+  ([page](../age-restricted.md)).
+- **My private nickname for someone** went out with marked words that I quoted, into an exported conversation and to plugins. A
+  quote of a hidden spoiler gave it away.
 - **A forward** could say it was from #announcements and somebody else's. It names the channel and the author it is really from.
-  A link whose words are #design or @Alice shows its address beside them.
+  A link whose words are #design, "see @Alice" or anything else that looks like a link of Hive's own shows its address beside
+  them.
 - **Somebody who calls themselves "You"** has their #tag beside it wherever "You" is me.
-- **A checklist or a poll** with thousands of changes by one person stopped counting those of the others.
+- **A checklist or a poll** with thousands of changes by one person stopped counting those of the others. Votes sent after a
+  poll's end could push out the one that counted, for whoever opened Hive later.
+- **Edit** isn't offered on a poll, a checklist or a game any more: it changed words that nobody sees.
 - **What I read further up** moved when something above it changed. A GIF that can't load left an empty message. "@Bob's" opened
   nothing. An invite that ends at no time there is broke the pages it stands on.
 
@@ -203,5 +215,4 @@ function by function.
 - Whoever comes back after leaving, a kick or a ban has all their roles again. A kick or a ban leaves their messages.
 - An invite with a role and an end that was made before this still goes from the database when it ends, and the role with it, also
   for those who joined with it. Give them the role by hand, or make a new link.
-- Notifications and the inbox still show words from an age-restricted channel before one has clicked Continue there.
 - A browser that still runs an older Hive can put an old name back in a server that is new to it.
