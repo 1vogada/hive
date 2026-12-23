@@ -5,7 +5,7 @@ import { quietError } from "../server/role-picker.js";
 import { prefs } from "../settings/prefs.js";
 import { cbAnchor } from "../composer/drawer.js";
 import { nowSrv } from "./disappearing.js";
-import { CMP } from "../chat/extras.js";
+import { boxOff, CMP } from "../chat/extras.js";
 import { cmpButton } from "../composer/extra-buttons.js";
 
 // ---------- message effects ----------
@@ -49,7 +49,7 @@ function mfxMenu(k, b) {
 }
 export function wireMfx() {
   for (const k of ["main", "thread"]) {
-    cmpButton(k, { id: "effectBtn", tid: "tEffectBtn", ico: "party", title: "Send with an effect (or type /effect)", run: (b) => mfxMenu(k, b) }).setAttribute("aria-pressed", "false");
+    cmpButton(k, { id: "effectBtn", tid: "tEffectBtn", ico: "party", title: "Send with an effect (or type /effect)", run: (b) => boxOff($(CMP[k].ta)) || mfxMenu(k, b) }).setAttribute("aria-pressed", "false");
   }
   document.addEventListener("visibilitychange", () => { // came back to the tab: the newest one on screen plays now
     if (document.hidden) return;

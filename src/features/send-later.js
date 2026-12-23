@@ -371,6 +371,7 @@ const laterPickItems = (title, pick, { at = 0, quote, ok } = {}) => [
 const laterSet = (k, at) => { LATER.next[k] = at; laterDraw(k); $(CMP[k].ta).focus(); }; // the next message from box k goes out then (0: right away)
 const laterWords = (k) => { const text = $(CMP[k].ta).value.trim(); return text && fmQuote({ icon: "chat", text }); }; // what is in the box already
 function laterMenu(k, b) {
+  if (boxShut($(CMP[k].ta))) return laterList(k); // (where I may not write there is no next message, only what I scheduled before)
   const now = LATER.next[k], s = laterSrv(k), n = laterMine(s, k).length;
   openMenu(cbAnchor(b), [ // (composer drawer: from ^ when it's in there)
     ...laterPickItems("Send the next message later", (at) => laterSet(k, at), { at: now, quote: () => laterWords(k) }),
@@ -419,10 +420,10 @@ function laterList(k) {
   // the first one: a time for what is written next in this box
   const first = async () => { const at = await laterCustom("Send the next message later", { at: LATER.next[k], quote: () => laterWords(k) }); if (at) { w.close(); laterSet(k, at); } };
   const draw = () => {
-    const list = all ? laterAll() : laterMine(s, k).map((m) => ({ s, m })), days = new Map(), spot = focusSpot(box);
+    const list = all ? laterAll() : laterMine(s, k).map((m) => ({ s, m })), days = new Map(), spot = focusSpot(box), shut = boxShut($(CMP[k].ta));
     for (const x of list) { const day = dayValue(laterLocal(x.m.lat)); if (!days.has(day)) days.set(day, []); days.get(day).push(x); }
     box.replaceChildren(...[...days].map(([day, l]) => fmGroup({ title: dayText(day) }, l.map((x) => lsRow(row(x))))),
-      ...(list.length ? [] : box._scan ? [lsWait(2)] : [lsEmpty({ icon: "alarm", title: all ? "Nothing scheduled" : `Nothing scheduled in ${here}`, text: "Pick when your next message goes out, or type /later 3h and the message.", act: !boxShut($(CMP[k].ta)) && { label: "Pick a time…", primary: true, run: first } })]),
+      ...(list.length ? [] : box._scan ? [lsWait(2)] : [lsEmpty({ icon: "alarm", title: all ? "Nothing scheduled" : `Nothing scheduled in ${here}`, text: shut ? "What you send later waits here until it goes out." : "Pick when your next message goes out, or type /later 3h and the message.", act: !shut && { label: "Pick a time…", primary: true, run: first } })]),
       ...(all && !box._scan && moreToScan() ? [scanMore(() => boxScan(box, 5, () => false, draw, draw))] : []));
     emojify(box);
     if (spot) focusBack(box, spot);

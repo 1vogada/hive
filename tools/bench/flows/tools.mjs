@@ -120,6 +120,27 @@ export const cases = {
     const now = await t.ev("bob", `return [$("composeBar").hidden, $("text").value]`);
     t.ok("the ↩ of its row and the emoji button say so", /can't write here/.test(said.join()) && /can't write here/.test((await t.text("bob", "#toast")).join()) && now[0] && !now[1], [said, now]);
   },
+  "a file, a GIF and a time for later where I may not write, and a file dropped on a forum": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `for (const x of [{ name: "news", ann: true }, { name: "ideas", type: "forum" }]) await sendGov(s, { k: "channel", id: rand(12), ...x })`);
+    await t.until("bob", `return chan("news") && chan("ideas")`);
+    const page = await t.page("bob"), at = (n) => t.ev("bob", `await openChannel(s, chan("${n}").id); $("toast").textContent = ""`), waiting = () => t.ev("bob", `return S.attach.length`), said = async () => (await t.text("bob", "#toast")).join();
+    const drop = () => page.evaluate(() => { const dt = new DataTransfer(); dt.items.add(new File(["hello"], "notes.txt", { type: "text/plain" })); for (const k of ["dragenter", "dragover", "drop"]) document.getElementById("log").dispatchEvent(new DragEvent(k, { bubbles: true, cancelable: true, dataTransfer: dt })); });
+    let asked = 0; page.on("filechooser", () => { asked++; });
+    await at("news"); await drop(); await t.wait(120);
+    t.ok("a file that is dropped there isn't taken, and it says so", (await waiting()) === 0 && /can't write here/.test(await said()), [await waiting(), await said()]);
+    await at("news"); await t.ev("bob", `$("attachBtn").click()`); await t.wait(200);
+    t.ok("the paperclip says so instead of asking for a file", asked === 0 && /can't write here/.test(await said()), [asked, await said()]);
+    await at("news"); await t.ev("bob", `$("gifBtn").click(); $("effectBtn").click()`); await t.wait(100);
+    t.ok("no GIFs to pick, no effect to set", !(await t.ev("bob", `return document.querySelectorAll(".ctx, #gifPanel").length`)) && /can't write here/.test(await said()), await said());
+    await t.ev("bob", `$("laterBtn").click()`); await t.wait(120);
+    t.ok("the clock shows what I scheduled before, without a way to add more", await t.ev("bob", `return !!document.querySelector("#dlgLaterList .ls-empty") && !document.querySelector("#dlgLaterList .ls-empty button, .ctx")`), await t.text("bob", "#dlgLaterList"));
+    await page.keyboard.press("Escape");
+    await at("ideas"); await drop(); await t.wait(120); const forum = await said(); await at("design");
+    t.ok("nothing dropped on a forum waits in the next channel's box", (await waiting()) === 0 && /Only posts/.test(forum), [await waiting(), forum]);
+    await drop(); await t.wait(120);
+    t.ok("where I may write it is taken", (await waiting()) === 1);
+  },
   "exporting the last 7 days when older messages aren't loaded yet": async (t) => {
     await t.server({ people: [] });
     for (const x of ["from last week", "from today"]) await post(t, "alice", x);

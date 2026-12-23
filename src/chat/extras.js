@@ -42,8 +42,9 @@ export const editingIn = (k) => { const c = composeOf(k); return !!(c && c.mode 
 // the message box that m is answered in: the thread's, the one of the chat beside, or the main one
 export const answerBox = (m) => $(m.th ? "tText" : inSplit(S.servers.get(SP.sid), m) ? "splitText" : "text");
 // I can't write in it: it is locked, or not there at all. boxOff says so too, for what would put something in it
+const POSTS_ONLY = "Only posts show in this channel"; // (a forum: it has no message box)
 export const boxShut = (ta) => ta.disabled || ta.closest("form").hidden;
-export const boxOff = (ta) => { const off = boxShut(ta); if (off) toast("You can't write here"); return off; };
+export const boxOff = (ta) => { const off = boxShut(ta), c = curChannel(); if (off) toast(ta.id === "text" && c && isPostChan(cur(), c.id) ? POSTS_ONLY : "You can't write here"); return off; };
 
 // ---- what else is posted from a message box: a poll, a checklist, an event
 // why nothing of mine would arrive in channel chId (or its thread t) right now, or be seen there; "" when it would. Every app
@@ -52,7 +53,7 @@ export function postNo(s, t, chId) {
   const c = s.channels.get(chId), lock = c ? composerBlock(s, c) : "That channel is gone";
   if (lock) return lock.replace(/^[^\p{L}]+/u, ""); // (without its icon)
   if (t) return canPostInThread(s, t, s.me) ? "" : "This thread is closed";
-  return isPostChan(s, chId) ? "Only posts show in this channel" : nsfwBlocked(s, c) ? "This channel is age-restricted: open it first" : "";
+  return isPostChan(s, chId) ? POSTS_ONLY : nsfwBlocked(s, c) ? "This channel is age-restricted: open it first" : "";
 }
 // the chat of box k as it is now, for a window that posts into it: {s, post(payload)}, or null (why not is said then). post asks
 // all of it again, for the window may have been open for a while, and throws what is wrong

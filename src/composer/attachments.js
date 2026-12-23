@@ -9,6 +9,7 @@ import { stripMeta } from "./strip-meta.js";
 import { curChannel } from "../render/render.js";
 import { curThread, T } from "../threads/rules.js";
 import { vofTray } from "../features/view-once-files.js";
+import { boxOff } from "../chat/extras.js";
 import { canEditImage, openImageEditor } from "./image-editor.js";
 import { SP } from "../features/split.js";
 
@@ -63,6 +64,7 @@ export async function attachOf(original) {
 // toThread: add them to the open thread's composer instead of the channel's
 export async function addFiles(list, toThread = false) {
   if (toThread === "split" ? !SP.sid : toThread ? !curThread() : !curChannel()) return;
+  if (boxOff($(toThread === "split" ? "splitText" : toThread ? "tText" : "text"))) return; // (they would wait there for the next chat I may write in)
   const into = toThread === "split" ? SP.attach : toThread ? T.attach : S.attach; // ("split": the chat beside)
   for (const original of list) {
     if (into.length >= MAX_FILES) { toast(`Max ${MAX_FILES} files per message`); break; }

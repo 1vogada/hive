@@ -31,7 +31,7 @@ import { cbAnchor } from "../composer/drawer.js";
 import { laterBase, laterOf } from "./send-later.js";
 import { voAt, voNote } from "./view-once.js";
 import { vofMax } from "./view-once-files.js";
-import { CMP } from "../chat/extras.js";
+import { boxOff, CMP } from "../chat/extras.js";
 import { savedChanged, savedMsgs } from "../chat/saved.js";
 import { renderInboxBadge } from "../chat/inbox.js";
 import { clearCut } from "../channels/clear.js";
@@ -397,7 +397,7 @@ export function wireDisappear() {
     if (disBtn(k)) continue;
     const b = mkEl("button", { type: "button", id: k === "thread" ? "tDisappearBtn" : "disappearBtn", class: "icon-btn disappear-btn", "aria-label": "Disappearing message", "aria-pressed": "false" },
       mkEl("span", { class: "dis-ico", ico: "timer" }), mkEl("span", { class: "dis-left" }));
-    b.onclick = () => disMenu(k, b);
+    b.onclick = () => boxOff($(CMP[k].ta)) || disMenu(k, b);
     $(CMP[k].btn).before(b);
     $(CMP[k].ta).addEventListener("input", () => disDraw(k));
     disDraw(k);
