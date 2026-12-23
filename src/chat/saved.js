@@ -1,6 +1,6 @@
 import { clean } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
-import { store, toast } from "../core/helpers.js";
+import { isTouch, store, toast } from "../core/helpers.js";
 import { seal, unseal } from "../core/crypto.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
@@ -96,7 +96,7 @@ async function toggleSaved(s, m, say = true) { // say: false: nothing on screen 
   savedChanged();
 }
 export function openSaved() {
-  const p = sidePanel("saved", { title: "Saved messages", icon: "bookmark", btn: $("savedBtn"), sub: account.token ? "Yours, on all your devices" : "In this browser only: sign in to keep them on all your devices", draw: (q) => q._rows || lsWait(3) });
+  const p = sidePanel("saved", { title: "Saved messages", icon: "bookmark", btn: $("savedBtn"), sub: account.token ? "Yours, on all your devices" : "In this browser only", draw: (q) => q._rows || lsWait(3) });
   if (!p) return;
   drawSaved(p);
   savedMsgs.load();
@@ -120,7 +120,8 @@ async function drawSaved(p) {
       run: () => jumpToMessage(x.sv, x.ch, x.id, x.th), acts: [{ icon: "alarm", label: remOn(x) ? "Change the reminder" : "Remind me", run: () => remindDialog(s, m && !m.deleted ? m : { id: x.id, n: who, t: clean(d.t, 200), at: x.at, vch: x.ch, th: x.th }) }, remove] }));
   }
   if (gen !== p._gen || !p.isConnected) return;
-  p._rows = !savedMsgs.src ? null : out.length ? out : { icon: "bookmark", title: "Nothing saved yet", text: "Right-click a message and pick Save message, or Remind me to get it back at a time you choose." };
+  const here = account.token ? "" : "Sign in to your Hive account to have them on all your devices.";
+  p._rows = !savedMsgs.src ? null : out.length ? [...out, here && mkEl("p", { class: "pn-say" }, here)] : { icon: "bookmark", title: "Nothing saved yet", text: `${isTouch ? "Hold" : "Right-click"} a message and pick Save message, or Remind me to get it back at a time you choose. ${here}`.trim() };
   p.draw();
 }
 
