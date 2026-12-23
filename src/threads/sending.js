@@ -44,7 +44,7 @@ export async function sendThreadEvent(s, t, payload) {
   const row = await sendSealed(s, t.room, signed, c.plain ? "plain" : { c: t.chId });
   await enqueue(s, () => handleRow(s, row, false));
   if (clockMissed(signed, row)) return sendThreadEvent(s, t, payload);
-  rowTaken(s, t, t.chId, row);
+  rowTaken(s, t, t.chId, row, signed);
   return row;
 }
 // an event about message m goes where m lives: its thread's room, or the open channel's

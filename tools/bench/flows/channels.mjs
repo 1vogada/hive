@@ -493,6 +493,20 @@ export const cases = {
     await t.p.dave.locator("#text").fill("hello", { timeout: 1500 }).catch(() => {}); await t.p.dave.keyboard.press("Enter");
     t.ok("and the first thing he writes gets there, once", (await t.until("alice", `return boxFor(s, ${GEN}).rows.filter((m) => m.t === "hello").length`, 2500)) === 1, await t.text("dave", "#log"));
   },
+  // so far off that Hive doesn't put it right by itself (noteClock): then it says that it is the clock
+  "joining and writing on a computer whose clock is a month behind": async (t) => {
+    await t.server({ protect: true, people: ["bob", "carol"] });
+    const clock = (who) => t.ev(who, "const real = Date.now.bind(Date); Date.now = () => real() - 30 * 864e5; CLOCK.off = 0; return 0"), wrong = /the clock of this device is wrong/i;
+    await t.ev("alice", "s.ckTry = new Map(); await ckTick(s); return 0"); await t.until("bob", `return !lockNo(s, null, ${GEN})`); // (the channel's key now, not in a few seconds)
+    await clock("bob"); await t.p.bob.locator("#text").fill("hello"); await t.p.bob.keyboard.press("Enter");
+    t.ok("what he wrote stays, and says so", (await t.until("bob", `return ${wrong}.test(document.querySelector("#log").textContent)`, 2500)) === true, (await t.text("bob", "#log")).join().slice(-200));
+    await t.ev("alice", `await sendEvent(s, ${GEN}, { k: "msg", t: "Poll", poll: { q: "Where?", a: ["Here", "There"], multi: false, end: null, anon: true } })`); await t.until("bob", 'return !!document.querySelector("#log .poll-opt")');
+    await t.click("bob", "#log .poll-opt");
+    t.ok("nor does an anonymous vote just do nothing", (await t.until("bob", `return ${wrong}.test(document.querySelector("#toast").textContent)`, 2500)) === true, await t.text("bob", "#toast"));
+    await clock("dave"); await joins(t).ask("dave", await t.ev("alice", "return createInvite(s, 864e3, 5)"));
+    t.ok("and a request to join that nobody there sees isn't waited for", (await t.until("dave", `return ${wrong}.test((document.querySelector("#dlgJoinWait") || document.body).innerText)`, 2500)) === true, await t.text("dave", "#dlgJoinWait"));
+    meant(t, /The clock of this device is wrong/);
+  },
   "a timeout on a computer whose clock is an hour off": async (t) => {
     await t.server({ people: ["bob"] });
     const clock = (h) => t.ev("bob", `const real = Date.now.bind(Date); Date.now = () => real() + ${h} * 36e5; await sendEvent(s, ${GEN}, { k: "msg", t: "hi" }).catch(() => {}); return 0`); // (his first message tells his Hive the time)

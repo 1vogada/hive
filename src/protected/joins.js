@@ -3,7 +3,7 @@ import { B64K, HEX64 } from "../shared/keys.js";
 import { $, DEMO } from "../core/constants.js";
 import { clearHash, DEMO_USER, rand, secretFrom, store, toast, unb64u } from "../core/helpers.js";
 import { deriveServer, seal, unseal } from "../core/crypto.js";
-import { clockMissed, ID, noteClock, signEvent, TS_SKEW } from "../core/identity.js";
+import { clockMissed, clockWrong, ID, noteClock, signEvent, TS_SKEW } from "../core/identity.js";
 import { demoConn, supabaseConn } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { fmNote, fmPoints, fmProgress } from "../kit/form.js";
@@ -64,6 +64,7 @@ async function joinSend(st) {
     const row = await serverRpc("hive_post", { p_server: j.pid, p_room: lob.room, p_iv: iv, p_ct: ct, p_token: lob.token });
     noteClock(row, t0);
     if (clockMissed(body, row)) return joinSend(st); // (nobody there sees that one)
+    if (clockWrong(body, row)) throw new Error("The clock of this device is wrong, so nobody there sees that you asked. Set it right, then try again.");
     lob.sent = lob.asked = true; st.why = "";
   } catch (e) { console.error(e); st.why = e.message || "Something went wrong."; if (!open()) toast("Couldn't ask to join: " + st.why); }
   if (open() && !st.done) joinDialog(st.j);

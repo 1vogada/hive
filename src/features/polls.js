@@ -2,7 +2,7 @@ import { clean } from "../shared/basics.js";
 import { POLL_GRACE, POLL_MAX } from "../shared/messages.js";
 import { toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
-import { anonVoteKey, clockMissed, signEvent } from "../core/identity.js";
+import { anonVoteKey, CLOCK_WRONG, clockMissed, clockWrong, signEvent } from "../core/identity.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { fmField, fmGroup, fmPick, fmSwitch } from "../kit/form.js";
@@ -11,6 +11,7 @@ import { dialogBox } from "../kit/dialog.js";
 import { enqueue } from "../server/lifecycle.js";
 import { handleRow } from "../server/governance.js";
 import { sendSealed } from "../protected/keys.js";
+import { quietError } from "../server/role-picker.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { scheduleRender } from "../render/log.js";
 import { fillInline } from "../render/markdown.js";
@@ -147,7 +148,8 @@ async function sendAnonVote(s, m, answers) {
   outExp(s, chId, t, body);
   const signed = await signEvent(s, room, body, key), row = await sendSealed(s, room, signed, c.plain ? "plain" : { c: chId });
   await enqueue(s, () => handleRow(s, row, false));
-  if (clockMissed(signed, row)) await sendAnonVote(s, m, answers);
+  if (clockMissed(signed, row)) return sendAnonVote(s, m, answers);
+  if (clockWrong(signed, row)) throw quietError(CLOCK_WRONG); // (rowTaken can't tell: the row isn't signed as mine)
 }
 export function openPollDialog(k, question) {
   const chat = postTarget(k);

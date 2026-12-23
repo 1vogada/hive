@@ -1,7 +1,7 @@
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
-import { clockMissed, signEvent } from "../core/identity.js";
+import { CLOCK_WRONG, clockMissed, clockWrong, signEvent } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { PACK_KEYS } from "../ui/emoji-packs.js";
 import { enqueue } from "../server/lifecycle.js";
@@ -40,13 +40,13 @@ export async function sendEvent(s, chId, payload) {
   const signed = await signEvent(s, c.room, body), row = await sendSealed(s, c.room, signed, c.plain ? "plain" : { c: chId });
   await enqueue(s, () => handleRow(s, row, false));
   if (clockMissed(signed, row)) return sendEvent(s, chId, payload);
-  rowTaken(s, null, chId, row);
+  rowTaken(s, null, chId, row, signed);
   return row; // (a forum post's thread points at it)
 }
 // A row that doesn't pass the gate (row-gate.js) counts in nobody's app, in mine neither. Whoever sent one of mine hears that
 // instead of "done": a window or a menu can have been open since before I was timed out
 export function rowLost(s, id) { const l = (s.lost ||= new Set()); if (l.size > 500) l.clear(); l.add(id); }
-export function rowTaken(s, t, chId, row) { if (s.lost && s.lost.has(String(row.id))) throw quietError(lockNo(s, t, chId) || "you may not do that here"); }
+export function rowTaken(s, t, chId, row, signed) { if (s.lost && s.lost.has(String(row.id))) throw quietError(lockNo(s, t, chId) || (clockWrong(signed, row) ? CLOCK_WRONG : "you may not do that here")); }
 
 export async function react(s, m, e) {
   const no = reactNo(s, m);
