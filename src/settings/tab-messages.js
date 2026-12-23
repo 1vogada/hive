@@ -22,7 +22,7 @@ import { CEMO_ONE, cemoGlyph, cemoTok } from "../server/emoji.js";
 // prefs.look (compact, font, spacing), prefs.chat (md, jumbo, embeds...) and prefs.qr, by the same setters as everywhere.
 
 // the two layouts as small pictures: groups with a picture beside them, or a line each
-const layoutPic = (tight) => mkEl("span", { class: "ms-pic" + (tight ? " tight" : "") }, (tight ? [58, 74, 42, 66] : [58, 74]).map((w, i) => mkEl("span", {}, !tight && mkEl("i", { class: "av" }), mkEl("i", { class: "who" }), mkEl("i", { style: `width:${w}%` }), !tight && !i && mkEl("i", { style: "width:46%" }))));
+const layoutPic = (tight) => mkEl("span", { class: "ms-pic" + (tight ? " tight" : "") }, (tight ? [58, 74, 42, 66] : [58, 74]).map((w, i) => mkEl("span", {}, !tight && mkEl("i", { class: "av" }), mkEl("i", { class: "nm" }), mkEl("i", { style: `width:${w}%` }), !tight && !i && mkEl("i", { style: "width:46%" }))));
 
 export function usMessages(el) {
   const pv = usPreviewBox(true);
