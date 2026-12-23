@@ -16,7 +16,7 @@ Forwarding, reminders, checklists, times, jumping to a date, exporting, message 
 
 - Right-click a message (or long-press it) → **Remind me** → in 20 minutes, 1 hour, 3 hours, tomorrow morning, Monday morning, or **Pick a time…** (up to a year ahead).
 - It pops up on whichever device has Hive open at that time, with a notification when you allowed those. Nothing wakes a closed Hive.
-- The message goes into Saved messages (the bookmark at the top right) with the time on it; the alarm button there changes the reminder, and also adds one to a message you saved before. **Remove reminder** is in the same window and in the message's menu.
+- The message goes into Saved messages (the bookmark at the top right, on a phone in the ⋯ there) with the time on it; the alarm button there changes the reminder, and also adds one to a message you saved before. **Remove reminder** is in the same window and in the message's menu.
 - Not for view-once messages: a copy would outlive them. Code: `src/chat/saved.js`.
 
 ## Checklists

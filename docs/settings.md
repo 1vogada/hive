@@ -8,7 +8,7 @@ where that setting is now.
   others see, blocked people, read receipts, what isn't encrypted), Devices & Data (what this browser keeps, installing Hive as
   an app, the [encrypted backup](backup.md), export and import of settings, Clear local data).
 - **App settings:** Appearance (theme, background, icons and emoji), [Menus](menus.md) (what is in every menu, quick
-  buttons, sections), Accessibility (Animations, Theme effects, Lighter effects, text sizes, contrast, keyboard), Messages
+  buttons, sections, the buttons on top of a channel), Accessibility (Animations, Theme effects, Lighter effects, text sizes, contrast, keyboard), Messages
   (cosy or compact, spacing, bubbles and cards, formatting, big emoji, name styles, embeds, file previews, message effects,
   greentext, quick reactions, swipe to reply), [Chat box](chat-box-settings.md) (sending, the message box's buttons and
   height, typing helpers, preview before sending), [Notifications & Sounds](notifications.md), Voice &

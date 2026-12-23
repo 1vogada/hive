@@ -4,7 +4,7 @@
 - **Fill it in**: What, a day (its small month has a dot on days that already have events) and a start. **How long** is open, 1, 2 or 3 hours, or until a time; a time before the start is the next morning. **Where** and Details are optional, and the speaker button in Where lists the server's voice channels. The card under it is the one everyone will see, each in their own time zone. **Post event** posts it.
 - **Answer**: Coming, Maybe or Can't come. Press the same button again to take it back. Point at a button to see who.
 - **Reminder**: whoever says Coming is reminded 15 minutes before, on whichever device has Hive open at that moment. It's an ordinary "Remind me…" on that message, so it's also in Saved messages, where you can change it.
-- **Calendar**: the calendar button at the top right of a channel (or `/calendar`): a month with a dot for events, for [your tasks](tasks.md) and for [birthdays](profile.md), and below it what's coming. Click a day to see only that day; click an item to go to it. It covers all your servers and DMs.
+- **Calendar**: the calendar button at the top right of a channel (on a phone in the ⋯ there), or `/calendar`: a month with a dot for events, for [your tasks](tasks.md) and for [birthdays](profile.md), and below it what's coming. Click a day to see only that day; click an item to go to it. It covers all your servers and DMs.
 - **Change or call off**: delete the message, and plan it again if only the time changed.
 
 The calendar reads each channel's newest messages when it opens, and further back where this device saw an event before. "Look further back" loads more.
