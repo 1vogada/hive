@@ -56,10 +56,9 @@ function homeBuild(page) {
   HP.tab = DM.tab; HP.parts = []; HP.seen = {}; HP.done.clear(); HP.note = null;
   const was = page.contains(document.activeElement) && document.activeElement.closest(".home-tabs");
   const make = { add: addView, pending: asksView, blocked: blockedView }[DM.tab] || listView;
-  HP.el = mkEl("div", {}, DM.tab === "add" ? addHead() : homeTabs(), mkEl("div", { class: "home-in" }, make()));
+  HP.el = mkEl("div", { class: "home-frame" }, DM.tab === "add" ? addHead() : homeTabs(), mkEl("div", { class: "home-scroll" }, mkEl("div", { class: "home-in" }, make())));
   for (const draw of HP.parts) draw();
   page.replaceChildren(HP.el);
-  page.scrollTop = 0;
   if (was) { const b = page.querySelector(".home-tabs .ls-tab.on"); if (b) b.focus({ preventScroll: true }); }
 }
 export const homeFresh = () => { HP.el = null; }; // (Home opens: made anew, without what was typed or done here before)

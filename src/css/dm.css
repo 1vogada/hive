@@ -29,9 +29,11 @@
 .channel-list li.dm-empty { cursor: default; font-size: var(--fs-help); padding: 10px 8px; white-space: normal; }
 .channel-list li.dm-empty:hover { background: none; color: var(--muted); }
 /* the page beside the conversations (#homePage): the friends page (dm/friends-page.js) and Notes to self (notes/view.js). A
-   bar that stays on top, and under it a column no wider than one can read */
+   bar on top, and under it what scrolls: a column no wider than one can read. (The bar isn't in what scrolls, so it needs no
+   background of its own: a theme with a picture shows through) */
 .home-page { flex: 1; min-height: 0; overflow-y: auto; } .home-page:not([hidden]) ~ .log-wrap, .home-page:not([hidden], .notes) ~ .typing { display: none; } /* (the empty log took half of the height) */
-.home-top { position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line); }
+.home-frame { height: 100%; display: flex; flex-direction: column; } .home-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.home-top { flex: none; box-shadow: inset 0 -1px var(--line); } .home-page .home-top .ls-tab { margin-bottom: 0; } .home-frame > .home-top { overflow: hidden; } .home-frame > * { scrollbar-gutter: stable; } /* (the bar and the column stay in line, scrollbar or not) */
 .home-top-in, .home-in { width: 100%; max-width: 792px; margin: 0 auto; padding-inline: 16px; }
 .home-top-in { display: flex; align-items: center; gap: 12px; min-height: 52px; }
 .home-top h2 { margin: 0; font-size: var(--fs-sec); font-weight: 650; }
@@ -46,7 +48,7 @@
 .home-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding: 14px var(--sp-4); } .home-add > .fm-field { display: contents; } .home-add > .fm-btn { grid-area: 1 / 2; min-height: 38px; } .home-add .fm-under { grid-column: 1 / -1; } /* (what is wrong, over the full width) */
 .home-note > .fm-note { margin: 0 var(--sp-4) 14px; } .fm-card > .home-note { border-top: 0; }
 @media (max-width: 680px) {
-  .home-top-in, .home-in { padding-inline: 12px; } .home-top-in { gap: 4px; }
+  .home-top-in, .home-in { padding-inline: 12px; } .home-top-in { gap: 4px; } .home-frame > * { scrollbar-gutter: auto; }
   .home-tabs .ls-tab:not([data-id="pending"]) > .ls-n { display: none; } /* (room for all of them) */
   .home-page .home-add-b { flex: none; width: 42px; height: 38px; padding: 0; font-size: 18px; } .home-add-b > span:last-child { display: none; }
   .home-page .ls-act[title="Message"] { display: none; } /* (the row does that) */
