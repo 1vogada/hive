@@ -6,7 +6,8 @@ import { menuEl, menuJustOpened, openMenu } from "./menu.js";
 import { fmBtn, fmPill, kitId } from "./form.js";
 
 // ---------- lists ----------
-// Rows of people, servers, messages, rules...: in a window, a side panel or a settings page.
+// Rows of people, servers, messages, rules...: in a window, a side panel or a settings page. (The search box, the tabs, the
+// words for an empty list and fmBtn look the same in a pop-up, .mn-pop.)
 //   lsList({label, rows, empty, plain, sort, few})   rows in a card (plain: without one). empty: lsEmpty's words for no rows
 //                                               few: 6: only the first six, and a button for the rest (rows as objects: made then)
 //   lsRow(row)                                  one of them
@@ -22,6 +23,7 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   lsLines({label, values, min, max, ...})     a list of short texts someone types: poll answers, things to tick off
 //   lsKeys(el)                                  buttons in a row or in rows are one stop of Tab, the arrows move (a toolbar)
 //   fuzzy(q, text), nameOrder(a, b)             how well a text fits what was typed; names in order, with their numbers
+//   hitText(text, q)                            text with what was typed marked in it (what goes into an element)
 // A row: {title (words, or an element with them), pic | icon, sub, badges, value, when, run, acts, menu, on, tone, off, id, grip}
 //   run    a click on it (all of it, but a link in it, a tooltip and the grip still work)
 //   acts   [{icon, label, run, danger, off}] small buttons at its right end (one that is
