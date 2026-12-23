@@ -121,17 +121,16 @@ function sgDraw(b, v) {
   b.el.classList.toggle("bare", !v.rows.length);
   b.head.replaceChildren(...(v.head || []));
   b.head.hidden = !(v.head && v.head.length);
-  let box = b.list, grp = null;
+  let box = null, grp = "";
   const out = [];
   v.rows.forEach((r, i) => {
-    if ((r.group || "") !== (grp || "")) {
-      grp = r.group;
+    if ((r.group || "") !== grp) {
+      grp = r.group || ""; box = null;
       const gid = `${b.id}-g${out.length}`;
-      box = mkEl("div", { class: "sg-g", role: "group", "aria-labelledby": gid }, mkEl("div", { class: "sg-gh", id: gid }, r.group, r.kind && mkEl("span", {}, r.kind)));
-      out.push(box);
+      if (grp) out.push(box = mkEl("div", { class: "sg-g", role: "group", "aria-labelledby": gid }, mkEl("div", { class: "sg-gh", id: gid }, grp, r.kind && mkEl("span", {}, r.kind))));
     }
     const o = sgRow(b, v, r, i);
-    if (grp) box.append(o); else out.push(o);
+    if (box) box.append(o); else out.push(o);
   });
   b.list.hidden = !v.rows.length;
   b.list.setAttribute("aria-label", v.label);

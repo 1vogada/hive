@@ -55,7 +55,7 @@ export function openEmojiPicker(at, { title = "Emoji", pick, keep = false, more 
   const skin = mkEl("button", { type: "button", class: "icon-btn pk-skin", "aria-haspopup": "true", "aria-expanded": "false" });
   const bar = mkEl("div", { class: "pk-tabs", role: "toolbar", "aria-label": "Groups" }), note = mkEl("div", { class: "pk-note" }), body = mkEl("div", { class: "pk-body" });
   const big = mkEl("span", { class: "pk-big" }), nameEl = mkEl("b", {}), codeEl = mkEl("span", {}), said = mkEl("span", { class: "pk-said" });
-  const hint = more && !phone && mkEl("span", { class: "pk-hint" }, fmKeys(keep ? ["Shift", "Enter"] : ["Shift"]), "keeps it open");
+  const hint = more && !isTouch && mkEl("span", { class: "pk-hint" }, fmKeys(keep ? ["Shift", "Enter"] : ["Shift"]), "keeps it open");
   const foot = !phone ? mkEl("div", { class: "pk-foot", "aria-hidden": "true" }, big, mkEl("span", { class: "pk-name" }, nameEl, codeEl), hint)
     : ta && keep && mkEl("div", { class: "pk-foot" }, said, mkEl("button", { type: "button", class: "icon-btn", ico: "backspace", title: "Take the last one back", "aria-label": "Take the last one back", onclick: () => { eraseLast(ta); written(); } }));
   const live = mkEl("span", { class: "fm-heard", role: "status" });
@@ -264,7 +264,7 @@ export function openEmojiPicker(at, { title = "Emoji", pick, keep = false, more 
   const load = () => loadEmojiData().then(() => { failed = false; if (el.isConnected) draw(true); }, (err) => { const was = failed; failed = true; if (el.isConnected && !was) draw(true); throw err; });
   const fit = () => { const n = fits(); if (n !== cols) { cols = n; draw(); } else { look(); near(); ahead(); } };
   paintSkin(); draw();
-  lv = openPop(at, () => el, { cls: "picker", kind: "emoji", label: title, head: phone && title !== "Emoji" ? { title } : null, side, align, fill: true, stay: true, back: ta, focus: () => (isTouch ? el : find.input),
+  lv = openPop(at, () => el, { cls: "picker", kind: "emoji", label: title, head: phone && title !== "Emoji" ? { title } : null, side, align, min: 300, fill: true, stay: true, back: ta, focus: () => (isTouch ? el : find.input),
     onclose: () => { clearTimeout(aheadT); clearTimeout(tellT); removeEventListener("resize", fit); } });
   addEventListener("resize", fit);
   written();
