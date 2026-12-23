@@ -45,7 +45,6 @@ dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none
 .srv-content .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: flex-start; }
 .srv-content .row.end { justify-content: flex-end; }
 .srv-content .check { margin: 0; }
-.srv-owner { display: flex; align-items: center; gap: 8px; }
 .uid { font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--muted); }
 .small { font-size: var(--fs-cap); }
 .danger-text { color: var(--bad) !important; }
