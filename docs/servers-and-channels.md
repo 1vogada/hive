@@ -34,11 +34,30 @@ The **+** next to "Channels", or right-click a category → **New channel here**
 | Voice, Stage | [talking](calls.md), with a call server |
 
 - **Name**: small letters without spaces or signs. The box says what your words become, and when there is a channel with that name already.
-- **Private channel**: only the owner, administrators and the people and roles you add can open it. In a protected server it gets a key of its own; in one that isn't protected it is only hidden, and the window says so.
+- **Private channel**: only the owner, administrators and the people and roles you add [can open it](#who-can-open-a-channel). In a protected server it gets a key of its own; in one that isn't protected it is only hidden, and the window says so.
 - **Who can read it**: people only, or AI members too ([AI modes](ai-modes.md)).
 - **Topic and notifications**: a line beside the channel's name, and what it notifies ([more in its settings](settings.md)).
 
-**Category** in the same menu makes a heading in the channel list, with the channels you pick. Right-click a channel → **Move** puts it into another one, or drag it there.
+**Clone channel** in a channel's menu (or **Make a copy** on its Overview) makes another one with the same settings and permissions, without the messages. When the copy lets someone in whom the original keeps out, because you may not set that for them, it says who.
+
+**Category** in the menu of the **+** makes a heading in the channel list, with the channels you pick. Right-click a channel → **Move** puts it into another one, or drag it there.
+
+## Who can open a channel
+
+Right-click a channel → **Settings** → **Access** (needs Manage channels; everyone else sees there how it is):
+
+- **Private channel**: only the owner, administrators and the people and roles on the list can open it.
+- **Limit it further**: a **Lowest role** (whoever has no role that high can't open it, whatever else they are allowed) and **Keep out** (people who can't open it, also when a role of theirs could).
+- **"5 people can open it"** lists them and says why, with what you have chosen so far.
+
+The page **Permissions** has the same right as "View channel", next to writing, reacting and the others: for everyone, a role or one person. What one role allows wins over what another role denies, so a role that is denied keeps nobody out whom another role lets in.
+
+- In a server where **View channels** is off for everyone and a role has it, that role opens a private channel too. It stands under the list ("Sees every channel, so this one too"), and there you can take it out. A new channel that isn't private is open to such roles only, and its window says so.
+- Who can open it only changes with **Save**. When people get in who couldn't open it before, Save asks first and names them: they can read back what was written before, and nobody can take that back.
+- Only what you changed is saved: whom another manager let in or took out meanwhile stays in or out.
+- Whoever changes it stays in: when you would lose the channel yourself, you are put on the list.
+- You can only set what your own roles allow you. Is more than that set for someone, you can't change a part of it: **Clear all** on their page in Permissions takes it all away, then you can set what you may.
+- **What it doesn't hide:** in a protected server nobody else can read a private channel, not even a moderator. But its name can still show in the audit log ([security model](security-model.md)).
 
 ## Folders in the server list
 
@@ -48,4 +67,4 @@ The **+** next to "Channels", or right-click a category → **New channel here**
 
 ## Code
 
-`src/server/new-server.js` (the windows, and the page without a server), `src/server/lifecycle.js` (`createServer`, `addServer`), `src/channels/new-channel.js`, `src/chat/flows.js` (the questions), `src/ui/server-folders.js`.
+`src/server/new-server.js` (the windows, and the page without a server), `src/server/lifecycle.js` (`createServer`, `addServer`), `src/channels/new-channel.js`, `src/channels/access.js` and `permissions.js` (who can open it), `src/chat/flows.js` (the questions), `src/ui/server-folders.js`.

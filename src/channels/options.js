@@ -1,10 +1,9 @@
-import { clean } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
 import { ckCur } from "../shared/keys.js";
 import { $ } from "../core/constants.js";
 import { channelSlug, isTouch, rand, store, toast } from "../core/helpers.js";
-import { sendGov } from "../ui/save-bar.js";
+import { fbText, sendGov } from "../ui/save-bar.js";
 import { CLOCK } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
@@ -18,13 +17,14 @@ import { catOf, sideGroups } from "../server/lifecycle.js";
 import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { openInviteDialog } from "../protected/invite-dialog.js";
-import { quietError } from "../server/role-picker.js";
 import { rosterAll } from "../server/settings-dialog.js";
 import { CS, openChannelSettings } from "./settings.js";
+import { chanNameSays } from "./new-channel.js";
 import { canSee, chanPrivate } from "./private.js";
 import { typeInfo } from "./options-tab.js";
 import { CH_TYPES, isPostChan, isVoiceChan } from "./forums.js";
 import { aiInfoLines } from "../server/ai-modes.js";
+import { dispName } from "../people/profiles.js";
 import { boxFor, loadChannel } from "../chat/incoming.js";
 import { pinsMenu, pinsOf } from "../chat/read-markers.js";
 import { cur, curChannel } from "../render/render.js";
@@ -142,33 +142,47 @@ export async function cloneChannelFlow(s, chId) {
   if (!c || !iCan(s, P.MANAGE_CHANNELS, chId)) return "";
   const id = rand(12), x = chanOf(s.g, chId) || { ow: { r: new Map(), m: new Map() } };
   let skipped = 0;
+  // whom the copy doesn't keep out, though the original does: "" when it is as private
+  const open = () => {
+    const l = rosterAll(s).filter((m) => canSee(s, id, m.uid) && !canSee(s, chId, m.uid));
+    return chanPrivate(s.g, chId) && !chanPrivate(s.g, id) ? "everyone can open it" : l.length === 1 ? `${dispName(s, l[0].uid, l[0].name)} can open it, and can't open #${c.name}` : l.length ? `${l.length} people can open it who can't open #${c.name}` : "";
+  };
   // the dialog stays open (busy) until the clone is made with everything it may have; a refused
   // channel says why there, a refused override or setting is counted and said afterwards
-  const name = await ask({ title: `Clone #${c.name}`, hint: "Same settings and permissions, no messages.", value: (c.name + "-copy").slice(0, 40), ok: "Clone", max: 40,
-    run: async (name) => {
-      if (!clean(name, 40)) throw quietError("give it a name");
-      const soft = (p) => p.catch((e) => { if (!e.refusal) throw e; skipped++; });
-      if (!s.channels.has(id)) {
-        const meta = { k: "channel", id, name: channelSlug(name) };
-        if (c.plain) meta.plain = true;
-        if (x.ann) meta.ann = true;
-        if (x.type && x.type !== "text") meta.type = x.type;
-        if (c.mode && c.mode !== "normal") meta.mode = c.mode;
-        if (catOf(s, chId)) meta.cat = catOf(s, chId);
-        await sendGov(s, meta);
-      }
-      skipped = 0;
-      if (c.topic) await soft(sendGov(s, { k: "topic", id, topic: c.topic }));
-      const ows = [...[...x.ow.m].map(([tid, o]) => ["m", tid, o]), ...[...x.ow.r].filter(([tid]) => tid !== "everyone").map(([tid, o]) => ["r", tid, o]), ...(x.ow.r.has("everyone") ? [["r", "everyone", x.ow.r.get("everyone")]] : [])];
-      for (const [t, tid, o] of ows) await soft(sendGov(s, { k: "channel-perms", id, t, tid, a: o[0], d: o[1] }));
-      const patch = {}; // every setting the channel has (also ones added later), minus the overrides
-      for (const [k, v] of Object.entries(x)) if (k !== "ow" && v != null && v !== false && !(Array.isArray(v) && !v.length) && v !== 0) patch[k] = v;
-      delete patch.ann; delete patch.type; // came with the channel
-      delete patch.plain; delete patch.aiAt; delete patch.aiBy; // (AI modes: not settings; ai and aiHelper are copied)
-      if (Object.keys(patch).length) await soft(sendGov(s, { k: "channel-settings", id, ...patch }));
-    }, fb: { busy: "Cloning…", done: "Cloned", fail: "Not cloned" } });
+  const make = async (name) => {
+    const soft = (p) => p.catch((e) => { if (!e.refusal) throw e; skipped++; });
+    if (!s.channels.has(id)) {
+      const meta = { k: "channel", id, name: channelSlug(name) };
+      if (c.plain) meta.plain = true;
+      if (x.ann) meta.ann = true;
+      if (x.type && x.type !== "text") meta.type = x.type;
+      if (c.mode && c.mode !== "normal") meta.mode = c.mode;
+      if (catOf(s, chId)) meta.cat = catOf(s, chId);
+      await sendGov(s, meta);
+    }
+    skipped = 0;
+    if (c.topic) await soft(sendGov(s, { k: "topic", id, topic: c.topic }));
+    const ows = [...[...x.ow.m].map(([tid, o]) => ["m", tid, o]), ...[...x.ow.r].filter(([tid]) => tid !== "everyone").map(([tid, o]) => ["r", tid, o]), ...(x.ow.r.has("everyone") ? [["r", "everyone", x.ow.r.get("everyone")]] : [])];
+    // (one that has something I may not set myself is refused as a whole: then at least who can open it is copied)
+    const V = P.VIEW_CHANNEL, put = (t, tid, a, d) => sendGov(s, { k: "channel-perms", id, t, tid, a, d });
+    for (const [t, tid, [a, d]] of ows) await soft(put(t, tid, a, d).catch((e) => { if (!e.refusal || !((a | d) & V) || !((a | d) & ~V)) throw e; skipped++; return put(t, tid, a & V, d & V); }));
+    const patch = {}; // every setting the channel has (also ones added later), minus the overrides
+    for (const [k, v] of Object.entries(x)) if (k !== "ow" && v != null && v !== false && !(Array.isArray(v) && !v.length) && v !== 0) patch[k] = v;
+    delete patch.ann; delete patch.type; // came with the channel
+    delete patch.plain; delete patch.aiAt; delete patch.aiBy; // (AI modes: not settings; ai and aiHelper are copied)
+    if (patch.sx && !(patch.sx = patch.sx.filter((r) => s.g.roles.has(r))).length) delete patch.sx; // (with a role that is gone all of them would be refused)
+    if (patch.minRole && !s.g.roles.has(patch.minRole)) { delete patch.minRole; skipped++; }
+    if (Object.keys(patch).length) await soft(sendGov(s, { k: "channel-settings", id, ...patch }));
+  };
+  const name = await ask({ title: `Clone #${c.name}`, icon: "copy", hint: "Same settings and permissions, no messages.", label: "Name", value: (c.name + "-copy").slice(0, 40), ok: "Clone", max: 40, need: true, live: (v) => chanNameSays(s, v, id),
+    run: (name) => make(name).catch((e) => { // (made, and stopped halfway: another press goes on from there. Until then it says what the copy is)
+      const said = s.channels.has(id) ? `#${s.channels.get(id).name} is made, but ${open() || "not everything is copied"} so far: ${fbText(e, "").replace(/^./, (x) => x.toLowerCase())}` : fbText(e, "Not cloned");
+      throw Object.assign(new Error(said), { plain: true, quiet: e.quiet, cause: e });
+    }), fb: { busy: "Cloning…", done: "Cloned", fail: "" } });
   if (name === null || !s.channels.has(id)) return "";
-  toast(skipped ? `#${channelSlug(name)} made, but some settings weren't allowed` : `#${channelSlug(name)} made`);
+  const slug = "#" + s.channels.get(id).name, more = open();
+  if (more) toast(`${slug} made, but ${more}`, { ms: 10000, action: "Access", run: () => openChannelSettings(s, id, "access") });
+  else toast(skipped ? `${slug} made, but some settings weren't allowed` : `${slug} made`);
   if (S.current === s.id) openChannel(s, id);
   return id;
 }

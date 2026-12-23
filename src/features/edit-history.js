@@ -7,7 +7,7 @@ import { emojify, msgPack } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmGroup, fmLive, fmMore, fmNote, fmPick, fmPoints, fmPreview, fmRow, fmSwitch, fmTick } from "../kit/form.js";
-import { lsList } from "../kit/list.js";
+import { lsLong } from "../kit/list.js";
 import { whenText } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { nameOf } from "../server/rekey.js";
@@ -81,12 +81,15 @@ export function ehTag(s, box, m) {
   return e;
 }
 // ---- the window: every version that may be shown, the newest first, each with what was taken out and put in since the one
-// before it. "As written" shows them as the chat does
+// before it. "As written" shows them as the chat does. The rows are made as someone scrolls, EH_FEW at a time, and finding what
+// changed may only take so much work for each few: anyone can edit a long message hundreds of times. Every row has a little of
+// its own (EH_ROW), so a small change is always marked, however much changed in the versions around it
+const EH_FEW = 20, EH_ROW = 1e5;
 export function ehOpen(s, m, box = null) {
   const all = ehVersions(s, m, true); // oldest first
   if (!all.length) return toast(s.eh ? "No earlier versions to show" : "Edit history is off in this server");
   box = box || boxFor(s, m.vch || s.current);
-  let marks = true;
+  let marks = true, may = { left: 0 };
   const written = (v) => {
     const txt = mkEl("div", { class: "text" });
     fillText(txt, v.t, { ...msgFmt(s, box, m), gt: gtOf({ gt: v.gt }) });
@@ -94,52 +97,62 @@ export function ehOpen(s, m, box = null) {
     return txt;
   };
   const when = (v) => (v.at ? `${v.sent ? "Sent" : "Edited"} ${whenText(Date.parse(v.at))}` : v.until ? `Until ${whenText(Date.parse(v.until))}` : "");
-  const row = (v, i) => ({ title: when(v) || "Now", badges: !v.until && v.at ? ["Now"] : [], cls: "eh-ver",
-    body: marks && i > 0 ? mkEl("div", { class: "text eh-marks" }, ehMarks(all[i - 1].t, v.t)) : written(v), acts: [{ icon: "copy", label: "Copy this version", run: () => copy(v.t, "Copied") }] });
+  const row = (v) => {
+    const i = all.indexOf(v), back = all.length - 1 - i;
+    if (back % EH_FEW === 0) may = { left: EH_WORK };
+    may.left += EH_ROW;
+    const what = marks && i > 0 && ehMarks(all[i - 1].t, v.t, may);
+    return { title: when(v) || "Now", badges: !v.until && v.at ? ["Now"] : [], cls: "eh-ver", sub: marks && i > 0 && !what && "Too much changed to mark it",
+      body: what ? mkEl("div", { class: "text eh-marks" }, what) : written(v), acts: [{ icon: "copy", label: "Copy this version", run: () => copy(v.t, "Copied") }] };
+  };
   const w = dialogBox({ id: "dlgEditHist", title: "Edit history", sub: `${dispName(s, m.s, m.n)}, ${whenText(Date.parse(m.at))}`, icon: "history", size: "lg", focus: "none", body: fmLive((again) => mkEl("div", { class: "eh-body" },
     fmPick({ look: "seg", label: "How to show them", value: marks ? "marks" : "text", options: [{ value: "marks", label: "What changed" }, { value: "text", label: "As written" }], set: (v) => { marks = v === "marks"; again(); } }),
-    lsList({ label: "Versions, the newest first", few: 20, rows: all.map(row).reverse() }),
+    lsLong({ label: "Versions, the newest first", step: EH_FEW, items: [...all].reverse(), row }),
     mkEl("p", { class: "fm-foot" }, "Only edits made while edit history was on are here."))) });
   w.el._s = s; // (ehSet closes it when the setting goes off)
 }
-const ehMarks = (was, now) => ehDiff(was, now).flatMap(([k, x]) => {
+// the same as elements, null when it would be too much
+const ehMarks = (was, now, may) => { const d = ehDiff(was, now, may); return d && d.flatMap(([k, x]) => {
   if (!k) return [x];
   const [, a, mid, z] = /^(\n*)([^]*?)(\n*)$/.exec(x), mark = (t) => mkEl(k > 0 ? "ins" : "del", {}, t);
   return mid ? [a, mark(mid), z] : [mark("↵"), k > 0 ? x : ""]; // (a new line has no width of its own to mark)
-});
-// what changed between two texts, word by word: [[-1 taken out | 1 put in | 0 as before, text], ...]
-function ehDiff(a, b) {
+}); };
+// what changed between two texts, word by word: [[-1 taken out | 1 put in | 0 as before, text], ...]. may.left: how much work
+// it may still be (words of one times words of the other, and what it takes to show each piece); null when that isn't enough
+const EH_WORK = 4e6, EH_PIECE = 1000;
+function ehDiff(a, b, may = { left: EH_WORK }) {
   const cut = (t) => t.match(/\s+|[\p{L}\p{N}\p{M}_]+|[^\s\p{L}\p{N}\p{M}_]/gu) || [], x = cut(a), y = cut(b), out = [];
   let from = 0, end = 0;
   while (from < x.length && from < y.length && x[from] === y[from]) from++;
   while (end < x.length - from && end < y.length - from && x[x.length - 1 - end] === y[y.length - 1 - end]) end++;
   const p = x.slice(from, x.length - end), q = y.slice(from, y.length - end), add = (k, t) => { const l = out[out.length - 1]; if (t) { if (l && l[0] === k) l[1] += t; else out.push([k, t]); } };
+  if (p.length * q.length > may.left) return null;
+  may.left -= p.length * q.length;
   add(0, x.slice(0, from).join(""));
-  if (p.length * q.length > 4e6) { add(-1, p.join("")); add(1, q.join("")); } // (two very long texts: one piece for the other)
-  else {
-    // the longest row of words both have; what is not in it was taken out or put in
-    const n = q.length + 1, L = new Uint16Array((p.length + 1) * n);
-    for (let i = p.length - 1; i >= 0; i--) for (let j = q.length - 1; j >= 0; j--) L[i * n + j] = p[i] === q[j] ? L[(i + 1) * n + j + 1] + 1 : Math.max(L[(i + 1) * n + j], L[i * n + j + 1]);
-    let i = 0, j = 0, del = "", ins = "", gap = "";
-    const flush = () => {
-      let head = "", tail = ""; // (a space both pieces begin or end with didn't change)
-      while (del && ins && del[0] === ins[0] && /\s/.test(del[0])) { head += del[0]; del = del.slice(1); ins = ins.slice(1); }
-      while (del && ins && del.at(-1) === ins.at(-1) && /\s/.test(del.at(-1))) { tail = del.at(-1) + tail; del = del.slice(0, -1); ins = ins.slice(0, -1); }
-      add(0, head); add(-1, del); add(1, ins); add(0, tail + gap); del = ins = gap = "";
-    };
-    while (i < p.length || j < q.length) {
-      if (i < p.length && j < q.length && p[i] === q[j]) {
-        // (a space between two changed words belongs to them: "old words" is one piece, not two)
-        if (/^\s+$/.test(p[i]) && (del || ins)) gap += p[i]; else { flush(); add(0, p[i]); }
-        i++; j++;
-      } else {
-        if (gap) { del += gap; ins += gap; gap = ""; }
-        if (j >= q.length || (i < p.length && L[(i + 1) * n + j] >= L[i * n + j + 1])) del += p[i++]; else ins += q[j++];
-      }
+  // the longest row of words both have; what is not in it was taken out or put in
+  const n = q.length + 1, L = new Uint16Array((p.length + 1) * n);
+  for (let i = p.length - 1; i >= 0; i--) for (let j = q.length - 1; j >= 0; j--) L[i * n + j] = p[i] === q[j] ? L[(i + 1) * n + j + 1] + 1 : Math.max(L[(i + 1) * n + j], L[i * n + j + 1]);
+  let i = 0, j = 0, del = "", ins = "", gap = "";
+  const flush = () => {
+    let head = "", tail = ""; // (a space both pieces begin or end with didn't change)
+    while (del && ins && del[0] === ins[0] && /\s/.test(del[0])) { head += del[0]; del = del.slice(1); ins = ins.slice(1); }
+    while (del && ins && del.at(-1) === ins.at(-1) && /\s/.test(del.at(-1))) { tail = del.at(-1) + tail; del = del.slice(0, -1); ins = ins.slice(0, -1); }
+    add(0, head); add(-1, del); add(1, ins); add(0, tail + gap); del = ins = gap = "";
+  };
+  while (i < p.length || j < q.length) {
+    if (i < p.length && j < q.length && p[i] === q[j]) {
+      // (a space between two changed words belongs to them: "old words" is one piece, not two)
+      if (/^\s+$/.test(p[i]) && (del || ins)) gap += p[i]; else { flush(); add(0, p[i]); }
+      i++; j++;
+    } else {
+      if (gap) { del += gap; ins += gap; gap = ""; }
+      if (j >= q.length || (i < p.length && L[(i + 1) * n + j] >= L[i * n + j + 1])) del += p[i++]; else ins += q[j++];
     }
-    flush();
   }
+  flush();
   add(0, x.slice(x.length - end).join(""));
+  if (out.length * EH_PIECE > may.left) return null;
+  may.left -= out.length * EH_PIECE;
   return out;
 }
 // renderHeadExtras' hook: a chip next to the channel name while it's on (opens the setting)

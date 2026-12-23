@@ -8,7 +8,7 @@ import { ID, signEvent, verifyEvent } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { fmFacts, fmField, fmGroup, fmLive, fmMore, fmNote, fmRow } from "../kit/form.js";
-import { lsFind, lsList } from "../kit/list.js";
+import { lsFind, lsList, nameOrder } from "../kit/list.js";
 import { fmChoose } from "../kit/choose.js";
 import { fmAmount } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
@@ -38,9 +38,9 @@ import { dmList, dmTitle, groupAvatarEl, peerAvatarEl, peerName, peerStatus, ST_
 // role it gives and its name (docs/invites.md); then the link itself, copied right away. Friends can be sent it from here.
 // A server without protection only has its one secret link: that is shown. opt.ch: the channel to start on (a channel
 // invite); opt.inv, joined: show this link, which was made before (a row of the page Invites)
-const INV_LAST = new Map(); // server id -> {link, inv}: what I made last in this tab, shown again for as long as it works
+const INV_LAST = new Map(); // server id -> {link, inv}: what I made last in this tab, shown again for as long as it works. Never one with a limit: it is copied as it is made, so somebody has it by now, and the next friend would find it used up
 const invLogged = (s, link) => [...s.g.invites.values()].find((v) => inviteLink(v.i) === link);
-const invWorks = (s, x) => { const v = x && invLogged(s, x.link); return !!v && !v.revoked && (!v.exp || v.exp > Date.now() + 36e5) && !(v.max && (s.g.admits.get(v.id) || new Set()).size >= v.max); };
+const invWorks = (s, x) => { const v = x && invLogged(s, x.link); return !!v && !v.revoked && !v.max && (!v.exp || v.exp > Date.now() + 36e5); };
 const invRoleName = (s, rid) => (s.g.roles.get(rid) || {}).name || "";
 const invChName = (s, id) => (id && s.channels.has(id) ? "#" + s.channels.get(id).name : "");
 export function openInviteDialog(s, opt = {}) {
@@ -98,22 +98,26 @@ export function openInviteDialog(s, opt = {}) {
     if (!terms[0].ok() || !terms[1].ok()) throw quietError("pick a number that fits");
     const p = { exp: terms[0].value, max: terms[1].value, ch: st.ch || null, role: st.role || null, label: clean(st.label, INV_LABEL) }, out = await createInvite(s, p.exp, p.max, p.ch, null, p);
     made = { link: out, inv: { ...p, exp: p.exp ? Date.now() + p.exp * 1000 : null } };
-    INV_LAST.set(s.id, made); given = 0;
+    if (p.max) INV_LAST.delete(s.id); else INV_LAST.set(s.id, made);
+    given.clear();
     return made;
   };
 
   // ---- friends who aren't in this server yet, and my groups: it goes there as a message of mine
-  const to = [...friendsList().filter((r) => !inRoster(s, r.uid) && !s.g.bans.has(r.uid)).map((r) => ({ id: r.uid, d: dmServerOf(r.uid), name: peerName(r.uid), st: peerStatus(r.uid), pic: () => peerAvatarEl(r.uid) })).sort((x, y) => (x.st === "offline") - (y.st === "offline") || x.name.localeCompare(y.name)),
+  const to = [...friendsList().filter((r) => !inRoster(s, r.uid) && !s.g.bans.has(r.uid)).map((r) => ({ id: r.uid, d: dmServerOf(r.uid), name: peerName(r.uid), st: peerStatus(r.uid), pic: () => peerAvatarEl(r.uid) })).sort((x, y) => (x.st === "offline") - (y.st === "offline") || nameOrder(x.name, y.name)),
     ...dmList().filter((d) => d.dm.kind === "group").map((d) => ({ id: d.id, d, name: dmTitle(d), pic: () => groupAvatarEl(d) }))].filter((x) => x.d && dmChan(x.d) && !dmBlockNote(x.d));
-  let q = "", again = () => {}, given = 0; // given: how many got this link from here (it may be for one person)
+  let q = "", again = () => {};
+  const given = new Set(); // who got this link from here
+  // a link for so many people: do that many have it, those who joined with it and those it was sent to?
+  const full = () => { const v = made && prot && made.inv.max && invLogged(s, made.link); return !!v && new Set([...(s.g.admits.get(v.id) || []), ...given]).size >= made.inv.max; };
   const people = to.length > 0 && fmLive((redraw) => {
     again = redraw;
-    const shown = to.filter((x) => !q || x.name.toLowerCase().includes(q)), out = made && prot && made.inv.max && given >= made.inv.max ? `This link is only for ${invFor(made.inv.max)}: make a new one` : "";
+    const shown = to.filter((x) => !q || x.name.toLowerCase().includes(q)), out = full() ? `This link is only for ${invFor(made.inv.max)}: make a new one` : "";
     return lsList({ label: "Friends", few: q ? 30 : 4, empty: { small: true, text: "Nobody by that name" }, rows: shown.map((x) => ({ pic: x.pic(), title: x.name, sub: x.st ? ST_LABEL[x.st] : "Group", value: sent.has(x.id) ? "Sent" : undefined,
       acts: sent.has(x.id) ? [] : [{ words: true, label: "Send", icon: "send", aria: "Send it to " + x.name, off: out, fbKey: "inv-send:" + s.id + x.id, fb: { busy: "Sending…", done: "Sent", fail: "Not sent" }, run: async () => {
         const fresh = !made, one = made || await create();
         await inviteSend(x.d, one.link);
-        sent.add(x.id); given++;
+        sent.add(x.id); given.add(x.id);
         setTimeout(() => { if (fresh) draw(); again(); }, 900);
       } }] })) });
   });
@@ -125,9 +129,13 @@ export function openInviteDialog(s, opt = {}) {
     return false;
   } };
   const body = () => [...(made ? [prot && mkEl("div", { class: "inv-ticket" }, code(), facts(made.inv, made.joined)), link(), prot ? after() : warn()] : [...terms, after()]), friends];
-  const acts = () => (made ? [prot && may && { label: "New link", icon: "plus", left: true, keep: true, run: () => { made = null; draw(); again(); } }, share, { label: "Copy link", icon: "copy", primary: true, keep: true, run: () => copied() }]
+  const acts = () => (made ? [prot && may && { label: "New link", icon: "plus", left: true, keep: true, run: () => { made = null; draw(); again(); } }, share, { label: "Copy link", primary: true, keep: true, fb: { busy: "Copying…", done: "Copied" }, run: () => copied() }]
     : [{ label: "Cancel", close: true }, { label: "Create link", primary: true, keep: true, fb: { busy: "Creating…", done: "Created", fail: "No link made" }, run: () => create().then(() => { setTimeout(() => { if (w.el.open) { draw(); copied(true); } }, 250); }) }]);
-  const copied = (quiet) => navigator.clipboard.writeText(made.link).then(() => w.say("Copied. Give it to whoever you want in here.", "ok"), () => { if (!quiet) { w.say("Couldn't copy it. It is marked now: copy it by hand."); w.el.querySelector("input[readonly]").select(); } });
+  const copied = async (quiet) => {
+    try { await navigator.clipboard.writeText(made.link); } catch { if (!quiet) { w.say("Couldn't copy it. It is marked now: copy it by hand."); w.el.querySelector("input[readonly]").select(); } return false; }
+    w.say("Copied. Give it to whoever you want in here.", "ok");
+    return true;
+  };
   const draw = () => { w.set({ body: body(), acts: acts() }); const b = w.el.querySelector("#dlgInviteOk"); if (b) b.focus({ preventScroll: true }); }; // (the button that was pressed is busy, so it has no focus to keep)
   const w = dialogBox({ ...base, body: body(), acts: acts(), focus: "ok" });
 }

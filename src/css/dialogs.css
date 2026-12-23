@@ -224,7 +224,7 @@ html.m-ready button.fb-done { transition: background-color var(--m-in) var(--m-e
 .toast {
   position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 150;
   background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: var(--r-md); font-size: var(--fs-help);
-  opacity: 0; transition: opacity .2s; pointer-events: none; max-width: calc(100vw - 24px); text-align: center;
+  opacity: 0; transition: opacity .2s; pointer-events: none; width: max-content; max-width: max(50vw, min(420px, calc(100vw - 24px))); text-align: center; /* (else half the page at most, also on a phone) */
 }
 .toast.show { opacity: 1; }
 .scrim { display: none; }

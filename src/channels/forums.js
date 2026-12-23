@@ -111,7 +111,7 @@ export function renderPosts(s, c, log, box, top) {
   posts.sort((a, b) => postRank(s, a) - postRank(s, b) || (when(a) < when(b) ? 1 : when(a) > when(b) ? -1 : 0));
   const list = mkEl("div", { class: type === "media" ? "post-grid" : "post-list" });
   posts.forEach((t, i) => list.append(type === "media" ? mediaTile(s, t, box) : postCard(s, t, box, i < 40)));
-  log.append(posts.length ? list : !box.loaded ? lsWait(3) : v.tag ? lsEmpty({ icon: "tag", title: "No posts with that tag", act: { label: "Show all", small: true, run: () => { v.tag = null; again('.post-filter [data-tag=""]'); } } })
+  log.append(posts.length ? list : !box.loaded ? lsWait(3) : v.tag ? lsEmpty({ icon: "tag", title: "No posts with that tag", act: { label: "Show all", run: () => { v.tag = null; again('.post-filter [data-tag=""]'); } } })
     : lsEmpty({ icon: type === "media" ? "image" : "chat", title: "No posts yet", text: !may || no ? "What people post here shows in this place." : type === "media" ? "Post a picture or a video, and it hangs here for everyone." : "Start the first one: a title, and what it is about." }));
   if (box.more) log.append(mkEl("button", { type: "button", class: "older", text: "Load older posts", onclick: (e) => { e.target.disabled = true; loadOlder(s, c.id); } }));
   emojify(log);
@@ -191,7 +191,7 @@ async function npSend(s, c, d, x) {
   }
   await sendEvent(s, c.id, { k: "thread", id: h.id, ref: h.ref, name: x.name, ...(x.tags.length ? { tags: x.tags } : {}) });
   if (!(s.thr && s.thr.byId.get(h.id))) throw quietError("you can't start posts here");
-  return h.id;
+  return { id: h.id }; // (words alone would stand on the button: kit/dialog.js)
 }
 // how it will look when someone opens it, in this device's own message style. Nothing is loaded for it: the files are here
 function npLook(s, c, { name, body, tags, files }) {
@@ -280,11 +280,11 @@ function newPostDialog(s, c) {
       gone = true; clearInterval(clock); clearTimeout(saveT);
       if (v === "again") return;
       const draw = () => { if (cur() === s && s.current === c.id) renderLog({ keep: true }); }, forget = () => { npForget(s, c, d); draw(); }, open = (id) => { const t = s.thr && s.thr.byId.get(id); if (t && !t.stub) openThread(s, id); };
-      if (typeof v === "string") { forget(); return open(v); }
+      if (v && v.id) { forget(); return open(v.id); }
       if (!sending && !prefs.chat.drafts) return forget();
       d.going = !!sending; // (it goes on without the window)
       npKeep(s, c, d); draw();
-      if (sending) sending.finally(() => { d.going = false; }).then((id) => { forget(); toast("Posted", { action: "Open", ms: 6000, run: () => open(id) }); },
+      if (sending) sending.finally(() => { d.going = false; }).then(({ id }) => { forget(); toast("Posted", { action: "Open", ms: 6000, run: () => open(id) }); },
         (e) => { draw(); toast(fbText(e, "Not posted").replace(/\.?$/, ".") + " What you wrote is still there.", { action: "Open it", ms: 10000, run: () => newPostDialog(s, c) }); });
       else if (npAny(d)) toast("Kept as a draft", { action: "Throw away", ms: 6000, run: forget });
     } });

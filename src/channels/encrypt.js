@@ -141,7 +141,7 @@ async function encryptChannelFlow(s, chId) {
   const auth = s.g.prot && (s.ks.m[s.g.epoch] || s.ks.o);
   const delWhy = !mayClear(s, chId) ? "You need Manage messages in #" + c.name + " to delete them." : !auth ? "This device doesn't have the server's moderator key." : CLR.sql === false ? "The database doesn't have setup-clear.sql." : "";
   const n = box.rows.filter((m) => !m.local).length, nt = threadsIn(s, chId).length;
-  const count = box.more ? "Every message" : n === 1 ? "The 1 message" : n + " messages", anyFiles = box.more || encPlainFiles(s, chId).length > 0;
+  const count = box.more ? "Every message" : !n ? "What the database still has of them" : n === 1 ? "The 1 message" : n + " messages", anyFiles = box.more || encPlainFiles(s, chId).length > 0;
   let ai = "members", del = null, result = null;
   await confirmBox({
     title: `Encrypt #${c.name}?`, size: "md",
@@ -156,7 +156,7 @@ async function encryptChannelFlow(s, chId) {
           { value: "none", label: "User only", icon: "shield", desc: "No AI can read it any more, Claude included." }] }), del,
         fmPoints([anyFiles && { icon: "file", title: "Files from before stay", text: "They are plain files in the file storage, and Hive can't delete those. You get a list of them afterwards." },
           { icon: "refresh", title: "Everyone needs this version of Hive", text: "A reload is enough. An older one can't read the new messages, and what it posts here is hidden." }]),
-        fmBtns(fmBtn({ label: "Export the messages first…", icon: "download", small: true, run: () => { $("dlgConfirmCancel").click(); exportChannelFlow(s, chId); } }))];
+        fmBtns(fmBtn({ label: "Export the messages first…", icon: "download", run: () => { $("dlgConfirmCancel").click(); exportChannelFlow(s, chId); } }))];
     },
     run: async () => { result = await encryptChannel(s, chId, { ai, del: !!del && del.input.checked && !del.input.disabled }); return "Encrypted"; },
     fb: { busy: "Encrypting…", done: "Encrypted", fail: "Not encrypted" },
@@ -190,12 +190,12 @@ async function encryptChannel(s, chId, { ai = "members", del = false } = {}) {
 // the plain files nobody can delete from here
 function encFilesDialog(s, c, files) {
   const list = files.map((f) => `hive/${f.p}  (${f.name})`).join("\n");
-  dialogBox({ id: "dlgEncFiles", title: files.length === 1 ? "One file stays unencrypted" : `${files.length} files stay unencrypted`, sub: `From when #${c.name} was open`, icon: "unlock", tone: "warn", size: "md", focus: "ok",
+  dialogBox({ id: "dlgEncFiles", title: files.length === 1 ? "One file stays unencrypted" : `${files.length} files stay unencrypted`, sub: `From when #${c.name} was open`, icon: "unlock", tone: "warn", size: "md", focus: "none",
     body: [fmPoints([
       { icon: "globe", title: "Anyone who knows a path can download it", text: "With the app's public key. They are plain files in the file storage, which Hive can only add to." },
       { icon: "trash", title: "Only Supabase can delete them", text: `In its dashboard: Storage, hive, the folder ${s.id.slice(0, 8)}…, select them, Delete.` }]),
-    fmField({ label: "Files", value: list, rows: Math.min(8, files.length + 1), readonly: true, mono: true, hint: "Files in a thread are only here when this device had loaded the thread." })],
-    acts: [fmCopyBtn({ value: list, label: "Copy the list", say: "Copied" }), { label: "Done", primary: true }] });
+    fmField({ label: "Files", value: list, rows: Math.min(8, files.length + 1), readonly: true, mono: true, hint: "Files in a thread are only here when this device had loaded the thread." }),
+    fmBtns(fmCopyBtn({ value: list, label: "Copy the list", say: "Copied" }))] });
 }
 // renderHead's part: the open channel's banner gets "Encrypt it" for people who may
 export function encBanner(s, c) {

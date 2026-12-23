@@ -1,0 +1,525 @@
+// who can open and read a channel, and what its pages do with that. What changes a right is checked in the app of the one who
+// gets in and in the app of the one who must not
+const D = 'chan("design").id', SAVE = "#dlgChannel .save-bar button.primary", PAGE = "#dlgChannel .us-content";
+const perms = (who, a, d) => `await sendGov(s, { k: "channel-perms", id: ${D}, t: "${who === "everyone" || who.startsWith("rid(") ? "r" : "m"}", tid: ${who === "everyone" ? '"everyone"' : who}, a: ${a}, d: ${d} });`;
+const SHUT = perms("everyone", 0, "P.VIEW_CHANNEL"), page = (t, who, tab, sub = "") => t.ev(who, `await openServer(s.id, ${D}); openChannelSettings(s, ${D}, "${tab}", ${sub || '""'})`);
+const sees = (t, who, yes) => t.until(who, `return canSee(s, ${D}) === ${yes}`, 2500); // true: so it is, in that person's own app
+const still = async (t, who, yes) => { await t.wait(400); return (await t.ev(who, `return canSee(s, ${D})`)) === yes; };
+// a role that may do only that, for one person
+const boss = (t, who = "Bob", what = "P.MANAGE_CHANNELS") => t.ev("alice", `await sendGov(s, { k: "role", rid: "bossrole0001", name: "Boss", perms: ${what}, pv: 1, pn: 1, color: "#aa2266" }); await sendGov(s, { k: "member-roles", uid: uid("${who}"), roles: ["bossrole0001"] })`);
+const tri = (t, who, line, v) => t.p[who].locator(`${PAGE} .fm-row.tri`).filter({ hasText: line }).locator(`label[data-v="${v}"]`).click();
+const flip = (t, who, row) => t.p[who].locator(`${PAGE} .fm-row.sw`).filter({ hasText: row }).locator(".sw-box, .switch, input").first().click({ force: true });
+const pick = async (t, who, row, words) => { await t.p[who].locator(`${PAGE} .fm-row`).filter({ hasText: row }).locator(".fm-chip-add").last().click(); await t.p[who].locator(".mn-pick [role=option]").filter({ hasText: words }).first().click(); await t.p[who].keyboard.press("Escape"); await t.wait(80); };
+const meant = (t, re) => { for (let i = t.errors.length; i--;) if (re.test(t.errors[i])) t.errors.splice(i, 1); }; // (an error the case itself made)
+const asked = async (t, who) => (await t.text(who, "#dlgConfirm[open]")).join(" ");
+// asking to join a protected server of Alice's: a link, somebody who opens it, how many requests wait, who is in, and her page Invites
+const joins = (t) => ({ link: () => t.ev("alice", "return createInvite(s, 3600, 5)"), ask: (who, l) => t.ev(who, `for (const d of document.querySelectorAll("dialog[open]")) d.close(); joinInvite(inviteFrom(${JSON.stringify(l)})).catch(console.error)`),
+  waiting: (n) => t.until("alice", `return openJoins(s).length === ${n}`, 6000), isIn: (who) => t.ev(who, `return S.servers.has(${JSON.stringify(t.srv)})`), invites: () => t.ev("alice", 'openServerSettings(s, "invites")') });
+
+export const cases = {
+  "Clear all on a private channel's Everyone": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", SHUT);
+    t.ok("to begin with Bob can't open it", await sees(t, "bob", false));
+    await page(t, "alice", "perms", '"r:everyone"');
+    await t.click("alice", "#dlgChannel .us-head-b button", "Clear all");
+    t.ok("the click alone opens it to nobody", await still(t, "bob", false));
+    await t.click("alice", SAVE);
+    await t.wait(150);
+    const says = await asked(t, "alice");
+    t.ok("Save asks first, and says who will read back", /Open #design to everyone\?/.test(says) && /Everyone will be able to read back/.test(says) && /Bob/.test(says), says);
+    await t.click("alice", "#dlgConfirmCancel");
+    t.ok("Cancel: Bob still can't open it", await still(t, "bob", false));
+    await t.click("alice", SAVE);
+    await t.click("alice", "#dlgConfirmOk");
+    t.ok("Yes: now he can", await sees(t, "bob", true));
+  },
+  "Enter twice on Save": async (t) => {
+    await t.server({ people: ["bob"] });
+    await page(t, "alice", "perms", '"r:everyone"');
+    await tri(t, "alice", "View channel", -1);
+    await t.p.alice.locator(SAVE).waitFor(); // (it comes with the first change, and can't have the focus in its very first moment)
+    await t.p.alice.locator(SAVE).focus();
+    await t.p.alice.keyboard.press("Enter");
+    t.ok("Saved: Bob can't open it any more", await sees(t, "bob", false));
+    await t.wait(250);
+    await t.p.alice.keyboard.press("Enter");
+    t.ok("Enter once more: it stays private", await still(t, "bob", false));
+  },
+  "Access in a server where nobody sees channels": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `const e = s.g.roles.get("everyone"); await sendGov(s, { k: "role", rid: "everyone", name: "@everyone", perms: e.perms & ~P.VIEW_CHANNEL, pv: 1, pn: 1 }); ${perms("everyone", "P.VIEW_CHANNEL", 0)}`);
+    t.ok("the channel lets everyone in: Bob can open it", await sees(t, "bob", true));
+    await page(t, "alice", "access");
+    const now = await t.text("alice", `${PAGE} .fm-row.sw`);
+    t.ok("Access says so", /Everyone in the server can open it/.test(now.join()) && !(await t.p.alice.locator(`${PAGE} .fm-row.sw input`).first().isChecked()), now);
+    await flip(t, "alice", "Private channel");
+    await t.click("alice", SAVE);
+    t.ok("Private on: he can't", await sees(t, "bob", false));
+    await t.wait(200);
+    await flip(t, "alice", "Private channel");
+    await t.click("alice", SAVE);
+    t.ok("Private off asks first", /Open #design to everyone\?/.test((await t.wait(150), await asked(t, "alice"))));
+    await t.click("alice", "#dlgConfirmOk");
+    t.ok("and lets him in again", await sees(t, "bob", true));
+  },
+  "a server where a role lets people see the channels": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await t.ev("alice", `const e = s.g.roles.get("everyone"); await sendGov(s, { k: "role", rid: "everyone", name: "@everyone", perms: e.perms & ~P.VIEW_CHANNEL, pv: 1, pn: 1 }); await sendGov(s, { k: "role", rid: rid("Artist"), name: "Artist", perms: P.VIEW_CHANNEL, pv: 1, pn: 1, color: "#e91e63" })`);
+    t.ok("Bob, an Artist, can open the channel, Carol can't", (await sees(t, "carol", false)) && (await still(t, "bob", true)));
+    t.ev("alice", "addChannelFlow(s)").catch(() => {});
+    await t.p.alice.locator("#dlgNewChannel").waitFor();
+    t.ok("New channel says who will open it", /Only people with a role that sees every channel can open it: Artist\./.test((await t.text("alice", "#dlgNewChannel")).join()), await t.text("alice", "#dlgNewChannel .fm-row.sw"));
+    await t.ev("alice", 'document.querySelector("#dlgNewChannel").close()');
+    await page(t, "alice", "access");
+    const words = async () => (await t.text("alice", PAGE)).join();
+    t.ok("Access names the role that opens it, though nobody let it in here", /Only some can open it: who you let in, and whoever has a role that sees every channel\./.test(await words()) && /Artist \| Sees every channel, so this one too/.test(await words()), await words());
+    await t.p.alice.locator(`${PAGE} .fm-row`).filter({ hasText: "Sees every channel" }).locator("button").last().click();
+    await t.wait(100);
+    t.ok("taken out: only who is let in", /Only who you let in can open it\./.test(await words()) && !/Sees every channel/.test(await words()), await words());
+    await t.click("alice", SAVE);
+    t.ok("saved: Bob can't open it any more", await sees(t, "bob", false));
+    t.ok("nor can Carol", await still(t, "carol", false));
+  },
+  "Keep out": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await t.ev("alice", `${SHUT} ${perms('rid("Artist")', "P.VIEW_CHANNEL", 0)} ${perms('rid("Moderator")', 0, "P.VIEW_CHANNEL")} ${perms('uid("Carol")', "P.VIEW_CHANNEL", 0)}`);
+    t.ok("one role of Bob's is denied, another lets him in: he can open it", await sees(t, "bob", true));
+    await page(t, "alice", "access");
+    const row = (await t.text("alice", `${PAGE} .fm-sub .fm-row, ${PAGE} .fm-row`)).filter((x) => /Unless another role lets them in/.test(x));
+    t.ok("the denied role stands there with what that means", row.some((x) => /^Moderator/.test(x)), row);
+    await t.p.alice.locator(`${PAGE} .fm-row`).filter({ hasText: "Can't open it, also when a role of theirs could." }).locator(".fm-chip-add").last().click();
+    const offers = await t.text("alice", ".mn-pick [role=option]");
+    t.ok("it offers people, and no role", offers.some((x) => /Bob/.test(x)) && !offers.some((x) => /^(Artist|Moderator)/.test(x)), offers);
+    await t.p.alice.locator(".mn-pick [role=option]").filter({ hasText: "Bob" }).first().click();
+    await t.p.alice.keyboard.press("Escape");
+    await t.click("alice", SAVE);
+    t.ok("kept out himself, Bob can't open it, whatever his roles may", await sees(t, "bob", false));
+    t.ok("Carol, let in by name, still can", await still(t, "carol", true));
+  },
+  "Access while another manager lets people in and out": async (t) => {
+    await t.server();
+    await boss(t);
+    await t.ev("alice", `${SHUT} ${perms('uid("Bob")', "P.VIEW_CHANNEL", 0)} ${perms('uid("Carol")', "P.VIEW_CHANNEL", 0)}`);
+    t.ok("Carol is in, Dave is not", (await sees(t, "carol", true)) && (await sees(t, "dave", false)));
+    await page(t, "alice", "access");
+    await pick(t, "alice", "Besides the owner and administrators", "Artist");
+    await t.until("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D})`);
+    await t.ev("bob", `${perms('uid("Dave")', "P.VIEW_CHANNEL", 0)} ${perms('uid("Carol")', 0, 0)}`);
+    await t.until("alice", `return canSee(s, ${D}, uid("Dave")) && !canSee(s, ${D}, uid("Carol"))`);
+    await t.click("alice", SAVE);
+    t.ok("Alice's own change is saved", await t.until("alice", `return !!((chanOf(s.g, ${D}).ow.r.get(rid("Artist")) || [0])[0] & P.VIEW_CHANNEL)`, 2500));
+    t.ok("Dave, whom Bob let in meanwhile, is still in", await still(t, "dave", true));
+    t.ok("Carol, whom he took out, is still out", await still(t, "carol", false));
+  },
+  "words typed on Overview, and a click on a row under them": async (t) => {
+    await t.server({ people: [] });
+    await page(t, "alice", "overview");
+    await t.p.alice.locator(`${PAGE} .fm-field, ${PAGE} label`).filter({ hasText: "Topic" }).locator("input").first().fill("Sketches of the week");
+    await t.click("alice", `${PAGE} .fm-row`, "Who can open it");
+    await t.wait(150);
+    const at = await t.ev("alice", `return { tab: CS.tab, there: [...document.querySelectorAll("#dlgChannel input")].some((i) => i.value === "Sketches of the week") }`);
+    t.ok("the page stays, with what was typed", at.tab === "overview" && at.there, at);
+    await t.click("alice", SAVE);
+    t.ok("and it can still be saved", await t.until("alice", `return s.channels.get(${D}).topic === "Sketches of the week"`, 2500));
+    await t.wait(150);
+    await t.click("alice", `${PAGE} .fm-row`, "Who can open it");
+    t.ok("then the row goes where it says", (await t.until("alice", 'return CS.tab === "access"', 1500)) === true);
+  },
+  "a manager who takes View channel away from everyone": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await boss(t);
+    await t.until("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D})`);
+    await page(t, "bob", "perms", '"r:everyone"');
+    await tri(t, "bob", "View channel", -1);
+    await t.wait(100);
+    t.ok("the page says that he stays in", /You stay on the list/.test((await t.text("bob", PAGE)).join()));
+    await t.click("bob", SAVE);
+    t.ok("Carol can't open it any more", await sees(t, "carol", false));
+    t.ok("Bob, who did it, still can, and can change it back", (await still(t, "bob", true)) && (await t.ev("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D})`)) === true);
+  },
+  "a manager, and something set for everyone that he isn't allowed himself": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await boss(t);
+    await t.ev("alice", perms("everyone", 0, "P.MANAGE_THREADS"));
+    await t.until("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D}) && !!chanOf(s.g, ${D}).ow.r.get("everyone")`);
+    await page(t, "bob", "access");
+    const priv = t.p.bob.locator(`${PAGE} .fm-row.sw`).filter({ hasText: "Private channel" }).first();
+    t.ok("Access: he can't make it private, and reads why", (await priv.locator("input").isDisabled()) && /Something is set for everyone in Permissions that your own roles don't allow/.test(await priv.evaluate((r) => r.innerText + [...r.querySelectorAll("[title]")].map((x) => x.title).join() + r.title)), await priv.innerText());
+    await page(t, "bob", "perms", '"r:everyone"');
+    const lines = () => t.p.bob.locator(`${PAGE} .fm-row.tri input:not(:disabled)`).count();
+    t.ok("Permissions: no single line either, and it says what he can do", !(await lines()) && /Something is set here that your own roles don't allow.*Clear all first/.test((await t.text("bob", PAGE)).join()), await lines());
+    await t.click("bob", "#dlgChannel .us-head-b button", "Clear all");
+    await t.until("bob", `return !!document.querySelector("${PAGE} .fm-row.tri input:not(:disabled)")`);
+    await tri(t, "bob", "View channel", -1);
+    t.ok("until he saves nothing changes", await still(t, "carol", true));
+    await t.click("bob", SAVE);
+    t.ok("cleared, and View channel denied: Carol can't open it any more", await sees(t, "carol", false));
+    t.ok("Bob still can", await still(t, "bob", true));
+  },
+  "a manager who may not write himself": async (t) => {
+    await t.server({ people: ["bob"] });
+    await boss(t);
+    await t.ev("alice", 'const e = s.g.roles.get("everyone"); await sendGov(s, { k: "role", rid: "everyone", name: "@everyone", perms: e.perms & ~P.SEND, pv: 1, pn: 1 })');
+    await t.until("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D}) && !iCan(s, P.SEND, ${D})`);
+    await page(t, "bob", "perms");
+    const says = (await t.text("bob", PAGE)).join();
+    t.ok("Read only is no switch for him, and says why", !(await t.p.bob.locator(`${PAGE} .fm-row.sw`).count()) && /You aren't allowed to send messages in this server yourself, so you can't set this/.test(says), says);
+    await page(t, "bob", "perms", '"r:everyone"');
+    const row = t.p.bob.locator(`${PAGE} .fm-row.tri`).filter({ hasText: "Send messages" });
+    t.ok("nor is the line on Everyone's page", (await row.locator("input:not(:disabled)").count()) === 0 && /Your own roles don't allow this/.test(await row.innerText()), await row.innerText());
+  },
+  "two people change different lines of one role": async (t) => {
+    await t.server({ people: ["bob"] });
+    await boss(t);
+    await t.ev("alice", 'await sendGov(s, { k: "role-order", ids: ["bossrole0001", rid("Moderator"), rid("Artist")] })');
+    await t.until("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D}) && s.g.roleOrder[0] === "bossrole0001"`);
+    await page(t, "alice", "perms", '"r:" + rid("Artist")');
+    await tri(t, "alice", "Attach files", -1);
+    await t.ev("bob", perms('rid("Artist")', 0, "P.REACT"));
+    await t.until("alice", `return !!((chanOf(s.g, ${D}).ow.r.get(rid("Artist")) || [0, 0])[1] & P.REACT)`);
+    await t.wait(100);
+    await t.click("alice", SAVE);
+    const now = 'const [a, d] = (chanOf(s.g, ' + D + ').ow.r.get(rid("Artist")) || [0, 0]);';
+    t.ok("both stay", (await t.until("bob", `${now} return !a && d === (P.REACT | P.ATTACH)`, 2500)) === true, await t.ev("bob", `${now} return [a, d]`));
+  },
+  "a manager who can't be put on the list": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await boss(t);
+    await t.ev("alice", perms('uid("Bob")', "P.MANAGE_MESSAGES", 0));
+    await t.until("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D}) && chanOf(s.g, ${D}).ow.m.has(s.me)`);
+    await page(t, "bob", "access");
+    await flip(t, "bob", "Private channel");
+    await t.wait(150);
+    t.ok("Private stays off, and he reads why", !(await t.p.bob.locator(`${PAGE} .fm-row.sw input`).first().isChecked()) && /You couldn't open it any more yourself: something is set for you in Permissions/.test((await t.text("bob", "#toasts, #toast, .toast")).join()), await t.text("bob", "#toasts, #toast, .toast"));
+    t.ok("with nothing to save", !(await t.p.bob.locator(SAVE).isVisible()));
+    await page(t, "bob", "perms", '"r:everyone"');
+    await tri(t, "bob", "View channel", -1);
+    await t.wait(150);
+    t.ok("nor does Permissions let him shut himself out", !(await t.p.bob.locator(SAVE).isVisible()) && (await still(t, "carol", true)) && (await still(t, "bob", true)));
+  },
+  "someone who is kept out of an open channel, let in again": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await t.ev("alice", perms('uid("Bob")', 0, "P.VIEW_CHANNEL"));
+    t.ok("to begin with Bob can't open it, Carol can", (await sees(t, "bob", false)) && (await still(t, "carol", true)));
+    await page(t, "alice", "access");
+    await t.p.alice.locator(`${PAGE} .fm-row`).filter({ hasText: "Can't open it, also when a role of theirs could." }).locator(".fm-chip-x").first().click();
+    await t.click("alice", SAVE);
+    await t.wait(150);
+    t.ok("Save asks, by name", /Let Bob into #design\?.*Bob will be able to read back/.test(await asked(t, "alice")), await asked(t, "alice"));
+    await t.click("alice", "#dlgConfirmCancel");
+    t.ok("Cancel: he stays out", await still(t, "bob", false));
+    await t.click("alice", SAVE);
+    await t.click("alice", "#dlgConfirmOk");
+    t.ok("Yes: he is in", await sees(t, "bob", true));
+  },
+  "someone gets the role while the question about it is open": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await t.ev("alice", SHUT);
+    t.ok("nobody is in", (await sees(t, "bob", false)) && (await sees(t, "carol", false)));
+    await page(t, "alice", "access");
+    await pick(t, "alice", "Besides the owner and administrators", "Artist");
+    await t.click("alice", SAVE);
+    await t.wait(150);
+    t.ok("the question is about Bob, the only Artist", /Let Bob into #design\?/.test(await asked(t, "alice")), await asked(t, "alice"));
+    await t.ev("alice", 'await sendGov(s, { k: "member-roles", uid: uid("Carol"), roles: [rid("Artist")] })'); // (by another manager, or on another device)
+    await t.click("alice", "#dlgConfirmOk");
+    await t.wait(250);
+    t.ok("Carol is an Artist by now: it asks about her too", /Let 2 more people into #design\?.*Carol/.test(await asked(t, "alice")), await asked(t, "alice"));
+    t.ok("and until then neither is in", (await still(t, "bob", false)) && (await still(t, "carol", false)));
+    await t.click("alice", "#dlgConfirmOk");
+    t.ok("Yes: both are", (await sees(t, "bob", true)) && (await sees(t, "carol", true)));
+  },
+  "Who still writes: someone put in and taken out again": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", perms("everyone", 0, "P.SEND"));
+    await page(t, "alice", "perms");
+    await t.click("alice", `${PAGE} .fm-chip-add`);
+    const opt = t.p.alice.locator(".mn-pick [role=option]").filter({ hasText: "Artist" }).first(), writes = `return !!(permsIn(s.g, s.me, ${D}) & P.SEND)`;
+    await opt.click();
+    t.ok("put in: Bob, an Artist, writes", (await t.until("bob", writes, 2500)) === true);
+    await opt.click();
+    t.ok("clicked again with the list still open: he doesn't", (await t.until("bob", `return !(permsIn(s.g, s.me, ${D}) & P.SEND)`, 2500)) === true);
+    await opt.click();
+    t.ok("and once more: he does", (await t.until("bob", writes, 2500)) === true);
+  },
+  "a role that is deleted while it is chosen": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await page(t, "alice", "access");
+    await flip(t, "alice", "Private channel");
+    await pick(t, "alice", "Besides the owner and administrators", "Artist");
+    await pick(t, "alice", "Besides the owner and administrators", "Carol");
+    await t.ev("alice", 'await sendGov(s, { k: "role-delete", rid: rid("Artist") })');
+    await t.wait(150);
+    await t.click("alice", SAVE);
+    t.ok("Access saves the rest: Carol is in", (await sees(t, "bob", false)) && (await still(t, "carol", true)), await t.text("alice", "#dlgChannel .save-bar"));
+  },
+  "a lowest role that is deleted while it is chosen": async (t) => {
+    await t.server({ people: ["bob"] });
+    await page(t, "alice", "access");
+    await t.click("alice", `${PAGE} summary`, "Limit it further");
+    await t.p.alice.locator(`${PAGE} .fm-row`).filter({ hasText: "Lowest role" }).locator(".fm-choose").click();
+    await t.p.alice.locator(".mn-pick [role=option]").filter({ hasText: "Artist" }).first().click();
+    await t.ev("alice", 'await sendGov(s, { k: "role-delete", rid: rid("Artist") })');
+    await t.wait(150);
+    await t.click("alice", SAVE);
+    await t.wait(400);
+    const bar = (await t.text("alice", "#dlgChannel .save-bar")).join();
+    t.ok("Save says it in words", /Not saved/.test(bar) && /deleted/.test(bar) && !/bad /.test(bar), bar);
+    t.ok("and nothing was half saved", await still(t, "bob", true));
+  },
+  "Private switched on and off again": async (t) => {
+    await t.server({ people: ["bob"] });
+    await boss(t);
+    await t.until("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D})`);
+    await page(t, "bob", "access");
+    await flip(t, "bob", "Private channel");
+    t.ok("on: there is something to save", (await t.p.bob.locator(".save-bar").isVisible()) && /You|Bob/.test((await t.text("bob", `${PAGE} .fm-chip`)).join()));
+    await flip(t, "bob", "Private channel");
+    await t.wait(300);
+    t.ok("off again: there isn't", !(await t.p.bob.locator("#dlgChannel .save-bar").isVisible()), await t.text("bob", "#dlgChannel .save-bar"));
+  },
+  "a copy of a private channel, made by someone who may not set everything": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await boss(t);
+    await t.ev("alice", `${perms("everyone", 0, "P.VIEW_CHANNEL | P.MANAGE_THREADS")} ${perms('uid("Bob")', "P.VIEW_CHANNEL", 0)}`);
+    await t.until("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D})`);
+    t.ev("bob", `return cloneChannelFlow(s, ${D})`).catch(() => {});
+    await t.click("bob", "dialog[open] button.primary", "Clone");
+    const made = await t.until("bob", 'const c = chan("design-copy"); return !!(c && S.servers.get(s.id).current === c.id)', 4000);
+    t.ok("it is made", made === true);
+    await t.until("carol", 'return !!chan("design-copy")');
+    await t.wait(200);
+    t.ok("Carol can't open the copy either", (await t.ev("carol", 'return canSee(s, chan("design-copy").id)')) === false);
+    t.ok("Bob can", (await t.ev("bob", 'return canSee(s, chan("design-copy").id)')) === true);
+  },
+  "a copy that isn't as private as the channel": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await boss(t);
+    await t.ev("alice", `await sendGov(s, { k: "role-order", ids: [rid("Moderator"), "bossrole0001", rid("Artist")] }); await sendGov(s, { k: "member-roles", uid: uid("Carol"), roles: [rid("Moderator")] }); ${perms('uid("Carol")', 0, "P.VIEW_CHANNEL")}`);
+    await t.until("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D}) && !canSee(s, ${D}, uid("Carol"))`);
+    t.ev("bob", `return cloneChannelFlow(s, ${D})`).catch(() => {});
+    await t.click("bob", "dialog[open] button.primary", "Clone");
+    await t.until("bob", 'return !!chan("design-copy") && !document.querySelector("dialog[open]")', 4000);
+    const says = (await t.text("bob", "#toast")).join();
+    t.ok("Bob may not keep Carol out, who is above him, and reads that", /#design-copy made, but Carol can open it, and can't open #design/.test(says), says);
+    await t.wait(300);
+    t.ok("(she can)", (await t.ev("carol", 'return canSee(s, chan("design-copy").id)')) === true);
+  },
+  "a copy that stops halfway": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `${SHUT} await sendGov(s, { k: "channel-settings", id: ${D}, slow: 30 })`);
+    t.ok("Bob can't open the channel", await sees(t, "bob", false));
+    await t.ev("alice", `const real = sendGov; let n = 0; sendGov = (s, m) => (m.k === "channel-perms" && !n++ ? Promise.reject(new TypeError("Failed to fetch")) : real(s, m))`);
+    t.ev("alice", `return cloneChannelFlow(s, ${D})`).catch(() => {});
+    await t.click("alice", "dialog[open] button.primary", "Clone");
+    await t.until("alice", 'return /is made/.test(document.querySelector("dialog[open]").innerText)', 3000);
+    const says = (await t.text("alice", "dialog[open]")).join();
+    t.ok("the window says what the copy is so far", /#design-copy is made, but everyone can open it so far: couldn't reach the server/.test(says), says);
+    await t.click("alice", "dialog[open] button.primary", "Clone");
+    await t.until("alice", 'return !document.querySelector("dialog[open]")', 4000);
+    t.ok("another press makes the rest: Bob can't open it, and slowmode is there", (await t.until("bob", 'const c = chan("design-copy"); return !!c && !canSee(s, c.id) && (chanOf(s.g, c.id) || {}).slow === 30', 3000)) === true);
+    meant(t, /Failed to fetch|is made, but everyone/);
+  },
+  "an emptied channel name": async (t) => {
+    await t.server({ people: [] });
+    await page(t, "alice", "overview");
+    await t.p.alice.locator(`${PAGE} .fm-field`).filter({ hasText: "Small letters and numbers" }).locator("input:not([type=hidden])").first().fill("  ");
+    await t.click("alice", SAVE);
+    await t.wait(250);
+    const says = (await t.text("alice", PAGE)).join();
+    t.ok("isn't saved, and the field says why", (await t.ev("alice", 'return !!chan("design") && !chan("channel")')) && /Give it a name/.test(says), says.slice(0, 200));
+  },
+  "Announcements, then Forum": async (t) => {
+    await t.server({ people: ["bob"] });
+    await page(t, "alice", "options");
+    const card = (words) => t.p.alice.locator(`${PAGE} .fm-opt`).filter({ hasText: words }).first().click(), post = `return !!(permsIn(s.g, s.me, ${D}) & P.SEND)`;
+    await card("Announcements");
+    t.ok("Bob only reads", (await t.until("bob", `return !(permsIn(s.g, s.me, ${D}) & P.SEND)`, 2500)) === true);
+    await t.wait(150);
+    await card("Forum");
+    t.ok("in a forum he writes again", (await t.until("bob", `return chanOf(s.g, ${D}).type === "forum" && !!(permsIn(s.g, s.me, ${D}) & P.SEND)`, 2500)) === true, await t.ev("bob", post));
+  },
+  "a forum's tags, changed by two people at once": async (t) => {
+    await t.server({ people: ["bob"] });
+    await boss(t);
+    await t.ev("alice", `await sendGov(s, { k: "channel-settings", id: ${D}, type: "forum", tags: [{ id: "aaaaaaaa", n: "Bug", e: null }, { id: "bbbbbbbb", n: "Idea", e: null }] })`);
+    await page(t, "alice", "options");
+    const box = t.p.alice.locator(".ch-tags input[type=text], .ch-tags input:not([type=hidden])");
+    await box.nth(0).fill("Fault");
+    await t.until("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D})`);
+    await t.ev("bob", `await sendGov(s, { k: "channel-settings", id: ${D}, tags: [{ id: "aaaaaaaa", n: "Bug", e: null }, { id: "cccccccc", n: "Question", e: null }] })`);
+    await t.until("alice", `return chanOf(s.g, ${D}).tags.some((x) => x.n === "Question")`);
+    await t.click("alice", SAVE);
+    const now = await t.until("alice", `const l = chanOf(s.g, ${D}).tags.map((x) => x.n); return l.includes("Fault") && l.join()`, 2500);
+    t.ok("both changes are there, and what Bob took away stays away", now === "Fault,Question", now || (await t.ev("alice", `return chanOf(s.g, ${D}).tags`)));
+  },
+  "a new forum post": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `await sendGov(s, { k: "channel-settings", id: ${D}, type: "forum" }); await openServer(s.id, ${D}); newPostDialog(s, s.channels.get(${D}))`);
+    await t.p.alice.locator("#dlgNewPost input:not([type=hidden]), #dlgPost input:not([type=hidden]), dialog[open] input[type=text]").first().fill("Which colours?");
+    await t.p.alice.locator("dialog[open] textarea, dialog[open] [contenteditable]").first().fill("For the poster.");
+    // every word that the button shows, while it is sent
+    await t.ev("alice", 'const b = [...document.querySelectorAll("dialog[open] button.primary")].pop(); window.__said = []; new MutationObserver(() => window.__said.push(b.innerText)).observe(b, { childList: true, subtree: true, characterData: true, attributes: true })');
+    await t.p.alice.locator("dialog[open] button.primary").last().click();
+    t.ok("it opens", (await t.until("alice", 'return !!(s.thr && [...s.thr.byId.values()].some((x) => x.name === "Which colours?")) && !document.querySelector("dialog[open]")', 5000)) === true);
+    const said = await t.ev("alice", "return window.__said");
+    t.ok("and the button never shows its id", !said.some((x) => /[A-Za-z0-9_-]{16}/.test(x)), [...new Set(said)]);
+  },
+  "a group that an older Hive made announcements only": async (t) => {
+    await t.server({ people: ["bob"] });
+    t.srv = await t.ev("alice", `const b = uid("Bob"); Object.assign(peerOf(b, true), { st: "friend", ek: new Map(keyMembers(s)).get(b) }); await groupCreate([b], "Weekend trip"); return S.current`);
+    await t.ev("alice", 'const ch = dmChan(s); await sendGov(s, { k: "channel-settings", id: ch, ann: true }); await sendGov(s, { k: "topic", id: ch, topic: "Old topic" }); openChannelSettings(s, ch, "overview")');
+    await t.p.alice.locator(`${PAGE} .fm-field`).filter({ hasText: "Topic" }).locator("input").first().fill("Hut from Friday");
+    await t.click("alice", SAVE);
+    t.ok("its topic can be changed", await t.until("alice", 'return s.channels.get(dmChan(s)).topic === "Hut from Friday"', 2500));
+    await t.ev("alice", 'openChannelSettings(s, dmChan(s), "options")');
+    await flip(t, "alice", "Only managers write");
+    t.ok("and everyone can write in it again", await t.until("alice", "return chanOf(s.g, dmChan(s)).ann === false", 2500));
+    await t.ev("alice", 'await sendGov(s, { k: "channel-settings", id: dmChan(s), slow: 30 }); openChannelSettings(s, dmChan(s), "options")');
+    const now = (await t.text("alice", PAGE)).join();
+    t.ok("with slowmode it doesn't ask for roles, which a group hasn't got", /Slowmode/.test(now) && !/Roles that don't wait/.test(now));
+  },
+  "an invite for one person, and the window opened again": async (t) => {
+    await t.server({ protect: true, people: [] });
+    const link = () => t.ev("alice", 'const i = document.querySelector("#dlgInvite input[readonly]"); return (i && i.value) || ""'), make = async () => { await t.click("alice", "#dlgInviteOk", "Create link"); return t.until("alice", 'const i = document.querySelector("#dlgInvite input[readonly]"); return i && i.value'); };
+    const again = async () => { await t.wait(400); await t.p.alice.keyboard.press("Escape"); await t.ev("alice", "openInviteDialog(s)"); await t.wait(100); return link(); };
+    await t.ev("alice", "openInviteDialog(s)");
+    await t.p.alice.locator("#dlgInvite label").filter({ hasText: /^1$/ }).first().click();
+    const one = await make();
+    t.ok("it is made", /#i\./.test(one), one);
+    const next = await again();
+    t.ok("the link that somebody has by now isn't shown again", next === "", next);
+    const many = await make();
+    t.ok("a new one is another one", /#i\./.test(many) && many !== one);
+    t.ok("one for any number of people is shown again", (await again()) === many);
+  },
+  "the page Invites": async (t) => {
+    await t.server({ protect: true, people: [] });
+    await t.ev("alice", 'for (const x of [...s.g.invites.values()]) await revokeInvite(s, x); openServerSettings(s, "invites")'); // (the bench made one)
+    const head = () => t.text("alice", "#dlgServer .us-head-b button"), list = () => t.text("alice", "#dlgServer .ls-empty button");
+    t.ok("without a link only the empty list has the button for one", !(await head()).length && (await list()).join() === "New invite", [await head(), await list()]);
+    await t.ev("alice", "await createInvite(s, 3600, 0); await createInvite(s, 3600, 0); renderServerSettings()");
+    t.ok("with one only the page's header", (await head()).join() === "New invite" && !(await list()).length, [await head(), await list()]);
+    const all = t.p.alice.locator("#dlgServer .us-content button").filter({ hasText: /Revoke all/ }).first();
+    await t.ev("alice", 'const b = [...document.querySelectorAll("#dlgServer .us-content button")].find((x) => /Revoke all/.test(x.innerText)); window.__said = []; new MutationObserver(() => window.__said.push(b.innerText)).observe(b, { childList: true, subtree: true, characterData: true })');
+    await all.click();
+    await t.click("alice", "#dlgConfirmCancel");
+    await t.wait(300);
+    const said = await t.ev("alice", "return window.__said");
+    t.ok("Revoke all, then Cancel: the button says nothing, and has the focus", !said.length && (await t.ev("alice", "return document.activeElement.innerText")) === "Revoke all…", [said, await t.ev("alice", "return document.activeElement.innerText")]);
+    t.ok("both links still work", (await t.ev("alice", "return [...s.g.invites.values()].filter((x) => !x.revoked).length")) === 2);
+    await all.click();
+    await t.click("alice", "#dlgConfirmOk");
+    t.ok("Revoke all: none does", await t.until("alice", "return [...s.g.invites.values()].every((x) => x.revoked)", 4000));
+  },
+  "two people ask to join, and are turned down": async (t) => {
+    await t.server({ protect: true, people: ["carol"] });
+    const { link, ask, waiting, isIn, invites } = joins(t);
+    await t.ev("alice", 'await sendGov(s, { k: "server-setting", key: "approval", value: "manual" })');
+    const one = await link();
+    await ask("bob", one); await ask("dave", one);
+    t.ok("both wait for a moderator", (await waiting(2)) === true && !(await isIn("bob")) && !(await isIn("dave")));
+    await invites();
+    await t.click("alice", "#dlgServer .us-content button", "Answer all");
+    const says = (await t.text("alice", "#dlgJoinAll")).join();
+    t.ok("what turning them down comes to", /With a new link they can ask again/.test(says), says);
+    await t.click("alice", "#dlgJoinAll button", "Turn all down");
+    t.ok("nobody waits any more", (await waiting(0)) === true);
+    await ask("dave", await link()); // (his Hive still waits for the first link: nobody told him)
+    t.ok("with a new link one can ask again", (await waiting(1)) === true && !(await isIn("dave")));
+    await invites();
+    await t.click("alice", "#dlgServer .us-content button", "Let in");
+    t.ok("let in: Dave is, Bob isn't", (await t.until("dave", `return S.servers.has(${JSON.stringify(t.srv)})`)) === true && !(await isIn("bob")));
+  },
+  "a link is revoked while someone waits with it": async (t) => {
+    await t.server({ protect: true, people: ["carol"] });
+    const { link, ask, waiting, isIn } = joins(t);
+    await t.ev("alice", 'await sendGov(s, { k: "server-setting", key: "approval", value: "manual" })');
+    await ask("dave", await link()); await waiting(1);
+    await t.ev("alice", 'for (const i of [...s.g.invites.values()]) if (!i.revoked) await revokeInvite(s, i); await sendGov(s, { k: "server-setting", key: "approval", value: "auto" })');
+    await t.wait(900);
+    t.ok("it lets nobody in any more", !(await isIn("dave")));
+    await ask("dave", await link());
+    t.ok("a new one does, by itself", (await t.until("dave", `return S.servers.has(${JSON.stringify(t.srv)})`)) === true && (await t.ev("dave", "return pendingJoins().length")) === 0);
+  },
+  "someone asks with a second link before the first was answered": async (t) => {
+    await t.server({ protect: true, people: ["carol"] });
+    const { link, ask, waiting, isIn, invites } = joins(t), rows = async (who) => (await t.text("alice", '#dlgServer .us-content [aria-label="Asking to join"] .ls-row')).filter((x) => x.includes(who));
+    await t.ev("alice", 'await sendGov(s, { k: "server-setting", key: "approval", value: "manual" })');
+    const twice = async (who) => { await ask(who, await link()); await waiting(1); await ask(who, await link()); return waiting(2); };
+    t.ok("both links ask", (await twice("dave")) === true);
+    await invites();
+    t.ok("Alice sees him once", (await rows("Dave")).length === 1 && (await t.ev("alice", "return joinsWaiting(s)")) === 1, await rows("Dave"));
+    await t.click("alice", "#dlgServer .us-content button", "Turn down");
+    t.ok("and turns him down once", (await waiting(0)) === true && !(await isIn("dave")));
+    await twice("dave");
+    await t.ev("alice", "await grantJoin(s, openJoins(s).sort((x, y) => x.req - y.req)[0])");
+    t.ok("an answer to the older one lets him in as well", (await t.until("dave", `return S.servers.has(${JSON.stringify(t.srv)})`)) === true && (await waiting(0)) === true);
+    await twice("bob");
+    await t.click("bob", "#dlgJoinWait button", "Cancel request"); // (as if he had closed Hive: nobody there hears the answer)
+    await invites();
+    await t.click("alice", "#dlgServer .us-content button", "Let in");
+    t.ok("let in, he doesn't stand there any more", (await t.until("alice", 'return !/Bob/.test(document.querySelector("#dlgServer .us-content").innerText)', 3000)) === true, await rows("Bob"));
+  },
+  "a private channel in a protected server: who gets its key": async (t) => {
+    await t.server({ protect: true, people: ["bob", "carol"] });
+    // (whose Hive hands a key out first, and when, is by chance: here Alice's looks again and again)
+    const key = async (who, yes) => { for (let i = 0; i < 25; i++) { await t.ev("alice", "await ckTick(s)"); if ((await t.until(who, `const k = ckCur(s.g, ${D}); return !!(k && ckHave(s, ${D}, k.kid)) === ${yes}`, 200)) === true) return true; } return false; };
+    await page(t, "alice", "access");
+    await flip(t, "alice", "Private channel");
+    await pick(t, "alice", "Besides the owner and administrators", "Carol");
+    await t.click("alice", SAVE);
+    t.ok("Carol, who is let in, has the key", (await key("alice", true)) && (await key("carol", true)));
+    await t.ev("alice", `await sendEvent(s, ${D}, { t: "the safe code is 1234" })`);
+    const reads = async (who) => { await t.ev(who, `await openServer(s.id, ${D})`); return t.until(who, 'return document.querySelector("#log").innerText.includes("the safe code")', 4000); };
+    t.ok("and reads", (await reads("carol")) === true);
+    await page(t, "alice", "perms", '"r:everyone"');
+    await t.click("alice", "#dlgChannel .us-head-b button", "Clear all");
+    await t.click("alice", SAVE);
+    await t.click("alice", "#dlgConfirmCancel");
+    await t.wait(700);
+    t.ok("Clear all, and Cancel at the question: Bob has no key", (await key("bob", false)) && (await still(t, "bob", false)));
+    await t.click("alice", "#dlgChannel .save-bar button", "Discard");
+    await page(t, "alice", "access");
+    await pick(t, "alice", "Besides the owner and administrators", "Bob");
+    await t.click("alice", SAVE);
+    await t.wait(150);
+    t.ok("letting Bob in says that he reads back", /Let Bob into #design\?.*Bob will be able to read back/.test(await asked(t, "alice")), await asked(t, "alice"));
+    await t.click("alice", "#dlgConfirmOk");
+    t.ok("then he has the key", (await key("bob", true)) === true);
+    t.ok("and reads what was written before", (await reads("bob")) === true);
+  },
+  "Edit history of a message that a member edited over and over": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", 'await sendGov(s, { k: "server-setting", key: "edithist", value: "on" })');
+    await t.until("bob", "return s.eh");
+    // 2,000 signs, every one a word of its own, and every edit changes half of them; the last edit changes one word
+    const id = await t.ev("bob", `const g = chan("general").id, text = (i) => Array.from({ length: 1000 }, (_, j) => String.fromCharCode(97 + (j % 26)) + ".,:;!?"[(i + j) % 6]).join("");
+      const m = await sendEvent(s, g, { k: "msg", t: text(0) }); for (let i = 1; i <= 40; i++) await sendEvent(s, g, { k: "edit", ref: String(m.id), t: text(i) }); await sendEvent(s, g, { k: "edit", ref: String(m.id), t: "zebra" + text(40) }); return String(m.id)`);
+    const link = `[...document.querySelectorAll("#log .msg")].find((x) => x.dataset.id === "${id}").querySelector(".eh-link")`, rows = () => t.ev("alice", 'return [...document.querySelectorAll("#dlgEditHist .eh-ver")].map((r) => (r.querySelector("ins, del") ? "marks" : /Too much changed to mark it/.test(r.innerText) ? "says so" : "plain"))');
+    await t.until("alice", `return boxFor(s, chan("general").id).rows.find((m) => String(m.id) === "${id}").eds.length === 41 && !!${link}`);
+    const took = await t.ev("alice", `const t0 = performance.now(); ${link}.click(); return performance.now() - t0`);
+    t.ok("the window is there at once", took < 500, Math.round(took) + " ms");
+    const first = await rows();
+    t.ok("a small change is marked, what is too much says so", first[0] === "marks" && first.slice(1).every((x) => x === "says so"), first);
+    for (let i = 0; i < 6 && (await rows()).length < 42; i++) { await t.ev("alice", '[...document.querySelectorAll("#dlgEditHist .eh-ver")].pop().scrollIntoView()'); await t.wait(120); }
+    const all = await rows();
+    t.ok("scrolling down brings all 42 versions, down to how it was sent", all.length === 42 && all[41] === "plain", [all.length, all[41]]);
+  },
+  "View-once: a time that couldn't be saved": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", 'await sendGov(s, { k: "server-setting", key: "viewonce", value: "on", grace: 30, max: 86400 }); openServerSettings(s, "viewonce")');
+    const at = (row, words) => t.p.alice.locator("#dlgServer .fm-row", { hasText: row }).locator("label", { hasText: words }).first(), sample = () => t.text("alice", "#dlgServer .fm-preview .vostat");
+    await t.ev("alice", 'store.set("hive-demo-fail-meta-once", "1")');
+    await at("Goes away", "5 min").click();
+    await t.until("alice", 'return !store.get("hive-demo-fail-meta-once") && !document.querySelector("#dlgServer .busy")');
+    meant(t, /Simulated network failure/);
+    t.ok("the page shows the time that holds", await at("Goes away", "30 s").locator("input").isChecked() && /disappears in 30 seconds/.test(await sample()), await sample());
+    await at("At the latest", "7 days").click();
+    t.ok("and the next change doesn't bring the other one along", await t.until("alice", "return s.vo.max === 604800") && (await t.ev("alice", "return s.vo.grace")) === 30, await t.ev("alice", "return s.vo"));
+    await t.wait(200);
+    await at("Goes away", "5 min").click(); await at("At the latest", "1 day").click();
+    t.ok("two quick ones are both saved", await t.until("alice", "return s.vo.grace === 300 && s.vo.max === 86400"), await t.ev("alice", "return s.vo"));
+  },
+};

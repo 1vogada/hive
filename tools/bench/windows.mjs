@@ -16,6 +16,7 @@ export const WINDOWS = {
   "new channel": "addChannelFlow(s)", "rename channel": "renameChannel(s, c)", "delete channel": "deleteChannel(s, c)", "clear channel": "clearChannelFlow(s, c)",
   "export channel": "exportChannelFlow(s, c)", "new server": "createFlow()", "join a server": "joinFlow()", "leave server": "leaveFlow(s)", "new group": "groupCreateFlow()",
   "forward": "forwardFlow(s, m)", "jump to a date": "jumpDateDialog()", "remind me": "remindDialog(s, m)", "quick switcher": "quickSwitcher()",
+  "clone a channel": "cloneChannelFlow(s, c)",
   "new post": "newPostDialog(s, chan)", "new media post": "newPostDialog(s, { ...chan, type: 'media' })",
   "who can open or do more here": "(openChannelSettings(s, c, 'perms'), chPermsAdd(s, chan))", "let AI read a channel": "aiSwitch(s, chan, 'members')", "a channel for people only": "aiSwitch(s, chan, 'none')",
   "encrypt a channel": "encryptChannelFlow(Object.assign(Object.create(s), { channels: new Map([[c, { ...chan, plain: true }]]), ks: { m: {}, o: null }, g: Object.assign(Object.create(s.g), { prot: {} }) }), c)", "files from before": "encFilesDialog(s, chan, [{ p: s.id.slice(0, 8) + '/aa11bb22.bin', name: 'plan.pdf' }])",
