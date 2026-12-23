@@ -14,8 +14,8 @@ const again = async (t, who) => { const p = await t.page(who); await p.reload();
 // Kim with a vault, so that her identity and servers follow her. The first device makes the account, a new one is an empty
 // browser that signs in through the window, like anybody. (Only the slow stretching of the password is left out.)
 const QUICK = `accountKeys = async (secret, salt) => { const h = async (x) => new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(x + secret + salt))); return { auth: hex(await h("a")), vault: await crypto.subtle.importKey("raw", await h("v"), "AES-GCM", false, ["encrypt", "decrypt"]) }; };`;
-const PW = "correct horse 7", READY = () => !!(window.hiveGov && window.hiveChan && window.__e), SETTLED = `while (!S.serversLoaded || !afterSignIn.last) await sleep(30); await afterSignIn.last; await sleep(250);`;
-const first = (t, who) => t.ev(who, `${QUICK} const raw = crypto.getRandomValues(new Uint8Array(32)), pk = await pwKeys("kim", "${PW}"), rk = await rcKeys("kim", "ABCD"), r = await accountRpc("hive_signup_v2", { p_username: "kim", p_auth: pk.auth, p_rc_auth: rk.auth, p_vault: await wrapVault(raw, pk.vault, rk.vault) }); account.set(r.token, r.username); await idVault.open(raw); await afterSignIn(); await serverSync.sync();`);
+const PW = "correct horse 7", READY = () => !!(window.hiveGov && window.hiveChan && window.__e), SETTLED = `while (!S.serversLoaded || (account.token && !afterSignIn.last)) await sleep(30); await afterSignIn.last; await sleep(250);`;
+const first = (t, who, user = "kim") => t.ev(who, `${QUICK} const raw = crypto.getRandomValues(new Uint8Array(32)), pk = await pwKeys("${user}", "${PW}"), rk = await rcKeys("${user}", "ABCD"), r = await accountRpc("hive_signup_v2", { p_username: "${user}", p_auth: pk.auth, p_rc_auth: rk.auth, p_vault: await wrapVault(raw, pk.vault, rk.vault) }); account.set(r.token, r.username); await idVault.open(raw); await afterSignIn(); await serverSync.sync();`);
 const empty = async (t, who) => { const a = await t.page("alice"), p = t.p[who] = await a.context().newPage(); p.setDefaultTimeout(6000); await p.goto(a.url().replace("demo=alice", "demo=" + who)); await p.waitForFunction(READY); await t.ev(who, `await sleep(200);`); return p; };
 const signIn = async (t, who) => {
   const p = await t.page(who);
@@ -51,6 +51,8 @@ const SLOW = `for (const v of S.servers.values()) { const send = v.conn.send; v.
 const quit = async (t, who, words = "Leave server") => { await t.ev(who, words === "Leave server" ? "leaveFlow(s); await sleep(50);" : "groupLeave(s); await sleep(50);"); await t.click(who, "dialog[open] button", words); };
 // Hive open in a second tab of that person's browser, once it has the server
 const tab = async (t, who, id = t.srv) => { const p = await t.p[who].context().newPage(); await p.goto(t.p[who].url()); await p.waitForFunction(READY); for (let i = 0; i < 60 && !(await p.evaluate((v) => __e(`!!(S.servers.get("${v}") || {}).ready`), id)); i++) await t.wait(100); await t.wait(300); return p; };
+// what an open tab saves sooner or later; whose it is, and the servers it has
+const other = async (p) => { await p.waitForFunction(READY); await p.waitForTimeout(300); return p.evaluate(() => __e(`(() => { saveServers(); savePrefs(); stashDraft("main"); return account.user + "|" + [...S.servers.values()].map((v) => v.name).join(); })()`)); };
 const befriend = (t, who) => t.ev(who, `const r = [...s.g.roster.values()].find((x) => x.name === "Alice"); await friendAdd(r.uid, r.ek, r.name); return r.uid;`);
 const gone = (t, who, id = t.srv) => t.until(who, `return !S.servers.has("${id}")`);
 const IMG = (n) => `({ p: "${"0123456789abcdef"[n].repeat(64)}/${"abcdefgh"}${n}", iv: "${"i".repeat(16)}", k: "${"k".repeat(43)}" })`;
@@ -519,5 +521,26 @@ export const cases = {
     await t.server({ people: ["bob"] }); await first(t, "bob"); const p = await t.page("bob"); await t.ev("bob", "await socialSync.sync(); await dmkSync(); await myNickSync.sync(); await pnoteSync.sync(); await settingsSync.flush();");
     await cut(t, "bob"); await t.ev("bob", "usLogout(); await sleep(50);"); await p.check("#logoutAll"); const load = p.waitForEvent("load"); await p.click("#dlgConfirmOk"); await load; calm(t);
     t.ok("it doesn't ask", true);
+  },
+  // Hive open in a second tab: it must not go on with what this browser no longer has
+  "signing out: everything removed here, with Hive open in another tab": async (t) => {
+    await t.server({ people: ["bob"] }); await first(t, "bob"); const p = await t.page("bob"), p2 = await tab(t, "bob"); await p2.click("#text"); await p2.keyboard.type("only for me"); await t.wait(450);
+    await t.ev("bob", "usLogout(); await sleep(50);"); await p.check("#logoutAll"); const load = p.waitForEvent("load"); await p.click("#dlgConfirmOk"); await load; await p.waitForFunction(READY); await t.wait(300);
+    const there = await other(p2); await p2.close(); await anew(t, "bob");
+    const here = await t.ev("bob", `return { servers: S.servers.size, name: S.name, drafts: store.keys("hive-draft-").length }`);
+    t.ok("the other tab is empty too", there === "|", there); t.ok("and nothing of it comes back", same(here, { servers: 0, name: "", drafts: 0 }), here);
+  },
+  "signing in: as another person, with the first one's Hive open in another tab": async (t) => {
+    await t.server({ people: ["bob"] }); await first(t, "alice"); await first(t, "bob", "lee"); await t.ev("bob", `await hiveGov.createServer("Lee's own");`); const p2 = await tab(t, "bob");
+    await t.ev("bob", `await signOutRun(() => false)();`); await signIn(t, "bob");
+    const there = await other(p2); await p2.close(); await anew(t, "bob"); const names = await t.ev("bob", `return [...S.servers.values()].map((v) => v.name)`); calm(t, /You are signed out/); // (what the other tab was still asking for)
+    t.ok("the other tab is the new person's", /^kim\|/.test(there) && !there.includes("Lee's own"), there); t.ok("who gets nothing of the first one's", names.length === 1 && !names.includes("Lee's own"), names);
+  },
+  "a backup restored, with Hive open in another tab": async (t) => {
+    await t.server({ people: ["bob"] }); const keys = await t.ev("bob", `return Object.fromEntries(usLocalKeys().filter((k) => !BK_SKIP.test(k)).map((k) => [k, store.get(k)]));`);
+    await t.ev("bob", `await hiveGov.createServer("Made later");`); const p = await t.page("bob"), p2 = await tab(t, "bob");
+    await t.ev("bob", `backupRestore({ keys: ${JSON.stringify(keys)} }); await sleep(50);`); const load = p.waitForEvent("load"); await t.click("bob", "dialog[open] button", "Restore"); await load; await p.waitForFunction(READY); await t.wait(300);
+    await other(p2); await p2.close(); await anew(t, "bob");
+    t.ok("it has what the backup had, and nothing from the other tab", same(await t.ev("bob", `return [...S.servers.keys()]`), [t.srv]), await t.ev("bob", `return [...S.servers.values()].map((v) => v.name)`));
   },
 };
