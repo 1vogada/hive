@@ -16,10 +16,11 @@ import { personItems, roleItems } from "../ui/choosers.js";
 // have something allowed or denied here ({k: "channel-perms", id, t: "r" | "m", tid, a, d}: the bits; shared/governance.js
 // chanPerms counts them). The page is a list of who does, and each has a page of its own: "r:everyone", "r:<role>", "m:<person>".
 CH_TABS.push({ id: "perms", label: "Permissions", icon: "shield", lead: "Who may do more or less here.", dm: { lead: "What people may do in this group.", grp: "Who may do what" },
-  render: (s, el, c, sub) => (sub ? chPermsOf(s, el, c, sub) : chPerms(s, el, c)), tools: (s, c) => (iCan(s, P.MANAGE_CHANNELS) ? [fmBtn({ label: "Add…", icon: "plus", primary: true, small: true, tip: "A role or a person", aria: "Add a role or a person", run: () => { chPermsAdd(s, c); } })] : null),
+  render: (s, el, c, sub) => (sub ? chPermsOf(s, el, c, sub) : chPerms(s, el, c)), tools: (s, c) => (iCan(s, P.MANAGE_CHANNELS) ? [fmBtn({ label: "Add…", icon: "plus", primary: true, small: true, aria: "Add " + owKinds(s), tip: "Add " + owKinds(s), run: () => { chPermsAdd(s, c); } })] : null),
   sub: (s, id, c) => chPermsSub(s, c, id), show: (s) => s.g.secured, grp: "Who can see and post" });
 
 export const owOf = (s, c, id) => { const x = chanSet(s.g, c.id); return (id[0] === "r" ? x.ow.r : x.ow.m).get(id.slice(2)) || [0, 0]; };
+const owKinds = (s) => (s.g.roleOrder.length ? "a role or a person" : "a person"); // (a group has no roles)
 export const setOw = (s, c, id, a, d) => sendGov(s, { k: "channel-perms", id: c.id, t: id[0], tid: id.slice(2), a, d });
 export const owName = (s, id) => (id === "r:everyone" ? "Everyone" : id[0] === "r" ? (s.g.roles.get(id.slice(2)) || {}).name || "" : dispName(s, id.slice(2), nameOf(s, id.slice(2))));
 // roles and people as chips, for someone who can only read it
@@ -43,8 +44,8 @@ function chPerms(s, el, c) {
   const list = lsLong({ label: title, items: hits(), seen: f.seen, empty: { small: true, text: "Nobody by that name" },
     row: (id) => { const row = fmRow({ ...owFace(s, id), title: owName(s, id) || "Someone who left", desc: owSays(owOf(s, c, id)) || (s.dm ? "Nothing set" : "As in the rest of the server"), go: () => chGo("perms", id) }); row.dataset.sub = id; return row; } });
   el.append(chReadOnly(s, c, x), fmGroup({ title, bare: true, more: "What is set for a person counts before their roles, and a role before Everyone. The owner and administrators can do everything, whatever is set here.",
-    foot: !iCan(s, P.MANAGE_CHANNELS) ? (s.dm ? "Only the group's owner can change this." : "You need Manage channels to change this.") : ids.length < 2 && `With Add you give a role or one person more or less than the others in this ${s.dm ? "group" : "channel"}.` },
-    many && lsFind({ label: "Find a role or a person", value: f.q, input: (q) => { f.q = q; list.items(hits()); } }), list));
+    foot: !iCan(s, P.MANAGE_CHANNELS) ? (s.dm ? "Only the group's owner can change this." : "You need Manage channels to change this.") : ids.length < 2 && `With Add you give ${owKinds(s)} more or less than the others in this ${s.dm ? "group" : "channel"}.` },
+    many && lsFind({ label: "Find " + owKinds(s), value: f.q, input: (q) => { f.q = q; list.items(hits()); } }), list));
 }
 // "Allowed: send messages. Not allowed: attach files."
 function owSays([a, d]) {
@@ -58,7 +59,7 @@ function chReadOnly(s, c, x) {
   const items = () => whoItems(s, (q) => may.includes(q) || (q !== "m:" + s.g.owner && !owWhy(s, q)));
   const change = async (now) => { for (const q of new Set([...may, ...now])) { const had = may.includes(q), has = now.includes(q), [qa, qd] = owOf(s, c, q); if (had !== has) await setOw(s, c, q, has ? qa | SEND : qa & ~SEND, has ? qd & ~SEND : qd); } chShow(s, c); };
   const who = only && (why ? may.length > 0 && fmRow({ title: "Who still writes", ctl: owPills(s, may) }) : fmRow({ title: "Who still writes", desc: locked ? "Besides the owner and administrators." : "Besides everyone with Manage server or Manage channels.", ctl: fmChoose({ many: true, value: may, items, add: "Add", gone: "Someone who left", set: change }) }));
-  if (x.ann && !locked) return fmGroup({}, fmRow({ icon: "megaphone", title: "Only managers write", desc: "It is an announcement channel. Everyone else reads and reacts.", ctl: iCan(s, P.MANAGE_CHANNELS, c.id) && fmBtn({ label: "Type", small: true, run: () => chGo("options") }), sub: who || [] }));
+  if (x.ann && !locked) return fmGroup({}, fmRow({ icon: "megaphone", title: "Only managers write", desc: "It is an announcement channel. Everyone else reads and reacts.", ctl: iCan(s, P.MANAGE_CHANNELS, c.id) && fmBtn({ label: "Type & options", small: true, run: () => chGo("options") }), sub: who || [] }));
   if (why) return fmGroup({}, fmRow({ icon: "lock", title: "Read only", desc: "Nobody writes here, except who is allowed to.", value: locked ? "On" : "Off", sub: who || [] }));
   return fmGroup({}, fmSwitch({ icon: "lock", title: "Read only", desc: "Nobody writes here, except who you let. Everyone who can open it still reads and reacts.", on: locked, set: (on) => setOw(s, c, id, a & ~SEND, on ? d | SEND : d & ~SEND).then(() => chShow(s, c)), sub: who || [] }));
 }
@@ -67,7 +68,7 @@ function chReadOnly(s, c, x) {
 export const whoItems = (s, yes) => [...roleItems(s).map((r) => ({ ...r, value: "r:" + r.value, group: "Roles" })), ...personItems(s).map((p) => ({ ...p, value: "m:" + p.value, group: "People" }))].filter((q) => yes(q.value));
 async function chPermsAdd(s, c) {
   const x = chanSet(s.g, c.id);
-  const id = await pickBox({ id: "dlgPermAdd", title: "Add a role or a person", sub: `What may they do in ${s.dm ? "this group" : "#" + c.name}?`, icon: "shield", search: "Search roles and people",
+  const id = await pickBox({ id: "dlgPermAdd", title: "Add " + owKinds(s), sub: `What may they do in ${s.dm ? "this group" : "#" + c.name}?`, icon: "shield", search: s.g.roleOrder.length ? "Search roles and people" : "Search people",
     items: whoItems(s, (q) => !(q[0] === "r" ? x.ow.r : x.ow.m).has(q.slice(2)) && !owWhy(s, q) && q !== "m:" + s.g.owner), empty: { icon: "users", title: "Nobody left to add", text: "Everyone you may change is on the list already." } });
   if (id && CS.s === s && CS.chId === c.id) chGo("perms", id);
 }
@@ -77,7 +78,7 @@ function chPermsSub(s, c, id) {
   const t = id[0], tid = id.slice(2);
   if (!/^[rm]:./.test(id) || (t === "r" ? tid !== "everyone" && !s.g.roles.has(tid) : !s.g.roster.has(tid) && !chanSet(s.g, c.id).ow.m.has(tid))) return null;
   const [a, d] = owOf(s, c, id);
-  return { label: owName(s, id), icon: id === "r:everyone" ? "users" : t === "r" ? "medal" : "user",
+  return { label: owName(s, id), icon: id === "r:everyone" ? "users" : t === "r" ? "medal" : "user", pic: t === "m" ? () => memberAvatar(owName(s, id), tid, "avatar", s) : null,
     lead: id === "r:everyone" ? "Unless a role or a person has something else set." : t === "r" ? "Goes before Everyone. What a person has goes before this." : "Only for this person. Goes before their roles.",
     tools: () => ((a || d) && !owWhy(s, id) ? [fmBtn({ label: "Clear all", icon: "undo", small: true, tip: "Nothing of their own here any more", fb: { done: "Cleared", fail: "Not cleared" }, run: () => setOw(s, c, id, 0, 0).then(() => { chDrop("perms:" + id); if (CS.sub === id) chGo("perms", id === "r:everyone" ? id : ""); }) })] : null) };
 }

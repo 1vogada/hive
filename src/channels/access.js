@@ -120,9 +120,9 @@ function accFacts(s, c, now) {
 }
 // everyone who can open it, and why, as it is with what is chosen now
 function accWho(s, c, want) {
-  const g = s.g, sees = accSees(s, c, want), all = personItems(s).filter((p) => sees(p.value)), n = all.length, everyone = n === rosterAll(s).length;
+  const g = s.g, sees = accSees(s, c, want), all = personItems(s).filter((p) => sees(p.value)), n = all.length, ais = rosterAll(s).filter((r) => aiShut(g, r.uid, c.id)).length, everyone = n + ais === rosterAll(s).length; // (a channel only for people: no AI can)
   const why = (u) => { const by = want.see.find((q) => q[0] === "r" && (g.memberRoles.get(u) || []).includes(q.slice(2))); return u === g.owner ? "Owner" : permsIn(g, u) & P.ADMIN ? "Administrator" : !want.priv ? "" : want.see.includes("m:" + u) ? "Let in" : by ? "As " + owName(s, by) : ""; };
-  return fmMore({ label: everyone ? (n === 1 ? "Only you can open it" : `All ${n} people here can open it`) : n === 1 ? "One person can open it" : `${n} people can open it`, desc: canon(want) === canon(accNow(s, c)) ? "Right now." : "Once you have saved.", icon: "users", open: CS.accOpen === c.id, toggle: (on) => { CS.accOpen = on ? c.id : null; } },
+  return fmMore({ label: everyone ? (n === 1 ? "Only you can open it" : `All ${n} people here can open it`) : n === 1 ? "One person can open it" : `${n} people can open it`, desc: (canon(want) === canon(accNow(s, c)) ? "Right now." : "Once you have saved.") + (ais ? " No AI: this channel is only for people." : ""), icon: "users", open: CS.accOpen === c.id, toggle: (on) => { CS.accOpen = on ? c.id : null; } },
     lsLong({ items: all, row: (p) => ({ pic: p.pic(), title: p.label, value: why(p.value) }), label: "Who can open it", empty: { icon: "lock", title: "Nobody", text: "Not even you. Let someone in, or take the lowest role away." } }));
 }
 

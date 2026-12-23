@@ -71,13 +71,14 @@ function chPosts(s, c, x, d) {
 const SORTS = [["latest", "Latest activity"], ["created", "Newest posts"]];
 
 // ---- writing in it: who may, how often, and for how long it stays
+const slowSays = (post) => `How long someone waits between two ${post ? "posts" : "messages"}.`;
 const slowStops = SLOW_STEPS.map((v) => [v, v ? fmtTtl(v) : "Off"]);
 function chWriting(s, c, x, type, d, real) {
-  const sx = d.sx || real.sx, slow = (o, k) => fmSlider({ ...o, stops: slowStops, value: x[k] || 0, def: 0, rest: 600, set: (v) => chSet(s, c, { [k]: v }) });
+  const sx = d.sx || real.sx, post = isPostChan(s, c.id), slow = (o, k) => fmSlider({ ...o, stops: slowStops, value: x[k] || 0, def: 0, rest: 600, set: (v) => chSet(s, c, { [k]: v }) });
   return fmGroup({ title: "Writing" },
     type !== "text" && !c.plain && fmSwitch({ title: "Only managers write", desc: "People with Manage server or Manage channels, and whoever Permissions lets write here. Everyone else reads and reacts.", on: !!x.ann, set: (on) => chSet(s, c, { ann: on }) }),
-    slow({ title: "Slow mode", desc: "How long someone waits between two messages.", more: "People with Manage messages or Manage channels never wait. Every Hive leaves out a message that came too soon, so nobody gets around it." }, "slow"),
-    slow({ title: isPostChan(s, c.id) ? "Slow mode for replies" : "Slow mode in threads", desc: isPostChan(s, c.id) ? "The same, inside a post." : `The same, in every thread of this ${s.dm ? "group" : "channel"}.` }, "tslow"),
+    slow({ title: "Slow mode", desc: slowSays(post), more: "People with Manage messages or Manage channels never wait. Every Hive leaves out a message that came too soon, so nobody gets around it." }, "slow"),
+    slow({ title: post ? "Slow mode for replies" : "Slow mode in threads", desc: post ? "The same, inside a post." : `The same, in every thread of this ${s.dm ? "group" : "channel"}.` }, "tslow"),
     (x.slow > 0 || x.tslow > 0 || sx.length > 0) && fmRow({ title: "Roles that don't wait", desc: "Besides everyone with Manage messages or Manage channels.", ctl: fmChoose({ many: true, max: 25, value: sx, items: () => roleItems(s), add: "Add a role", empty: { icon: "medal", title: "No roles yet", text: "Make one in Server settings, Roles." }, set: (v) => { d.sx = v; } }) }),
     chTtlRow(s, c));
 }
@@ -111,7 +112,7 @@ function chOptFacts(s, c, x, type) {
     post && fmRow({ icon: "sliders", title: "Posts are sorted by", value: said(SORTS, x.fsort || "latest") }),
     post && (x.tags || []).length > 0 && fmRow({ icon: "tag", title: "Tags", ctl: x.tags.map((g) => fmPill((g.e ? g.e + " " : "") + g.n)) }),
     type !== "text" && x.ann && fmRow({ icon: "megaphone", title: "Only managers write", desc: "Everyone else reads and reacts.", value: "On" }),
-    fmRow({ icon: "slow", title: "Slow mode", desc: "How long someone waits between two messages.", value: wait(x.slow) }),
+    fmRow({ icon: "slow", title: "Slow mode", desc: slowSays(post), value: wait(x.slow) }),
     (x.tslow > 0 || x.slow > 0) && fmRow({ icon: "thread", title: post ? "Slow mode for replies" : "Slow mode in threads", value: wait(x.tslow) }),
     sx.length > 0 && fmRow({ icon: "medal", title: "Roles that don't wait", ctl: sx.map((r) => fmPill(s.g.roles.get(r).name)) }),
     fmRow({ icon: "timer", title: "Disappearing messages", desc: "How long new messages stay, for everyone.", value: x.ttl ? "After " + fmtTtl(x.ttl) : "Off" }),
