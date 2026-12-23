@@ -10,7 +10,9 @@
 /* (as in a chat: the newest message is above the message box, what doesn't fit goes out at the top) */
 .us-mini .log.us-preview { display: flex; flex-direction: column; justify-content: flex-end; } .us-mini .log.us-preview > * { flex: none; }
 
-/* Appearance: what a row of icons or emoji looks like, a theme from a code, the buttons under the backgrounds */
+/* Appearance: which themes (on a phone all six in one line, as wide as the cards under them), what a row of icons or emoji
+   looks like, a theme from a code, the buttons under the backgrounds */
+@media (max-width: 680px) { .us-dlg .ls-tabs.ap-shows { align-self: stretch; } .us-dlg .ls-tabs.ap-shows > .ls-tab { flex: 1 0 auto; justify-content: center; padding-inline: 5px; } }
 .ap-tile { display: block; }
 .ap-row { display: flex; align-items: center; justify-content: center; gap: 10px; height: 100%; color: var(--text); font-size: 18px; } .ap-row.emo { gap: 6px; font-size: 21px; line-height: 1; } .ap-row.emo img { width: 22px; height: 22px; margin: 0; } @media (max-width: 680px) { .ap-row:not(.emo) > :nth-child(n + 5) { display: none; } }
 .ap-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; } .ap-add > .fm-hint { flex: 1 1 240px; margin: 0; }

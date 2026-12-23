@@ -209,7 +209,7 @@ function themeCards(pick) {
       options: list.map((x) => ({ value: x.id, label: x.name, tip: x.tip, pic: x.pic, badge: x.fx ? (HiveTheme.fxCardsOnly(x.fx) ? "cards" : "effects") : null, menu: x.own && (() => themeMenu(x.own)) })) })
       : lsEmpty({ icon: "palette", title: "No themes of your own yet", text: noTheme, act: [{ label: "New theme", icon: "plus", primary: true, run: () => openThemeEditor() }, { label: "Add a code", run: () => addThemeCode() }] });
     for (const r of grid.querySelectorAll('input[value^="c:"]')) r.dataset.sub = r.value.slice(2); // (back from the editor: the focus goes to that theme)
-    return fmGroup({ title: "Theme", bare: true }, lsTabs({ look: "seg", label: "Which themes", on: showing, tabs: Object.entries(SHOWS).map(([id, [label]]) => ({ id, label })), set: (id) => { showing = id; again(); } }), grid);
+    return fmGroup({ title: "Theme", bare: true }, lsTabs({ look: "seg", cls: "ap-shows", label: "Which themes", on: showing, tabs: Object.entries(SHOWS).map(([id, [label]]) => ({ id, label })), set: (id) => { showing = id; again(); } }), grid);
   });
 }
 // a theme from a code: what it looks like before it is added. Its name and colours are someone else's: only ever text
