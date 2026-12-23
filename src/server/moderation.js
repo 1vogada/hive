@@ -112,8 +112,9 @@ export function srvBans(s, el) {
     sub: [b.reason && mkEl("div", { class: "ban-why", text: b.reason }), `${b.until ? "" : "For good · "}by ${nameOf(s, b.by)}, ${fmtDate(b.at)} · ${uidTag(b.uid)}`],
     acts: [{ label: "Lift the ban", words: true, run: () => { unbanFlow(s, b.uid, b.name); } }],
   });
-  const list = lsLong({ label: "Banned people", items: all, row, empty: () => (all.length ? { small: true, icon: "search", title: "Nobody found", text: "Try another name or reason." }
+  const shown = () => { const q = SD.banQ.trim().toLowerCase().replace(/^#/, ""); return all.filter((b) => `${b.name}\n${b.reason || ""}`.toLowerCase().includes(q) || b.uid.toLowerCase().startsWith(q)); };
+  const list = lsLong({ label: "Banned people", items: shown(), row, empty: () => (all.length ? { small: true, icon: "search", title: "Nobody found", text: "Try another name or reason." }
     : { icon: "hammer", title: "Nobody is banned", text: "Ban someone from here, or from their menu: right-click their name, or ⋯ on their profile card." }) });
-  if (all.length > 9) el.append(lsBar(lsFind({ label: "Search bans", input: (v) => { const q = v.trim().toLowerCase().replace(/^#/, ""); list.items(all.filter((b) => `${b.name}\n${b.reason || ""}`.toLowerCase().includes(q) || b.uid.toLowerCase().startsWith(q))); } })));
+  if (all.length > 9 || SD.banQ) el.append(lsBar(lsFind({ label: "Search bans", value: SD.banQ, input: (v) => { SD.banQ = v; list.items(shown()); } })));
   el.append(list, fmMore({ label: "What a ban does", icon: "info" }, banPoints(s)));
 }

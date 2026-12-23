@@ -32,7 +32,6 @@ const LONG = 170; // (letters: a longer line is folded, a click opens it)
 const auditSeen = { s: null, n: 0 };
 export function srvAudit(s, el) {
   const g = s.g, all = g.audit.slice().reverse();
-  let q = "";
   if (auditSeen.s !== s) Object.assign(auditSeen, { s, n: 0 });
   // ---- the filters: only who and what is in the log
   const actors = new Map(), kinds = new Set(all.map((a) => a.k));
@@ -47,7 +46,7 @@ export function srvAudit(s, el) {
   if (SD.auditKind && !what.some((x) => x.value === SD.auditKind)) SD.auditKind = ""; // (picked in another server, or on another page of this one)
   if (SD.auditUser && !people.some((x) => x.value === SD.auditUser)) SD.auditUser = "";
   const pick = (key, v) => { SD[key] = v; show(); };
-  const find = lsFind({ label: "Search the log", input: (v) => { q = v.trim().toLowerCase(); show(); } });
+  const find = lsFind({ label: "Search the log", value: SD.auditQ, input: (v) => { SD.auditQ = v; show(); } });
   const who = fmChoose({ label: "Who", none: "Everyone", value: SD.auditUser, items: people, search: people.length > 7 && "Search people", set: (v) => pick("auditUser", v) });
   const kind = fmChoose({ label: "What", none: "Everything", value: SD.auditKind, items: what, search: "Search", set: (v) => pick("auditKind", v) });
   // ---- the log
@@ -62,8 +61,11 @@ export function srvAudit(s, el) {
     if (long) x.querySelector(".ls-main").setAttribute("aria-expanded", "false");
     return x;
   };
-  const shown = () => all.filter((a) => (!SD.auditUser || (SD.auditUser === "-" ? !a.actor : a.actor === SD.auditUser)) && auditFits(a, SD.auditKind) && (!q || `${a.actor ? `${nameOf(s, a.actor)} ${uidTag(a.actor)}` : a.n} ${a.desc}`.toLowerCase().includes(q)));
-  const list = lsLong({ label: "Audit log", items: shown(), row, group: auditDay, seen: auditSeen, empty: () => (all.length ? { icon: "search", title: "Nothing found", text: "Nothing in the log fits what you picked.", act: { label: "Show everything", run: () => { SD.auditUser = SD.auditKind = q = ""; find.input.value = ""; who.put(""); kind.put(""); show(); } } }
+  const shown = () => {
+    const q = SD.auditQ.trim().toLowerCase();
+    return all.filter((a) => (!SD.auditUser || (SD.auditUser === "-" ? !a.actor : a.actor === SD.auditUser)) && auditFits(a, SD.auditKind) && (!q || `${a.actor ? `${nameOf(s, a.actor)} ${uidTag(a.actor)}` : a.n} ${a.desc}`.toLowerCase().includes(q)));
+  };
+  const list = lsLong({ label: "Audit log", items: shown(), row, group: auditDay, seen: auditSeen, empty: () => (all.length ? { icon: "search", title: "Nothing found", text: "Nothing in the log fits what you picked.", act: { label: "Show everything", run: () => { SD.auditUser = SD.auditKind = SD.auditQ = ""; find.input.value = ""; who.put(""); kind.put(""); show(); } } }
     : { icon: "history", title: "Nothing yet", text: "New roles, channels, bans and everything else that changes the server show up here." }) });
   const show = () => list.items(shown());
   el.append(...[all.length > 9 && lsBar(find, who, kind), list].filter(Boolean));

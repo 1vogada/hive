@@ -47,7 +47,9 @@ import { srvStats } from "../features/stats.js";
 // ---------- server settings dialog, member list, profiles ----------
 // A full-screen dialog with tabs. Tabs are a list, so later ones (bans, channels, welcome screen)
 // only need an entry here and a render function.
-export const SD = { s: null, tab: "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", q: "", inSection: true, sub: "" };
+// (memberQ, auditQ, banQ, people: what is typed in the search box of Members, the audit log, Bans and a role's people. It is
+// kept here because a page is drawn again whenever something changes elsewhere)
+export const SD = { s: null, tab: "overview", role: null, draft: null, auditUser: "", auditKind: "", auditQ: "", memberQ: "", banQ: "", people: null, q: "", inSection: true, sub: "" };
 // (settings regroup) the nav shows the tabs in groups (grp, in this order); ids are unchanged, so every
 // openServerSettings(s, "<id>") from elsewhere still lands on its tab
 // A page: {id, label, icon, lead: the line under its title, render(s, el, sub), show(s), badge(s), grp}. tools(s) → buttons
@@ -115,7 +117,7 @@ export function openServerSettings(s, tab = "", sub = "") {
     d.addEventListener("close", () => { SD.s = null; });
   });
   if (!dlg.open || SD.s !== s) SD.q = ""; // the search box starts empty
-  Object.assign(SD, { s, tab: tab || "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", pic: null, own: null, sub, inSection: !!tab || !phoneLayout() });
+  Object.assign(SD, { s, tab: tab || "overview", role: null, draft: null, auditUser: "", auditKind: "", auditQ: "", memberQ: "", banQ: "", people: null, pic: null, own: null, sub, inSection: !!tab || !phoneLayout() });
   renderServerSettings({ nav: !dlg.open });
   if (!dlg.open) dlg.showModal();
   frameFocus(dlg);

@@ -50,5 +50,5 @@ export function ownPage(s, el, k) {
   };
   draw();
   el.append(fmGroup({ title: `${all.length} of ${k.max} ${k.many}`, more: k.about, bare: true, desc: !may ? "" : full ? full + "." : all.length ? k.hint : "", foot: may ? "" : k.foot },
-    all.length > 9 && lsFind({ label: `Search ${k.many}`, value: st.q, input: (v) => { st.q = v; draw(); } }), box), ...(k.facts ? [fmMore({ label: k.facts.label, icon: "info" }, fmPoints(k.facts.points))] : []));
+    (all.length > 9 || st.q) && lsFind({ label: `Search ${k.many}`, value: st.q, input: (v) => { st.q = v; draw(); } }), box), ...(k.facts ? [fmMore({ label: k.facts.label, icon: "info" }, fmPoints(k.facts.points))] : []));
 }

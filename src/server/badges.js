@@ -115,7 +115,7 @@ function badgePage(s, el, b) {
   if (st.q) find(st.q);
   el.append(...[
     fmGroup({ title: "How it looks", bare: !may }, name, look),
-    fmGroup({ title: "Who has it", bare: true, foot: may ? "" : BADGE_PAGE.foot }, has.length > 9 && lsFind({ label: "Search who has it", value: st.q, input: find }), mkEl("div", { class: "bdg-who" }, box)),
+    fmGroup({ title: "Who has it", bare: true, foot: may ? "" : BADGE_PAGE.foot }, (has.length > 9 || st.q) && lsFind({ label: "Search who has it", value: st.q, input: find }), mkEl("div", { class: "bdg-who" }, box)),
     may && fmGroup({}, fmRow({ title: "Delete this badge…", icon: "trash", tone: "danger", desc: BADGE_PAGE.gone(s, b), go: () => { ownDelete(s, BADGE_PAGE, b); } })),
     may && saveBar(save, { dirty: () => d.e !== b.e || clean(d.n, BADGE_NAME) !== b.n, discard: () => { st.edit = null; fbReset(key); renderServerSettings(); } })].filter(Boolean));
 }

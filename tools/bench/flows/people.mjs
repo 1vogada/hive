@@ -3,6 +3,8 @@
 // Carol may do anything too, from a role above the others
 const boss = (t) => t.ev("alice", `const r = rand(9); await sendGov(s, { k: "role", rid: r, name: "Boss", color: null, perms: P.ADMIN, pv: 1, pn: 1, hoist: false, mentionable: false });
   await sendGov(s, { k: "role-order", ids: [r, ...s.g.roleOrder.filter((x) => x !== r)] }); await sendGov(s, { k: "member-roles", uid: uid("Carol"), roles: [r] });`);
+// n people more, on Alice's side alone (nobody has to open so many apps)
+const crowd = (t, n, more) => t.ev("alice", `const a = s.g.roster.get(s.me); for (let i = 1; i <= ${n}; i++) { const u = s.me.slice(0, -4) + String(1000 + i), name = "Person " + i; s.g.roster.set(u, { ...a, uid: u, name }); ${more} }`);
 const page = "#dlgServer .us-content", title = "#dlgServer .us-head h2", save = "#dlgServer .save-bar button.primary", bar = "#dlgServer .save-bar.dirty .save-note";
 // failures that a case makes on purpose are written to the console: not a fault then
 const meant = (t, re) => { for (let i = t.errors.length; i--;) if (re.test(t.errors[i])) t.errors.splice(i, 1); };
@@ -83,5 +85,21 @@ export const cases = {
     t.ok("only Bob", (await t.text("alice", `${page} .ls-row`)).length === 1);
     await t.click("alice", `${page} .ls-find button`);
     t.ok("everyone after the search is cleared", (await t.text("alice", `${page} .ls-row`)).length === 2, await t.text("alice", page));
+  },
+  "what is typed in a search box stays when the page is drawn again": async (t) => {
+    await t.server({ people: ["bob"] });
+    await crowd(t, 12, `s.g.memberRoles.set(u, [rid("Artist")]); s.g.bans.set(u + "b", { name, at: new Date().toISOString(), by: s.me, reason: "", until: 0 });`);
+    const box = (await t.page("alice")).locator(`${page} .ls-find input`).first(), rows = async () => (await t.text("alice", `${page} .ls-long .ls-row .ls-t`));
+    const look = async (what, word, n) => { t.ok(what, (await box.count()) && (await box.inputValue()) === word && (await rows()).length === n, [await box.count() && await box.inputValue(), await rows()]); };
+    await t.ev("alice", `roleTabGo("people"); openServerSettings(s, "roles", rid("Artist"))`); await box.fill("Person 1");
+    await (await t.page("alice")).locator(`${page} .ls-act.danger`).first().click(); await t.until("alice", `return roleHolders(s, rid("Artist")).length === 12`); await t.wait(150);
+    await look("a role's people, after one was taken out", "Person 1", 3);
+    await t.ev("alice", `srvGo("bans")`); await box.fill("Person 3"); await t.click("alice", title);
+    await t.ev("bob", `await setName("Bobby")`); await t.until("alice", `return !!uid("Bobby")`); await t.wait(150);
+    await look("Bans, after someone changed their name", "Person 3", 1);
+    await t.ev("alice", `srvGo("audit")`); await box.fill("bob"); await t.click("alice", title);
+    const n = (await rows()).length;
+    await t.ev("bob", `await setName("Bob")`); await t.until("alice", `return !!uid("Bob")`); await t.wait(150);
+    await look("the audit log, after they did it again", "bob", n + 1);
   },
 };
