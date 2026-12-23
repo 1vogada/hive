@@ -1,6 +1,7 @@
 import { BUCKET, clean, enc } from "../shared/basics.js";
 import { DEMO } from "../core/constants.js";
 import { b64u, hex, rand, store, toast, unb64u } from "../core/helpers.js";
+import { fbText } from "../ui/save-bar.js";
 import { seal, unseal } from "../core/crypto.js";
 import { CLOCK } from "../core/identity.js";
 import { getSb, netFetch } from "../core/transport.js";
@@ -161,7 +162,7 @@ export async function notesLoad(force = false) {
       NV.rows = got; NV.st = "ok"; NV.err = "";
     } catch (e) {
       console.error(e);
-      if (NV.st !== "ok") { NV.st = notesMissing(e) ? "missing" : "error"; NV.err = e.message || String(e); }
+      if (NV.st !== "ok") { NV.st = notesMissing(e) ? "missing" : "error"; NV.err = fbText(e, ""); }
     } finally { NV.busy = null; notesDraw(); }
   })();
   return NV.busy;

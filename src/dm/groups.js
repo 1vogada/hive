@@ -5,7 +5,7 @@ import { deriveServer, sha256hex } from "../core/crypto.js";
 import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { fmField } from "../kit/form.js";
-import { lsPick } from "../kit/list.js";
+import { lsPick, nameOrder } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
 import { addServer, leaveServer, sendMeta } from "../server/lifecycle.js";
 import { isOwner } from "../server/governance.js";
@@ -148,7 +148,7 @@ function groupLeftWithKey(s) {
 // friends (at most max) to add to a group, or to start one with; exclude: who is in it already. run({uids, name}) does it;
 // what it gives back is on the button
 function pickFriendsDialog({ title, sub, icon, ok, max, exclude = new Set(), name = false, run, fb = {} }) {
-  const on = new Set(), list = friendsList().filter((r) => !exclude.has(r.uid)).sort((a, b) => peerName(a.uid).localeCompare(peerName(b.uid)));
+  const on = new Set(), list = friendsList().filter((r) => !exclude.has(r.uid)).sort((a, b) => nameOrder(peerName(a.uid), peerName(b.uid)));
   const none = !friendsList().length ? { title: "No friends yet", text: "A group is made of friends, so add someone first." } : { title: "All your friends are in it already", text: "Add someone new as a friend first." };
   const nameIn = name && list.length > 0 && fmField({ label: "Group name", optional: true, max: 60, placeholder: "Everyone sees it" });
   const pick = lsPick({ on, search: list.length > 0 && "Find a friend", label: "Friends", empty: { icon: "users", ...none, act: { label: "Add a friend", icon: "user-plus", run: () => { w.close(null); DM.tab = "add"; openHome(); } } },

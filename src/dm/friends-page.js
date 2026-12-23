@@ -6,7 +6,7 @@ import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { fmBtn, fmCopyBtn, fmField, fmGroup, fmNote, fmRow, focusBack, focusSpot } from "../kit/form.js";
-import { lsBar, lsEmpty, lsFind, lsLong, lsTabs, lsWait } from "../kit/list.js";
+import { lsBar, lsEmpty, lsFind, lsLong, lsTabs, lsWait, nameOrder } from "../kit/list.js";
 import { whenText } from "../kit/when.js";
 import { account } from "../account/accounts.js";
 import { accountDialog } from "../account/server-list.js";
@@ -88,7 +88,7 @@ const homeTabs = () => mkEl("div", { class: "home-top" }, mkEl("div", { class: "
   fmBtn({ label: mkEl("span", { text: "Add friend" }), aria: "Add friend", icon: "user-plus", primary: true, cls: "home-add-b", run: () => { homeGo("add"); } })));
 
 // who is in a tab ("pending": who asked me, not who I asked), in the order they show
-const byName = (a, b) => peerName(a.uid).localeCompare(peerName(b.uid));
+const byName = (a, b) => nameOrder(peerName(a.uid), peerName(b.uid));
 const isOnline = (r) => peerStatus(r.uid) !== "offline";
 function homeList(tab) {
   const all = Object.values(DM.social.p);
@@ -217,7 +217,7 @@ function metPeople() {
       out.set(ro.uid, { uid: ro.uid, own: ro.name || "", name: dispName(s, ro.uid, ro.name) || peerName(ro.uid), ek: ro.ek || (r && r.ek) || "", st: r ? r.st : "none", s: [s] });
     }
   }
-  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return [...out.values()].sort((a, b) => nameOrder(a.name, b.name));
 }
 function metView() {
   const find = lsFind({ label: "Search people", input: (v) => { HP.q = v; HP.seen = {}; homeDraw(); } });
