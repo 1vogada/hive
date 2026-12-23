@@ -224,7 +224,7 @@ export const cases = {
     t.ok("a channel's menu in sections: the same", good(x, "Delete channel"), x);
     await t.p.alice.keyboard.press("Escape");
     x = await t.ev("alice", `return quickResults(">delete channel").filter((x) => x.kind === "action").map((x) => [x.name, x.path])`);
-    t.ok("the quick switcher says whose it is too", Array.isArray(x) && x.some((y) => y[0] === "Delete channel" && y[1] === "Plugin: Takes it away for everyone, at once."), x);
+    t.ok("the quick switcher says whose it is too, and Hive's own comes first (Enter takes it)", Array.isArray(x) && x[0].join() === "Delete channel,#general" && x[1].join() === "Delete channel,Plugin: Takes it away for everyone, at once.", x);
     x = await t.ev("alice", `return [...document.querySelectorAll(".pl-pin [data-ico]")].map((x) => x.dataset.ico).join()`);
     t.ok("its own button in the message box has no icon of Hive's but the puzzle piece", x === "puzzle", x);
     x = await t.until("alice", `return [...document.querySelectorAll(".pl-banner .pl-banner-ico")].map((x) => [x.textContent, x.querySelectorAll("svg").length])[0]`, 2000);

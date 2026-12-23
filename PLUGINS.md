@@ -64,9 +64,10 @@ in Hive's CSP); styles in `src/css/plugins.css`, `plugin-gallery.css` and `plugi
   window takes no clicks (nor for half a second after Hive's question in it is gone), so the second half of a double click
   never lands in the plugin. The puzzle button in the message box lists the message box entries, by plugin.
 - **Its entries in Hive's menus** (a message's, a channel's) stand together under the heading **Plugins**, each with the plugin's
-  own icon (Hive's puzzle piece for one from outside) and "Plugin: *name*" under it; the quick switcher shows the same. So a
-  plugin that calls its entry "Delete message" can't pass for Hive's. The icon a plugin gives for an entry isn't shown. Its own
-  button in the message box (`pin`) has the plugin's icon too.
+  own icon (Hive's puzzle piece for one from outside) and "Plugin: *name*" under it; the quick switcher shows the same, after
+  what Hive itself has that fits as well (Enter takes the first). So a plugin that calls its entry "Delete message" can't pass
+  for Hive's. The icon a plugin gives for an entry isn't shown. Its own button in the message box (`pin`) has the plugin's icon
+  too.
 - Every plugin window has Hive's own title bar: a puzzle piece, "Plugin" (or "Server plugin") and its name, a gear that opens
   its page, and ✕. So plugin content can't pass for Hive's. The bar above the messages begins with the plugin's icon and
   name (Hive's own puzzle piece for one from outside), then the emoji and the text it chose, on a phone too. Its notices
