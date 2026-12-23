@@ -1,14 +1,12 @@
 import { toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
-import {
-  fmFacts, fmGroup, fmKeys, fmLive, fmMore, fmNote, fmPick, fmPill, fmRow, fmSelect, fmSlider, fmSwitch,
-} from "../kit/form.js";
+import { fmGroup, fmKeys, fmLive, fmMore, fmNote, fmPick, fmRow, fmSelect, fmSlider, fmSwitch } from "../kit/form.js";
 import { applyTheme, setTheme, themeName } from "./sound-theme.js";
 import { prefs, savePrefs } from "./prefs.js";
 import { keyCaps, shortcutSheet } from "./shortcuts.js";
 import { setLook } from "./appearance.js";
 import { usGo } from "./page.js";
-import { FX_LITE_DESC, FX_NAMES, themePic, usPreviewBox } from "./tab-appearance.js";
+import { contrastFacts, FX_LITE_DESC, FX_NAMES, themePic, usPreviewBox } from "./tab-appearance.js";
 import { usFxStill } from "./effects-editor.js";
 import { msTextRow } from "./message-style.js";
 import { setChat } from "./chatbox.js";
@@ -40,7 +38,7 @@ const contrastCard = (pv) => fmLive((again) => {
     fmPick({ look: "pics", size: [200, 62], label: "Contrast", value: now, set: (id) => { setTheme(id); pv.redraw(); again(); toast("Theme: " + themeName(id)); },
       options: [back, ...strong].map((id, i) => ({ value: id, label: id === "system" ? "My system" : themeName(id), desc: i === 0 ? (is ? "The one you had" : "Your theme now") : id === "contrast" ? "White on black, strong lines" : "The same, with effects", pic: themePic(id) })) }),
     matchMedia("(forced-colors: active)").matches && fmNote({ text: "Your system's high contrast is on: Hive uses its colours, and theme effects are off." }),
-    fmMore({ label: "How readable your theme is", value: low ? `${low} to check` : `All ${checks.length} fine` }, fmFacts(checks.map(([label, x, min]) => ({ label, value: fmPill(`${x >= min ? "✓" : "✕"} ${x.toFixed(1)}:1`, x >= min ? "ok" : "warn") })))));
+    fmMore({ label: "How readable your theme is", value: low ? `${low} to check` : `All ${checks.length} fine` }, contrastFacts(checks)));
 });
 export function usAccessibility(el) {
   const pv = usPreviewBox();

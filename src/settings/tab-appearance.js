@@ -5,7 +5,7 @@ import { EMOJI_PACKS, emojify, emojiGlyph } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import {
-  fmBtn, fmBtns, fmColor, fmField, fmGroup, fmLive, fmNote, fmPick, fmPill, fmRow, fmSlider, fmSwitch,
+  fmBtn, fmBtns, fmColor, fmFacts, fmField, fmGroup, fmLive, fmNote, fmPick, fmPill, fmRow, fmSlider, fmSwitch,
 } from "../kit/form.js";
 import { lsEmpty, lsTabs } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
@@ -108,12 +108,14 @@ export function themePic(id) {
   const r = HiveTheme.resolve(id, prefs.themes);
   return usThemeSwatch(r.t, r.fx);
 }
+// how readable a theme is (theme.js checks): each pair of colours with its contrast, and what to aim for where that is too low
+export const contrastFacts = (checks, tone = "warn") => fmFacts(checks.map(([label, r, min]) => ({ label, value: r >= min ? fmPill(`✓ ${r.toFixed(1)}:1`, "ok") : [mkEl("span", { class: "fm-hint" }, `aim for ${min}:1`), fmPill(`✕ ${r.toFixed(1)}:1`, tone)] })));
 // the "✨ effects" badge on the card of a theme with effects; "cards" for one whose effects are only the lists as solid
 // cards (the card themes, litecards: theme.js fxCardsOnly)
 export const usFxBadge = (fx) => fx && mkEl("span", { class: "us-fx-badge" + (HiveTheme.fxCardsOnly(fx) ? " cards" : ""), text: HiveTheme.fxCardsOnly(fx) ? "cards" : "✨ effects", "aria-hidden": "true" });
 const usThemeId = () => [...crypto.getRandomValues(new Uint8Array(10))].map((b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
 // a name not already used by another of your themes ("Ocean", "Ocean 2"...)
-function usThemeName(name, skipId = "") {
+export function usThemeName(name, skipId = "") {
   const base = HiveTheme.cleanName(name) || "My theme", used = new Set(prefs.themes.filter((x) => x.id !== skipId).map((x) => x.name.toLowerCase()));
   if (!used.has(base.toLowerCase())) return base;
   for (let i = 2; ; i++) { const n = HiveTheme.cleanName(base.slice(0, 26) + " " + i); if (!used.has(n.toLowerCase())) return n; }

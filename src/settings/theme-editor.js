@@ -4,13 +4,13 @@ import { saveBar } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
-import { fmBtn, fmFacts, fmField, fmGroup, fmMore, fmNote, fmPill, focusBack, focusSpot } from "../kit/form.js";
+import { fmBtn, fmField, fmGroup, fmMore, fmNote, focusBack, focusSpot } from "../kit/form.js";
 import { lsTabs } from "../kit/list.js";
 import { account } from "../account/accounts.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { prefs, PREFS_KEY } from "./prefs.js";
 import { US, usGo, usIsOpen } from "./page.js";
-import { deleteCustomTheme, saveCustomTheme, themeNew, usMini } from "./tab-appearance.js";
+import { contrastFacts, deleteCustomTheme, saveCustomTheme, themeNew, usMini, usThemeName } from "./tab-appearance.js";
 import { TED_H, tedColor, tedLay, tedLaySave, tedSec, tedSeg, tedSelect } from "./editor-parts.js";
 import { FX_SUMS, tedEffects } from "./effects-editor.js";
 import { tedMessages } from "./message-style.js";
@@ -29,7 +29,7 @@ const TABS = [{ id: "colours", label: "Colours", icon: "droplet" }, { id: "effec
 let tedTab = "colours"; // the open one, while Hive is open
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
-// id: one of your themes to change; "" makes a new one that starts as the theme `as` (a preset, or one of yours)
+// id: one of your themes to change; "" makes a new one that starts as the theme `as` (a preset, one of yours, or a draft)
 export function openThemeEditor(id = "", as = "") {
   if (!id && prefs.themes.length >= HiveTheme.MAX_THEMES) { toast(`You have ${HiveTheme.MAX_THEMES} themes: delete one first`); return; }
   ED = null; from = as;
@@ -66,8 +66,9 @@ function draftOf(th) {
 function snap(st) { const f = HiveTheme.normFx(st.fx); return JSON.stringify([HiveTheme.cleanName(st.name), HiveTheme.normColors(st.c), HiveTheme.normScroll(st.scroll), f, HiveTheme.normKeep(st.keep, f), HiveTheme.normMs(st.ms)]); }
 
 function start(id) {
-  const st = draftOf(id === "new" ? themeNew(from || S.theme) : own(id)), first = JSON.stringify(st);
-  const ed = { id, st, el: null, saved: snap(st), kept: first, past: [first], at: 0, secs: {}, follows: [], undoBtn: null, redoBtn: null };
+  const copied = id === "new" && !!from.c; // (a copy of a draft: what was changed in it is saved nowhere, so leaving asks)
+  const st = copied ? { ...clone(from), name: usThemeName(from.name) } : draftOf(id === "new" ? themeNew(from || S.theme) : own(id)), first = JSON.stringify(st);
+  const ed = { id, st, el: null, saved: copied ? "" : snap(st), kept: first, past: [first], at: 0, secs: {}, follows: [], undoBtn: null, redoBtn: null };
   let wait = 0, frame = 0;
   // ---- undo: the draft after each change; changes that follow each other quickly (a slider on its way) are one
   const keep = () => { clearTimeout(wait); wait = 0; const j = JSON.stringify(ed.st); if (j === ed.past[ed.at]) return; ed.past.length = ed.at + 1; ed.past.push(j); if (ed.past.length > 100) ed.past.shift(); ed.at = ed.past.length - 1; ed.buttons(); };
@@ -91,7 +92,7 @@ function start(id) {
     ed.buttons();
     const more = fmBtn({ icon: "more", aria: "More", tip: "More", cls: "te-tool", run: () => openMenu(more, () => [
       { label: "Share its code", hint: "A text a friend can add the theme with", icon: "link", run: () => copyThemeCode(ed.st) },
-      ...(ed.id === "new" ? [] : [{ label: "Make a copy", icon: "copy", run: () => openThemeEditor("", "c:" + ed.id) }, "-", { label: "Delete…", icon: "trash", danger: true, run: async () => { if (await deleteTheme(ed.id)) usGo("appearance"); } }]),
+      ...(ed.id === "new" ? [] : [{ label: "Make a copy", icon: "copy", run: () => openThemeEditor("", ed.dirty() ? ed.st : "c:" + ed.id) }, "-", { label: "Delete…", icon: "trash", danger: true, run: async () => { if (await deleteTheme(ed.id)) usGo("appearance"); } }]),
     ], { label: "This theme", align: "end" }) });
     more.setAttribute("aria-haspopup", "menu");
     return [ed.undoBtn, ed.redoBtn, more];
@@ -216,9 +217,9 @@ function preview() {
   el.show = (mini, checks) => {
     box.replaceChildren(mini);
     const low = checks.filter(([, r, min]) => r < min), hard = checks.slice(0, 2).filter(([, r, min]) => r < min);
-    const says = hard.length ? `${hard.map(([l, r]) => `${l}: ${r.toFixed(1)} to 1`).join(", ")}. Under 4.5 to 1 messages are hard to read, so make the text and the background more different.` : "";
+    const says = hard.length ? `${hard.map(([l, r], i) => `${i ? l.toLowerCase() : l}: ${r.toFixed(1)} to 1`).join(", ")}. Under 4.5 to 1 messages are hard to read, so make the text and the background more different.` : "";
     if (warn.dataset.says !== says) { warn.dataset.says = says; warn.replaceChildren(...(says ? [fmNote({ tone: "bad", text: says })] : [])); }
-    facts.replaceChildren(fmFacts(checks.map(([label, r, min]) => ({ label, value: fmPill(`${r >= min ? "✓" : "✕"} ${r.toFixed(1)}:1`, r >= min ? "ok" : hard.length ? "bad" : "warn") }))));
+    facts.replaceChildren(contrastFacts(checks, hard.length ? "bad" : "warn"));
     read.say(low.length ? `${low.length} to check` : `All ${checks.length} fine`, hard.length ? "bad" : low.length ? "warn" : "");
   };
   el.place = () => {
