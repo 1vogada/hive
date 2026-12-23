@@ -153,7 +153,7 @@ export function fuzzy(q, text) {
 export const nameOrder = new Intl.Collator(undefined, { numeric: true }).compare;
 // text with what was typed (q in lower case) marked in it: a piece of it, else (whole: not) its letters in order, the way
 // fuzzy finds it
-function hitText(text, q, whole = false) {
+export function hitText(text, q, whole = false) {
   const t = text.toLowerCase(), i = t.length === text.length ? t.indexOf(q) : -1, m = (x) => mkEl("mark", { class: "ls-hit", text: x });
   if (i >= 0) return [text.slice(0, i), m(text.slice(i, i + q.length)), text.slice(i + q.length)].filter((x) => x !== "");
   if (whole || t.length !== text.length || fuzzy(q, text) < 0) return [text];
