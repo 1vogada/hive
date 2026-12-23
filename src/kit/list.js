@@ -88,7 +88,7 @@ export function lsLong({ items = [], row, step = 60, empty, label, group, cls })
   if (see) see.observe(end);
   return el;
 }
-const lsBar = (...x) => mkEl("div", { class: "ls-bar" }, some(x));
+export const lsBar = (...x) => mkEl("div", { class: "ls-bar" }, some(x));
 export function lsTabs({ tabs, on, set, look = "line", label = "Show", cls }) {
   const el = mkEl("div", { class: clsOf("ls-tabs", look, cls), role: "tablist", "aria-label": label });
   const paint = (id) => { for (const b of el.children) { const yes = b.dataset.id === id; b.classList.toggle("on", yes); b.setAttribute("aria-selected", String(yes)); b.tabIndex = yes ? 0 : -1; } };

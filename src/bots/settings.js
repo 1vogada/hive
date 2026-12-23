@@ -69,7 +69,7 @@ export const BOT_ABL_INFO = [
 export const BOT_CMD_INFO = [
   { k: "mention", ico: "at", use: (w, n) => `@${n} <question>`, desc: "Answers when someone @mentions it.", ex: (w, n) => `@${n} what's a good name for a channel about recipes?`, needs: "post" },
   { k: "reply", ico: "reply", use: () => "↩ Reply to its message", desc: "Answers replies to its own messages, so a conversation can go on.", ex: () => "(a reply to the bot) and in Dutch?", needs: "post" },
-  { k: "every", ico: "chat", use: () => "", desc: "Answers every message where its own config file says so (everyMessage; open channels and channels that were open). Off: never.", ex: () => "", needs: "post" },
+  { k: "every", ico: "chat", use: () => "", desc: "Answers every message in the channels its own config file names. Off: never.", more: "The setting is called everyMessage there, and works in open channels and channels that were open.", ex: () => "", needs: "post" },
   { k: "ask", ico: "bot", slash: true, use: (w) => `/${w} ask <question>`, desc: "The same as an @mention.", ex: (w) => `/${w} ask how do I make a poll?`, needs: "post" },
   { k: "summarize", ico: "list", slash: true, use: (w) => `/${w} summarize [n]`, desc: "Sums up the last n messages here (30 if left out, at most 100).", ex: (w) => `/${w} summarize 50`, needs: "read" },
   { k: "tldr", ico: "file-text", slash: true, use: (w) => `/${w} tldr`, desc: "Sent as a reply: a short TL;DR of that one message.", ex: (w) => `(reply to a long message) /${w} tldr`, needs: "read" },
@@ -77,6 +77,9 @@ export const BOT_CMD_INFO = [
   { k: "issues", ico: "issue", slash: true, use: (w) => `/${w} issues [status]`, desc: "Lists the issues of an issue-mode channel (open ones, or open / doing / done / wontfix). No AI involved.", ex: (w) => `/${w} issues doing`, needs: "read" },
   { k: "help", ico: "info", slash: true, use: (w) => `/${w} help`, desc: "Lists the commands that work in this channel.", ex: (w) => `/${w} help`, needs: "post" },
 ];
+// the abilities to ask for changes: each request waits for a person, unless the bot may go ahead by itself (direct)
+export const BOT_ASKS = "Management (risky)"; // (this name also stands in what the MCP server answers: mcp/lib/manage.mjs)
+export const botAsks = (c) => BOT_ABL_INFO.some((x) => x.group === BOT_ASKS && c.abl[x.k]);
 export const BOT_AT = { app: "Every Hive app checks this: what it does against it is ignored or folded away.", bot: "Only the bot's own tools check this (Hive's MCP server and the Claude bot): no app can see a bot read or open something." };
 export const botCfgOf = (s, uid) => (s && s.g && s.g.botCfg ? s.g.botCfg.get(uid) || null : null);
 export const botWordFor = (s, uid) => { const c = botCfgOf(s, uid); return (c && c.word) || botWordOf((s.g.roster.get(uid) || {}).name); };
@@ -92,7 +95,7 @@ export function botSummary(d, word, name, s = null) {
   const can = BOT_ABL_INFO.filter((x) => d.abl[x.k]).map((x) => x.short);
   const cmds = BOT_CMD_INFO.filter((x) => d.cmd[x.k] && d.cmd[x.k].on).map((x) => (x.k === "mention" ? "@mention" : x.k === "reply" ? "replies" : x.k === "every" ? "every message" : `/${word} ${x.k}`));
   const where = d.ch ? ` · in ${d.ch.length === 1 && s && s.channels.get(d.ch[0]) ? "#" + s.channels.get(d.ch[0]).name : d.ch.length + " channels"}` : "";
-  const direct = d.direct && BOT_ABL_INFO.some((x) => x.group === "Management (risky)" && d.abl[x.k]) ? " · applies management changes WITHOUT approval" : "";
+  const direct = d.direct && botAsks(d) ? " · applies management changes WITHOUT approval" : "";
   return `${name} can: ${can.join(", ") || "nothing"} · Commands: ${cmds.join(", ") || "none"}${where} · at most ${d.rate} a minute per channel${direct}`;
 }
 // the audit log's line
@@ -176,7 +179,7 @@ export function botCmdMissing(name, k) {
   if (!r) return null;
   const who = srvName(s, r.uid, r.name), chId = k === "thread" ? (curThread() || {}).chId : s.current;
   const out = (line) => ({ id: null, who: who + " (bot)", ico: "bot", c: name.toLowerCase(), a: "<command> …", d: `Commands of ${who}`, line,
-    acts: iCan(s, P.MANAGE_SERVER) ? [{ label: "Bot settings", run: () => openServerSettings(s, "bots") }] : [] });
+    acts: iCan(s, P.MANAGE_SERVER) ? [{ label: "Bot settings", run: () => openServerSettings(s, "bots", r.uid) }] : [] });
   if (k === "thread") return out(`${who} can't answer in threads: use /${name.toLowerCase()} in the channel itself`);
   if (!chId || chanAi(s, chId) === "none") return out(`This channel is user only: no bot reads it`);
   const w = botWhy(s.g, r.uid, "msg", chId);

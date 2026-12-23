@@ -22,8 +22,8 @@ import { fmtEnd } from "./ends.js";
 import { srvCommands } from "./commands.js";
 import { srvBadges } from "./badges.js";
 import { mayPanic, srvPanic } from "./panic.js";
-import { srvBots } from "../bots/settings-page.js";
-import { baCount, baShow, srvApprovals } from "../bots/approvals.js";
+import { srvBots, srvBotsSub } from "../bots/settings-page.js";
+import { baCount, baShow, srvApprovals, srvApprovalsSub } from "../bots/approvals.js";
 import { avatarRef } from "../people/profiles.js";
 import { paintImg, uploadImage } from "../people/pictures.js";
 import { imgPicker } from "../people/edit-profile.js";
@@ -70,8 +70,8 @@ export const SRV_TABS = [
   { id: "viewonce", label: "View-once mode", icon: "hourglass", lead: "Messages that go away once everyone has seen them.", render: (s, el) => srvViewOnce(s, el), grp: "Privacy" }, // everyone sees the rules; Manage server changes them
   { id: "edithist", label: "Edit history", icon: "edit", lead: "Whether people can see what a message said before it was edited.", render: (s, el) => srvEditHist(s, el), show: (s) => !s.dm, grp: "Privacy" }, // off by default; everyone sees it, Manage server changes it
   { id: "plugins", label: "Plugins", icon: "puzzle", lead: "More features for everyone in this server, each walled off in a sandbox.", render: (s, el, sub) => srvPlugins(s, el, sub), tools: (s) => srvPluginsTools(s), sub: (s, id) => srvPluginsSub(s, id), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // (plugins)
-  { id: "bots", label: "Bots", icon: "bot", lead: "Members that are programs, and what each of them may do here.", render: (s, el) => srvBots(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // everyone sees them; Manage server changes them (bot settings)
-  { id: "approvals", label: "Bot approvals", icon: "shield", lead: "What a bot asks to change waits here until someone says yes.", render: (s, el) => srvApprovals(s, el), show: (s) => baShow(s), badge: (s) => baCount(s), grp: "Bots & plugins" }, // what bots ask to change (bot approvals)
+  { id: "bots", label: "Bots", icon: "bot", lead: "Members that are programs, and what each of them may do here.", render: (s, el, sub) => srvBots(s, el, sub), sub: (s, uid) => srvBotsSub(s, uid), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // everyone sees them; Manage server changes them (bot settings)
+  { id: "approvals", label: "Bot approvals", icon: "shield", lead: "What a bot asks to change waits here until someone says yes.", render: (s, el, sub) => srvApprovals(s, el, sub), sub: (s, id) => srvApprovalsSub(s, id), show: (s) => baShow(s), badge: (s) => baCount(s), grp: "Bots & plugins" }, // what bots ask to change (bot approvals)
 ];
 export const uidTag = (uid) => (uid ? "#" + uid.slice(0, 6) : "");
 export const fmtDate = (at) => (at ? new Date(at).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : "");

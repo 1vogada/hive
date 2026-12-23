@@ -23,11 +23,11 @@ import { splDescOf } from "./server-plugins.js";
 export const plWords = (text, cls = "pl-w") => mkEl("span", { class: cls, text });
 export const plFace = (id, own = false) => plIconEl(own ? null : plRegEntry(id)); // (own: from a link or a file, never another one's icon)
 export const plCareful = () => mkEl("span", { class: "fm-pill bad pl-risk r2", ico: "warn", text: "careful" });
-const plSays = (text) => mkEl("span", { class: "pl-says" }, "It says: “", text, "”");
+export const plSays = (text) => mkEl("span", { class: "pl-says" }, "It says: “", text, "”");
 const PL_RISK_SAYS = ["Harmless. ", "It sees some of your things. ", "Careful, it can read a lot or act as you. "];
 // what p means, in full (srv: as it reads for a server plugin), with how much there is to it first
 export const plMeans = (p, srv = false) => PL_RISK_SAYS[PLUGIN_PERMS[p].risk] + (srv ? splDescOf(p) : PLUGIN_PERMS[p].desc);
-const plLines = (...lines) => lines.flat().filter(Boolean).map((x) => mkEl("span", { class: "pl-line" }, x));
+export const plLines = (...lines) => lines.flat().filter(Boolean).map((x) => mkEl("span", { class: "pl-line" }, x));
 
 // the ones to think about first (in the order they have, else)
 export const plByRisk = (list, p = (x) => x) => [...list].sort((a, b) => PLUGIN_PERMS[p(b)].risk - PLUGIN_PERMS[p(a)].risk);

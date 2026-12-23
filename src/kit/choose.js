@@ -34,7 +34,7 @@ function tries(el, r, back) {
 //   none    the words for "nothing" ("Nobody", "No role"): value ""       empty   lsEmpty's words when there is nothing to pick
 //   hold    what it says while nothing is chosen yet ("Pick a channel")   label   its name for a screen reader (a row gives its own)
 //   many    several: value is a list; each shows as a chip with a ✕. max: at most that many; add: the words of the button
-function fmChoose(o) {
+export function fmChoose(o) {
   const list = () => (typeof o.items === "function" ? o.items() : o.items).filter(Boolean);
   const many = !!o.many, m = memo("");
   let v = many ? [...(o.value || [])] : o.value === undefined || o.value === null ? "" : o.value, name = o.label || "";
@@ -84,7 +84,7 @@ function fmChoose(o) {
 // a window to pick from a list. One: gives its value the moment it is clicked; many: a list, with a button (ok). null on Cancel
 //   items, empty, max as above     on   what is ticked to begin with     search  the words in the search box
 //   run(value)   work while the window stays open (as in ui/dialogs.js ask)     extra   something under the list
-function pickBox({ id, title, sub, icon: ic = "list", pic, items, many = false, on = [], max = 0, ok = "Done", search = "Search", empty, run = null, fb, extra, size = "sm", need = true }) {
+export function pickBox({ id, title, sub, icon: ic = "list", pic, items, many = false, on = [], max = 0, ok = "Done", search = "Search", empty, run = null, fb, extra, size = "sm", need = true }) {
   const set = new Set(on), words = () => (max ? `${set.size} of ${max} chosen` : set.size ? `${set.size} chosen` : "");
   const count = mkEl("span", { class: "fm-say dlg-l", role: "status" }, many ? words() : ""), list = (typeof items === "function" ? items() : items).filter(Boolean);
   const p = lsPick({ on: many ? set : null, search: list.length > 7 || !many ? search : false, label: title, empty, items: list, pick: (it) => {
