@@ -23,8 +23,8 @@ import { fmtEnd } from "./ends.js";
 import { commandTools, srvCommands } from "./commands.js";
 import { badgeSub, badgeTools, srvBadges } from "./badges.js";
 import { mayPanic, srvPanic } from "./panic.js";
-import { srvBots } from "../bots/settings-page.js";
-import { baCount, baShow, srvApprovals } from "../bots/approvals.js";
+import { srvBots, srvBotsSub } from "../bots/settings-page.js";
+import { baCount, baShow, srvApprovals, srvApprovalsSub } from "../bots/approvals.js";
 import { avatarRef } from "../people/profiles.js";
 import { paintImg } from "../people/pictures.js";
 import { cur, serverPic } from "../render/render.js";
@@ -40,7 +40,7 @@ import { pageBase } from "../chat/message-links.js";
 import { callsUrl } from "../calls/core.js";
 import { emojiTools, srvEmoji } from "./emoji.js";
 import { soundTools, srvSounds } from "./sounds.js";
-import { srvPlugins } from "../plugins/server-plugins.js";
+import { srvPlugins, srvPluginsSub, srvPluginsTools } from "../plugins/server-page.js";
 import { srvStats } from "../features/stats.js";
 
 // ---------- server settings dialog, member list, profiles ----------
@@ -69,9 +69,9 @@ export const SRV_TABS = [
   { id: "receipts", label: "Read receipts", icon: "checks", lead: "What the sender of a message sees about who got it.", render: (s, el) => srvReceipts(s, el), grp: "Privacy" }, // the server menu's "Message receipts", as a page too
   { id: "viewonce", label: "View-once mode", icon: "hourglass", lead: "Messages that go away once everyone has seen them.", render: (s, el) => srvViewOnce(s, el), grp: "Privacy" }, // everyone sees the rules; Manage server changes them
   { id: "edithist", label: "Edit history", icon: "edit", lead: "Whether people can see what a message said before it was edited.", render: (s, el) => srvEditHist(s, el), show: (s) => !s.dm, grp: "Privacy" }, // off by default; everyone sees it, Manage server changes it
-  { id: "plugins", label: "Plugins", icon: "puzzle", lead: "More features for everyone in this server, each walled off in a sandbox.", render: (s, el) => srvPlugins(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // (plugins)
-  { id: "bots", label: "Bots", icon: "bot", lead: "Members that are programs, and what each of them may do here.", render: (s, el) => srvBots(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // everyone sees them; Manage server changes them (bot settings)
-  { id: "approvals", label: "Bot approvals", icon: "shield", lead: "What a bot asks to change waits here until someone says yes.", render: (s, el) => srvApprovals(s, el), show: (s) => baShow(s), badge: (s) => baCount(s), grp: "Bots & plugins" }, // what bots ask to change (bot approvals)
+  { id: "plugins", label: "Plugins", icon: "puzzle", lead: "More features for everyone in this server, each walled off in a sandbox.", render: (s, el, sub) => srvPlugins(s, el, sub), tools: (s) => srvPluginsTools(s), sub: (s, id) => srvPluginsSub(s, id), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // (plugins)
+  { id: "bots", label: "Bots", icon: "bot", lead: "Members that are programs, and what each of them may do here.", render: (s, el, sub) => srvBots(s, el, sub), sub: (s, uid) => srvBotsSub(s, uid), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // everyone sees them; Manage server changes them (bot settings)
+  { id: "approvals", label: "Bot approvals", icon: "shield", lead: "What a bot asks to change waits here until someone says yes.", render: (s, el, sub) => srvApprovals(s, el, sub), sub: (s, id) => srvApprovalsSub(s, id), show: (s) => baShow(s), badge: (s) => baCount(s), grp: "Bots & plugins" }, // what bots ask to change (bot approvals)
 ];
 export const uidTag = (uid) => (uid ? "#" + uid.slice(0, 6) : "");
 export const fmtDate = (at) => (at ? new Date(at).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : "");
@@ -134,7 +134,7 @@ export function renderServerSettings({ nav = false } = {}) {
   const n = [...s.g.roster.values()].filter((r) => !r.left).length;
   drawFrame(d, {
     key: s.id, title: "Server settings", label: "Server settings sections",
-    card: { key: s.name + "|" + canon(s.g.profile.icon || null) + s.g.roster.size, pic: () => serverPic(s), title: s.name, sub: n === 1 ? "1 member" : `${n} members` }, cls: "srv-content", emoji: true, keepScroll: true, nav,
+    card: { key: s.name + "|" + canon(s.g.profile.icon || null) + "|" + n, pic: () => serverPic(s), title: s.name, sub: n === 1 ? "1 member" : `${n} members` }, cls: "srv-content", emoji: true, keepScroll: true, nav,
     tabs: tabs.map((t) => ({ ...t, badge: t.badge ? t.badge(s) : 0, tools: t.tools && (() => t.tools(s)), sub: t.sub && ((id) => t.sub(s, id)) })), on: SD.tab, sub: SD.sub, up: () => srvGo(SD.tab), inSection: SD.inSection,
     go: (id) => srvGo(id), back: () => { SD.inSection = false; frameSection(d, false); }, close: closeServerSettings,
     render: (el) => on.render(s, el, SD.sub),
@@ -160,7 +160,7 @@ export function stickyWatch(content) {
 }
 // a section of a settings page: its heading, then its panel (User settings' look: usH and a group of rows). No heading
 // when it would only repeat the page's title
-export function srvCard(title, ...kids) { return srvSection(title, mkEl("div", { class: "srv-card" }, ...kids)); }
+function srvCard(title, ...kids) { return srvSection(title, mkEl("div", { class: "srv-card" }, ...kids)); }
 function srvSection(title, card) { return title ? mkEl("section", { class: "srv-sec" }, mkEl("h3", { itext: title }), card) : card; }
 // an on/off setting in a panel, the same row and switch as User settings' (usRow, usSwitch)
 function srvSwitch(input, title, desc = "") {

@@ -126,12 +126,16 @@ export const US_FIND = [
   ["language", "Time format", "clock 24-hour 12-hour am pm"],
   ["language", "Language", "english locale dates"],
   ["keybinds", "", "shortcuts hotkeys keyboard keys change rebind"],
-  ["plugins", "Find plugins in Browse plugins", "store gallery browse install plugins add-ons"],
-  ["plugins", "Permission manager", "plugin permissions"],
-  ["plugins", "Your plugins", "installed plugins"],
-  ["plugins", "Developer mode", "plugins from a link file outside"],
-  ["plugins", "Server plugins", "server plugins turn off for me"],
-  ["ai", "API key", "ai key anthropic claude openai provider model"],
+  ["plugins", "Browse plugins|Your plugins", "store gallery find new install add plugins add-ons games"],
+  ["plugins", "Your plugins", "installed added plugins add-ons turn on off stop remove"],
+  ["plugins", "Plugin permissions|Permissions", "permission manager what plugins may do allow deny ask every time recent use"],
+  ["plugins", "From your servers|Your plugins", "server plugins turn off for me"],
+  ["plugins", "Install updates automatically|Your plugins", "plugin updates check for updates look for new versions"],
+  ["plugins", "Developer mode", "plugins from a link file outside write your own"],
+  ["ai", "Provider", "ai anthropic claude openai openrouter gpt whose ai"],
+  ["ai", "API key", "ai key anthropic claude openai save remove test"],
+  ["ai", "Model|API key", "ai model claude gpt"],
+  ["ai", "Plugins that may use it", "ai key plugins ai helper usage"],
 ];
 // the server's and the channel's pages (SRV_TABS / CH_TABS ids): also found from User settings while one is open
 export const SRV_FIND = [
@@ -169,9 +173,9 @@ export const SRV_FIND = [
   ["viewonce", "Goes away", "view-once disappear seconds after everyone saw it"],
   ["viewonce", "At the latest", "view-once longest days"],
   ["edithist", "Edit history", "edits edited old earlier versions history"],
-  ["plugins", "Plugins", "server plugins turn on for everyone"],
-  ["bots", "Bots", "bot claude mcp commands what bots may do"],
-  ["approvals", "Bot approvals", "approve bot proposals approvals"],
+  ["plugins", "Plugins", "server plugins add-ons turn on for everyone what plugins may do required games dice"],
+  ["bots", "Bots", "bot claude mcp commands what bots may do abilities pause command word messages a minute rate limit"],
+  ["approvals", "Bot approvals", "approve reject refuse bot proposals requests approvals waiting history"],
 ];
 // (a fourth: only in channels of that kind)
 const onlyPosts = (s, c) => isPostChan(s, c.id), onlyTalk = (s, c) => !isPostChan(s, c.id);

@@ -27,6 +27,7 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   menu   () => items: a ⋯ button and a right-click with those (kit/menu-rows.js)
 //   menuAt (at, row) => ...: the same, for a menu of its own kind that it opens itself (a person's: kit/menu-parts.js openKind)
 //   on     it is the chosen one              tick  true | false: a tick box in front, set(on) when it changes
+//   page   run opens that page inside a settings page (its sub): the way back puts the focus on this row again
 export const clsOf = (...a) => a.filter(Boolean).join(" ");
 const some = (...x) => x.flat(3).filter((n) => n != null && n !== false && n !== "");
 export function lsRow(o) {
@@ -41,7 +42,7 @@ export function lsRow(o) {
   const tick = o.tick !== undefined && mkEl("input", { type: "checkbox", class: "ls-tick", "aria-label": name || null, disabled: !!o.off });
   if (tick) { tick.checked = !!o.tick; tick.onchange = () => o.set(tick.checked, tick); }
   // (the title is the button and covers the whole row, so the row can hold more buttons and still be one for a screen reader)
-  const title = o.run && !tick ? mkEl("button", { type: "button", class: "ls-t ls-main", disabled: !!o.off, "aria-current": o.on ? "true" : null, onclick: (e) => o.run(e) }, o.title) : mkEl("span", { class: "ls-t" }, o.title);
+  const title = o.run && !tick ? mkEl("button", { type: "button", class: "ls-t ls-main", disabled: !!o.off, "aria-current": o.on ? "true" : null, "data-sub": o.page, onclick: (e) => o.run(e) }, o.title) : mkEl("span", { class: "ls-t" }, o.title);
   row.append(...some(
     o.grip && mkEl("button", { type: "button", class: "icon-btn ls-grip", ico: "grip", title: "Drag to move (or focus it and use ↑ ↓)", "aria-label": `Move ${name || "this"}` }),
     tick, (o.pic || o.icon) && mkEl("span", { class: clsOf("ls-pic", !o.pic && "sym") }, o.pic || icon(o.icon)),

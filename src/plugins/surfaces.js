@@ -1,10 +1,12 @@
 import { LONG_MAX } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
+import { saveHolds } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmBtn } from "../kit/form.js";
 import { openChannel, openServer } from "../ui/navigation.js";
 import { openUserSettings } from "../settings/page.js";
 import { cbAnchor } from "../composer/drawer.js";
@@ -15,17 +17,24 @@ import { plCurrent, plViewNow } from "./rpc.js";
 import { mkElIn } from "./commands.js";
 import { plOvOff, plOvSetOff } from "./overlay.js";
 import { plComposerMenu } from "./activity.js";
+import { plCalm, plFace } from "./parts.js";
 import { plPermsChanged, plPrivacySoon } from "./permissions.js";
+import { splDialog } from "./server-page.js";
+import { plGallery, plgOpenUser } from "./gallery.js";
 
 // ---- surfaces: the floating window and the panel
-// a window frame with Hive's own title bar ("🧩 Plugin · name"), a slot for questions, and the plugin's frame
+// a plugin's page: mine in Settings → Plugins, a server's in "Plugins in this server"
+const plOpenPage = (r) => { const s = r.sid && S.servers.get(r.sid); if (s) splDialog(s, r.man.id); else plgOpenUser(r.key, () => {}); };
+// a window frame with Hive's own title bar ("🧩 Plugin · name", its page, ✕), a slot for questions, and the plugin's frame
 function plChrome(doc, r, surface, onClose) {
   const close = mkElIn(doc, "button", { type: "button", class: "icon-btn pl-x", title: "Close", "aria-label": "Close", text: "✕" });
   close.onclick = onClose;
+  const page = doc === document && mkEl("button", { type: "button", class: "icon-btn pl-gear", ico: "gear", title: "What it may do", "aria-label": `What ${r.man.name} may do`, onclick: () => plOpenPage(r) }); // (a window of its own can't open one here)
   const head = mkElIn(doc, "div", { class: "pl-head" },
-    mkElIn(doc, "span", { class: "pl-badge", ico: "puzzle", text: r.sid ? "Server plugin" : "Plugin" }), mkElIn(doc, "span", { class: "pl-name", text: r.man.name }), close);
+    mkElIn(doc, "span", { class: "pl-badge", ico: "puzzle", text: r.sid ? "Server plugin" : "Plugin" }), mkElIn(doc, "span", { class: "pl-name", text: r.man.name }), ...(page ? [page] : []), close);
   const ask = mkElIn(doc, "div", { class: "pl-ask", role: "alertdialog", "aria-label": "A plugin wants to send a message", hidden: true });
   const body = mkElIn(doc, "div", { class: "pl-body" });
+  plCalm(body);
   const wrap = mkElIn(doc, "div", { class: "pl-win pl-win-" + surface }, head, ask, body);
   return { wrap, head, ask, body };
 }
@@ -101,6 +110,25 @@ function plSurfaceGone(r, surface) {
   if (PL.pipOwner === r && surface === "pip") PL.pipOwner = null;
   plEmitSurface(r);
 }
+// "Open" where a plugin's page and Browse plugins say how to get to its window. What is open over the chat closes first,
+// unless something in it isn't saved. Hidden while the plugin doesn't run: one that is starting gets it a moment later.
+// key: "games", or "s:<server>:games"
+export function plWinBtn(key, man) {
+  const may = () => { const r = PL.run.get(key); return r && ["ui:pip", "ui:panel"].find((p) => plGranted(r, p)); };
+  const open = async () => {
+    const r = PL.run.get(key), how = may(), over = [...document.querySelectorAll("dialog[open]:not([data-m-ghost])")].reverse();
+    if (!how || over.some(saveHolds)) return;
+    for (const d of over) d.close();
+    if (how === "ui:pip") await plOpenPip(r); else plOpenPanel(r, "panel");
+    const at = r.pip || r.panel;
+    if (at && !at.win) at.wrap.focus(); // (the next Tab goes into it)
+  };
+  const b = fmBtn({ label: "Open", icon: "pip", small: true, aria: `Open the window of ${man.name}`, run: () => { open(); } });
+  let n = 0;
+  const see = () => { b.hidden = !may(); if (b.hidden && ++n < 25 && (n < 5 || b.isConnected)) setTimeout(see, 200); };
+  see();
+  return b;
+}
 function plEmitSurface(r) {
   const d = { pip: !!r.pip, panel: !!r.panel, pipMode: r.pip ? r.pip.mode : null };
   for (const fr of r.frames) plPost(fr, { ev: "surface", d });
@@ -122,16 +150,15 @@ export function plToolbar() {
   }
   b.hidden = !list.length;
 }
-// one part per plugin: its window, its panel and what it draws on the chat, each on or off
+// a row for each place a plugin has here (its window, its panel, what it draws on the chat): whose it is, where, on or off
 function plToolbarMenu(at) {
   const items = () => [...[...PL.run.values()].flatMap((r) => {
-    const nm = r.man.name + (r.sid ? " (server)" : "");
-    const sw = (label, icon, on, set) => ({ label, icon, on, set, tip: `${nm}: ${label.toLowerCase()}` });
-    const l = [plGranted(r, "ui:pip") && sw("Floating window", "pip", !!r.pip, (on) => (on ? plOpenPip(r) : plCloseSurface(r, "pip"))),
-      plGranted(r, "ui:panel") && sw("Panel beside the chat", "list", !!r.panel, (on) => (on ? plOpenPanel(r, "panel") : plCloseSurface(r, "panel"))),
-      !r.sid && plGranted(r, "ui:overlay") && sw("On the chat", "eye", !plOvOff(r), (on) => plOvSetOff(r.key, !on))].filter(Boolean); // (ui:overlay)
-    return l.length ? [{ title: nm }, ...l] : [];
-  }), "-", { label: "Plugin settings", icon: "gear", run: () => openUserSettings("plugins") }];
+    const name = r.man.name + (r.sid ? " (server)" : ""), pic = () => plFace(r.man.id, !r.sid && r.rec.src !== "builtin");
+    const sw = (hint, on, set) => ({ label: name, hint, pic, on, set });
+    return [plGranted(r, "ui:pip") && sw("Floating window", !!r.pip, (on) => (on ? plOpenPip(r) : plCloseSurface(r, "pip"))),
+      plGranted(r, "ui:panel") && sw("Panel beside the chat", !!r.panel, (on) => (on ? plOpenPanel(r, "panel") : plCloseSurface(r, "panel"))),
+      !r.sid && plGranted(r, "ui:overlay") && sw("On the chat", !plOvOff(r), (on) => plOvSetOff(r.key, !on))].filter(Boolean); // (ui:overlay)
+  }), "-", { label: "Your plugins", icon: "gear", run: () => openUserSettings("plugins") }, { label: "Browse plugins", icon: "search", run: () => { plGallery(); } }];
   openMenu(at, items, { kind: "plugin", label: "Plugins", align: "end", head: { title: "Plugins", icon: "puzzle" } });
 }
 // the 🧩 button in the message box: the plugins' message box entries
@@ -210,8 +237,8 @@ function pluginChanItems(s, chId) {
   }
   return out;
 }
-// ---- ui:banner: one small bar per plugin above the open channel's messages, with Hive's frame (the plugin's name, its
-// text as text, one button, ✕). It belongs to the channel it was shown in: a switch removes it (plViewNow).
+// ---- ui:banner: one small bar per plugin above the open channel's messages, with Hive's frame (the plugin's icon and name,
+// then what it says as text with the emoji it chose, one button, ✕). It belongs to the channel it was shown in: a switch removes it (plViewNow).
 export function plBannersGone() { let any = false; for (const r of PL.run.values()) if (r.banner) { r.banner = null; any = true; } if (any) plBannersDraw(); }
 export function plBannersDraw() {
   const main = $("main"), wrap = main && main.querySelector(".log-wrap");
@@ -222,8 +249,9 @@ export function plBannersDraw() {
   if (!box) { if (!list.length) return; box = mkEl("div", { id: "plBanners", class: "pl-banners" }); wrap.before(box); }
   box.hidden = !list.length;
   box.replaceChildren(...list.map((r) => {
-    const b = r.banner, kids = [mkEl("span", { class: "pl-banner-ico", "aria-hidden": "true" }, icon(b.icon || "puzzle")),
-      mkEl("span", { class: "pl-banner-who", text: r.man.name + (r.sid ? " (server plugin)" : "") + ":" }), mkEl("span", { class: "pl-banner-text", text: b.text })];
+    const b = r.banner, kids = [plFace(r.man.id, !r.sid && r.rec.src !== "builtin"),
+      mkEl("span", { class: "pl-banner-say" }, mkEl("span", { class: "pl-banner-who", text: r.man.name + (r.sid ? " (server plugin)" : "") + ":" }), " ",
+        b.icon && mkEl("span", { class: "pl-banner-ico", "aria-hidden": "true" }, icon(b.icon)), mkEl("span", { class: "pl-banner-text", text: b.text }))];
     if (b.button) kids.push(mkEl("button", { type: "button", class: "pl-banner-btn", text: b.button, onclick: () => {
       if (PL.run.get(r.key) !== r || r.banner !== b) return;
       r.clickUntil = Date.now() + 30000;

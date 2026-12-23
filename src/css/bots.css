@@ -1,70 +1,20 @@
-/* ---------- bot settings: Server settings → Bots, folded bot messages ---------- */
-dialog .bot-search { width: 100%; margin: 0; }
-.srv-content .bot-card .bot-ch input[type="radio"], .srv-content .bot-card .bot-ch input[type="checkbox"] { width: auto; flex: none; margin: 0; padding: 0; accent-color: var(--accent); }
-.srv-content .bot-card input.bot-num, .srv-content .bot-card input.bot-word { margin: 0; padding: 6px 8px; }
-.bot-card { gap: 12px; }
-.bot-card.bot-nomatch { display: none; }
-.bot-head { display: flex; align-items: center; gap: 10px; cursor: pointer; }
-.bot-head .bot-who { flex: 1; min-width: 0; }
-.bot-fold { flex: none; }
-.bot-fold .caret { display: inline-block; font-size: 16px; line-height: 1; transition: transform 0.15s ease; }
-.bot-folded .bot-fold .caret { transform: rotate(-90deg); }
-.bot-folded .bot-preview { cursor: pointer; }
-.bot-body[hidden] { display: none; }
-@media (prefers-reduced-motion: reduce) { .bot-fold .caret { transition: none; } }
-.bot-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.bot-name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.bot-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.bot-uid { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.srv-card .bot-status { margin: 0; }
-.bot-master { font-weight: 600; }
-.bot-preview { margin: 0; padding: 8px 10px; border-radius: var(--r-md); background: var(--hover); font-size: var(--fs-help); line-height: 1.45; overflow-wrap: anywhere; }
-.bot-paused .bot-preview { color: var(--warn); }
-.bot-paused .bot-sec { opacity: .6; }
-.bot-sec { display: flex; flex-direction: column; gap: 6px; }
-.bot-sec .spl-h4 { margin: 4px 0 0; }
-.bot-group { display: flex; flex-direction: column; gap: 2px; }
-.bot-group-h { font-size: var(--fs-cap); font-weight: 700; color: var(--muted); margin: 6px 0 2px; }
-.bot-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
-.bot-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; border-top: 1px solid var(--line); }
-.bot-list > .bot-row:first-child { border-top: 0; }
-.bot-row[hidden] { display: none; }
-.bot-row-plain { border: 1px solid var(--line); border-radius: var(--r-md); }
-.bot-row-ico { flex: none; width: 22px; color: var(--muted); padding-top: 1px; text-align: center; }
-.bot-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.bot-row-title { font-weight: 600; font-size: var(--fs-row); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; cursor: pointer; }
-.bot-row .us-desc { margin: 0; }
-.bot-row > input.us-switch { margin-top: 2px; }
-.bot-use-line { display: flex; flex-direction: column; gap: 2px; }
-.bot-use { font-size: var(--fs-cap); align-self: flex-start; padding: 1px 6px; border-radius: 4px; background: var(--hover); overflow-wrap: anywhere; }
-.srv-card .bot-need { margin: 0; font-size: var(--fs-cap); color: var(--warn); }
-.bot-more summary { font-size: var(--fs-cap); color: var(--accent); width: max-content; }
-.bot-more[open] { display: flex; flex-direction: column; gap: 4px; }
-.bot-more > :not(summary) { margin: 0; }
-.bot-risk { color: var(--bad); }
-.bot-ch { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
-.bot-ch-mode { display: flex; flex-direction: column; gap: 4px; }
-.srv-content .bot-ch .check { margin: 0; align-items: center; font-size: var(--fs-help); }
-.bot-ch-list { display: flex; flex-wrap: wrap; gap: 4px 14px; padding-left: 24px; }
-.bot-ch-list[hidden] { display: none; }
-.bot-ch-item.off { opacity: .6; cursor: default; }
-.bot-ch-item small { display: inline-flex; align-items: center; gap: 3px; }
-.bot-ch-cmd { display: flex; flex-direction: column; gap: 2px; }
-.bot-num-wrap { display: flex; align-items: center; gap: 6px; flex: none; }
-.srv-content .bot-card input.bot-num { width: 72px; }
-.srv-content .bot-card input.bot-word { width: 130px; }
-.bot-foot { gap: 10px; align-items: center; flex-wrap: wrap; }
-.bot-log ul { margin: 6px 0 0; }
+/* ---------- bots: Server settings → Bots, folded bot messages ---------- */
+.bot-rows .ls-s { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } @media (max-width: 680px) { .bot-rows .ls-s { -webkit-line-clamp: 4; } } /* (its page has all of it) */
+.bot-use { font: 600 var(--fs-help)/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+.bot-need { color: var(--warn); }
 .tag.bot-off-tag { background: transparent; color: var(--warn); border: 1px solid currentColor; font-weight: 600; cursor: help; }
 .msg.bot-fold .bot-fold-why { opacity: .8; }
-@media (max-width: 600px) {
-  .bot-head { flex-wrap: wrap; }
-  .bot-master { margin-left: auto; }
-  .bot-row { padding: 8px 10px; gap: 8px; }
-  .bot-row-ico { display: none; }
-  .bot-row-plain { flex-wrap: wrap; }
-  .bot-row-plain .bot-num-wrap { margin-left: 0; }
+/* where a command works: quiet while that is everywhere, as it nearly always is */
+.bot-cmd > .fm-ctl select.fm-select { width: auto; max-width: 150px; border-color: transparent; background-color: transparent; color: var(--muted); } .bot-cmd > .fm-ctl select.fm-select:is(:hover, :focus-visible, .some) { border-color: var(--ctl-line); color: var(--text); }
+@media (max-width: 600px) { /* on a phone that goes under the words, not beside them */
+  .bot-cmd { flex-wrap: wrap; } .bot-cmd > .fm-ctl { display: contents; } .bot-cmd > .fm-ctl > span { order: 1; flex: 1 1 100%; margin: -4px 0 0 25px; }
+  .ba-end > .fm-btns { flex: 1 1 100%; } .ba-end > .fm-btns > button { flex: 1; }
 }
-@media (forced-colors: active) {
-  .bot-preview, .bot-use { border: 1px solid CanvasText; }
-}
+/* Server settings → Bot approvals: each request that waits is a card (bots/approvals.js baCard) */
+.ba-list { display: flex; flex-direction: column; gap: var(--sp-4); }
+.ba-why { margin: 4px 0 2px; color: var(--text); font-size: var(--fs-row); line-height: 1.5; overflow-wrap: anywhere; }
+.ba-step .fm-t { font-weight: 500; overflow-wrap: anywhere; }
+.ba-card .ls-row { align-items: flex-start; } .ba-card .ls-pic { margin-right: -6px; } /* (its words stand above the steps') */
+.ba-end { background: color-mix(in srgb, var(--text) 2.5%, transparent); } div.ba-end:not(.fm-row) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: var(--sp-3) var(--sp-4); }
+.ba-wait { opacity: .5; cursor: default; } /* (the list just moved: baYes) */
+.ba-past .ls-t { white-space: normal; } .ba-past .ls-s { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }

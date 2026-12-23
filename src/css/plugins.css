@@ -14,58 +14,41 @@
 .pl-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; background: var(--rail); border-bottom: 1px solid var(--line); font-size: var(--fs-help); user-select: none; flex: none; }
 .pl-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--warn); white-space: nowrap; }
 .pl-name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pl-x { padding: 4px 8px; }
+.pl-x { padding: 4px 8px; } .pl-gear { padding: 4px 6px; font-size: var(--fs-body); } .pl-gear + .pl-x { margin-left: -6px; }
+@media (hover: none) { .pl-head > .icon-btn { min-width: 40px; min-height: 40px; } .pl-gear + .pl-x { margin-left: 0; } }
+:is(.mn-hd-pic, .mn-ico) > .pl-gicon { width: 100%; height: 100%; } /* (its icon in a menu) */
 .pl-body { flex: 1; min-height: 0; display: flex; }
 .pl-body iframe { flex: 1; width: 100%; height: 100%; border: 0; background: var(--bg); }
-.pl-ask { flex: none; padding: 10px 12px; background: var(--panel); border-bottom: 2px solid var(--accent); box-shadow: var(--menu-shadow); }
-.pl-ask-head { font-size: var(--fs-help); font-weight: 600; margin-bottom: 6px; overflow-wrap: anywhere; }
-.pl-ask-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-md); padding: 8px 10px; font-size: var(--fs-row); }
-.pl-ask-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-.pl-ask-btns button:disabled { opacity: .55; cursor: default; }
+/* Hive's question about what a plugin wants to do now (plugins/parts.js plQuestion): in the slot of its window (it may be a
+   picture-in-picture window, a page of its own), or in a window on the page */
+.pl-ask { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 12px 14px 0; background: var(--panel); border-bottom: 2px solid var(--accent); box-shadow: var(--menu-shadow); outline: none; }
+.pl-ask > * + * { margin-top: 10px; }
+.pl-ask-top { display: flex; align-items: flex-start; gap: 10px; } .pl-ask-top > .pl-gicon { width: 32px; height: 32px; font-size: 16px; } .pl-ask-top > div { min-width: 0; }
+.pl-ask-head { font-size: var(--fs-row); font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; } .dlg-t .pl-ask-head { font: inherit; }
+.pl-ask-sub { margin-top: 2px; font-size: var(--fs-cap); color: var(--muted); }
+.pl-ask-says { padding: 2px 0 2px 12px; border-left: 3px solid var(--btn-line); font-size: var(--fs-row); overflow-wrap: anywhere; } .pl-ask-says b { font-size: var(--fs-cap); font-weight: 600; color: var(--muted); }
+:is(dialog, .pl-ask) .pl-ask-says p { margin: 2px 0 0; }
+:is(dialog, .pl-ask) .pl-ask-means { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: var(--fs-help); line-height: 1.45; color: var(--muted); } .pl-ask-means > .ui-ico { flex: none; margin-top: 3px; } .pl-ask-means.careful > .ui-ico, .pl-ask-means b { color: var(--bad); }
+.pl-ask > .pl-ask-means { margin-top: 10px; }
+.pl-ask-msg { display: flex; align-items: flex-start; gap: 10px; } .pl-ask-msg > div:last-child { flex: 1; min-width: 0; } .pl-ask-msg b { font-size: var(--fs-row); }
+.pl-ask-text { max-height: 30vh; margin-top: 4px; padding: 8px 10px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); font-size: var(--fs-row); }
+:is(dialog, .pl-ask) .pl-ask-more { margin: 6px 0 0; font-size: var(--fs-cap); color: var(--warn); } .pl-ask-more.done { visibility: hidden; }
+.pl-ask-btns { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; padding: 8px 0 12px; background: var(--panel); }
+.pl-ask-btns > button { flex: 1 1 0; min-height: 34px; padding: 5px 12px; font-size: var(--fs-row); } [data-pl-ask]:disabled { opacity: .55; cursor: default; }
+.pl-ask .fm-tick { display: flex; align-items: flex-start; gap: 10px; font-size: var(--fs-row); cursor: pointer; } .pl-ask .fm-tick .fm-d { display: block; font-size: var(--fs-cap); color: var(--muted); }
+@media (hover: none) { .pl-ask-btns > button { min-height: 44px; } }
 .pl-float { position: fixed; z-index: 60; width: 340px; height: 460px; min-width: 240px; min-height: 220px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px);
   border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; resize: both; box-shadow: var(--menu-shadow); }
 .pl-float .pl-head { cursor: move; touch-action: none; }
 .pl-pip-body { margin: 0; height: 100vh; overflow: hidden; background: var(--bg); }
 .pl-pip-body .pl-win { height: 100vh; }
-/* asking on the page (no plugin window open) */
-dialog.pl-ask-dlg { width: min(460px, calc(100vw - 32px)); }
-/* install / permissions */
-dialog.pl-dlg { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
-dialog.pl-dlg h4 { margin: 16px 0 6px; }
-.pl-dlg-meta { margin-bottom: 6px; overflow-wrap: anywhere; }
-.pl-from { overflow-wrap: anywhere; }
-.pl-warn { color: var(--bad); background: rgba(209,75,75,.08); background: color-mix(in srgb, var(--bad) 8%, transparent); border-radius: var(--r-md); padding: 8px 10px; font-size: var(--fs-help); }
-.pl-fp { display: flex; flex-direction: column; gap: 2px; margin: 8px 0; }
-.pl-fp code, .pl-fp-line { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: var(--fs-cap); overflow-wrap: anywhere; }
-.pl-perm-list { display: flex; flex-direction: column; gap: 4px; }
-.pl-perm { display: flex; gap: 10px; align-items: flex-start; padding: 8px; border-radius: var(--r-md); cursor: pointer; }
-.pl-perm:hover { background: var(--hover); }
-dialog .pl-perm input[type="checkbox"] { width: auto; margin: 3px 0 0; flex: none; accent-color: var(--accent); }
-.pl-perm.pl-sub { margin-left: 28px; }
-.pl-perm-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.pl-perm-label { font-weight: 600; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.pl-perm .us-desc { margin: 0; }
-/* Settings → Plugins */
-.us-card.pl-card { display: block; }
-.pl-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.pl-card-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
-.pl-card .us-desc { margin: 6px 0 0; }
-.pl-granted { margin: 4px 0 0; padding-left: 20px; font-size: var(--fs-help); }
-.pl-card .us-btns { margin-top: 10px; }
-/* server plugins: Settings → Plugins halves, Server settings → Plugins, Server menu → Plugins in this server */
-.us-h.pl-scope-h { font-size: var(--fs-sec); margin: 18px 0 4px; display: flex; align-items: center; gap: 8px; }
-.pl-srv-h { margin: 14px 0 6px; font-size: var(--fs-row); overflow-wrap: anywhere; }
-.spl-card { margin-bottom: 8px; }
-.pl-perm.spl-perm { cursor: default; }
-.pl-perm.spl-perm:hover { background: none; }
-.spl-on { display: flex; align-items: center; gap: 8px; font-size: var(--fs-row); cursor: pointer; flex: none; }
-.spl-on input { width: auto; }
-.srv-card input.us-switch:disabled, .spl-dlg input.us-switch:disabled { opacity: .5; cursor: default; }
-.srv-card h4.spl-h4 { margin: 4px 0 0; font-size: var(--fs-help); }
-.srv-card .pl-perm input[type="checkbox"] { width: auto; margin: 3px 0 0; flex: none; accent-color: var(--accent); }
-.spl-log { margin: 0; padding-left: 18px; font-size: var(--fs-help); display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
-dialog.spl-dlg .spl-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
-@media (max-width: 520px) { .srv-card .pl-card-head { flex-wrap: wrap; } }
+/* what the pages and windows about plugins share (plugins/parts.js, plugin-page.js) */
+.pl-line { display: block; } .pl-line + .pl-line { margin-top: 3px; } .pl-says { font-style: italic; }
+.pl-about { display: none; } @media (max-width: 680px) { .us-col .pl-about { display: block; } } /* (the line under the title says it, but is cut there) */
+.pl-ver { font-size: var(--fs-cap); color: var(--muted); }
+.pl-rows .ls-s { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } /* (its page has all of it) */
+.plm-row > .fm-ico:not(.pic) { align-self: flex-start; }
+.pl-step { display: flex; flex-direction: column; gap: 16px; } .pl-step.pl-step > * { margin: 0; }
 /* file previews (text, code, CSV, audio, PDF attachments) */
 .files .fp { display: flex; flex-direction: column; width: min(100%, 520px); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); min-width: 0; overflow: hidden; }
 .fp-head { display: flex; align-items: center; gap: 10px; padding: 8px 6px 8px 12px; min-width: 0; }
@@ -91,12 +74,6 @@ dialog.spl-dlg .spl-list { display: flex; flex-direction: column; gap: 8px; marg
 .fp-play { width: 36px; height: 36px; border-radius: 50%; padding: 0; flex: none; display: grid; place-items: center; font-size: var(--fs-row); background: var(--accent); color: var(--on-accent, #fff); border: 0; }
 .fp-hint { font-size: var(--fs-help); color: var(--muted); }
 a.fp-open, button.fp-open { display: inline-block; font-size: var(--fs-help); padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); color: var(--link); text-decoration: none; }
-
-/* AI keys (Settings; the AI UI itself is the AI helper plugin) */
-.ai-privacy { flex-direction: column; align-items: flex-start; gap: 6px; }
-.ai-privacy p { margin: 0; }
-.ai-key-row { display: flex; gap: 8px; align-items: center; min-width: 0; }
-.us-dlg .ai-key-row input.us-input { min-width: 0; flex: 1; width: auto; }
 
 /* issue mode: the status pill on an issue, the filter bar under the channel header, the archived list */
 :root { --iss-open: var(--ok); --iss-doing: var(--warn); --iss-done: color-mix(in srgb, #8957e5 78%, var(--text)); --iss-wontfix: var(--muted); }
@@ -125,3 +102,7 @@ button.iss-pill:hover { border-color: var(--c); background: color-mix(in srgb, v
 .iss-arch-btn { margin-left: auto; }
 .iss-arch-btn:hover { text-decoration: underline; }
 @media (max-width: 680px) { .iss-bar { padding: 3px 4px; gap: 4px; } .iss-chips { gap: 4px; } .iss-chip { padding: 3px 8px; } }
+/* AI keys (plugins/ai-provider.js usAi) */
+.ai-key { display: flex; align-items: flex-start; gap: 10px; padding: var(--sp-4); } .ai-key > .fm-field { flex: 1 1 0; } .ai-key > button { margin-top: 1px; }
+.ai-has .fm-t { font: 600 var(--fs-row)/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
+@media (max-width: 480px) { .ai-key { flex-direction: column; align-items: stretch; } .ai-key > .fm-field { flex: none; } }

@@ -32,7 +32,7 @@ button.us-who:hover { border-color: var(--muted); }
 .us-tools { flex: none; width: 72px; padding-top: 44px; position: sticky; top: 0; }
 /* the page's top: its icon, name and what it is for, its own buttons */
 .us-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; margin: 0 0 var(--sp-6); }
-.us-head-i { width: 44px; height: 44px; font-size: 21px; }
+.us-head-i { width: 44px; height: 44px; font-size: 21px; } .us-head-p { display: grid; flex: none; } .us-head-p > * { width: 44px; height: 44px; } /* (a face, a plugin's icon or a role's colour in place of the page's icon) */
 .us-head-t { flex: 1 1 200px; min-width: 0; }
 .us-head h2 { margin: 0; font-size: var(--fs-title); font-weight: 700; letter-spacing: -.01em; line-height: 1.25; }
 dialog .us-head .us-lead { margin: 2px 0 0; font-size: var(--fs-help); }

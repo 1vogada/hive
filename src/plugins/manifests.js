@@ -40,13 +40,15 @@ export const plHash = (man, code) => {
 };
 export const plFp = (h) => String(h || "").slice(0, 32).replace(/(.{4})/g, "$1 ").trim();
 
+// what didn't work and why, already in words for people (fbText leaves them as they are; nothing for the console)
+export const plFail = (text) => Object.assign(new Error(text), { plain: true, quiet: true });
 export async function plFetchText(url, max, ours = false) {
   let res;
   // Hive's own files (the sandbox page, plugins hosted with Hive): the browser's cache, checked with the site each
   // time (a Hive update shows at once); anything else: never from a cache
   try { res = await fetch(url, { credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", cache: ours ? "no-cache" : "no-store" }); }
-  catch { throw new Error("Couldn't download it. Hive's security policy only lets it download from this site and cdn.jsdelivr.net (files from GitHub and npm), and only over https"); }
-  if (!res.ok) throw new Error(`Couldn't download it (HTTP ${res.status})`);
+  catch { throw new Error(ours ? "No connection to the plugin site" : "Couldn't download it. Hive's security policy only lets it download from this site and cdn.jsdelivr.net (files from GitHub and npm), and only over https"); }
+  if (!res.ok) throw new Error(ours ? `The plugin site has a problem (HTTP ${res.status})` : `Couldn't download it (HTTP ${res.status})`);
   const len = Number(res.headers.get("content-length") || 0);
   if (len > max) throw new Error("Too big for a plugin");
   const t = await res.text();

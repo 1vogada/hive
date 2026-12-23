@@ -12,6 +12,7 @@ import { openEmojiPicker } from "../ui/emoji-picker.js";
 //   fmGroup({title, desc, icon, act, foot, id}, ...rows)   a titled card of rows. act: a button beside the title
 //   fmRow(row)         one line: what it is on the left, its control on the right
 //   fmSwitch({...row, on, set(on)})                        on or off; the whole row can be clicked
+//   fmFlip({label, on, set(on)})                           the switch alone, for the end of a list's row (kit/list.js acts)
 //   fmSelect({...row, options, value, set(v)})             a drop-down: [[value, label]] or {group, options}
 //   fmSlider({...row, min, max, step, value, unit | show(v), live(v), set(v), def})   def: a small ↺ puts it back
 //                                                          stops: [[value, "5 minutes"], ...] in place of min, max, step
@@ -29,7 +30,7 @@ import { openEmojiPicker } from "../ui/emoji-picker.js";
 //   fmFiles({label, hint, accept, many, big, add(files)})   a place to drop files on, or to click and choose them
 //   fmNote({text, title, icon, tone, act})                 a sentence that stands out: tone "warn" | "bad" | "ok"
 //   fmFacts([{label, value, copy, mono}])                  things to read, not to change
-//   fmPoints([{icon, title, text, tone}])                  what something does, point by point (instead of a paragraph)
+//   fmPoints([{icon, title, text, tone, ctl}])             what something does, point by point (instead of a paragraph)
 //   fmQuote({pic | icon, who, when, text})                 what a window is about: a message, a task, as it was written
 //   fmProgress({label})                                    how far it is: .set(part, text, tone)
 //   fmCopy({value, label, say, mono})                      something to copy
@@ -100,6 +101,13 @@ export function fmSwitch(o) {
   const row = fmRow({ ...o, ctl: [o.ctl, c], sw: c.id }); // (a click anywhere on the row is one on the switch, not on the "?")
   c.onchange = () => { const on = c.checked; waits(c, row, o.set(on, c), () => { c.checked = !on; }); };
   return row;
+}
+export function fmFlip({ label, on, set, off, id }) {
+  const c = mkEl("input", { type: "checkbox", role: "switch", class: "us-switch", id: id || kitId(), disabled: !!off, "aria-label": label }), l = mkEl("label", { class: "fm-flip", title: typeof off === "string" ? off : null }, c);
+  c.checked = !!on;
+  c.onchange = () => { const v = c.checked; waits(c, l, set(v, c), () => { c.checked = !v; }); };
+  l.input = c;
+  return l;
 }
 const optionsInto = (s, list) => { for (const x of list) { if (x.group) { const g = mkEl("optgroup", { label: x.group }); optionsInto(g, x.options); s.append(g); } else s.append(mkEl("option", { value: String(x[0]), text: x[1], disabled: !!x[2] })); } };
 // the drop-down alone (in a field, a toolbar)
@@ -377,7 +385,7 @@ export function fmFiles({ label, hint, icon: ic = "upload", accept, many, big, a
 // ---- words and buttons
 export const fmText = (text, cls = "") => mkEl("p", { class: named("fm-p", cls) }, text);
 // what something does, point by point, each with its icon: instead of a paragraph. [{icon, title, text, tone}]
-export const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter(Boolean).map((x) => mkEl("li", {}, mkEl("span", { class: named("fm-point-i", x.tone) }, icon(x.icon)), mkEl("div", { class: "fm-text" }, x.title && mkEl("b", {}, x.title), x.text && mkEl("span", {}, x.text)))));
+export const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter(Boolean).map((x) => mkEl("li", {}, mkEl("span", { class: named("fm-point-i", x.tone) }, icon(x.icon)), mkEl("div", { class: "fm-text" }, x.title && mkEl("b", {}, x.title), x.text && mkEl("span", {}, x.text)), x.ctl)));
 // keys to press together, as key caps
 const fmKeys = (keys) => mkEl("span", { class: "fm-keys" }, keys.map((k) => mkEl("kbd", {}, k)));
 // how far something is: .set(part, text, tone), part 0 to 1, or null while nobody knows how much there is; tone "bad" |

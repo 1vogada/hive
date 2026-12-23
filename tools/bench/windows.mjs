@@ -10,6 +10,7 @@ export const SETUP = `(async () => {
   await sendGov(s, { k: "role-pick", groups: [{ id: rand(9), name: "Interests", max: 0, roles: rids.slice(1) }] });
   await sendGov(s, { k: "server-setting", key: "badge", value: { id: rand(6), e: "\u{1F3C6}", n: "Champion" } });
 })()`;
+const PLUG = `{ key: "counter", sid: null, rec: { src: "url" }, man: { id: "counter", name: "Word counter", reasons: {} }, frames: new Set() }`; // (as much of a running plugin as Hive's questions need)
 export const WINDOWS = {
   // chat
   "new channel": "addChannelFlow(s)", "rename channel": "renameChannel(s, c)", "delete channel": "deleteChannel(s, c)", "clear channel": "clearChannelFlow(s, c)",
@@ -44,5 +45,9 @@ export const WINDOWS = {
 "a backup's contents": "backupInside(BK)", "restore a backup": "backupRestore(BK)", "read a backup": "backupRead(BK)",
   "cut a picture": "(async () => { const cv = document.createElement('canvas'); cv.width = 900; cv.height = 600; cv.getContext('2d').fillRect(0, 0, 900, 600); cropImage(await new Promise((r) => cv.toBlob(r)), { w: 256, h: 256, round: true, title: 'Your profile picture' }); })()",
   // plugins
-  "plugin gallery": "plGallery()", "plugin permissions": "plPermManager({})", "server plugins": "splDialog(s)",
+  "plugin gallery": "plGallery()", "plugin in the gallery": "plGallery({ s, id: 'dice' })", "plugin permissions": "plPermManager({})", "server plugins": "splDialog(s)",
+  "add a plugin": "plSetOn('ai-helper', true)", "add a plugin to a server": "splTurnOnFlow(s, 'dice')", "plugins from outside": "plDevFlow(true)", "plugin from a link": "plUrlFlow()",
+  "a plugin asks": `plAskPerm(${PLUG}, { surface: "background" }, "messages:read:current", "To count them", 1)`, "a plugin sends": `plAskSend(${PLUG}, { surface: "background" }, s, chan, "Hello everyone", null)`,
+  // bots
+  "bot without approval": "(() => { const p = botDirect(botDefaults(), 'Claude', () => {}); document.body.append(p); [...p.querySelectorAll('input')].pop().click(); p.remove(); })()",
 };
