@@ -7,6 +7,7 @@ import { calMonth, dayValue } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { closePanel } from "../kit/panel.js";
 import { isPostChan } from "../channels/forums.js";
+import { nsfwBlocked } from "../channels/age-warning.js";
 import { boxFor, loadBackTo, loadChannel } from "./incoming.js";
 import { cur } from "../render/render.js";
 import { fmtDay } from "../render/message.js";
@@ -17,7 +18,7 @@ import { issueBoardOn } from "../features/issue-board.js";
 // A click on a day line in the log, "Jump to a date…" in a channel's menu or in the search panel: pick a day, and the
 // channel scrolls to its first message (or the next one after it, when nobody wrote that day). Older history is read
 // in one go down to that day (conn.idAt finds the row, loadBackTo reads up to JUMP_PAGES pages), so the log has no gap.
-export const canJumpDate = (s, chId) => !!s && !!chId && !isPostChan(s, chId) && !issueBoardOn(s, chId);
+export const canJumpDate = (s, chId) => !!s && !!chId && !isPostChan(s, chId) && !issueBoardOn(s, chId) && !nsfwBlocked(s, s.channels.get(chId));
 // at: the day it starts on
 export function jumpDateDialog(at = null) {
   const s = cur(), chId = s && s.current;

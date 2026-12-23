@@ -11,7 +11,8 @@ import { muted } from "../features/gifs.js";
 import { createServer, sendMeta } from "../server/lifecycle.js";
 import { rotateKey } from "../protected/wraps.js";
 import { memberAvatar, renderServerBanner } from "../server/settings-dialog.js";
-import { avatarRef, dispName } from "../people/profiles.js";
+import { wordsFrom } from "../channels/age-warning.js";
+import { avatarRef, dispName, otherName } from "../people/profiles.js";
 import { myNick, myNickSet, myNickSync } from "../people/nicknames.js";
 import { paintImg } from "../people/pictures.js";
 import { boxFor } from "../chat/incoming.js";
@@ -213,7 +214,7 @@ export function homeSide() {
 function dmRow(s) {
   const unread = unreadOf(s), last = dmLast(s);
   const li = mkEl("li", { class: ["dm-row", S.current === s.id ? "active" : "", unread ? "unread" : "", muted.server(s.id) ? "muted-ch" : ""].join(" ").trim(), "data-dm": s.id });
-  const prev = last ? (last.s === s.me ? "You: " : s.dm.kind === "group" ? dispName(s, last.s, last.n) + ": " : "") + snippet(last, 60) : s.dm.kind === "group" ? groupSize(s) : "";
+  const prev = last ? wordsFrom(s, dmChan(s), (last.s === s.me ? "You: " : s.dm.kind === "group" ? otherName(last.s, dispName(s, last.s, last.n)) + ": " : "") + snippet(last, 60)) : s.dm.kind === "group" ? groupSize(s) : "";
   li.append(s.dm.kind === "dm" ? peerAvatarEl(s.dm.uid) : groupAvatarEl(s),
     mkEl("div", { class: "dm-text" }, mkEl("div", { class: "dm-name", text: dmTitle(s) }), prev ? mkEl("div", { class: "dm-prev", text: prev }) : null));
   if (unread) li.append(mkEl("span", { class: "badge", text: unread > 99 ? "99+" : String(unread) }));

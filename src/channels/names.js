@@ -2,7 +2,6 @@ import { channelSlug } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
 import { toast } from "../core/helpers.js";
-import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { actsAs, mkEl } from "../kit/el.js";
 import { hitText } from "../kit/list.js";
@@ -10,7 +9,7 @@ import { canSee } from "./private.js";
 import { isBotUid } from "../server/ai-modes.js";
 import { fits } from "../composer/mentions.js";
 import { fillInline } from "../render/markdown.js";
-import { chatInFront, openChannel, openServer } from "../ui/navigation.js";
+import { chatInFront, goToChannel } from "../ui/navigation.js";
 import { prefs } from "../settings/prefs.js";
 import { chanItems } from "../ui/choosers.js";
 import { codeAt, putText, spaceAt } from "../composer/suggest.js";
@@ -86,6 +85,6 @@ function chanLink(s, id, text) {
 // (from the chat beside it can be another server's, and the channel can be gone since the message was drawn)
 async function openChan(s, id) {
   if (!s.channels.has(id) || !canSee(s, id)) return toast("That channel isn't there any more");
-  if (S.current !== s.id) await openServer(s.id, id); else if (s.current !== id) await openChannel(s, id);
+  await goToChannel(s, id);
   chatInFront();
 }

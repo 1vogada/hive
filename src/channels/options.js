@@ -11,10 +11,10 @@ import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { fmFacts, fmMore } from "../kit/form.js";
-import { lsEmpty, lsStats } from "../kit/list.js";
+import { lsStats } from "../kit/list.js";
 import { closePanel, panelOf, sidePanel } from "../kit/panel.js";
 import { muted } from "../features/gifs.js";
-import { catOf, sideGroups } from "../server/lifecycle.js";
+import { catOf } from "../server/lifecycle.js";
 import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { openInviteDialog } from "../protected/invite-dialog.js";
@@ -25,6 +25,7 @@ import { canSee, chanPrivate } from "./private.js";
 import { accEveryone } from "./access.js";
 import { typeInfo } from "./options-tab.js";
 import { CH_TYPES, isPostChan, isVoiceChan } from "./forums.js";
+import { nsfwBlocked } from "./age-warning.js";
 import { aiInfoLines } from "../server/ai-modes.js";
 import { dispName } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
@@ -42,7 +43,7 @@ import { levelItems } from "../settings/notify-levels.js";
 import { chanTtl, fmtTtl } from "../features/disappearing.js";
 import { dmTitle } from "../dm/names.js";
 
-// --- channel options: NSFW, icon, auto-archive, default notifications, description, guidelines
+// --- channel options: NSFW (its warning: age-warning.js), icon, auto-archive, default notifications, description, guidelines
 // channel-settings {nsfw: bool, icon: one emoji | null, arch: seconds (ARCH_STEPS, 0 = never),
 //   notif: "all"|"mentions"|"none"|null, desc: text (1000), guide: text (2000)}
 export const archLabel = (sec) => ({ 3600: "1 hour", 86400: "24 hours", 259200: "3 days", 604800: "1 week" })[sec] || "never";
@@ -53,18 +54,6 @@ export function threadArchived(s, t) {
   if (!c || !c.arch || t.closed) return false;
   const last = [threadLastAt(t), t.reopenAt || ""].sort().pop();
   return !!last && Date.now() + CLOCK.off - Date.parse(last) > c.arch * 1000;
-}
-// age-restricted: a click-through once per channel (this browser)
-const nsfwKey = (s, chId) => "hive-nsfw-ok-" + s.id + "-" + chId;
-export const nsfwBlocked = (s, c) => !!(s && s.g && c && (chanOf(s.g, c.id) || {}).nsfw && !store.get(nsfwKey(s, c.id)));
-// is it the open channel, with its messages on screen? Behind that warning nothing of it is drawn, and nothing counts as read
-export const chanInView = (s, chId) => S.current === s.id && s.current === chId && !nsfwBlocked(s, s.channels.get(chId));
-export function renderNsfwGate(s, c, log) {
-  const other = s.dm ? null : sideGroups(s).flatMap((g) => g.chs).find((x) => x !== c.id && !nsfwBlocked(s, s.channels.get(x)));
-  log.append(lsEmpty({ icon: "age", title: s.dm ? "Age-restricted group" : "Age-restricted channel", text: `${s.dm ? "This group" : "#" + c.name} may contain content that isn't suitable for everyone. You must be 18 or older to continue.`,
-    act: [other && { label: "Go back", run: () => { openChannel(s, other); } },
-      { label: "Continue", primary: true, run: () => { store.set(nsfwKey(s, c.id), "1"); openChannel(s, c.id); } }] }));
-  emojify(log);
 }
 // a channel's default notification level (the person's own choice for the channel wins; a muted server stays muted)
 export function chanDefaultLevel(s, chId) {

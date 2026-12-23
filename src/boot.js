@@ -12,7 +12,7 @@ import { openGifs } from "./features/gif-picker.js";
 import { addServer } from "./server/lifecycle.js";
 import { claimFlow } from "./server/legacy-claim.js";
 import { inviteAsk, inviteHold, inviteNorm, inviteTake, pendingJoins, startJoin } from "./protected/joins.js";
-import { chanInView } from "./channels/options.js";
+import { chanInView } from "./channels/age-warning.js";
 import { welcomeDraw } from "./server/new-server.js";
 import { wireProfiles } from "./people/profile-card.js";
 import { pnoteSync } from "./people/private-notes.js";

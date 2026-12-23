@@ -9,7 +9,7 @@ import { lsEmpty, lsFind, lsWait } from "../kit/list.js";
 import { pnItem, sidePanel } from "../kit/panel.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { canSee } from "../channels/private.js";
-import { nsfwBlocked } from "../channels/options.js";
+import { nsfwBlocked } from "../channels/age-warning.js";
 import { saidBy } from "../people/profiles.js";
 import { boxFor, loadChannel, loadOlder } from "./incoming.js";
 import { snippet } from "./files.js";
@@ -17,6 +17,7 @@ import { cur } from "../render/render.js";
 import { fmtWhen } from "../render/message.js";
 import { jumpToMessage } from "./message-links.js";
 import { urlsIn, VIDEO_URL, YT_RE } from "../features/embeds.js";
+import { eachChat } from "./all-chats.js";
 import { canJumpDate, jumpDateDialog } from "./jump-date.js";
 
 // ---- 10. search: the whole server (every channel, plus open threads), loaded + fetched history.
@@ -79,35 +80,32 @@ export function openSearchPanel(prefill) {
     input.value = v + (v && !/\s$/.test(v) ? " " : "") + (/^(before|after|during):$/.test(put) ? put + new Date().toISOString().slice(0, 10) + " " : put);
     input.focus(); input.dispatchEvent(new Event("input"));
   } }, ico && icon(ico), label)));
-  const older = () => s.chOrder.some((ch) => canSee(s, ch) && boxFor(s, ch).more);
+  // channels I can't see aren't searched, nor those whose age warning I haven't clicked through
+  const seen = () => s.chOrder.filter((ch) => s.channels.has(ch) && canSee(s, ch) && !nsfwBlocked(s, s.channels.get(ch)));
+  const aged = () => s.chOrder.filter((ch) => canSee(s, ch) && nsfwBlocked(s, s.channels.get(ch))).map((ch) => "#" + s.channels.get(ch).name);
   const p = sidePanel("search", { title: "Search", sub: s.name, icon: "search", btn: $("searchBtn"), top: [box, tips],
     tools: canJumpDate(s, s.current) ? [{ icon: "calendar", label: "Jump to a date in this channel", run: () => jumpDateDialog() }] : [], // (jump to a date)
     draw: () => {
-      const more = older() && mkEl("div", { class: "srch-more" }, fmBtn({ label: "Search older messages too", icon: "history", small: true, fb: { busy: "Loading older messages…", done: "Loaded" }, run: async () => {
-        for (const ch of s.chOrder) if (canSee(s, ch) && boxFor(s, ch).more) await loadOlder(s, ch);
+      const no = aged(), more = [seen().some((ch) => boxFor(s, ch).more) && mkEl("div", { class: "srch-more" }, fmBtn({ label: "Search older messages too", icon: "history", small: true, fb: { busy: "Loading older messages…", done: "Loaded" }, run: async () => {
+        for (const ch of seen()) if (boxFor(s, ch).more) await loadOlder(s, ch);
         run();
-      } }));
-      if (!input.value.trim()) return [busy ? lsWait(2) : lsEmpty({ icon: "search", title: `Search ${s.name}`, text: "Words, names and files in every channel you can see. The buttons above narrow it down." }), more];
-      if (!found.length) return [busy ? lsWait(2) : lsEmpty({ icon: "search", title: "Nothing found", text: "Try another word, or fewer filters." }), more];
+      } })), no.length > 0 && mkEl("p", { class: "pn-say" }, `Not searched: ${no.slice(0, 3).join(", ")}${no.length > 3 ? ` and ${no.length - 3} more` : ""}. ${no.length === 1 ? "It is age-restricted, and you haven't opened it" : "They are age-restricted, and you haven't opened them"} yet.`)];
+      if (!input.value.trim()) return [busy ? lsWait(2) : lsEmpty({ icon: "search", title: `Search ${s.name}`, text: "Words, names and files in every channel you can see. The buttons above narrow it down." }), ...more];
+      if (!found.length) return [busy ? lsWait(2) : lsEmpty({ icon: "search", title: "Nothing found", text: "Try another word, or fewer filters." }), ...more];
       return [mkEl("p", { class: "pn-say" }, state), ...found.slice(0, 100).map((h) => pnItem({ pic: memberAvatar(h.m.n, h.m.s, "avatar", s), who: saidBy(s, h.m), where: "#" + h.c.name + (h.t ? " › " + h.t.name : ""), text: snippet(h.m, 160), when: fmtWhen(h.m.at),
-        run: () => jumpToMessage(s.id, h.ch, h.m.id, h.t ? h.t.id : null) })), more];
+        run: () => jumpToMessage(s.id, h.ch, h.m.id, h.t ? h.t.id : null) })), ...more];
     } });
   if (!p) return;
   p._server = s.id;
   function run() {
     clearTimeout(timer);
-    const q = input.value.trim(), seen = s.chOrder.filter((ch) => canSee(s, ch) && !nsfwBlocked(s, s.channels.get(ch))); // channels I can't see aren't searched, nor those whose age warning I haven't clicked through
+    const q = input.value.trim(), chs = new Set(seen());
     S.lastSearch = q;
-    busy = seen.some((ch) => !boxFor(s, ch).loaded);
+    busy = [...chs].some((ch) => !boxFor(s, ch).loaded);
     found = [];
     if (q) {
       const f = parseSearch(q);
-      for (const ch of seen) { const c = s.channels.get(ch); for (const m of boxFor(s, ch).rows) if (searchMatch(s, f, m, c.name)) found.push({ m, ch, c, t: null }); }
-      if (s.thr) for (const t of s.thr.byId.values()) {
-        const c = s.channels.get(t.chId);
-        if (t.stub || t.lost || t.gone || !c || !canSee(s, t.chId)) continue;
-        for (const m of t.box.rows) if (searchMatch(s, f, m, c.name)) found.push({ m, ch: t.chId, c, t });
-      }
+      eachChat((_, ch, box, t) => { const c = s.channels.get(ch); if (chs.has(ch)) for (const m of box.rows) if (searchMatch(s, f, m, c.name)) found.push({ m, ch, c, t }); }, [s]);
       found.sort((a, b) => (a.m.at < b.m.at ? 1 : -1));
     }
     state = `${found.length} result${found.length === 1 ? "" : "s"}` + (found.length > 100 ? ", the newest 100 shown" : "") + (busy ? ". Still loading channels…" : "");
@@ -117,7 +115,7 @@ export function openSearchPanel(prefill) {
   run();
   input.focus();
   (async () => {
-    for (const ch of s.chOrder.slice()) if (!boxFor(s, ch).loaded && s.channels.has(ch) && canSee(s, ch)) await loadChannel(s, ch);
+    for (const ch of seen()) if (!boxFor(s, ch).loaded && s.channels.has(ch)) await loadChannel(s, ch);
     if (p.isConnected) run();
   })();
 }

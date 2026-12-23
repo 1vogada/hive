@@ -19,7 +19,7 @@ import { canSee } from "../channels/private.js";
 import { threadSlowLeft } from "../channels/slowmode.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { isPostChan } from "../channels/forums.js";
-import { chanInView } from "../channels/options.js";
+import { chanInView } from "../channels/age-warning.js";
 import { boxFor, fxCame, insertSorted, mentionsMe } from "../chat/incoming.js";
 import { alertFor, away, updateTitle } from "../chat/notifications.js";
 import { snippet } from "../chat/files.js";
@@ -40,12 +40,12 @@ import { cbAnchor } from "../composer/drawer.js";
 import { DIS, goneSet, nowSrv, outExp } from "./disappearing.js";
 import { voArrived } from "./view-once.js";
 import { boxShut, CMP, editingIn, sendNo } from "../chat/extras.js";
+import { boxScan, moreToScan, scanMore } from "../chat/all-chats.js";
 import { inboxSoon } from "../chat/inbox.js";
 import { blockedMsg } from "../dm/friends.js";
 import { dmTitle } from "../dm/names.js";
 import { clearedId } from "../channels/clear.js";
 import { pluginMsgLive } from "../plugins/rpc.js";
-import { boxScan, moreToScan, scanMore } from "./tasks.js";
 import { splitChat, splitSees } from "./split.js";
 
 // ---------- send later (scheduled messages) ----------

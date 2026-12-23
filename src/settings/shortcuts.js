@@ -9,6 +9,7 @@ import { fmBtn, fmGroup, fmKeys, fmRow } from "../kit/form.js";
 import { lsEmpty, lsFind } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
 import { sideGroups } from "../server/lifecycle.js";
+import { chanInView } from "../channels/age-warning.js";
 import { markSeen } from "../chat/read-markers.js";
 import { cur } from "../render/render.js";
 import { sideDrag } from "../render/sidebar.js";
@@ -55,7 +56,7 @@ function stepUnread(dir) {
 // Esc in the chat with nothing else to close: mark the channel read
 function escMarkRead(e) {
   const s = cur();
-  if (!s || !s.current || menuEl || $("viewer") || sideDrag) return;
+  if (!s || !chanInView(s, s.current) || menuEl || $("viewer") || $("mfPanel") || sideDrag) return;
   const t = e.target;
   if (t && t.closest && t.closest("input, select, [contenteditable], textarea:not(#text)")) return;
   if ($("text").value.trim() || S.compose || S.attach.length || sgOpen()) return;
@@ -103,7 +104,7 @@ export function keysFixed() {
     [["Enter"], "Open the message's menu"],
     [["Esc"], "Back to the message box", "So does any letter you type"],
   ]], ["Everywhere", [
-    [["Esc"], "Close what is on top", "A menu, a window, a picture"],
+    [["Esc"], "Close what is on top", "A menu, a window, a side panel, a picture"],
     [[mod, "Enter"], "Press a window's main button", "Also from a box with several lines"],
     [[mod, "Z"], "Undo", "While the line at the bottom of the window offers it"],
     ...(KEY_MAC ? [] : [[["Shift", "F10"], "Open the menu of what has the focus", "The same as a right-click"]]),

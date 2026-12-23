@@ -2,6 +2,7 @@ import { $ } from "../core/constants.js";
 import { GUEST, isTouch, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { setIcon } from "../ui/icons.js";
+import { threadName, wordsFrom } from "../channels/age-warning.js";
 import { saidBy } from "../people/profiles.js";
 import { snippet } from "./files.js";
 import { ding } from "../settings/sound-theme.js";
@@ -65,10 +66,10 @@ export function alertFor(s, chId, msg, t = null) {
 async function notify(s, chId, msg, t = null, loud = true) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   const c = s.channels.get(chId);
-  const title = s.dm ? dmNotifyTitle(s, msg, t) : t ? `${saidBy(s, msg)} · 🧵 ${t.name} in #${c ? c.name : "?"} (${s.name})` : `${saidBy(s, msg)} · #${c ? c.name : "?"} (${s.name})`;
+  const title = s.dm ? dmNotifyTitle(s, msg, t) : t ? `${saidBy(s, msg)} · 🧵 ${threadName(s, t)} in #${c ? c.name : "?"} (${s.name})` : `${saidBy(s, msg)} · #${c ? c.name : "?"} (${s.name})`;
   const opts = {
     // a view-once or disappearing message's text never goes to the OS (notification centres keep it after it's gone)
-    body: msg.vo || (msg.vf && msg.vf.length) || msg.exp ? (msg.vo || (msg.vf && msg.vf.length) ? "👁 View-once message" : "⏱ Disappearing message") : snippet(msg, 180),
+    body: msg.vo || (msg.vf && msg.vf.length) || msg.exp ? (msg.vo || (msg.vf && msg.vf.length) ? "👁 View-once message" : "⏱ Disappearing message") : wordsFrom(s, chId, snippet(msg, 180)),
     // silent: Windows/macOS don't play their own sound; Hive plays its chosen one (ding)
     tag: alertTag(chId, t), renotify: loud, silent: true, icon: "icon-192.png",
     data: t ? { server: s.id, channel: chId, thread: t.id } : { server: s.id, channel: chId },

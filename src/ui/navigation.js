@@ -5,7 +5,7 @@ import { backCloses, closeTop } from "../kit/float.js";
 import { closePanel } from "../kit/panel.js";
 import { sideGroups } from "../server/lifecycle.js";
 import { canSee } from "../channels/private.js";
-import { nsfwBlocked } from "../channels/options.js";
+import { afterWarning, nsfwBlocked } from "../channels/age-warning.js";
 import { boxFor, loadChannel, loadOlder, pastSilent } from "../chat/incoming.js";
 import { away, updateTitle } from "../chat/notifications.js";
 import { jumpState, markSeen, readAt } from "../chat/read-markers.js";
@@ -55,6 +55,7 @@ export async function openServer(id, chId, to) { // (to: openChannel's)
 // in it was asked for that takes a moment longer (a thread), and what is typed is meant for that
 export async function openChannel(s, chId, to = "box") {
   if (!canSee(s, chId)) return toast("You don't have access to that channel");
+  afterWarning(); // (what was asked for behind another one's)
   stashDraft("main");
   const t = curThread();
   if (t && (T.s !== s || t.chId !== chId)) closeThread(); // the thread panel belongs to its channel
@@ -65,7 +66,7 @@ export async function openChannel(s, chId, to = "box") {
   splitMain(s, chId); // (two chats side by side)
   restoreDraft("main"); // this channel's unsent text and reply
   store.set("hive-chan-" + s.id, chId);
-  if (!shut) s.unread.delete(chId);
+  if (!shut) s.unread.delete(chId); else if (to !== "here") closePanel(); // (it would lie over the warning)
   S.marker = { chId, at: readAt(chId) };
   S.jumpNew = 0;
   renderRail(); renderSide(); renderHead(); renderTyping(); renderMembers(); // (member list tabs follow the channel)
@@ -89,6 +90,9 @@ export async function openChannel(s, chId, to = "box") {
   jumpState();
   updateTitle();
 }
+
+// the same from anywhere: null when it is the open one already
+export const goToChannel = (s, chId, to) => (S.current !== s.id ? openServer(s.id, chId, to) : s.current !== chId ? openChannel(s, chId, to) : null);
 
 // the channel I was in was deleted, or is hidden from me now, and s.current is another one: that opens. Nobody is left wondering where
 // they are, or where what they were writing went

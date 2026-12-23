@@ -13,6 +13,8 @@ Settings → Keybinds lists every shortcut that can be changed: the quick switch
 
 Enter, Shift+Enter, Esc, Tab and ↑ always do the same, and so do the keys in the messages; they are listed under the others. What Enter does is in Settings → Chat box → Sending.
 
+**Esc** closes what is on top: a menu, a window, then a side panel (pins, the Inbox), then a thread. In a message box it first cancels the reply or the edit, or takes attached files out again. With nothing left to close, it marks the channel as read.
+
 **Ctrl+Z** (⌘Z on a Mac) presses **Undo** while the line at the bottom of the window offers it, for instance after an item was taken off a checklist. In a text box it takes back what you typed, as always.
 
 The code: `src/settings/keys.js` (the list and the rules), `src/settings/shortcuts.js` (runs them, and the page), `prefs.keys` (only what you changed). Test: `node tools/keys.test.mjs`.

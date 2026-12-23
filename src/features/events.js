@@ -12,8 +12,8 @@ import { lsEmpty, lsWait } from "../kit/list.js";
 import { calMonth, dayStr, dayText, dayValue, fmDate, fmTime } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { panelOf, pnHead, pnItem, sidePanel } from "../kit/panel.js";
-import { canSee } from "../channels/private.js";
 import { isVoiceChan } from "../channels/forums.js";
+import { nsfwBlocked, wordsFrom } from "../channels/age-warning.js";
 import { chanLinks, fillSaid } from "../channels/names.js";
 import { youOr } from "../people/profiles.js";
 import { cur, curChannel } from "../render/render.js";
@@ -25,9 +25,10 @@ import { postNo, postTarget } from "../chat/extras.js";
 import { jumpToMessage, whereOf } from "../chat/message-links.js";
 import { castVote, pollTally } from "./polls.js";
 import { remDrop, remindAt, remOf } from "../chat/saved.js";
+import { boxScan, chatPlace, eachChat, moreToScan, scanMore, scanSays } from "../chat/all-chats.js";
 import { isBlocked } from "../dm/friends.js";
 import { dmTitle } from "../dm/names.js";
-import { boxScan, moreToScan, myTasks, openTasks, scanMore, taskJump } from "./tasks.js";
+import { myTasks, openTasks, taskJump } from "./tasks.js";
 import { timeRel } from "./times.js";
 
 // ---------- events and the calendar ----------
@@ -145,11 +146,8 @@ export function openEventDialog(k, title = "", day = "") {
 
 // ---- the calendar
 function calEvents() {
-  const out = [], add = (s, chId, t, box) => { for (const m of box.byId.values()) if (m.evt && !m.deleted && !isBlocked(m.s)) out.push({ day: evtDay(m.evt.at), at: m.evt.at, s, chId, t, m, e: m.evt, mine: pollTally(s, box, m, evtPoll(m.evt)).mine[0] }); };
-  for (const s of S.servers.values()) {
-    for (const [chId, box] of s.msgs) if (s.channels.has(chId) && canSee(s, chId)) add(s, chId, null, box);
-    if (s.thr) for (const t of s.thr.byId.values()) if (!t.stub && !t.lost && !t.gone && s.channels.has(t.chId) && canSee(s, t.chId)) add(s, t.chId, t, t.box);
-  }
+  const out = [];
+  eachChat((s, chId, box, t) => { for (const m of box.byId.values()) if (m.evt && !m.deleted && !isBlocked(m.s)) out.push({ day: evtDay(m.evt.at), at: m.evt.at, s, chId, t, m, e: m.evt, mine: pollTally(s, box, m, evtPoll(m.evt)).mine[0] }); });
   return out;
 }
 // everyone's birthday I can see (local time and birthday): "MM-DD" -> names
@@ -191,12 +189,12 @@ function drawCal(p, at) {
     for (let i = 0; i < 30; i++) { const d = dayStr(i), names = bds.get(d.slice(5)); if (names) list.push(bdItem(d, names)); }
   }
   list.sort((a, b) => a.day.localeCompare(b.day) || a.at - b.at);
-  if (p._scan) out.push(mkEl("p", { class: "pn-say" }, "Checking all your channels…"));
+  if (p._scan) out.push(scanSays(p));
   let last = "";
   for (const x of list.slice(0, 200)) {
     if (x.day !== last) out.push(pnHead(dayText(last = x.day)));
     out.push(x.bd ? pnItem({ icon: "party", text: x.bd.length > 4 ? x.bd.slice(0, 4).join(", ") + ` and ${x.bd.length - 4} more` : x.bd.join(", "), note: x.bd.length > 1 ? "Birthdays" : "Birthday" })
-      : x.task ? pnItem({ icon: "check", text: x.task.text, note: "Your task", run: () => taskJump(x.task) }) : calItem(x));
+      : x.task ? pnItem({ icon: "check", text: wordsFrom(x.task.s, x.task.chId, x.task.text), note: "Your task", run: () => taskJump(x.task) }) : calItem(x));
   }
   if (!list.length) out.push(p._scan ? lsWait(2) : lsEmpty({ icon: "calendar", title: at.day ? "Nothing on this day" : "Nothing planned", text: here ? "Everyone in the chat can say if they're coming." : "Open a chat you can write in to plan something.",
     act: here && { label: "Plan an event", primary: true, tip: "In " + here, run: plan } }));
@@ -204,7 +202,6 @@ function drawCal(p, at) {
   return out;
 }
 function calItem(x) {
-  const c = x.s.channels.get(x.chId);
-  return pnItem({ icon: "calendar", text: x.e.t, when: evtClock(x.at), where: x.s.dm ? dmTitle(x.s) : `${x.s.name} › #${c ? c.name : "?"}`, note: x.e.w || "", badges: x.mine === undefined ? [] : [{ text: EVT_ANSWERS[x.mine], tone: x.mine === 0 ? "ok" : "" }],
+  return pnItem({ icon: "calendar", text: wordsFrom(x.s, x.chId, x.e.t), when: evtClock(x.at), where: chatPlace(x.s, x.chId, x.t), note: nsfwBlocked(x.s, x.s.channels.get(x.chId)) ? "" : x.e.w || "", badges: x.mine === undefined ? [] : [{ text: EVT_ANSWERS[x.mine], tone: x.mine === 0 ? "ok" : "" }],
     run: () => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null) });
 }

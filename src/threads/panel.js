@@ -13,6 +13,7 @@ import { fmtSlow } from "../server/legacy-claim.js";
 import { chanIcon } from "../channels/settings.js";
 import { isPostChan, postTagChips, postThreadHead } from "../channels/forums.js";
 import { threadArchived } from "../channels/options.js";
+import { ageNote, nsfwBlocked, warnFirst } from "../channels/age-warning.js";
 import { aiThreadHead } from "../server/ai-modes.js";
 import { saidBy } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
@@ -21,7 +22,7 @@ import { cur, curChannel, renderSide } from "../render/render.js";
 import { phoneLayout } from "../render/panes.js";
 import { scheduleRender } from "../render/log.js";
 import { appendMessage, jumpTo, logPlace } from "../render/message.js";
-import { openChannel, openServer } from "../ui/navigation.js";
+import { goToChannel } from "../ui/navigation.js";
 import { threadIcon, threadSub } from "../menus/thread.js";
 import {
   curThread, fmtAgo, loadOlderThread, loadThread, mayEditThread, T, threadCount, threadLastAt, threadsIn,
@@ -42,8 +43,12 @@ export async function openThread(s, id, to = "box") { // (to: see openChannel)
   if (!t || t.stub || t.lost || !s.channels.has(t.chId)) return toast("That thread isn't loaded");
   if (t.gone) return toast("That thread disappeared");
   // (its channel opens behind it. The thread doesn't wait for that to load: what is typed right away is meant for it)
-  const opens = S.current !== s.id ? openServer(s.id, t.chId, to) : s.current !== t.chId ? openChannel(s, t.chId, to) : null;
-  if (S.current !== s.id || s.current !== t.chId) return opens; // (a channel I can't see: it said so)
+  const opens = goToChannel(s, t.chId, to), there = S.current === s.id && s.current === t.chId;
+  if (!there || nsfwBlocked(s, s.channels.get(t.chId))) { // (a channel I can't see: it said so)
+    await opens;
+    if (there) warnFirst(() => openThread(s, id, to));
+    return;
+  }
   if (curThread() !== t) { closeThread(); $("tText").value = ""; }
   T.s = s; T.id = id;
   restoreDraft("thread");
@@ -114,10 +119,10 @@ export function threadsMenu() {
     const open = list().filter((t) => !shut(t)).sort(recent), closed = list().filter(shut).sort(recent);
     return [...open.map(item), closed.length > 0 && { title: "Closed and archived" }, ...closed.map(item)];
   };
-  const n = list().length;
-  const menu = openMenu($("threadsBtn"), n ? items : empty, { kind: "threads", label: "Threads", align: "end", wide: true, search: n > 8 && "Search threads", head: { title: "Threads", sub: chanIcon(s, c) + c.name, icon: "thread" } });
+  const aged = nsfwBlocked(s, c), n = aged ? 0 : list().length;
+  const menu = openMenu($("threadsBtn"), n ? items : aged ? [{ note: ageNote(s, "threads").text, icon: "age" }] : empty, { kind: "threads", label: "Threads", align: "end", wide: true, search: n > 8 && "Search threads", head: { title: "Threads", sub: chanIcon(s, c) + c.name, icon: "thread" } });
   // (how many messages each one has: known once it's loaded)
-  Promise.allSettled(list().filter((t) => !t.box.loaded).map((t) => loadThread(s, t))).then((r) => { if (r.length) menu.redraw(); });
+  if (n) Promise.allSettled(list().filter((t) => !t.box.loaded).map((t) => loadThread(s, t))).then((r) => { if (r.length) menu.redraw(); });
   return menu;
 }
 

@@ -8,10 +8,11 @@ import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { can } from "../server/governance.js";
 import { isPostChan } from "./forums.js";
-import { chanHeadExtras, nsfwBlocked } from "./options.js";
+import { chanHeadExtras } from "./options.js";
+import { afterWarning, nsfwBlocked } from "./age-warning.js";
 import { mentionsMe } from "../chat/incoming.js";
 import { curThread, T, threadUnreadIn } from "../threads/rules.js";
-import { closeThread, renderThreadHead } from "../threads/panel.js";
+import { closeThread, openThread, renderThreadHead } from "../threads/panel.js";
 import { prefs } from "../settings/prefs.js";
 import { inDnd } from "../settings/status.js";
 import { keywordHit, notifLevel } from "../settings/notify-levels.js";
@@ -93,5 +94,6 @@ export function renderHeadExtras(s, c) {
   ehHead(s, c); // "Edit history visible" while it's on
   const t = curThread();
   if (t && (T.s !== s || !c || t.chId !== c.id || !s.channels.has(t.chId))) closeThread();
+  else if (t && nsfwBlocked(s, c)) { closeThread(); afterWarning(() => openThread(s, t.id)); } // (the channel became age-restricted just now)
   else if (t) renderThreadHead();
 }

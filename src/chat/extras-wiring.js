@@ -95,7 +95,6 @@ export function wireMsgExtras() {
   });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.defaultPrevented || !$("mfPanel") || menuEl || document.querySelector("dialog[open]")) return; // (defaultPrevented: it closed a window over the panel)
-    if (e.target.closest && e.target.closest("textarea") && !e.target.closest("#mfPanel")) return;
     e.preventDefault(); closePanel();
   });
   document.addEventListener("pointerdown", (e) => {

@@ -23,6 +23,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Bans and roles with an end](ends.md): a ban or a role that ends by itself
 - [Warnings](warnings.md): /warn, !warn and the warnings list
 - [Trusted accounts and Hive managers](trusted-accounts.md): lifting upload and notes limits for people you trust
+- [Age-restricted channels](age-restricted.md): the warning in front of one, and what shows nowhere before you click Continue
 - [Issue mode](issue-mode.md): a channel that tracks its messages as issues
 - [Tasks](tasks.md): a checklist item or an issue given to someone with a day, and the My tasks list
 - [Clearing a channel](clearing-a-channel.md): every message of a channel removed at once

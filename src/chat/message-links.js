@@ -6,12 +6,13 @@ import { mkEl } from "../kit/el.js";
 import { byKeys } from "../kit/float.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { canSee } from "../channels/private.js";
+import { nsfwBlocked, threadName, warnFirst } from "../channels/age-warning.js";
 import { boxFor, loadChannel, loadOlder } from "./incoming.js";
 import { jumpState } from "./read-markers.js";
 import { cur } from "../render/render.js";
 import { phoneLayout } from "../render/panes.js";
 import { jumpTo, pinDrop } from "../render/message.js";
-import { chatInFront, openChannel, openServer } from "../ui/navigation.js";
+import { chatInFront, goToChannel } from "../ui/navigation.js";
 import { curThread, initThreads, loadOlderThread } from "../threads/rules.js";
 import { closeThread, openThread } from "../threads/panel.js";
 import { goneSet, nowSrv, replyGone } from "../features/disappearing.js";
@@ -59,7 +60,7 @@ export function msgChip(href) {
   else {
     const t = l.th && s.thr && s.thr.byId.get(l.th);
     label = c && !canSee(s, c.id) ? "🔒 A channel you don't have access to"
-      : (s !== cur() ? s.name + " › " : "") + (c ? (c.plain ? "🔓" : "#") + c.name : "#unknown") + (l.th ? " › 🧵 " + (t && !t.stub ? t.name : "thread") : "") + " › message";
+      : (s !== cur() ? s.name + " › " : "") + (c ? (c.plain ? "🔓" : "#") + c.name : "#unknown") + (l.th ? " › 🧵 " + (t && !t.stub ? threadName(s, t) : "a thread") : "") + " › message";
   }
   a.title = s ? "Jump to this message" : "You can only open links to servers you're in";
   a.append(mkEl("span", { class: "msg-chip-ico" }, icon("chat")), mkEl("span", { text: label }));
@@ -82,10 +83,9 @@ export async function jumpToMessage(svId, ch, id, th) {
   if (!s.channels.has(ch)) return toast("That channel doesn't exist anymore");
   if (!canSee(s, ch)) return toast("You don't have access to that channel");
   const to = byKeys() ? "here" : "box"; // (with the keys: they go to the message, rowLand)
-  if (S.current !== s.id) await openServer(s.id, ch, th ? "wait" : to);
-  else if (s.current !== ch) await openChannel(s, ch, th ? "wait" : to);
-  else await loadChannel(s, ch);
+  await (goToChannel(s, ch, th ? "wait" : to) || loadChannel(s, ch));
   if (S.current !== s.id || s.current !== ch) return;
+  if (nsfwBlocked(s, s.channels.get(ch))) return warnFirst(() => jumpToMessage(svId, ch, id, th));
   const box = boxFor(s, ch);
   if (th) {
     await initThreads(s);

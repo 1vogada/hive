@@ -182,7 +182,7 @@ export const cases = {
   },
   "an item is taken off a checklist, and Undo": async (t) => {
     await t.server({ people: ["bob"] }); await post(t, "alice", "for the trip", `, cl: { t: "Trip", i: ["tent", "stove", "map"], open: true }`); await t.until("bob", `return document.querySelector("#log .cl-item")`);
-    const list = (who) => t.ev(who, `return clItemsOf(s, boxFor(s, s.current).rows.at(-1)).map((x) => x.t + (x.done ? "+" : "")).join()`), x = (what) => t.ev("alice", `[...document.querySelectorAll("#log .cl-item")].find((i) => i.innerText.includes("${what}")).querySelector("[aria-label^='Remove']").click(); return 0`);
+    const list = (who) => t.ev(who, `return clItemsOf(s, boxFor(s, s.current).rows.at(-1)).map((x) => x.t + (x.done ? "+" : "")).join()`), x = async (what) => (await t.page("alice")).locator(`#log .cl-item.done [aria-label="Remove ${what}"]`).click(); // (drawn a moment after the list itself knows of the tick)
     await t.ev("bob", `[...document.querySelectorAll("#log .cl-item")].find((i) => i.innerText.includes("stove")).querySelector(".cl-check").click(); return 0`); await t.until("alice", `return clItemsOf(s, boxFor(s, s.current).rows.at(-1))[1].done`);
     await x("stove"); await t.until("bob", `return clItemsOf(s, boxFor(s, s.current).rows.at(-1)).length === 2`); t.ok("it is gone for everyone", (await list("bob")) === "tent,map", await list("bob"));
     t.ok("and it says what went", /^Removed “stove”/.test((await t.text("alice", ".toast")).join()), await t.text("alice", ".toast"));

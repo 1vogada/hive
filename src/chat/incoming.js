@@ -18,7 +18,7 @@ import { lobbyRow } from "../protected/invite-dialog.js";
 import { canSee } from "../channels/private.js";
 import { slowDrop } from "../channels/slowmode.js";
 import { absorbChanKeys, ckHold, ckMissing, walkChanPrev } from "../channels/keys.js";
-import { chanInView } from "../channels/options.js";
+import { chanInView } from "../channels/age-warning.js";
 import { panicDrop } from "../server/panic.js";
 import { botMsgMark } from "../bots/settings.js";
 import { nickOf } from "../people/nicknames.js";

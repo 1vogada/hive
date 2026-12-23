@@ -11,7 +11,7 @@ import { composerBlock, composerExtras, fmtUntilShort, lastSent, myTimeout, slow
 import { fmtLeft, quietError } from "../server/role-picker.js";
 import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
 import { isPostChan } from "../channels/forums.js";
-import { nsfwBlocked } from "../channels/options.js";
+import { nsfwBlocked } from "../channels/age-warning.js";
 import { panicNo } from "../server/panic.js";
 import { IMPORTANT_RE, SILENT_RE } from "./incoming.js";
 import { cur, curChannel } from "../render/render.js";

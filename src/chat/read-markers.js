@@ -10,6 +10,7 @@ import { idVault } from "../account/vault.js";
 import { iCan } from "../server/governance.js";
 import { quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
+import { ageNote, nsfwBlocked } from "../channels/age-warning.js";
 import { dispName, saidBy } from "../people/profiles.js";
 import { boxFor, loadOlder } from "./incoming.js";
 import { alertTag, updateTitle } from "./notifications.js";
@@ -19,10 +20,10 @@ import { fmtWhen, pinWaits } from "../render/message.js";
 import { sendEvent } from "./actions.js";
 import { lockNo } from "./extras.js";
 import { jumpToMessage } from "./message-links.js";
+import { scanMore } from "./all-chats.js";
 import { openSearchPanel } from "./search.js";
 import { dmTitle } from "../dm/names.js";
 import { homeSoon } from "../dm/home.js";
-import { scanMore } from "../features/tasks.js";
 
 // ---------- pins, read markers, jump, search ----------
 export async function togglePin(s, m) {
@@ -40,6 +41,7 @@ export function pinsMenu() {
   const p = sidePanel("pins", { title: "Pinned messages", sub: pinsOf(s0, c0), icon: "pin", btn: $("pinsBtn"), draw: (p) => { // (of the channel that is open now)
     const s = cur(), c = curChannel();
     if (!s || !c) return null;
+    if (nsfwBlocked(s, c)) return ageNote(s, "pins");
     const box = boxFor(s, c.id), may = !s.g || !s.g.secured || iCan(s, P.MANAGE_MESSAGES, c.id);
     // the pinned message itself when it's loaded. Until then there is only the pin's own copy (pn, pt), the pinner's word for it: so it says
     // whose, and the copy doesn't stand in for a message that was changed or deleted since

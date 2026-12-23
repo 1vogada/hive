@@ -16,8 +16,8 @@ server. On a computer; a phone has no room for it.
 - A click on the line above a reply goes to the message it answers in the same pane, also when that one has to be loaded first.
 - Drag the line between them for the width, double-click it for half and half. Both together need 600 px: in a narrower window
   the side hides and comes back when there is room. It is there again after a reload; **✕** closes it.
-- Post channels (forum, media) open only in the main chat, and an issue channel shows as a list. An age-restricted channel has
-  to be opened in the main chat first.
+- Post channels (forum, media) open only in the main chat, and an issue channel shows as a list. An
+  [age-restricted](age-restricted.md) channel has to be opened in the main chat first.
 
 Code: `src/features/split.js` (its comment names the hooks), `src/css/split.css`. Messages go out through `sendOptimistic` and
 `sendEvent` like the main chat's.

@@ -5,7 +5,7 @@ import { msgSpot } from "../kit/form.js";
 import { renderGovHead } from "../server/legacy-claim.js";
 import { chanIcon, chanIconEl } from "../channels/settings.js";
 import { isPostChan, renderPosts } from "../channels/forums.js";
-import { nsfwBlocked, renderNsfwGate } from "../channels/options.js";
+import { nsfwBlocked, renderNsfwGate } from "../channels/age-warning.js";
 import { welcomeDraw } from "../server/new-server.js";
 import { aiHead, aiIntro } from "../server/ai-modes.js";
 import { boxFor, loadOlder } from "../chat/incoming.js";

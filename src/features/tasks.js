@@ -2,9 +2,8 @@ import { UID_RE } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
 import { clState } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
-import { isTouch, toast } from "../core/helpers.js";
+import { isTouch, quoted, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
-import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { fmBtn, fmLabel, fmPick, fmQuote } from "../kit/form.js";
@@ -15,8 +14,8 @@ import { dialogBox } from "../kit/dialog.js";
 import { panelOf, pnHead, pnItem, sidePanel } from "../kit/panel.js";
 import { quietError } from "../server/role-picker.js";
 import { canSee } from "../channels/private.js";
+import { nsfwBlocked, wordsFrom } from "../channels/age-warning.js";
 import { dispName, youOr } from "../people/profiles.js";
-import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
 import { away } from "../chat/notifications.js";
 import { snippet } from "../chat/files.js";
 import { ding } from "../settings/sound-theme.js";
@@ -27,8 +26,8 @@ import { notifLevel } from "../settings/notify-levels.js";
 import { personItems } from "../ui/choosers.js";
 import { jumpToMessage, msgGone } from "../chat/message-links.js";
 import { clCanPost } from "./checklists.js";
+import { boxScan, chatPlace, eachChat, moreToScan, scanMore, scanSays } from "../chat/all-chats.js";
 import { isBlocked } from "../dm/friends.js";
-import { dmTitle } from "../dm/names.js";
 import { issueMay, issueMode, issueOf } from "./issues.js";
 import { openCalendar } from "./events.js";
 import { topBarNum } from "../ui/top-bar.js";
@@ -112,10 +111,7 @@ function boxTasks(s, chId, box, t, out) {
 }
 export function myTasks() {
   const out = [];
-  for (const s of S.servers.values()) {
-    for (const [chId, box] of s.msgs) if (s.channels.has(chId) && canSee(s, chId)) boxTasks(s, chId, box, null, out);
-    if (s.thr) for (const t of s.thr.byId.values()) if (!t.stub && !t.lost && !t.gone && s.channels.has(t.chId) && canSee(s, t.chId)) boxTasks(s, t.chId, t.box, t, out);
-  }
+  eachChat((s, chId, box, t) => boxTasks(s, chId, box, t, out));
   return out.sort((a, b) => a.done - b.done || (a.task.d || "9999").localeCompare(b.task.d || "9999") || b.task.rid - a.task.rid);
 }
 let taskTimer = 0;
@@ -135,13 +131,13 @@ export function taskRow(s, chId, t, box, row, p, live) {
   boxTasks(s, chId, box, t, l);
   const x = l.find((y) => y.task.rid === Number(row.id));
   if (!x || x.done) return;
-  const from = dispName(s, x.task.s, x.task.n), due = x.task.d ? ` (due ${dayText(x.task.d, true)})` : "", jump = () => { window.focus(); taskJump(x); };
-  toast(`${from} gave you a task: "${x.text}"${due}`, { action: "Show", run: jump, ms: 10000 });
+  const from = dispName(s, x.task.s, x.task.n), due = x.task.d ? ` (due ${dayText(x.task.d, true)})` : "", jump = () => { window.focus(); taskJump(x); }, shut = nsfwBlocked(s, s.channels.get(chId));
+  toast(`${from} gave you a task${shut ? ` in ${chatPlace(s, chId)}` : `: ${quoted(x.text)}`}${due}`, { action: "Show", run: jump, ms: 10000 });
   if (!away() || notifLevel(s, chId) === "none") return;
   ding();
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   const secret = x.m.exp || x.m.vo; // a disappearing message's text never goes to the OS
-  try { const n = new Notification(`${from} gave you a task${due}`, { body: secret ? "In a disappearing message" : x.text, tag: "hive-task-" + x.m.id, silent: true, icon: "icon-192.png" }); n.onclick = () => { jump(); n.close(); }; } catch {}
+  try { const n = new Notification(`${from} gave you a task${due}`, { body: secret ? "In a disappearing message" : wordsFrom(s, chId, x.text), tag: "hive-task-" + x.m.id, silent: true, icon: "icon-192.png" }); n.onclick = () => { jump(); n.close(); }; } catch {}
 }
 export const taskJump = (x) => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null);
 export function openTasks() {
@@ -150,34 +146,12 @@ export function openTasks() {
 }
 const taskLost = (s, box) => [box.checks, box.ist].some((map) => map && [...map].some(([ref, l]) => !box.byId.has(ref) && l.some((e) => e.as && e.as.u === s.me)));
 const taskScan = (p, back = 0) => boxScan(p, back, taskLost, () => p.draw(), renderTasks);
-// for a panel over every channel (also the calendar, events.js): loads each channel's newest page; back: also older pages, a
-// few per channel. lost(s, box, ch): this channel has something about a message that isn't here yet, so it gets older
-// pages until it is
-export async function boxScan(p, back, lost, draw, done) {
-  if (p._scan) return;
-  p._scan = true;
-  draw();
-  await Promise.all([...S.servers.values()].map(async (s) => {
-    for (const ch of s.chOrder.slice()) {
-      if (!p.isConnected) return;
-      if (!s.channels.has(ch) || !canSee(s, ch)) continue;
-      const box = boxFor(s, ch);
-      try {
-        if (!box.loaded) await loadChannel(s, ch);
-        for (let i = 0; box.more && p.isConnected && i < 20 && (i < back || lost(s, box, ch)); i++) { const was = box.firstId; await loadOlder(s, ch); if (box.firstId === was) break; }
-      } catch (e) { console.error(e); }
-    }
-  }));
-  p._scan = false;
-  done();
-}
-export const moreToScan = () => [...S.servers.values()].some((s) => s.chOrder.some((ch) => canSee(s, ch) && boxFor(s, ch).more));
 // under each other by day: late, today, tomorrow, the next days, later, and without a day
 const TASK_WHEN = ["Late", "Today", "Tomorrow", "This week", "Later", "No day"];
 const taskWhen = (d) => (!d ? 5 : d < dayStr() ? 0 : d === dayStr() ? 1 : d === dayStr(1) ? 2 : d <= dayStr(7) ? 3 : 4);
 function drawTasks(p) {
   const all = myTasks(), open = all.filter((x) => !x.done), done = all.filter((x) => x.done), out = [];
-  if (p._scan) out.push(mkEl("p", { class: "pn-say" }, "Checking all your channels…"));
+  if (p._scan) out.push(scanSays(p));
   if (!open.length) out.push(p._scan ? lsWait(2) : lsEmpty({ icon: "checklist", title: done.length ? "All done" : "Nothing for you yet", text: done.length ? "" : `${isTouch ? "Tap the person icon beside a checklist item" : "Point at a checklist item and click the person icon"} to give it to someone. Issues have it in their status menu.` }));
   TASK_WHEN.forEach((label, i) => {
     const l = open.filter((x) => taskWhen(x.task.d) === i);
@@ -190,10 +164,9 @@ function drawTasks(p) {
   if (!p._scan && moreToScan()) out.push(scanMore(() => taskScan(p, 5)));
   return out;
 }
-export const scanMore = (run) => mkEl("div", { class: "srch-more" }, fmBtn({ label: "Look further back", icon: "history", small: true, tip: "Only the newest messages of each channel are checked at first", fb: false, run })); // (also the calendar)
 function taskItem(x) {
-  const { s, m, task: t } = x, c = s.channels.get(x.chId), may = x.key === null ? issueMay(s, m, x.done ? "open" : "done") : clCanPost(s, m);
-  return pnItem({ cls: "task-item" + (x.done ? " done" : ""), tick: x.done, fixed: may ? "" : "You can't change this one", text: x.text, note: x.key !== null ? m.cl.t : "", where: s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : "?"}${x.t ? " › " + x.t.name : ""}`,
+  const { s, m, task: t } = x, shut = nsfwBlocked(s, s.channels.get(x.chId)), may = !shut && (x.key === null ? issueMay(s, m, x.done ? "open" : "done") : clCanPost(s, m));
+  return pnItem({ cls: "task-item" + (x.done ? " done" : ""), tick: x.done, fixed: may ? "" : shut ? "Open the channel first" : "You can't change this one", text: wordsFrom(s, x.chId, x.text), note: x.key !== null && !shut ? m.cl.t : "", where: chatPlace(s, x.chId, x.t),
     when: t.d ? dayText(t.d) : "", late: taskLate(t, x.done), run: () => taskJump(x),
     set: async (on, box) => { if (!(await withFeedback(null, () => taskSend(s, m, x.key === null ? { k: "issue", ref: m.id, st: x.done ? "open" : "done" } : { k: "check", ref: m.id, i: x.key, on: !x.done }), { done: x.done ? "Open again" : "Done", fail: "Not saved" }))) box.checked = !on; } });
 }

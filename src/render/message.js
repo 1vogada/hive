@@ -13,7 +13,7 @@ import { renderGifs } from "../features/gifs.js";
 import { rpCard, rpOf } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { isPostChan } from "../channels/forums.js";
-import { nsfwBlocked } from "../channels/options.js";
+import { nsfwBlocked } from "../channels/age-warning.js";
 import { badgeMarks } from "../server/badges.js";
 import { openProfile } from "../people/profile-card.js";
 import { botFold, botOffText } from "../bots/settings.js";

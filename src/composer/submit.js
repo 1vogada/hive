@@ -1,3 +1,4 @@
+import { $ } from "../core/constants.js";
 import { copy, toast } from "../core/helpers.js";
 import { myMaxLen, tooLongText } from "../server/row-gate.js";
 import { openServer } from "../ui/navigation.js";
@@ -47,7 +48,7 @@ export function wireSubmit(o) {
     if (e.key === "Enter") { if (sendKey(e)) { e.preventDefault(); form.requestSubmit(); } }
     else if (e.key === "Escape") {
       const files = o.files().length > 0;
-      if (o.cancel()) e.preventDefault(); else if (files) { e.preventDefault(); o.clear(); } else if (o.esc) { e.preventDefault(); o.esc(); }
+      if (o.cancel()) e.preventDefault(); else if (files) { e.preventDefault(); o.clear(); } else if (o.esc && !$("mfPanel")) { e.preventDefault(); o.esc(); } // (a side panel closes first)
     } else if (keyCombo(e) === "ArrowUp" && !ta.value) { // (Alt+↑ is the channel above)
       const at = o.at(), m = at && at.box.rows.findLast((x) => canEdit(at.s, x));
       if (m) { e.preventDefault(); o.edit(m); }

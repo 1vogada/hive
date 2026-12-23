@@ -13,7 +13,7 @@ import { fmtLeft, quietError } from "../server/role-picker.js";
 import { chanIcon, chanIconEl } from "../channels/settings.js";
 import { canSee } from "../channels/private.js";
 import { isPostChan } from "../channels/forums.js";
-import { nsfwBlocked } from "../channels/options.js";
+import { nsfwBlocked } from "../channels/age-warning.js";
 import { chanAi } from "../server/ai-modes.js";
 import { saidBy } from "../people/profiles.js";
 import { boxFor, IMPORTANT_RE, loadChannel, loadOlder, SILENT_RE } from "../chat/incoming.js";
@@ -96,7 +96,7 @@ function splitSet(sid, chId) {
   store.set("hive-split", JSON.stringify({ sv: sid, ch: chId }));
   splitDraft();
 }
-async function splitLoad() {
+export async function splitLoad() {
   const s = splitS(), chId = SP.chId;
   splitFit();
   if (!s || $("splitPane").hidden) return;

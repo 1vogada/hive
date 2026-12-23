@@ -16,7 +16,7 @@ import { authAt, iCan } from "../server/governance.js";
 import { createInvite } from "../protected/invites.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { isPostChan } from "../channels/forums.js";
-import { nsfwBlocked } from "../channels/options.js";
+import { nsfwBlocked } from "../channels/age-warning.js";
 import { saidBy } from "../people/profiles.js";
 import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
 import { snippet } from "../chat/files.js";
