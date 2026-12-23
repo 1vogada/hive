@@ -19,7 +19,7 @@ import { ensureName } from "../chat/flows.js";
 import { sendFor } from "../threads/sending.js";
 import { scheduleThreadRender } from "../threads/panel.js";
 import { outExp } from "./disappearing.js";
-import { postTarget } from "../chat/extras.js";
+import { postTarget, reactNo } from "../chat/extras.js";
 
 // ---- 5. polls: {k:"msg", t:"📊 <question>", poll:{q, a:[2-10 answers], multi, end: ms|null, anon?: true}}
 // Votes: {k:"vote", ref: poll message id, answers:[answer indexes]} in the same room; per sender the
@@ -122,7 +122,9 @@ export function renderPoll(s, box, m, poll, body, text, log) {
 }
 // the poll's row drawn again (only it, when that is enough), or its thread's panel
 function pollRedraw(s, m) { if (m.th) scheduleThreadRender(); else if (!patchMessage(s, m.vch, m, "vote")) scheduleRender(); }
-export async function castVote(s, m, answers) { // true when it was sent
+export async function castVote(s, m, answers, what = "vote") { // true when it was sent
+  const no = reactNo(s, m, what); // (an anonymous vote is asked nowhere else: nobody can check whose it is)
+  if (no) { toast(no); return false; }
   try { await (m.poll && m.poll.anon ? sendAnonVote(s, m, answers) : sendFor(s, m, { k: "vote", ref: m.id, answers })); return true; }
   catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Vote not counted")); return false; }
 }

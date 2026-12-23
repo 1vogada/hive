@@ -90,7 +90,7 @@ export function renderEvent(s, box, m, e, body, text) {
 }
 async function evtAnswer(s, m, e, i) {
   if (m.local) return toast("The event is still being sent");
-  if (!(await castVote(s, m, i === null ? [] : [i]))) return;
+  if (!(await castVote(s, m, i === null ? [] : [i], "answer"))) return;
   if (i !== 0) return remDrop(s.id, m.id);
   if (e.at - Date.now() > 60e3 && !remOf(s.id, m.id)) await remindAt(s, m, Math.max(Date.now() + 30e3, e.at - EVT_REMIND), false);
 }

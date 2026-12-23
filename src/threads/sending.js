@@ -18,7 +18,7 @@ import { IMPORTANT_RE, SILENT_RE } from "../chat/incoming.js";
 import { snippet } from "../chat/files.js";
 import { renderTray } from "../composer/attachments.js";
 import { ask } from "../ui/dialogs.js";
-import { sendEvent } from "../chat/actions.js";
+import { rowTaken, sendEvent } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
 import { canStartThread, curThread, mayEditThread, T, THREAD_NAME_MAX, threadOf } from "./rules.js";
 import { openThread } from "./panel.js";
@@ -43,6 +43,7 @@ export async function sendThreadEvent(s, t, payload) {
   const signed = await signEvent(s, t.room, body);
   const row = await sendSealed(s, t.room, signed, c.plain ? "plain" : { c: t.chId });
   await enqueue(s, () => handleRow(s, row, false));
+  rowTaken(s, t, t.chId, row);
   return row;
 }
 // an event about message m goes where m lives: its thread's room, or the open channel's

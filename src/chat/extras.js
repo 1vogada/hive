@@ -7,7 +7,7 @@ import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { asNow, iCan } from "../server/governance.js";
 import { myMaxLen, tooLongText } from "../server/row-gate.js";
-import { composerBlock, composerExtras, lastSent, slowLeft } from "../server/legacy-claim.js";
+import { composerBlock, composerExtras, fmtUntilShort, lastSent, myTimeout, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
 import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
 import { isPostChan } from "../channels/forums.js";
@@ -67,6 +67,11 @@ export const attachNo = (s, chId) => (s.g && s.g.secured && !iCan(s, P.ATTACH, c
 export function sendNo(s, { t = null, chId }, payload, attach = []) {
   const ch = t ? t.chId : chId;
   return postNo(s, t, ch) || (attach.length || anyFiles(payload) ? attachNo(s, ch) : "") || panicNo(s, ch, payload);
+}
+// why I can't react to message m, or vote in it, or ""
+export function reactNo(s, m, what = "add reactions") {
+  const to = myTimeout(s), chId = m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : m.vch || s.current;
+  return to ? `You're timed out until ${fmtUntilShort(to.until)}` : s.g && s.g.secured && !iCan(s, P.REACT, chId) ? `You can't ${what} in this channel` : "";
 }
 // the chat of box k as it is now, for a window that posts into it: {s, post(payload)}, or null (why not is said then). post asks
 // all of it again, for the window may have been open for a while, and throws what is wrong

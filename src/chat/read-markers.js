@@ -15,6 +15,7 @@ import { snippet } from "./files.js";
 import { cur, curChannel, renderRail, renderSide } from "../render/render.js";
 import { fmtWhen, jumpTo, pinWaits } from "../render/message.js";
 import { sendEvent } from "./actions.js";
+import { lockNo } from "./extras.js";
 import { openSearchPanel } from "./search.js";
 import { dmTitle } from "../dm/names.js";
 import { homeSoon } from "../dm/home.js";
@@ -23,8 +24,9 @@ import { homeSoon } from "../dm/home.js";
 export async function togglePin(s, m) {
   const chId = m.vch || s.current, on = !boxFor(s, chId).pins.has(m.id);
   await withFeedback(null, async () => {
+    if (s.g && s.g.secured && !iCan(s, P.MANAGE_MESSAGES, chId)) throw quietError(lockNo(s, null, chId) || "you need Manage messages here");
     await sendEvent(s, chId, { k: "pin", ref: m.id, on, pn: m.n, pt: snippet(m, 300), pat: m.at });
-    if (boxFor(s, chId).pins.has(m.id) !== on) throw quietError("you need Manage messages here");
+    if (boxFor(s, chId).pins.has(m.id) !== on) throw quietError("something changed here while it was on its way. Try again");
   }, { done: on ? "Pinned" : "Unpinned", fail: on ? "Not pinned" : "Not unpinned" });
 }
 // 📌 in the channel header: its pinned messages, newest pin first; who may can unpin one

@@ -22,6 +22,7 @@ import { alertFor, away } from "../chat/notifications.js";
 import { cleanFiles } from "../chat/files.js";
 import { renderSide } from "../render/render.js";
 import { refDrawn } from "../render/message.js";
+import { rowLost } from "../chat/actions.js";
 import { shouldNotify } from "../channels/notify-types.js";
 import {
   refreshThreadBar, renderThread, renderThreadHead, renderThreadMessage, renderThreadsBtn, scheduleThreadRender,
@@ -165,7 +166,7 @@ async function handleThreadRow(s, t, row, live) {
   if (!p || typeof p !== "object") return;
   if (!rowAllowed(s, row, L, t.chId, cv)) return;
   const gate = await gateEvent(s, row, p, t.chId);
-  if (!gate) return;
+  if (!gate) return rowLost(s, id);
   const kind = p.k || "msg";
   const open = curThread() === t;
   const draw = open && !box.batch;

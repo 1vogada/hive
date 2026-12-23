@@ -27,6 +27,7 @@ import { renderHead, renderLog, scheduleRender } from "../render/log.js";
 import { dropMessage, patchMessage, refDrawn, renderMessage } from "../render/message.js";
 import { renderTyping } from "../render/members.js";
 import { openChannel, pickChannel } from "../ui/navigation.js";
+import { rowLost } from "./actions.js";
 import { shouldNotify } from "../channels/notify-types.js";
 import { threadEvent, threadRow } from "../threads/rules.js";
 import { adoptLocal, refuseLocal } from "./delivery.js";
@@ -159,7 +160,7 @@ export async function handleRowInner(s, row, live) {
   if (!p || typeof p !== "object") return;
   if (!rowAllowed(s, row, L, chId, cv)) return; // protected: not through the gate, or sealed with an old key
   const gate = await gateEvent(s, row, p, chId); // signature + permission as of this row; null: ignore it
-  if (!gate) return;
+  if (!gate) return rowLost(s, id);
   const kind = p.k || "msg";
   if (s.dm && !dmRowOk(s, p, live, kind)) return; // DMs: blocked people, only the two of us
   const viewing = S.current === s.id && s.current === chId;

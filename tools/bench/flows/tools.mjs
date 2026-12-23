@@ -236,6 +236,22 @@ export const cases = {
     }
     t.ok("nothing hangs in the channel", !(await t.ev("bob", `return boxFor(s, chan("design").id).rows.length`)));
   },
+  "a vote, an answer and new items while I am timed out": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `const say = (x) => sendOptimistic(s, { chId: s.current }, { k: "msg", ...x }), e = { t: "Party", at: Date.now() + 72e5 }; await say({ t: "Tea?", poll: { q: "Tea?", a: ["yes", "no"], multi: false, end: null } });
+      await say({ t: "Secret?", poll: { q: "Secret?", a: ["yes", "no"], multi: false, end: null, anon: true } }); await say({ t: "Party", evt: e, poll: evtPoll(e) }); await say({ t: "Shop", cl: { t: "Shop", i: ["milk"], open: true } })`);
+    await t.until("bob", `return document.querySelectorAll("#log .poll").length === 3 && !!document.querySelector("#log .evt")`);
+    await t.click("bob", "#log .cl-add"); await (await t.page("bob")).locator("#dlgChecklistAdd input").first().fill("bread"); // (the window is open when it happens)
+    await t.ev("alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: Date.now() + 6e5 })`); await t.until("bob", "return !!myTimeout(s)");
+    await t.ev("bob", `[...document.querySelectorAll("#dlgChecklistAdd button.primary")].pop().click()`); await t.wait(300);
+    const win = (await t.text("bob", "#dlgChecklistAdd")).join();
+    t.ok("items aren't added, and the window says why", /Items not added: you're timed out until/.test(win) && (await t.ev("alice", `return clItemsOf(s, boxFor(s, s.current).rows.at(-1)).length`)) === 1, win);
+    await t.ev("bob", `for (const d of document.querySelectorAll("dialog[open]")) d.remove()`);
+    const press = async (sel) => { await t.ev("bob", `$("toast").textContent = ""; document.querySelector(${JSON.stringify(sel)}).click()`); await t.wait(250); return (await t.text("bob", "#toast")).join(); }, all = [];
+    for (const x of ["#log .poll:not(.anon) .poll-opt", "#log .poll.anon .poll-opt", "#log .evt-btn"]) all.push(await press(x));
+    t.ok("a vote, an anonymous vote and Coming say it too", all.every((x) => /^You're timed out until/.test(x)), all);
+    t.ok("nobody counts them, and no reminder is set", (await t.ev("alice", `return [...document.querySelectorAll("#log .poll-foot, #log .evt-btn.mine, #log .evt-who")].map((x) => x.innerText).join()`)).replace(/ · .*?(?=,|$)/g, "") === "0 votes,0 votes,0 of 1 done" && !(await t.ev("bob", `return store.get("hive-reminders")`)), await t.ev("alice", `return [...document.querySelectorAll("#log .poll-foot")].map((x) => x.innerText)`));
+  },
   "a poll, a checklist and an event for a thread when another one was opened meanwhile": async (t) => {
     await t.server({ people: [] });
     for (const n of ["one", "two"]) { await post(t, "alice", "about " + n); await t.ev("alice", `await sendEvent(s, s.current, { k: "thread", id: rand(12), ref: boxFor(s, s.current).rows.at(-1).id, name: "${n}" })`); }
