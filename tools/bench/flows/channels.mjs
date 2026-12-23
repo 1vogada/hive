@@ -20,6 +20,9 @@ const away = (t, who) => ({ off: (on) => t.ev(who, on ? 'store.set("hive-offline
 // asking to join a protected server of Alice's: a link, somebody who opens it, how many requests wait, who is in, and her page Invites
 const joins = (t) => ({ link: () => t.ev("alice", "return createInvite(s, 3600, 5)"), ask: (who, l) => t.ev(who, `for (const d of document.querySelectorAll("dialog[open]")) d.close(); joinInvite(inviteFrom(${JSON.stringify(l)})).catch(console.error)`),
   waiting: (n) => t.until("alice", `return openJoins(s).length === ${n}`, 6000), isIn: (who) => t.ev(who, `return S.servers.has(${JSON.stringify(t.srv)})`), invites: () => t.ev("alice", 'openServerSettings(s, "invites")') });
+// n links that end in ms from now, all at once; how many links work, as the database sees it
+const many = (t, n, ms) => t.ev("alice", `const r32 = () => crypto.getRandomValues(new Uint8Array(32)), rows = await Promise.all(Array.from({ length: ${n} }, () => sendMeta(s, { k: "invite", id: hex(r32()), i: b64u(r32()), g: b64u(r32()), exp: Math.round(nowSrv() + ${ms}), max: null }))); return rows.length`, 60000);
+const openLinks = (t) => t.ev("alice", "const now = +new Date(); return Object.values(demoDb().invites).filter((i) => i.server === s.pid && !i.revoked && (!i.expires_at || i.expires_at > now)).length"); // (some cases change Date.now)
 const GEN = 'chan("general").id';
 // Bob, new in a protected server of Alice's: her Hive lets people in, and hands no channel key over until key()
 const newcomer = async (t) => {
@@ -505,12 +508,35 @@ export const cases = {
     t.ok("the link is used up: it doesn't stand under the ones that work", at >= 0 && !said.slice(at).split("Links that stopped working")[0].includes("Only for Bob") && /Links that stopped working \| 1/.test(said), said);
     // (new Date() is what the demo's database goes by)
     await t.ev("alice", `closeServerSettings(); await createInvite(s, 1800, 0); const real = Date.now.bind(Date); Date.now = () => real() + 36e5; await sendGov(s, { k: "topic", id: s.current, topic: "x" }).catch(() => {}); return 0`); // (the first one is how Hive notices the clock)
-    t.ok("a clock an hour ahead: a ban still revokes the links that end within the hour", (await t.ev("alice", "await banRevokeInvites(s); return [...s.g.invites.values()].filter((x) => !x.revoked).length")) === 0);
+    t.ok("a clock an hour ahead: a ban still revokes the links that end within the hour", (await t.ev("alice", "return (await banRevokeInvites(s)).length")) > 0 && (await openLinks(t)) === 0);
     await t.ev("alice", `const real = Date.now.bind(Date); Date.now = () => real() - 72e5; await sendGov(s, { k: "topic", id: s.current, topic: "y" }).catch(() => {}); modFlow(s, uid("Carol"), "Carol", "timeout"); return 0`);
     await t.click("alice", "#dlgMod button", /^Time out$/);
     const left = await t.until("carol", "const x = myTimeout(s); return x && (x.until - Date.now()) / 6e4", 4000);
     t.ok("an hour behind: ten minutes are ten minutes", left > 9 && left < 11, left);
     meant(t, /signature stale/);
+  },
+  // links that ended stay in the settings log for good
+  "a ban, and somebody who asks to join, in a server that has had hundreds of links": async (t) => {
+    await t.server({ protect: true, people: ["bob"] });
+    await many(t, 205, 400); // (they end right away)
+    await t.wait(500);
+    const link = await t.ev("alice", "return createInvite(s, 3600, 0)");
+    await t.ev("alice", "for (let i = 0; i < 3; i++) await createInvite(s, 3600, i); return 0");
+    t.ok("to begin with the new links work", (await openLinks(t)) === 5, await openLinks(t)); // (the bench made one too)
+    // everything that is asked takes a moment, like on a phone
+    await t.p.alice.reload(); await t.until("alice", "return !!(s.g && s.g.prot && s.current && hasKey(s, s.g.epoch) && !s.lobbyBusy)", 15000);
+    await t.ev("alice", `await sendGov(s, { k: "server-setting", key: "approval", value: "manual" }); s.lobbyLast.clear(); s.lobbySeen.clear(); s.joinReqs.clear();
+      const h = s.conn.history; s.conn.history = async (...a) => { await new Promise((r) => setTimeout(r, 60)); return h.apply(s.conn, a); }; return 0`);
+    await joins(t).ask("carol", link); await joins(t).waiting(1);
+    const took = await t.ev("alice", "s.lobbyLast.clear(); s.lobbySeen.clear(); s.joinReqs.clear(); const at = performance.now(); lobbyCatchUp(s); while (!openJoins(s).length && performance.now() - at < 9000) await new Promise((r) => setTimeout(r, 10)); return Math.round(performance.now() - at)", 20000);
+    t.ok("who asks to join is there at once, not after the links that ended", took < 700, took);
+    await t.ev("alice", 'modFlow(s, uid("Bob"), "Bob", "ban"); return 0');
+    await t.click("alice", "#dlgMod button", /^Ban/);
+    const said = await t.until("alice", 'const x = document.getElementById("toast").innerText; return /server key/.test(x) && x', 20000);
+    t.ok("Bob is banned: every link he could read ends", (await openLinks(t)) === 0 && /5 open invites were revoked too/.test(said), [said, await openLinks(t)]);
+    t.ok("and the settings log says so", (await t.until("alice", "return [...s.g.invites.values()].slice(-4).every((x) => x.revoked)", 6000)) === true);
+    await t.ev("dave", `joinInvite(inviteFrom(${JSON.stringify(link)})).catch(() => {}); return 0`);
+    t.ok("nobody gets in with one any more", !!(await t.until("dave", 'return [...document.querySelectorAll("dialog[open]")].some((d) => /revoked/i.test(d.innerText))', 5000)), await t.text("dave", "dialog[open]"));
   },
   // nobody takes a signature from another time, so the first thing such a computer sent was lost, a request to join for good
   "joining and writing on a computer whose clock is an hour ahead": async (t) => {

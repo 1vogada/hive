@@ -1,6 +1,8 @@
 import { channelSlug, clean } from "../../../src/shared/basics.js";
 import { propState } from "../../../src/shared/bots.js";
-import { chanOf, nickWhy, RP_GROUPS, RP_ROLES, rpSafe, SLOW_STEPS } from "../../../src/shared/gov-rules.js";
+import {
+  chanOf, INV_GRACE, invEnded, nickWhy, RP_GROUPS, RP_ROLES, rpSafe, SLOW_STEPS,
+} from "../../../src/shared/gov-rules.js";
 import { isBotIn, P, permsIn } from "../../../src/shared/governance.js";
 import { CH_MODES, TTL_STEPS } from "../../../src/shared/messages.js";
 import { fail } from "../core.mjs";
@@ -22,7 +24,7 @@ export const MANAGE_TOOLS = [
   // ---- server management (bot approvals): proposals a person approves in the app, unless "Apply without approval" is on
   {
     name: "hive_manage_info", title: "Server roles, members, categories, invites",
-    description: "What management tools need to know about a server: its roles (id, name, colour, position, permissions, member count), categories and their channels, members (id, name, nickname, roles, bot, timed out, banned), invites (protected servers), what this MCP server's own roles allow, its management abilities and whether \"Apply without approval\" is on (Server settings → Bots), and how many of its proposals wait for approval. Read-only.",
+    description: "What management tools need to know about a server: its roles (id, name, colour, position, permissions, member count), categories and their channels, members (id, name, nickname, roles, bot, timed out, banned), invites (protected servers; without revoked ones and those that ended more than a week ago), what this MCP server's own roles allow, its management abilities and whether \"Apply without approval\" is on (Server settings → Bots), and how many of its proposals wait for approval. Read-only.",
     inputSchema: { type: "object", properties: { server: SERVER }, additionalProperties: false }, annotations: RO,
     async run(ctx, a, { signal }) {
       const { srv } = await resolve(ctx, a, signal, { channel: false });
@@ -37,7 +39,7 @@ export const MANAGE_TOOLS = [
         return { id: r.uid, name: r.name, ...(g.nicks.has(r.uid) ? { nickname: g.nicks.get(r.uid) } : {}), roles: (g.memberRoles.get(r.uid) || []).filter((rid) => g.roles.has(rid)).map((rid) => g.roles.get(rid).name), ...(r.uid === g.owner ? { owner: true } : {}), ...(isBotIn(g, r.uid) ? { bot: true } : {}),
           ...(to && to.until > now ? { timed_out_until: isoOf(to.until) } : {}), ...(g.bans.has(r.uid) ? { banned: true } : {}), ...(r.uid === srv.me ? { me: true } : {}) };
       });
-      const invites = g.prot ? [...g.invites.entries()].filter(([, v]) => !v.revoked).map(([id, v]) => ({ id, by: v.by ? memberName(srv, v.by) : null, expires_at: v.exp ? isoOf(v.exp) : null, max_uses: v.max || null, ...(v.exp && v.exp <= now ? { expired: true } : {}) })) : null;
+      const invites = g.prot ? [...g.invites.entries()].filter(([, v]) => !v.revoked && !(v.exp && v.exp <= now - INV_GRACE)).map(([id, v]) => ({ id, by: v.by ? memberName(srv, v.by) : null, expires_at: v.exp ? isoOf(v.exp) : null, max_uses: v.max || null, ...{ Expired: { expired: true }, "Used up": { used_up: true } }[invEnded(g, v, now)] })) : null; // (each stays in the settings log for good)
       const mine = [...g.props.values()].filter((p) => p.by === srv.me && propState(p, now) === "pending").length;
       return { server: label(srv), owned: g.secured, protected: !!g.prot, roles, categories: [...srv.cats.values()].map((x) => ({ ...(PLAIN_ID.test(x.id) ? { id: x.id } : {}), name: x.name, channels: inCat(x.id) })),
         channels_without_category: srv.chOrder.filter((x) => !srv.cats.has(srv.chCat.get(x))).map((x) => "#" + srv.channels.get(x).name), members, invites,

@@ -60,6 +60,9 @@ export function invRoleGive(g, a, used, at) {
   return true;
 }
 export const INV_GRACE = 7 * 864e5; // a request made in time may be answered later, when someone is online
+// why an invite lets nobody new in any more, "" while it still does. (It stays in the settings log for good: there can be many
+// that ended.) used: how often it was opened, as far as the database said
+export const invEnded = (g, inv, now, used = 0) => (inv.revoked ? "Revoked" : inv.exp && inv.exp <= now ? "Expired" : inv.max && Math.max(used, (g.admits.get(inv.id) || new Set()).size) >= inv.max ? "Used up" : "");
 export function rpWhy(g, actor, m) {
   if (!(permsIn(g, actor) & P.MANAGE_ROLES)) return "missing Manage roles";
   if (!Array.isArray(m.groups) || m.groups.length > RP_GROUPS) return "bad role picker";

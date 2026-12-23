@@ -2925,15 +2925,15 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
       await gov(ivo, { k: "category", id: "projCat00001", name: "Projects" }); await gov(ivo, { k: "category", id: "Projects", name: "Attic" });
       await gov(ivo, { k: "nick", uid: carol.uid, nick: "Ivo" });
       // invites that end at no time there is, or that go by a list as their id: any member can make them
-      const oddInv = ["1", "2", "3"].map((x) => x.repeat(64));
-      for (const [i, exp] of [-1e300, -9e15, 1e300].entries()) await gov(bob, { k: "invite", id: i === 2 ? [oddInv[i]] : oddInv[i], i: rb(), g: rb(), exp, max: null });
+      const oddInv = ["1", "2", "3", "4"].map((x) => x.repeat(64));
+      for (const [i, exp] of [-1e300, -9e15, 1e300, Date.now() - 864e5].entries()) await gov(bob, { k: "invite", id: i === 2 ? [oddInv[i]] : oddInv[i], i: rb(), g: rb(), exp, max: null });
       await sleep(META_WAIT);
       nB = db.inserts.length;
       x = [await pm.call("hive_role_edit", { role: "Designers", color: "#00aa00" }), await pm.call("hive_channel_edit", { channel: "bypass-two", category: "Projects" }), await pm.call("hive_moderate", { member: "Ivo", action: "timeout", minutes: 5 })].map((y) => y.text);
       check("a role, a category or a member that two go by: an error that lists them, nothing proposed", /Designers \(id dsgnRole0001\), Muted \(id Designers\)/.test(x[0]) && /Projects \(id projCat00001\), Attic \(id Projects\)/.test(x[1])
         && /Ivo #/.test(x[2]) && /Carol \(shown as Ivo\) #/.test(x[2]) && db.inserts.length === nB, x);
       const mInfo = (await pm.call("hive_manage_info")).data, oi = (id) => mInfo?.invites?.find((y) => String(y.id) === id);
-      check("hive_manage_info works whatever time an invite ends at, and gives the nicknames", oi(oddInv[0])?.expires_at === "-271821-04-20T00:00:00.000Z" && oi(oddInv[0]).expired === true && oi(oddInv[1])?.expired === true && oi(oddInv[2])?.expires_at === "+275760-09-13T00:00:00.000Z"
+      check("hive_manage_info works whatever time an invite ends at (one that ended long ago is left out), and gives the nicknames", !!mInfo && !oi(oddInv[0]) && !oi(oddInv[1]) && oi(oddInv[2])?.expires_at === "+275760-09-13T00:00:00.000Z" && !("expired" in oi(oddInv[2])) && oi(oddInv[3])?.expired === true
         && mInfo.members.find((y) => y.id === carol.uid)?.nickname === "Ivo", mInfo?.invites);
       x = await pm.call("hive_invite_revoke", { invite: oddInv[0].slice(0, 10) });
       check("...and so does revoking one", x.data?.status === "pending", x.text);

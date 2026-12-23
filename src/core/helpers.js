@@ -94,6 +94,11 @@ document.addEventListener("keydown", (e) => {
 // somebody else's words in a sentence of Hive's, in quotes. Their own quotation marks become single ones: else they could close
 // Hive's and go on as if Hive said the rest
 export const quoted = (text) => `“${String(text).replace(/["“”„‟″‶ʺ˝❝❞〝〞〟＂]/g, "'")}”`;
+// run(x) for each of a list, in its order and at most n at the same time
+export async function sideBySide(list, n, run) {
+  const left = [...list];
+  await Promise.all(Array.from({ length: Math.min(n, left.length) }, async () => { while (left.length) await run(left.shift()); }));
+}
 export function colorFor(id) {
   let h = 0;
   for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0;

@@ -1,4 +1,5 @@
 import { P } from "../shared/governance.js";
+import { invEnded } from "../shared/gov-rules.js";
 import { copy, isTouch, toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
 import { menuAdd } from "../kit/menu-parts.js";
@@ -47,7 +48,7 @@ function inviteLinks(s) {
   const g = s.g, stats = (SD.invStats && SD.invStats.s === s && SD.invStats.map) || new Map();
   return [...g.invites.values()].reverse().map((inv) => {
     const db = stats.get(inv.id), joined = (g.admits.get(inv.id) || new Set()).size, dbExp = db && db.expires_at ? Date.parse(db.expires_at) : null, until = inv.exp && dbExp ? Math.min(inv.exp, dbExp) : inv.exp || dbExp;
-    return { inv, joined, until, opened: db ? db.uses : null, dead: inv.revoked || (db && db.revoked) ? "Revoked" : until && until <= nowSrv() ? "Expired" : inv.max && Math.max(joined, db ? db.uses : 0) >= inv.max ? "Used up" : "" }; // (opening it takes a place, also for someone who gave up or was turned down)
+    return { inv, joined, until, opened: db ? db.uses : null, dead: db && db.revoked ? "Revoked" : invEnded(g, { ...inv, exp: until }, nowSrv(), db ? db.uses : 0) }; // (opening it takes a place, also for someone who gave up or was turned down)
   });
 }
 

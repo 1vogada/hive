@@ -12,8 +12,7 @@ import { fmWhen, whenText } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { iCan, isOwner } from "./governance.js";
 import { nameOf } from "./rekey.js";
-import { rotateKey } from "../protected/wraps.js";
-import { banInvNote, banRevokeInvites } from "../protected/invites.js";
+import { shutOut } from "../protected/invites.js";
 import { fmtDate, memberAvatar, renderServerSettings, SD, uidTag } from "./settings-dialog.js";
 import { END_STEPS } from "./ends.js";
 import { closeProfile } from "../people/profile-card.js";
@@ -86,9 +85,8 @@ export async function modFlow(s, uid, name, kind) {
     toast(kind === "timeout" ? `${name} is timed out` : kind === "kick" ? `${name} was kicked` : `${name} was banned`);
     // protected: a new server key for everyone else, and the database stops taking their posts
     if (prot && (kind === "kick" || kind === "ban")) {
-      const inv = kind === "ban" ? banInvNote(await banRevokeInvites(s)) : "";
-      try { await rotateKey(s); toast(`${name} was ${kind === "kick" ? "kicked" : "banned"}. The server key changed: they can't read or post anything new.` + inv); }
-      catch (e) { console.error(e); toast(`${name} is out, but the server key didn't change: ${e.message} (Server settings → Overview → Reset server key).` + inv); }
+      const { inv, err } = await shutOut(s, kind === "ban");
+      toast((err ? `${name} is out, but the server key didn't change: ${err.message} (Server settings → Overview → Reset server key).` : `${name} was ${kind === "kick" ? "kicked" : "banned"}. The server key changed: they can't read or post anything new.`) + inv);
     }
   }
   if (SD.s === s) renderServerSettings();

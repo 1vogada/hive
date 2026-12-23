@@ -99,7 +99,7 @@ export function protInit(s) {
   s.kc = new Map(); s.ekc = new Map(); s.prevsC = new Map(); // candidate keys (see absorbKeys): open rows only
   s.absorbed = new Set(); s.keyGot = false; // key event rows already absorbed; a key was learned (unlockRows)
   s.lobbies = new Map(); s.lobbyRooms = new Map(); s.lobbySeen = new Set(); s.lobbyLast = new Map();
-  s.joinReqs = new Map(); s.knocks = new Map(); s.granting = new Set(); s.grantTry = new Map();
+  s.joinReqs = new Map(); s.knocks = new Map(); s.granting = new Set(); s.grantTry = new Map(); s.invGone = new Set(); // (invGone: banRevokeInvites)
   s.lobCtx = { id: s.pid, nonces: new Map(), lme: null };
   if (PROT.creating.has(s.id)) s.preProt = true;
 }
