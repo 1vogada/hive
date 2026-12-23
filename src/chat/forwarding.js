@@ -34,7 +34,7 @@ import { msgQuote } from "./saved.js";
 import { dmBlockNote } from "../dm/direct.js";
 import { dmTitle } from "../dm/names.js";
 
-// ---- 4. forwarding: {k:"msg", t, f, fw:{ch, n, at, tn?, cid?, id?, tid?, lost?}}. Attachments are
+// ---- 4. forwarding: {k:"msg", t, f, fw:{ch, n, at, tn?, cid?, id?, tid?, lost?, dm?, far?}}. Attachments are
 // downloaded, decrypted and uploaded again for the target (encrypted with its key, or plain for a
 // not-encrypted channel); cid/id/tid (to jump to the original) only when it stays in the same server.
 // a forwarded message's fw as msgExtras keeps it: only these fields, each checked
@@ -47,8 +47,11 @@ export function cleanFw(f) {
     tid: typeof f.tid === "string" && ID_RE.test(f.tid) ? f.tid : null,
     lost: Number.isInteger(f.lost) && f.lost > 0 ? Math.min(f.lost, MAX_FILES) : 0,
     dm: f.dm === 1 ? 1 : 0, // from a DM or group DM (no channel name worth showing)
+    far: f.far === 1 ? 1 : 0, // it had been forwarded from another server before: its #names are that server's channels
   };
 }
+// does m's text come from another server, or from who knows where?
+export const isFar = (m) => !!m.fw && (!m.fw.cid || !!m.fw.far);
 export function renderFwHead(s, m, body, text) {
   const f = m.fw;
   const head = mkEl("div", { class: "fwd-head" }, mkEl("span", { class: "fwd-ico", text: "↪" }), "Forwarded from ",
@@ -99,7 +102,7 @@ function forwardStop(s, chId, m) {
 // the places, those I wrote in last (in this tab, or in what is loaded) on top. A plain message in a forum shows nowhere
 function forwardPlaces(m) {
   const all = placeItems({ only: (s, ch) => !isPostChan(s, ch) }).map((it) => {
-    const [sid, chId] = it.value.split("|"), s = S.servers.get(sid), rows = (s.msgs.get(chId) || {}).rows || [], mine = rows.findLast((r) => r.s === s.me && !r.local), no = forwardStop(s, chId, m);
+    const cut = it.value.indexOf("|"), s = S.servers.get(it.value.slice(0, cut)), chId = it.value.slice(cut + 1), rows = (s.msgs.get(chId) || {}).rows || [], mine = rows.findLast((r) => r.s === s.me && !r.local), no = forwardStop(s, chId, m);
     return { ...it, s, chId, name: s.dm ? dmTitle(s) : "#" + it.label, last: Math.max(lastSent.get(chId) || 0, mine ? Date.parse(mine.at) || 0 : 0), note: s.channels.get(chId).plain ? "Not encrypted" : "", ...(no ? { off: no, sub: no } : {}) };
   });
   const top = all.filter((it) => it.last && !it.off && !(S.current === it.s.id && it.s.current === it.chId)).sort((a, b) => b.last - a.last).slice(0, FW_MAX);
@@ -124,6 +127,7 @@ async function forwardTo(s, m, src, it, read, words) {
   if (src.tn) fw.tn = src.tn;
   if (s.dm) fw.dm = 1; // older apps show the channel, "#dm"
   if (dst === s) { fw.cid = src.ch; fw.id = m.id; if (src.th) fw.tid = src.th; }
+  if (isFar(m)) fw.far = 1;
   if (lost) fw.lost = lost;
   let t = m.t || "";
   if (m.evt) t = `📅 ${m.evt.t}\n<t:${Math.floor(m.evt.at / 1000)}:F>` + (m.evt.w ? "\n" + m.evt.w : "") + (m.evt.d ? "\n" + m.evt.d : "");

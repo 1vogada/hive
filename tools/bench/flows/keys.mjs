@@ -235,6 +235,18 @@ export const cases = {
     await names(made, "design"); t.ok("it has its name back: the older one again", (await leads("alice", made)) === true && (await leads("bob", made)) === true);
     await run(t, "alice", `await sendGov(s, { k: "delete-channel", id: ${JSON.stringify(made)} }); return 0`); t.ok("it is deleted: the next one", (await leads("alice", "chdesign0002")) === true && (await leads("bob", "chdesign0003")) === true);
   },
+  "#channel in a forwarded message, and in the words of a link": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), here = await run(t, "alice", `return s.id`);
+    const away = await run(t, "alice", `await createServer("Away", false); const v = [...S.servers.values()].pop(); for (const name of ["design", "outpost", "lobby"]) await sendGov(v, { k: "channel", id: rand(12), name }); await openServer(${JSON.stringify(here)}); return v.id`);
+    const forward = async (to) => { await run(t, "alice", `const b = cur(); forwardFlow(b, boxFor(b, b.current).rows.at(-1)); return 0`); await t.wait(500); /* (a click right on the last one's place isn't meant for the window that just came up) */ await t.click("alice", "#dlgForward .ls-o", to); await p.keyboard.press("Control+Enter"); await t.until("alice", `return !document.querySelector("#dlgForward")`); };
+    const open = async (id, name) => { await run(t, "alice", `const v = S.servers.get(${JSON.stringify(id)}); if (cur() !== v) await openServer(v.id); await openChannel(v, [...v.channels.values()].find((c) => c.name === ${JSON.stringify(name)}).id); return 0`); await t.until("alice", `const m = boxFor(cur(), cur().current).rows.at(-1); return !!m && !!m.fw && !!document.querySelector('#log .msg[data-id="' + m.id + '"] .fwd-text')`); return (await t.text("alice", "#log .fwd-text .chan-link")).length; };
+    await says(t, "alice", "see #design"); await forward("design"); t.ok("forwarded in this server: a link", (await open(here, "design")) === 1);
+    await run(t, "alice", `await openChannel(s, chan("general").id); return 0`); await forward("outpost"); t.ok("in another server, which has a channel of that name too: a word", (await open(away, "outpost")) === 0, await t.text("alice", "#log .fwd-text"));
+    await forward("lobby"); t.ok("and from there to the next channel of that server: still a word", (await open(away, "lobby")) === 0 && await run(t, "alice", `return !!boxFor(cur(), cur().current).rows.at(-1).fw.cid`));
+    await run(t, "alice", `await openServer(${JSON.stringify(here)}, chan("general").id); return 0`); const words = async (x) => { await says(t, "alice", x); return (await t.text("alice", "#log .msg .text")).at(-1); };
+    t.ok("a link whose words are a channel's name has its address beside it", (await words("[#design](https://evil.example/)")) === "#design (evil.example)" && (await words("[📢\u3164＃design](https://evil.example/)")).endsWith("design (evil.example)"), await t.text("alice", "#log .msg .text"));
+    t.ok("other words don't", (await words("[the new design](https://good.example/) [PR #12](https://good.example/)")) === "the new design PR #12", await t.text("alice", "#log .msg .text"));
+  },
   "a name with nothing in it isn't #channel": async (t) => {
     await t.server({ people: [] }); const p = await t.page("alice");
     await run(t, "alice", `await sendGov(s, { k: "channel", id: "chchannel001", name: "channel" }); for (let i = 0; i < 60; i++) await sendEvent(s, "chchannel001", { k: "msg", t: "keep " + i }); await openChannel(s, chan("general").id); return 0`, 30000);

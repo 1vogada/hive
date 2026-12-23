@@ -26,6 +26,12 @@ export const cases = {
     t.ok("the window says which one didn't get it, and why", /#one\b.*gone/.test(say[0] || ""), say);
     t.ok("nothing in it stays locked", await t.ev("alice", `return !document.querySelector("#dlgForward [inert]")`));
   },
+  "forwarding where a channel's id has a | in it": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `await sendGov(s, { k: "channel", id: "a|b|c", name: "pipe" }); return 0`); await post(t, "alice", "take this along"); await t.ev("alice", `forwardFlow(s, boxFor(s, s.current).rows.at(-1)); return 0`);
+    await t.click("alice", "#dlgForward .ls-o", "pipe"); await t.click("alice", "#dlgForwardOk"); await t.until("alice", `return !document.querySelector("#dlgForward")`);
+    const got = await t.ev("alice", `${IN} return got("pipe")`); t.ok("the window opens, and that channel gets it", got.join() === "take this along", got);
+  },
   "a message is deleted while its Forward window is open": async (t) => {
     await t.server({ people: ["bob"] });
     const id = await post(t, "alice", "not for everyone");
