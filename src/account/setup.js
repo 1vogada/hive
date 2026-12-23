@@ -24,9 +24,7 @@ import { setName } from "../chat/flows.js";
 import { prefs } from "../settings/prefs.js";
 import { settingsSync } from "../settings/sync.js";
 import { FX_LITE_DESC, usFxBadge, usPresetSwatch } from "../settings/tab-appearance.js";
-import { DM } from "../dm/friends.js";
-import { openHome } from "../dm/home.js";
-import { homeDraw } from "../dm/friends-page.js";
+import { openFriends } from "../dm/home.js";
 import { backupPick } from "./backup.js";
 
 // ---------- guest mode and the setup wizard ----------
@@ -180,7 +178,7 @@ export function setupWizard({ again = false, step = "how", signin = false, signu
     if (then === "invite") return inviteAsk(inv); // the link that brought them here: "Join a server?" (inviteAsk)
     if (then === "join") return joinLink(inv); // a link they pasted in the last step: that was the answer
     if (then === "create") return createFlow();
-    if (then === "friend") { openHome(); DM.tab = "add"; homeDraw(); }
+    if (then === "friend") openFriends("add");
   };
   // Skip setup / Esc: done; an invite link that brought them here still asks
   const skip = () => finish(SETUP.invite ? "invite" : null);

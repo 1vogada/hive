@@ -60,6 +60,13 @@ export function openHome() {
   navNote();
   renderAll();
 }
+// the friends page, whatever Home showed last (it may have been Notes to self). tab: the part of it that shows ("online", "all",
+// "pending", "blocked", "add"), else the one from before. On a phone the list beside it gives way
+export function openFriends(tab = DM.tab) {
+  DM.view = "friends"; DM.tab = tab;
+  openHome();
+  $("app").classList.remove("show-side");
+}
 export function homeSoon() {
   clearTimeout(DM.timer);
   DM.timer = setTimeout(() => {
@@ -194,7 +201,7 @@ export function homeSide() {
   const a = document.activeElement, was = a && a !== ul && ul.contains(a) && a.closest("li"), key = (li) => li.dataset.home || li.dataset.dm;
   ul.textContent = "";
   const inN = pendingIn().length;
-  ul.append(mkEl("li", { class: "home-fr" + (!S.current && DM.view !== "notes" ? " active" : ""), "data-home": "friends", onclick: () => { DM.view = "friends"; openHome(); $("app").classList.remove("show-side"); } },
+  ul.append(mkEl("li", { class: "home-fr" + (!S.current && DM.view !== "notes" ? " active" : ""), "data-home": "friends", onclick: () => openFriends() },
     mkEl("span", { class: "hash", ico: "users" }), mkEl("span", { class: "name", text: "Friends" }), inN ? mkEl("span", { class: "badge", text: String(inN), title: `${inN} friend request${inN === 1 ? "" : "s"}` }) : null));
   ul.append(mkEl("li", { class: "home-fr home-notes" + (!S.current && DM.view === "notes" ? " active" : ""), "data-home": "notes", title: "Notes only you can read", onclick: openNotes },
     mkEl("span", { class: "hash", ico: "file-text" }), mkEl("span", { class: "name", text: "Notes to self" })));
@@ -282,7 +289,7 @@ function dmHeadText(s) {
 // the quick switcher's Friends, conversations, and friends without one yet
 export function dmQuickItems() {
   if (!DM.social) return [];
-  const out = [{ kind: "dm", key: "home", name: "Friends", sub: "Your friends and their requests", icon: "users", unread: pendingIn().length, ment: 0, here: S.home && !S.current && DM.view !== "notes", go: () => { DM.view = "friends"; openHome(); } }];
+  const out = [{ kind: "dm", key: "home", name: "Friends", sub: "Your friends and their requests", icon: "users", unread: pendingIn().length, ment: 0, here: S.home && !S.current && DM.view !== "notes", go: () => openFriends() }];
   const seen = new Set();
   for (const s of dmList()) {
     const one = s.dm.kind === "dm";

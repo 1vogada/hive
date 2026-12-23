@@ -19,15 +19,14 @@ import { canManageServer } from "../chat/delivery.js";
 import { openUserSettings } from "../settings/page.js";
 import { VO_DEF } from "../features/view-once.js";
 import { openSearchPanel } from "../chat/search.js";
-import { DM, peerOf } from "../dm/friends.js";
+import { peerOf } from "../dm/friends.js";
 import { dmChan, dmClose, dmOpenWith, dmServerOf } from "../dm/direct.js";
 import { dmkState } from "../dm/turns.js";
 import {
   dmShown, dmTitle, groupAvatarEl, groupMembers, groupSize, peerAvatarEl, peerName, peerStatus, serverWith, ST_LABEL,
 } from "../dm/names.js";
 import { groupAddFlow, groupCreateFlow, groupLeave, groupRemove, groupRename } from "../dm/groups.js";
-import { dmMarkRead, openHome } from "../dm/home.js";
-import { homeDraw } from "../dm/friends-page.js";
+import { dmMarkRead, openFriends } from "../dm/home.js";
 import { CALL, callAllowed, callsUrl } from "../calls/core.js";
 import { canCall, joinCall } from "../calls/room.js";
 import { canJumpDate, jumpDateDialog } from "../chat/jump-date.js";
@@ -101,7 +100,7 @@ export function dmViewOnce(s, on) {
 // ---- Home itself: its name on top, or the empty part of the list
 export function homeMenu(at) {
   return openMenu(at, [
-    { label: "Add a friend", icon: "user-plus", hint: "By their Hive username", run: () => { openHome(); DM.tab = "add"; homeDraw(); } },
+    { label: "Add a friend", icon: "user-plus", hint: "By their Hive username", run: () => openFriends("add") },
     { label: "New group", icon: "users", hint: "A conversation with several people", run: () => groupCreateFlow() },
     "-",
     { label: "Who can message you", icon: "lock", run: () => openUserSettings("privacy", "Who can send you direct messages") },

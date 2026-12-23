@@ -26,9 +26,8 @@ import { confirmBox } from "../ui/dialogs.js";
 import { ensureName, joinNow, joinSecret } from "../chat/flows.js";
 import { srvItems } from "../ui/choosers.js";
 import { MSG_HASH } from "../chat/message-links.js";
-import { DM } from "../dm/friends.js";
 import { isDmSecret } from "../dm/direct.js";
-import { openHome } from "../dm/home.js";
+import { openFriends } from "../dm/home.js";
 
 // ---------- a new server, and joining one ----------
 // The window New server: its picture and name, what it starts with, and whether it is protected. It stays open until the
@@ -180,7 +179,7 @@ export function welcomeDraw(why = "") {
   const rows = [
     { icon: "plus", title: "Create a server", sub: "With its own channels and roles. Then invite people.", run: () => createFlow() },
     { icon: "link", title: "Join with an invite", sub: "Paste the link someone sent you.", run: () => joinFlow() },
-    account.token ? { icon: "user-plus", title: "Add a friend", sub: "By their Hive username, to write or call.", run: () => { DM.tab = "add"; openHome(); } }
+    account.token ? { icon: "user-plus", title: "Add a friend", sub: "By their Hive username, to write or call.", run: () => openFriends("add") }
       : !GUEST && { icon: "key", title: "Sign in or create an account", sub: "Your servers and friends come with it.", run: () => { accountDialog("signin"); } }].filter(Boolean);
   $("welcome").replaceChildren(mkEl("div", { class: "wc-in" },
     mkEl("header", {}, hiveMark(), mkEl("h2", { text: "Welcome to Hive" }), mkEl("p", { text: "A server is where you and your friends talk. It is encrypted in your browser, so only the people in it can read it." })),

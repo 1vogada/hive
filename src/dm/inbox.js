@@ -21,8 +21,7 @@ import {
 } from "./direct.js";
 import { peerName } from "./names.js";
 import { groupEnsure } from "./groups.js";
-import { openHome } from "./home.js";
-import { homeDraw } from "./friends-page.js";
+import { openFriends } from "./home.js";
 
 // --- the inbox
 async function inboxIds(ek) {
@@ -149,7 +148,7 @@ async function socialEvent(from, p, live) {
       r.at = at;
       if (was === "out" || was === "friend") { r.st = "friend"; inboxSend(from, r.ek, { k: "facc", n: S.name, ek: ID.ek }).catch((e) => console.error(e)); }
       else { r.st = "in"; r.note = clean(p.note, 200); r.via = p.via === "name" ? "name" : "server"; }
-      if (live && r.st === "in") socialNotify(`${peerName(from)} sent you a friend request`, r.note || "Home → Friends → Requests", () => { openHome(); DM.tab = "pending"; homeDraw(); });
+      if (live && r.st === "in") socialNotify(`${peerName(from)} sent you a friend request`, r.note || "Home → Friends → Requests", () => openFriends("pending"));
       if (live && r.st === "friend" && was !== "friend") toast(`You and ${peerName(from)} are friends now`);
       break;
     }

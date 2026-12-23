@@ -78,4 +78,36 @@ export const cases = {
     await press("Back"); const on = await at();
     t.ok("but the step knows it", on === "Notifications are on", on);
   },
+
+  "friends: every way to them, while Notes to self was the last thing open on Home": async (t) => {
+    await t.server({ people: [] }); await kim(t);
+    const p = await t.page("alice"), here = `$("homePage").hidden ? "" : $("homePage").innerText`;
+    const way = async (what, tab, go, words) => {
+      await t.ev("alice", `openNotes(); openServer(s.id); DM.tab = "all";`);
+      await go();
+      const v = await t.until("alice", `const x = ${here}; return ${words}.test(x) && DM.view === "friends" && DM.tab === "${tab}"`, 1200);
+      t.ok(what, v === true, await t.ev("alice", `return [DM.view, DM.tab, (${here}).slice(0, 80)]`));
+      await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) (d._w || d).close(); closeMenu();`);
+    };
+    const ADD = "/Add a friend[^]*By their Hive username/";
+    await way("Ctrl+K", "add", async () => { await p.keyboard.press("Control+k"); await p.keyboard.type("add a friend"); await p.waitForTimeout(150); await p.keyboard.press("Enter"); }, ADD);
+    await way("the menu of Home", "add", async () => { await t.ev("alice", `openHome();`); await p.locator(".server-title").click({ button: "right" }); await t.click("alice", ".mn-i", "Add a friend"); }, ADD);
+    await way("a new group, without friends", "add", async () => { await t.ev("alice", `groupCreateFlow();`); await t.click("alice", "#dlgPickFriends .ls-empty button", "Add a friend"); }, ADD);
+    await way("the settings of online alerts, without friends", "add", async () => { await t.ev("alice", `prefs.fon.on = true; prefs.fon.all = false; openUserSettings("notifications");`); await t.click("alice", "#dlgUser .fm-row", "No friends yet"); }, ADD);
+    await way("the last step of the set-up", "add", async () => { await t.ev("alice", `setupWizard({ again: true, step: "start" });`); await t.click("alice", "#dlgSetup .ls-main", "Add a friend"); }, ADD);
+    await way("a friend request that came in", "pending", () => t.ev("alice", `const was = socialNotify, mia = [...ID.uid].reverse().join(""); let go = null; socialNotify = (a, b, f) => { go = f; }; prefs.frFrom = "everyone"; await socialEvent(mia, { k: "freq", ts: Date.now(), n: "Mia" }, true); socialNotify = was; go();`), "/Requests/");
+    await way("the list on the left", "all", async () => { await t.ev("alice", `openHome();`); await t.click("alice", "li[data-home=friends]"); }, "/No friends yet|All/");
+  },
+  "friends: the welcome page of someone without a server, after Notes to self": async (t) => {
+    await kim(t); await t.ev("alice", `openNotes(); S.home = false; S.current = null; renderAll();`);
+    await t.click("alice", "#welcome .ls-main", "Add a friend"); await t.wait(150);
+    const v = await t.ev("alice", `return [DM.view, DM.tab, $("homePage").innerText.slice(0, 80)]`);
+    t.ok("the friends page shows", v[0] === "friends" && v[1] === "add" && /Add a friend/.test(v[2]), v);
+  },
+  "friends: the menu of Home (phone)": async (t) => {
+    await kim(t); await t.ev("alice", `openNotes(); $("app").classList.add("show-side");`); await t.wait(250);
+    await t.click("alice", "#serverMenu"); await t.click("alice", ".mn-i", "Add a friend"); await t.wait(350);
+    const v = await t.ev("alice", `const b = $("homePage").querySelector(".home-add input"), r = b && b.getBoundingClientRect(); return { view: DM.view, side: $("app").classList.contains("show-side"), box: !!r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b };`);
+    t.ok("the page is in front of the list", v.view === "friends" && !v.side && v.box, v);
+  },
 };

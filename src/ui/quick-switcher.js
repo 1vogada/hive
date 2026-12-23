@@ -25,11 +25,10 @@ import { railOrder } from "./server-folders.js";
 import { openUserSettings, US_TABS, usTabOf } from "../settings/page.js";
 import { chFindEntries, setFind, srvFindEntries, US_FIND } from "../settings/search.js";
 import { openSearchPanel } from "../chat/search.js";
-import { DM, peerOf } from "../dm/friends.js";
+import { peerOf } from "../dm/friends.js";
 import { groupCreateFlow } from "../dm/groups.js";
 import { openNotes } from "../notes/view.js";
-import { dmMarkRead, dmQuickItems, openHome } from "../dm/home.js";
-import { homeDraw } from "../dm/friends-page.js";
+import { dmMarkRead, dmQuickItems, openFriends } from "../dm/home.js";
 import { openSplit } from "../features/split.js";
 
 // ---------- quick switcher (Ctrl+K) ----------
@@ -84,7 +83,7 @@ function quickActs() {
   const own = [
     { label: "Create a server", icon: "plus", words: "new make server", go: () => createFlow() },
     { label: "Join with an invite", icon: "link", words: "join server link", go: () => joinFlow() },
-    { label: "Add a friend", icon: "user-plus", words: "friend request username", go: () => { openHome(); DM.tab = "add"; homeDraw(); } },
+    { label: "Add a friend", icon: "user-plus", words: "friend request username", go: () => openFriends("add") },
     { label: "New group", icon: "users", words: "group dm conversation", go: () => groupCreateFlow() },
     { label: "Notes to self", icon: "file-text", words: "private notes", go: () => openNotes() },
     unreadAll() > 0 && { label: "Mark everything as read", icon: "checks", words: "mark all read unread servers", say: `${unreadAll()} new`, go: () => { for (const x of S.servers.values()) if (unreadOf(x)) { if (x.dm) dmMarkRead(x); else markRead(x); } } },
