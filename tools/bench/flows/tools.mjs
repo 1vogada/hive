@@ -59,10 +59,25 @@ export const cases = {
     await t.ev("alice", `await sendGov(s, { k: "channel-perms", id: chan("design").id, t: "r", tid: "everyone", a: 0, d: P.SEND })`);
     await t.until("bob", `return !iCan(s, P.SEND, chan("design").id)`);
     for (const id of Object.keys(open).reverse()) {
+      if (id === "dlgPoll") { await t.ev("alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: Date.now() + 6e5 })`); await t.until("bob", `return myTimeout(s)`); }
       await page.locator("#" + id + "Ok").click(); await t.wait(120);
-      t.ok(id + " says why it isn't posted", /Not posted: you don't have permission/.test((await t.text("bob", `#${id} .dlg-foot`)).join()), await t.text("bob", `#${id} .dlg-foot`));
+      t.ok(id + " says why it isn't posted", (id === "dlgPoll" ? /Not posted: you're timed out until/ : /Not posted: you don't have permission/).test((await t.text("bob", `#${id} .dlg-foot`)).join()), await t.text("bob", `#${id} .dlg-foot`));
       await t.ev("bob", `const d = document.getElementById("${id}"); if (d) d.close()`);
     }
     t.ok("nothing hangs in the channel", !(await t.ev("bob", `return boxFor(s, chan("design").id).rows.length`)));
+  },
+  "a draft and a GIF where I may not write any more": async (t) => {
+    await t.server({ people: ["bob"] });
+    const page = await t.page("bob");
+    await page.locator("#text").fill("written before");
+    await t.ev("alice", `await sendGov(s, { k: "channel-perms", id: chan("general").id, t: "r", tid: "everyone", a: 0, d: P.SEND })`);
+    await t.until("bob", `return $("text").disabled`);
+    await page.locator("#composer .send").click(); await t.wait(150);
+    const said = await t.text("bob", "#toast");
+    t.ok("Send says why", /don't have permission/.test(said.join()), said);
+    t.ok("what I wrote is still there", (await page.locator("#text").inputValue()) === "written before");
+    await t.ev("bob", `$("toast").textContent = ""; await sendGif("https://media.giphy.com/media/x/giphy.gif")`);
+    t.ok("so does a GIF", /don't have permission/.test((await t.text("bob", "#toast")).join()), await t.text("bob", "#toast"));
+    t.ok("nothing hangs in the channel", !(await t.ev("bob", `return boxFor(s, s.current).rows.length`)));
   },
 };

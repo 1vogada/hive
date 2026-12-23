@@ -58,7 +58,7 @@ export function postTarget(k) {
   return { s, post: (payload) => {
     const away = t ? curThread() !== t && (curThread() ? "another thread is open now" : "the thread isn't open any more") : (cur() !== s || s.current !== chId) && "another channel is open now";
     const why = away || postNo(s, t, chId), wait = why ? 0 : t ? threadSlowLeft(s, t) : slowLeft(s, chId);
-    if (why || wait) throw quietError(why || `you can post again in ${fmtLeft(wait)} (slowmode)`);
+    if (why || wait) throw Object.assign(quietError(why || `you can post again in ${fmtLeft(wait)} (slowmode)`), { plain: true }); // (plain: "you're timed out" is about me, not about the network)
     sendOptimistic(s, t ? { t } : { chId }, payload);
     if (t) lastSentThread.set(t.id, Date.now()); else { lastSent.set(chId, Date.now()); composerExtras(s, curChannel()); }
   } };
