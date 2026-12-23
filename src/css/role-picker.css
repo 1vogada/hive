@@ -15,4 +15,5 @@
 .rp-btn:hover:not(:disabled) { border-color: var(--accent); }
 .rp-btn.on { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
 .rp-btn:disabled { cursor: default; opacity: .7; }
+@media (hover: none) { .rp-btns { gap: 8px; } .rp-btn { min-height: 40px; padding: 8px 14px; } }
 .warn-text { color: var(--warn); }

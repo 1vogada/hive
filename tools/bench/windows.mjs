@@ -22,8 +22,11 @@ export const WINDOWS = {
   // people
   "profile": "openProfile(s, me, 'Erin')", "edit profile": "editProfileDialog()", "custom status": "customStatusDialog()",
   "ban": "modFlow(s, bob, 'Bob', 'ban')", "kick": "modFlow(s, bob, 'Bob', 'kick')", "timeout": "modFlow(s, bob, 'Bob', 'timeout')", "warn": "warnFlow(s, bob, 'Bob')", "role for a while": "roleForDialog(s, me)",
+  "you were warned": "(s.g.warns.set(me, [{ wid: 'w1', by: bob, at: new Date().toISOString(), id: 9e9, reason: 'Off topic' }]), store.set('hive-warn-seen-' + s.id, '0'), warnNotice(s), s.g.warns.delete(me))",
+  "ban someone": "banWhom(s)", "lift a ban": "unbanFlow(s, bob, 'Bob')", "nickname": "nickFlow(s, bob)", "private nickname": "myNickFlow(bob, 'Bob')",
   // the server
   "invite people": "openInviteDialog(s)", "invite as a QR code": "qrDialog(s, 'https://hive.example/#join=abc', 'Works for 7 days')", "welcome": "openWelcome(s)", "roles to pick": "openRolePicker(s)", "post the role picker": "rpPostDialog(s)",
+  "new role": "createRoleFlow(s)", "give a role": "giveRole(s, s.g.roleOrder[0])", "delete a role": "deleteRoleFlow(s, s.g.roleOrder[0])",
   "command": "scmdDialog(s)", "badge": "badgeEdit(s)", "delete server": "deleteServerFlow(s)",
   // the account
   "sign in": "accountDialog('signin')", "sign up": "accountDialog('signup')", "recovery code": "accountDialog('recover')", "change password": "accountDialog('change')", "setup": "setupWizard({ again: true })",

@@ -20,7 +20,7 @@ import { ask } from "../ui/dialogs.js";
 import { T } from "../threads/rules.js";
 import { renderThread } from "../threads/panel.js";
 import { nowMs } from "../dm/friends.js";
-import { peerAvatarEl, peerName } from "../dm/names.js";
+import { peerName, serverWith } from "../dm/names.js";
 import { homeSoon } from "../dm/home.js";
 
 // ---------- private nicknames (only I see them) ----------
@@ -90,7 +90,7 @@ export function atShown(tok) {
 }
 async function myNickFlow(uid, name) {
   const now = myNick(uid), real = name || peerName(uid, true);
-  await ask({ title: now ? `Change your nickname for ${real}` : `Give ${real} a nickname`, pic: peerAvatarEl(uid, "avatar"),
+  await ask({ title: now ? `Change your nickname for ${real}` : `Give ${real} a nickname`, pic: memberAvatar(real, uid, "avatar", serverWith(uid)),
     hint: `Only you see it, everywhere in Hive${myNickSync.ok() ? ", on all your devices" : " on this device"}.${now ? " Leave it empty to remove it." : ""}`,
     value: now, placeholder: real, ok: "Save", max: NICK_MAX,
     run: async (n) => { myNickSet(uid, n); }, fb: { done: "Saved", fail: "Not saved" } });
