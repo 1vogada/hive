@@ -29,6 +29,7 @@ import { readForward } from "../chat/incoming.js";
 import { trackMe } from "../chat/live.js";
 import { sendEvent } from "../chat/actions.js";
 import { chanItems, roleItems } from "../ui/choosers.js";
+import { nowSrv } from "../features/disappearing.js";
 import { dmOpen, friendsList, nowMs, peerOf, socialSave } from "../dm/friends.js";
 import { dmBlockNote, dmChan, dmServerOf } from "../dm/direct.js";
 import { dmList, dmTitle, groupAvatarEl, peerAvatarEl, peerName, peerStatus, ST_LABEL } from "../dm/names.js";
@@ -40,7 +41,7 @@ import { dmList, dmTitle, groupAvatarEl, peerAvatarEl, peerName, peerStatus, ST_
 // invite); opt.inv, joined: show this link, which was made before (a row of the page Invites)
 const INV_LAST = new Map(); // server id -> {link, inv}: what I made last in this tab, shown again for as long as it works. Never one with a limit: it is copied as it is made, so somebody has it by now, and the next friend would find it used up
 const invLogged = (s, link) => [...s.g.invites.values()].find((v) => inviteLink(v.i) === link);
-const invWorks = (s, x) => { const v = x && invLogged(s, x.link); return !!v && !v.revoked && !v.max && (!v.exp || v.exp > Date.now() + 36e5); };
+const invWorks = (s, x) => { const v = x && invLogged(s, x.link); return !!v && !v.revoked && !v.max && (!v.exp || v.exp > nowSrv() + 36e5); };
 const invRoleName = (s, rid) => (s.g.roles.get(rid) || {}).name || "";
 const invChName = (s, id) => (id && s.channels.has(id) ? "#" + s.channels.get(id).name : "");
 export function openInviteDialog(s, opt = {}) {

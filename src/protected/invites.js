@@ -3,7 +3,6 @@ import { B64K } from "../shared/keys.js";
 import { b64u, copy, inviteUrl, toast, unb64u } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { aesKey, hkdfHex, hkdfRaw, seal, sha256hex } from "../core/crypto.js";
-import { CLOCK } from "../core/identity.js";
 import { mkEl } from "../kit/el.js";
 import { whenText } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
@@ -13,6 +12,7 @@ import { tokenHash } from "./wraps.js";
 import { quietError } from "../server/role-picker.js";
 import { serverPic } from "../render/render.js";
 import { ask } from "../ui/dialogs.js";
+import { nowSrv } from "../features/disappearing.js";
 
 // --- invites
 // the invite dialog's choices (setup-servers.sql allows 1 minute to 30 days or never, 1 to 1000 uses or no limit).
@@ -44,7 +44,7 @@ export async function createInvite(s, exp, max, chId = null, out = null, { role 
     p_server: s.pid, p_token: wt, p_id: ik.id, p_iv: blob.iv, p_ct: blob.ct, p_lobby_room: lob.room, p_lobby_hash: await tokenHash(lob.token),
     p_revoke_hash: await tokenHash(ik.revoke), p_expires_in: exp || null, p_max_uses: max || null,
   }));
-  const row = await sendGov(s, { k: "invite", id: ik.id, i: b64u(I), g: b64u(G), exp: exp ? Math.round(Date.now() + CLOCK.off + exp * 1000) : null, max: max || null, ...(role ? { role } : {}), ...(label ? { label } : {}) });
+  const row = await sendGov(s, { k: "invite", id: ik.id, i: b64u(I), g: b64u(G), exp: exp ? Math.round(nowSrv() + exp * 1000) : null, max: max || null, ...(role ? { role } : {}), ...(label ? { label } : {}) });
   if (out) out.row = row;
   return inviteLink(b64u(I));
 }
@@ -61,7 +61,7 @@ export async function banRevokeInvites(s) {
   if (!s.g || !s.g.prot) return 0;
   let n = 0;
   for (const inv of [...s.g.invites.values()].slice(0, 200)) {
-    if (!inv || inv.revoked || !B64K.test(inv.i || "") || (inv.exp && inv.exp < Date.now())) continue;
+    if (!inv || inv.revoked || !B64K.test(inv.i || "") || (inv.exp && inv.exp < nowSrv())) continue;
     try {
       await serverRpc("hive_invite_revoke", { p_id: inv.id, p_auth: (await inviteKeys(unb64u(inv.i))).revoke });
       n++;

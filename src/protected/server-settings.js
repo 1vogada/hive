@@ -16,6 +16,7 @@ import {
 } from "../server/settings-dialog.js";
 import { sendManyIn } from "../server/send-many.js";
 import { confirmBox } from "../ui/dialogs.js";
+import { nowSrv } from "../features/disappearing.js";
 
 // ---- the page Invites (docs/invites.md): who asks to join, the links that work, who answers a request, and in a fold the
 // links that don't work any more. A server without protection has one link, which can't end
@@ -44,7 +45,7 @@ function inviteLinks(s) {
   const g = s.g, stats = (SD.invStats && SD.invStats.s === s && SD.invStats.map) || new Map();
   return [...g.invites.values()].reverse().map((inv) => {
     const db = stats.get(inv.id), joined = (g.admits.get(inv.id) || new Set()).size, dbExp = db && db.expires_at ? Date.parse(db.expires_at) : null, until = inv.exp && dbExp ? Math.min(inv.exp, dbExp) : inv.exp || dbExp;
-    return { inv, joined, until, opened: db ? db.uses : null, dead: inv.revoked || (db && db.revoked) ? "Revoked" : until && until <= Date.now() ? "Expired" : inv.max && joined >= inv.max ? "Used up" : "" };
+    return { inv, joined, until, opened: db ? db.uses : null, dead: inv.revoked || (db && db.revoked) ? "Revoked" : until && until <= nowSrv() ? "Expired" : inv.max && Math.max(joined, db ? db.uses : 0) >= inv.max ? "Used up" : "" }; // (opening it takes a place, also for someone who gave up or was turned down)
   });
 }
 

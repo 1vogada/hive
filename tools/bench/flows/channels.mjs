@@ -441,6 +441,22 @@ export const cases = {
     await t.click("alice", "#dlgConfirmOk");
     t.ok("Revoke all: none does", await t.until("alice", "return [...s.g.invites.values()].every((x) => x.revoked)", 4000));
   },
+  "a link for one person that was opened and given up, and a clock that is an hour off": async (t) => {
+    await t.server({ protect: true, people: ["carol"] });
+    const { ask, waiting, invites } = joins(t), page = async () => { await invites(); await t.wait(400); return (await t.text("alice", "#dlgServer .us-content")).join(); };
+    await t.ev("alice", 'await sendGov(s, { k: "server-setting", key: "approval", value: "manual" })');
+    await ask("bob", await t.ev("alice", 'return createInvite(s, 3600, 1, null, null, { label: "Only for Bob" })')); await waiting(1);
+    const said = await page(), at = said.indexOf("Links that work");
+    t.ok("the link is used up: it doesn't stand under the ones that work", at >= 0 && !said.slice(at).split("Links that stopped working")[0].includes("Only for Bob") && /Links that stopped working \| 1/.test(said), said);
+    // (new Date() is what the demo's database goes by)
+    await t.ev("alice", `closeServerSettings(); await createInvite(s, 1800, 0); const real = Date.now.bind(Date); Date.now = () => real() + 36e5; await sendGov(s, { k: "topic", id: s.current, topic: "x" }).catch(() => {}); return 0`); // (the first one is how Hive notices the clock)
+    t.ok("a clock an hour ahead: a ban still revokes the links that end within the hour", (await t.ev("alice", "await banRevokeInvites(s); return [...s.g.invites.values()].filter((x) => !x.revoked).length")) === 0);
+    await t.ev("alice", `const real = Date.now.bind(Date); Date.now = () => real() - 72e5; await sendGov(s, { k: "topic", id: s.current, topic: "y" }).catch(() => {}); modFlow(s, uid("Carol"), "Carol", "timeout"); return 0`);
+    await t.click("alice", "#dlgMod button", /^Time out$/);
+    const left = await t.until("carol", "const x = myTimeout(s); return x && (x.until - Date.now()) / 6e4", 4000);
+    t.ok("an hour behind: ten minutes are ten minutes", left > 9 && left < 11, left);
+    meant(t, /signature stale/);
+  },
   "two people ask to join, and are turned down": async (t) => {
     await t.server({ protect: true, people: ["carol"] });
     const { link, ask, waiting, isIn, invites } = joins(t);

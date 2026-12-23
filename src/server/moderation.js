@@ -80,7 +80,7 @@ export async function modFlow(s, uid, name, kind) {
   else {
     const m = MOD_ASK[kind], prot = !!s.g.prot, ends = (ms) => `Ends ${whenText(ms)}`;
     const when = kind === "ban" ? fmWhen({ title: "For how long", none: "For good", options: END_STEPS, now: nowSrv, say: ends })
-      : kind === "timeout" ? fmWhen({ title: "For how long", options: TIMEOUTS, start: 2, max: TIMEOUT_MAX, late: "A timeout can last 8 days at most", say: ends }) : null;
+      : kind === "timeout" ? fmWhen({ title: "For how long", options: TIMEOUTS, start: 2, now: nowSrv, max: TIMEOUT_MAX, late: "A timeout can last 8 days at most", say: ends }) : null;
     const more = kind === "ban" ? fmMore({ label: "What a ban does", icon: "info" }, banPoints(s)) : kind === "kick" && prot && fmNote({ icon: "key", text: "The server gets a new key, so they can't read anything new until they're back." });
     if (!(await modAsk(s, uid, name, { ...m, when, more }, (reason) => sendGov(s, { k: kind, uid, ...(reason ? { reason } : {}), ...(when && when.value ? { until: when.value } : {}) })))) return;
     toast(kind === "timeout" ? `${name} is timed out` : kind === "kick" ? `${name} was kicked` : `${name} was banned`);
