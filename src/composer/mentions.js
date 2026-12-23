@@ -72,7 +72,7 @@ function person(s, x, q, blind, group) {
 function several(s, chId, q) {
   if (s.dm) return [];
   const may = iCan(s, P.MENTION_EVERYONE, chId), out = [], hit = (t) => ["@", ...(q ? hitText(t, q, true) : [t])];
-  if (may && "everyone".startsWith(q)) out.push({ id: "@everyone", put: "everyone", pic: "megaphone", title: hit("everyone"), side: "Everyone in this channel", name: "everyone, rings for everyone in this channel" });
+  if (may && "everyone".startsWith(q)) out.push({ id: "@everyone", put: "everyone", pic: "megaphone", title: hit("everyone"), side: "The whole channel", name: "everyone, rings for everyone in this channel" });
   if (may && q && "here".startsWith(q)) out.push({ id: "@here", put: "here", pic: "megaphone", title: hit("here"), side: "Same as @everyone", name: "here, the same as everyone" });
   if (!s.g || !s.g.secured) return out;
   const roles = s.g.roleOrder.map((id) => s.g.roles.get(id)).filter((r) => r && r.id !== "everyone" && (r.mentionable || may)).map((r) => ({ r, at: q ? fits(r.name, q) : 0 })).filter((y) => y.at >= 0).sort((a, b) => a.at - b.at).slice(0, ROLES);

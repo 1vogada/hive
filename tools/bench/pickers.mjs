@@ -103,6 +103,7 @@ const parts = {
     await done();
     { const { p, done } = await start("emoji, phone", { view: PHONE }); await p.locator("#cbChev").tap(); await p.waitForTimeout(250); await p.locator("#emojiBtn").tap(); await p.waitForTimeout(450);
       const r = await p.evaluate(() => { const l = document.querySelector(".picker"), b = l.getBoundingClientRect(), e = [...l.querySelectorAll(".pk-e")].slice(0, 9).map((x) => { const c = x.getBoundingClientRect(); return Math.min(c.width, c.height); }); return { modal: !!l.closest("dialog:modal"), left: b.left, right: b.right, bottom: Math.round(b.bottom), small: Math.min(...e), typing: document.activeElement.matches("input, textarea") }; }); check("phone: a sheet along the bottom, big enough for a finger, no keyboard at first", r.modal && r.left === 0 && r.right === 390 && r.bottom === 844 && r.small >= 44 && !r.typing, r);
+      await p.keyboard.press("ArrowDown"); check("phone: with a keyboard plugged in, the arrows work at once", await p.evaluate(() => document.activeElement.matches(".pk-e.at")));
       await p.locator(".pk-e").nth(1).tap(); await p.locator(".pk-e").nth(2).tap(); const two = (await inBox(p)).val; await p.locator(".pk-foot button").tap(); const one = (await inBox(p)).val; check("phone: taps take several, the button takes the last one back", many(two) === 2 && many(one) === 1 && two.startsWith(one), [two, one]); await p.touchscreen.tap(195, 60); await p.waitForTimeout(350); check("phone: a tap beside it closes it", !(await p.locator(".picker:not([data-m-ghost])").count())); await done(); }
   },
 

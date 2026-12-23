@@ -55,7 +55,8 @@ export function openEmojiPicker(at, { title = "Emoji", pick, keep = false, more 
   const skin = mkEl("button", { type: "button", class: "icon-btn pk-skin", "aria-haspopup": "true", "aria-expanded": "false" });
   const bar = mkEl("div", { class: "pk-tabs", role: "toolbar", "aria-label": "Groups" }), note = mkEl("div", { class: "pk-note" }), body = mkEl("div", { class: "pk-body" });
   const big = mkEl("span", { class: "pk-big" }), nameEl = mkEl("b", {}), codeEl = mkEl("span", {}), said = mkEl("span", { class: "pk-said" });
-  const foot = !phone ? mkEl("div", { class: "pk-foot", "aria-hidden": "true" }, big, mkEl("span", { class: "pk-name" }, nameEl, codeEl), more && mkEl("span", { class: "pk-hint" }, fmKeys(keep ? ["Shift", "Enter"] : ["Shift"]), "keeps it open"))
+  const hint = more && !phone && mkEl("span", { class: "pk-hint" }, fmKeys(keep ? ["Shift", "Enter"] : ["Shift"]), "keeps it open");
+  const foot = !phone ? mkEl("div", { class: "pk-foot", "aria-hidden": "true" }, big, mkEl("span", { class: "pk-name" }, nameEl, codeEl), hint)
     : ta && keep && mkEl("div", { class: "pk-foot" }, said, mkEl("button", { type: "button", class: "icon-btn", ico: "backspace", title: "Take the last one back", "aria-label": "Take the last one back", onclick: () => { eraseLast(ta); written(); } }));
   const live = mkEl("span", { class: "fm-heard", role: "status" });
   const el = mkEl("div", { class: "pk", tabindex: "-1", style: `--cell:${cell}px`, "data-es": S.emoji }, mkEl("div", { class: "pk-top" }, find, skin),
@@ -204,6 +205,7 @@ export function openEmojiPicker(at, { title = "Emoji", pick, keep = false, more 
     big.replaceChildren(u ? glyph(u) : "");
     nameEl.textContent = name && name[0].toUpperCase() + name.slice(1);
     codeEl.textContent = !u ? "" : cemoTok(u) ? cemoPlain(u) : emojiCodeOf(u) || "";
+    if (hint) hint.hidden = !u;
   }
   function written() {
     if (!phone || !ta) return;
@@ -250,6 +252,7 @@ export function openEmojiPicker(at, { title = "Emoji", pick, keep = false, more 
       if (to) { mine(); go(to.dataset.key); return to.focus({ preventScroll: true }); }
       if (k === "ArrowDown" || k === "ArrowUp") { mine(); return k === "ArrowUp" ? toFind() : mark(here.x, here.i, true); }
     }
+    if (k === "ArrowDown" && marked && !body.contains(a)) { mine(); return mark(here.x, here.i, true); } // (on a touch screen nothing in it has the focus at first)
     if (a === marked && marked) {
       if (/^(Arrow|Page|Home|End)/.test(k)) { mine(); return walk(k); }
       if (k === "Enter" || k === " ") { mine(); if (!e.repeat) take(marked.dataset.e, more && e.shiftKey); return; }
