@@ -23,7 +23,7 @@ import { openThread } from "../threads/panel.js";
 import { mentionsOf } from "../settings/notify-levels.js";
 import { railOrder } from "./server-folders.js";
 import { openUserSettings, US_TABS, usTabOf } from "../settings/page.js";
-import { chFindEntries, setFind, srvFindEntries, US_FIND } from "../settings/search.js";
+import { chFindEntries, setFind, srvFindEntries, usFinds } from "../settings/search.js";
 import { openSearchPanel } from "../chat/search.js";
 import { DM, peerOf } from "../dm/friends.js";
 import { groupCreateFlow } from "../dm/groups.js";
@@ -99,7 +99,7 @@ const unreadAll = () => [...S.servers.values()].reduce((n, s) => n + unreadOf(s)
 function quickSettings() {
   const s = cur(), out = [];
   for (const t of US_TABS) if (t.id) out.push({ label: t.label, icon: t.icon, path: "Settings", words: t.lead || "", go: () => openUserSettings(t.id), page: true });
-  for (const [id, title, words, label] of US_FIND) { const t = usTabOf(id); if (t && title) out.push({ label: label || title.split("|")[0], icon: t.icon, path: `Settings › ${t.label}`, words, go: () => openUserSettings(id, title) }); }
+  for (const [id, title, words, label] of usFinds()) { const t = usTabOf(id); if (t && title) out.push({ label: label || title.split("|")[0], icon: t.icon, path: `Settings › ${t.label}`, words, go: () => openUserSettings(id, title) }); }
   if (s && s.g && !s.dm && !S.home) {
     out.push(...srvFindEntries(s, `${s.name} › `).map((x) => ({ ...x, go: x.run })));
     const c = s.channels.get(s.current);

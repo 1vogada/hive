@@ -12,7 +12,7 @@
 
 /* a row: a picture, what it is, what it does, where it comes from */
 .sg-o { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 5px 10px; border-radius: var(--r-md); cursor: pointer; }
-.sg-o.at { background: var(--row-on); } .sg-o:active { background: var(--row-press); }
+.sg-o.at { --muted: var(--muted-on); background: var(--row-on); } .sg-o:active { background: var(--row-press); }
 .sg-pic { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin: -2px; } .sg-pic.sym { width: 20px; height: 20px; margin: 0; color: var(--muted); font-size: 16px; } .sg-o.at > .sg-pic.sym { color: var(--text); }
 .sg-pic > .avatar { width: 24px; height: 24px; font-size: 10px; } .sg-pic > :is(.pl-gicon, .srv-pic) { width: 20px; height: 20px; border-radius: var(--r-sm); font-size: 9px; } .sg-pic > .role-pic { width: 24px; height: 24px; border-radius: 50%; } .sg-pic > .role-pic::before { width: 10px; height: 10px; }
 .sg-pic > .avatar[data-st]::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 7px; height: 7px; border: 2px solid var(--panel); border-radius: 50%; background: var(--ok); } .sg-pic > .avatar[data-st="idle"]::after { background: var(--warn); } .sg-pic > .avatar[data-st="dnd"]::after { background: var(--bad); }

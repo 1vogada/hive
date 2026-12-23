@@ -236,6 +236,8 @@ const parts = {
 
   async mine() {
     const { p, done, e } = await start("mine");
+    const lost = await e(`[...menuKindsBy].filter(([, K]) => !K.name).map(([k, K]) => k + ": " + K.parts.map((x) => x.id).join())`); // (a kind that nobody named: its entries would never show)
+    check("every entry belongs to a menu that exists", !lost.length, lost);
     const openIt = async () => { await p.locator("#log .msg").last().click({ button: "right" }); const m = await menu(p); await p.keyboard.press("Escape"); await p.keyboard.press("Escape"); return m.labels; };
     const before = await openIt();
     await p.locator("#log .msg").last().click({ button: "right" });

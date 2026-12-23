@@ -29,17 +29,24 @@ import { openEmojiPicker } from "../ui/emoji-picker.js";
 //   fmPicture({label, hint, src, shape, pick, clear, bare})   a picture with its preview; bare: only the picture, to click
 //   fmFiles({label, hint, accept, many, big, add(files)})   a place to drop files on, or to click and choose them
 //   fmNote({text, title, icon, tone, act})                 a sentence that stands out: tone "warn" | "bad" | "ok"
-//   fmFacts([{label, value, copy, mono}])                  things to read, not to change
+//   fmFacts([{label, value, copy, mono}])                  things to read, not to change (a long value stands under its name)
 //   fmPoints([{icon, title, text, tone, ctl}])             what something does, point by point (instead of a paragraph)
 //   fmQuote({pic | icon, who, when, text})                 what a window is about: a message, a task, as it was written
 //   fmProgress({label})                                    how far it is: .set(part, text, tone)
 //   fmCopy({value, label, say, mono})                      something to copy
-//   fmBtn({label, icon, run, primary, danger, ghost, fb})  a button that shows how its work goes; fmBtns(...) a line of them
+//   fmBtn({label, icon, run, primary, danger, ghost, fb})  a button that shows how its work goes; fmBtns(...) a line of them.
+//                                                          fb: its words for it ({busy: "Sending…", done: "Sent", fail: "Not sent"}).
+//                                                          Without them it says nothing when run gives back a promise and that
+//                                                          went well (a window that was closed, a page that opened), only what
+//                                                          went wrong. An icon alone: aria is its name, tip its tooltip
 //   fmKeys(["Ctrl", "K"])                                  keys to press, as key caps
 //   fmMore({label, desc, value}, ...rows)                  what few people need: folded away. .say(text): what is set in it now
 //   fmLive((again) => element)                             a part that draws itself again: call again() after a change
 //   kit/choose.js: fmChoose (people, roles, channels...), fmEmoji, fmTri (allow or deny), fmWords    kit/when.js: fmWhen, fmDate, fmTime, fmAmount
 // A row: {title, desc, icon | pic | color, badge, more, id, off, tone, cls, ...}   (color: a dot, for a role)
+//   title  words, or an element with them. A glyph in front of words becomes one of Hive's icons ("🔒 Locked"), so what people
+//          wrote themselves (a name, a role, a channel) comes as an element: mkEl("span", {text: name}). The same goes for a
+//          pill's words (fmPill, badge) and for the label of a choice (fmPick, fmTicks)
 //   desc   one line under the title. more: a longer explanation behind a small "?" (never a wall of text on the page)
 //   ctl    its control, or several     value  what it is set to now     go  () => ...: the whole row opens something
 //   sub    rows that belong to it (what only matters while it is on), one step in
@@ -49,16 +56,17 @@ let kitN = 0;
 export const kitId = () => "k" + ++kitN;
 export const named = (...a) => a.filter(Boolean).join(" ");
 const nodes = (...x) => x.flat(3).filter((n) => n != null && n !== false && n !== "");
+const wordsOf = (x) => (typeof x === "string" ? x : (x && x.textContent) || ""); // (a title may be an element)
 // the text fields, ticks and choices in root as one string: has anything been changed? (windows, the save bar)
 export const fieldState = (root, not = null) => [...root.querySelectorAll("input, select, textarea")]
   .filter((f) => !(not && not.contains(f)) && f.type !== "file" && f.type !== "search").map((f) => (f.type === "checkbox" || f.type === "radio" ? (f.checked ? "1" : "0") : f.value)).join("\u0001");
 
-export function fmPill(text, tone = "") { return mkEl("span", { class: named("fm-pill", tone), itext: text }); }
+export function fmPill(text, tone = "") { return mkEl("span", { class: named("fm-pill", tone), itext: typeof text === "string" ? text : null }, text && text.nodeType ? text : null); }
 const pillOf = (b) => (!b ? null : b.nodeType ? b : typeof b === "string" ? fmPill(b) : fmPill(b.text, b.tone));
-// a small "?" that shows and hides a longer explanation (more), and the paragraph itself
-function helpOf(text) {
+// a small "?" that shows and hides a longer explanation (more), and the paragraph itself; about: the title it stands beside
+function helpOf(text, about) {
   const p = mkEl("p", { class: "fm-help", id: kitId(), hidden: true }, text);
-  const b = mkEl("button", { type: "button", class: "fm-q", title: "More about this", "aria-label": "More about this", "aria-expanded": "false", "aria-controls": p.id, text: "?" });
+  const b = mkEl("button", { type: "button", class: "fm-q", title: "More about this", "aria-label": `More about: ${wordsOf(about) || "this"}`, "aria-expanded": "false", "aria-controls": p.id, text: "?" });
   b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); p.hidden = !p.hidden; b.setAttribute("aria-expanded", String(!p.hidden)); };
   p.onclick = (e) => e.preventDefault(); // (it is inside the switch's label)
   return [b, p];
@@ -67,26 +75,27 @@ const faceOf = (o) => (o.pic ? mkEl("span", { class: "fm-ico pic" }, o.pic) : o.
 
 // ---- a line
 export function fmRow(o) {
-  const tid = o.tid || kitId(), did = kitId(), why = typeof o.off === "string" ? o.off : "", desc = why || o.desc, [q, help] = o.more ? helpOf(o.more) : [];
-  const ctl = nodes(o.ctl), label = o.id && !o.sw;
+  const tid = o.tid || kitId(), did = kitId(), why = typeof o.off === "string" ? o.off : "", desc = why || o.desc, [q, help] = o.more ? helpOf(o.more, o.title) : [];
+  const ctl = nodes(o.ctl), label = o.id && !o.sw, about = desc && mkEl("p", { class: "fm-d", id: did }, desc);
   const text = mkEl("div", { class: "fm-text" },
     mkEl("div", { class: "fm-th" }, mkEl(label ? "label" : "span", { class: "fm-t", id: tid, for: label ? o.id : null }, typeof o.title === "string" ? iconText(o.title) : o.title), pillOf(o.badge), q),
-    desc && mkEl("p", { class: "fm-d", id: did }, desc), help);
+    about, help);
   const right = nodes(o.value !== undefined && o.value !== "" && mkEl("span", { class: "fm-v" }, String(o.value)), ctl, o.go && mkEl("span", { class: "fm-go", "aria-hidden": "true" }));
-  const row = mkEl(o.go ? "button" : o.sw ? "label" : "div", { class: named("fm-row", ctl.some((x) => x.matches && x.matches(".fm-choose")) && "wide", o.go && "go", o.sw && "sw", o.off && "off", o.tone, o.stack && "stack", o.cls), type: o.go ? "button" : null, for: o.sw || null, disabled: !!(o.go && o.off), onclick: o.go ? (e) => o.go(e) : null },
+  const row = mkEl(o.go ? "button" : o.sw ? "label" : "div", { class: named("fm-row", ctl.some((x) => x.matches && x.matches(".fm-choose")) && "wide", about && about.textContent.length > 110 && "long", o.go && "go", o.sw && "sw", o.off && "off", o.tone, o.stack && "stack", o.cls), type: o.go ? "button" : null, for: o.sw || null, disabled: !!(o.go && o.off), onclick: o.go ? (e) => o.go(e) : null },
     faceOf(o), text, right.length > 0 && mkEl("div", { class: "fm-ctl" }, right));
   // the control says what it is and what it does (the row's own words; of several choices the group says it, not the first of them)
   const c = row.querySelector(".fm-ctl :is(fieldset, input, select, textarea)");
   if (c && c.type !== "hidden") { if (!label && !c.getAttribute("aria-label")) c.setAttribute("aria-labelledby", tid); if (desc) c.setAttribute("aria-describedby", did); }
-  if (typeof o.title === "string") for (const x of ctl) if (x.named) x.named(o.title);
+  for (const x of ctl) if (x.named) x.named(wordsOf(o.title));
   if (o.sub === undefined) return row;
   return mkEl("div", { class: "fm-item" }, row, nodes(o.sub).length ? mkEl("div", { class: "fm-sub" }, nodes(o.sub)) : null);
 }
-// a control whose set gave back a promise: it waits, and goes back when that failed. Nobody can use it meanwhile, so it
-// loses the focus: it gets it back, or when the page was drawn again in between, the same control on the new one does
-function waits(c, box, r, back) {
+// a control whose set (run) gives back a promise: it waits, and goes back when that failed. Nobody can use it meanwhile, so it
+// loses the focus: it gets it back, or when the page was drawn again in between, the same control on the new one does.
+// (whose focus it was is asked first: a set that opens a question has already taken it away)
+function waits(c, box, run, back) {
+  const had = c === document.activeElement, page = had && c.closest(".us-content, .dlg-body"), spot = page && focusSpot(page), dlg = page && page.closest("dialog"), r = run();
   if (!r || typeof r.then !== "function") { if (r === false) back(); return; }
-  const had = c === document.activeElement, page = had && c.closest(".us-content, .dlg-body"), spot = page && focusSpot(page), dlg = page && page.closest("dialog");
   c.disabled = true; box.classList.add("busy");
   r.then((v) => { if (v === false) back(); }, (e) => { console.error(e); back(); toast(fbText(e)); }).finally(() => {
     c.disabled = false; box.classList.remove("busy");
@@ -99,13 +108,13 @@ export function fmSwitch(o) {
   const c = mkEl("input", { type: "checkbox", role: "switch", class: "us-switch", id: o.id || kitId(), disabled: !!o.off });
   c.checked = !!o.on;
   const row = fmRow({ ...o, ctl: [o.ctl, c], sw: c.id }); // (a click anywhere on the row is one on the switch, not on the "?")
-  c.onchange = () => { const on = c.checked; waits(c, row, o.set(on, c), () => { c.checked = !on; }); };
+  c.onchange = () => { const on = c.checked; waits(c, row, () => o.set(on, c), () => { c.checked = !on; }); };
   return row;
 }
 export function fmFlip({ label, on, set, off, id }) {
   const c = mkEl("input", { type: "checkbox", role: "switch", class: "us-switch", id: id || kitId(), disabled: !!off, "aria-label": label }), l = mkEl("label", { class: "fm-flip", title: typeof off === "string" ? off : null }, c);
   c.checked = !!on;
-  c.onchange = () => { const v = c.checked; waits(c, l, set(v, c), () => { c.checked = !v; }); };
+  c.onchange = () => { const v = c.checked; waits(c, l, () => set(v, c), () => { c.checked = !v; }); };
   l.input = c;
   return l;
 }
@@ -116,7 +125,7 @@ export function fmDrop({ options, value, set, id, label, off, cls }) {
   optionsInto(s, options);
   s.value = String(value);
   let was = s.value;
-  s.onchange = () => { const v = s.value, from = was; was = v; waits(s, s, set && set(v, s), () => { s.value = was = from; }); };
+  s.onchange = () => { const v = s.value, from = was; was = v; waits(s, s, () => set && set(v, s), () => { s.value = was = from; }); };
   return s;
 }
 export function fmSelect(o) {
@@ -132,7 +141,7 @@ export function fmSlider(o) {
   const paint = () => { const v = +r.value; out.textContent = say(v); r.setAttribute("aria-valuetext", say(v)); rangeFill(r); if (back) back.style.visibility = v === o.def || o.off ? "hidden" : ""; };
   r.value = String(o.value);
   let was = r.value, still = 0;
-  const tell = () => { clearTimeout(still); still = 0; if (!o.set || r.value === was) return; const from = was; was = r.value; waits(r, row, o.set(+r.value), () => { r.value = was = from; r.oninput(); }); };
+  const tell = () => { clearTimeout(still); still = 0; if (!o.set || r.value === was) return; const from = was; was = r.value; waits(r, row, () => o.set(+r.value), () => { r.value = was = from; r.oninput(); }); };
   r.oninput = () => { paint(); if (o.live) o.live(+r.value); };
   r.onchange = () => { if (!o.rest) return tell(); clearTimeout(still); still = setTimeout(tell, o.rest); };
   r.onblur = () => { if (still) tell(); };
@@ -155,7 +164,7 @@ function stopSlider(o) {
 export function fmGroup(o, ...rows) {
   if (typeof o === "string") o = { title: o };
   const act = o.act && (o.act.nodeType ? o.act : fmBtn({ small: true, ...o.act })), kids = nodes(rows), lvl = "h" + (o.level || 3);
-  const [q, help] = o.more ? helpOf(o.more) : [];
+  const [q, help] = o.more ? helpOf(o.more, o.title) : [];
   return mkEl("section", { class: named("fm-group", !o.title && !act && "untitled", o.cls), id: o.id },
     (o.title || act) && mkEl("div", { class: "fm-gh" }, o.title && mkEl(lvl, { class: "fm-h" }, o.icon && icon(o.icon), typeof o.title === "string" ? iconText(o.title) : o.title, pillOf(o.badge)), q, act),
     o.desc && mkEl("p", { class: "fm-gd" }, o.desc), help,
@@ -174,23 +183,32 @@ export function fmMore(o, ...rows) {
 //   menu   () => items: a ⋯ in its corner and a right-click with those (kit/menu-rows.js), as a list's rows have
 const optOf = (x) => (Array.isArray(x) ? { value: x[0], label: x[1], desc: x[2], icon: x[3] } : x);
 function dotsOf(l, x) {
-  const at = (p) => openMenu(p, x.menu, { owner: l, label: x.label, align: "end" });
+  const at = (p) => openMenu(p, x.menu, { owner: l, label: wordsOf(x.label), align: "end" });
   l.oncontextmenu = (e) => { e.preventDefault(); if (!(menuEl && menuJustOpened())) at({ x: e.clientX, y: e.clientY }); };
-  return mkEl("button", { type: "button", class: "icon-btn fm-dots", ico: "more", title: "More", "aria-label": `More: ${x.label}`, "aria-haspopup": "menu", "aria-expanded": "false", onclick: (e) => { e.preventDefault(); e.stopPropagation(); at(e.currentTarget); } });
+  return mkEl("button", { type: "button", class: "icon-btn fm-dots", ico: "more", title: "More", "aria-label": `More: ${wordsOf(x.label)}`, "aria-haspopup": "menu", "aria-expanded": "false", onclick: (e) => { e.preventDefault(); e.stopPropagation(); at(e.currentTarget); } });
 }
 const optName = (x) => (x.badge ? [mkEl("span", {}, x.label), pillOf(x.badge)] : x.label);   // (the room between the two belongs to the words: a mark on the next line starts where they do)
 export function fmPick({ title, desc, more, options, value, set, look = "rows", size, cls, id, label, off }) {
-  const name = kitId(), did = desc && kitId(), [q, help] = more ? helpOf(more) : [];
+  const name = kitId(), did = desc && kitId(), [q, help] = more ? helpOf(more, title) : [];
   const fs = mkEl("fieldset", { class: named("fm-pick", look, cls), id, "aria-describedby": did, "aria-label": title ? null : label, disabled: !!off },
     title && mkEl("legend", { class: "fm-h" }, title, q), desc && mkEl("p", { class: "fm-gd", id: did }, desc), help);
   const box = mkEl("div", { class: look === "rows" ? "fm-card fm-opts" : "fm-opts", style: size ? `--pic-w:${size[0]}px;--pic-h:${size[1]}px${size[2] ? `;--pic-n:${size[2]}` : ""}` : null });
-  let was = null;
+  // kept: the choice that counts, the one to go back to. While one is on its way (busy) the next one waits (next, only the
+  // last that was picked), so what shows in the end is what was saved
+  let kept = null, busy = false, next = null;
   const paint = () => { for (const l of box.children) l.classList.toggle("on", l.querySelector("input").checked); };
+  const back = (r) => { if (next) return; if (kept) kept.checked = true; else r.checked = false; paint(); };
+  const tell = (x, r) => {
+    const v = set && set(x.value, r);
+    if (!v || typeof v.then !== "function") { if (v === false) back(r); else kept = r; return; }
+    busy = true; box.classList.add("busy");
+    v.then((yes) => { if (yes === false) back(r); else kept = r; }, (e) => { console.error(e); back(r); toast(fbText(e)); }).finally(() => { const n = next; busy = false; next = null; box.classList.remove("busy"); if (n && n[1] !== kept) tell(...n); });
+  };
   for (const x of options.map(optOf)) {
-    const r = mkEl("input", { type: "radio", name, value: String(x.value), disabled: !!x.off, "aria-label": x.menu || x.extra ? x.label : null });
+    const r = mkEl("input", { type: "radio", name, value: String(x.value), disabled: !!x.off, "aria-label": x.menu || x.extra ? wordsOf(x.label) : null });
     r.checked = x.value === value;
-    if (r.checked) was = r;
-    r.onchange = () => { if (!r.checked) return; const from = was; was = r; paint(); waits(r, box, set && set(x.value, r), () => { if (was !== r) return; was = from; if (from) from.checked = true; else r.checked = false; paint(); }); };
+    if (r.checked) kept = r;
+    r.onchange = () => { if (!r.checked) return; paint(); if (busy) next = [x, r]; else tell(x, r); };
     const words = mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, look === "seg" && x.icon ? [icon(x.icon), " "] : null, optName(x)), (x.off || x.desc) && mkEl("span", { class: "fm-d" }, x.off || x.desc));
     const l = mkEl("label", { class: named("fm-opt", x.off && "off", x.cls), title: x.tip }, r, look === "seg" ? null : look === "pics" ? mkEl("span", { class: "fm-top", "aria-hidden": "true" }, x.pic, mkEl("span", { class: "fm-yes" }, icon("check"))) : faceOf(x), words, x.extra);
     if (x.menu) l.append(dotsOf(l, x));
@@ -208,7 +226,7 @@ export function fmTicks({ title, desc, options, on, set, look = "rows", cls, id,
     const c = mkEl("input", { type: "checkbox", value: String(x.value), disabled: !!x.off });
     c.checked = has(x.value);
     const l = mkEl("label", { class: named("fm-opt", x.off && "off", c.checked && "on", x.cls), title: x.tip }, c, faceOf(x), mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, optName(x)), (x.off || x.desc) && mkEl("span", { class: "fm-d" }, x.off || x.desc)), x.extra);
-    c.onchange = () => { const v = c.checked; l.classList.toggle("on", v); waits(c, l, set && set(x.value, v, c), () => { c.checked = !v; l.classList.toggle("on", !v); }); };
+    c.onchange = () => { const v = c.checked; l.classList.toggle("on", v); waits(c, l, () => set && set(x.value, v, c), () => { c.checked = !v; l.classList.toggle("on", !v); }); };
     box.append(l);
   }
   fs.append(box);
@@ -248,15 +266,15 @@ export function fmField(o) {
   if (o.readonly) i.readOnly = true;
   i.value = o.value === undefined || o.value === null ? "" : String(o.value);
   const hint = mkEl("span", { class: "fm-hint", id: hid }, o.hint || ""), count = mkEl("span", { class: "fm-count", "aria-hidden": "true" });
-  const under = mkEl("div", { class: "fm-under" }, hint, count), tail = [];
-  const eye = pw && mkEl("button", { type: "button", class: "icon-btn fm-in-b", ico: "eye", title: "Show", "aria-label": "Show what is typed", "aria-pressed": "false" });
+  const under = mkEl("div", { class: "fm-under" }, hint, count), tail = [], whose = wordsOf(o.label) || o.aria || "", about = (words) => (whose ? `${words}: ${whose}` : words); // (several boxes in one window: whose button is it)
+  const eye = pw && mkEl("button", { type: "button", class: "icon-btn fm-in-b", ico: "eye", title: "Show", "aria-label": about("Show what is typed"), "aria-pressed": "false" });
   if (eye) { eye.onclick = () => { const on = i.type === "password"; i.type = on ? "text" : "password"; eye.replaceChildren(icon(on ? "eye-off" : "eye")); eye.title = on ? "Hide" : "Show"; eye.setAttribute("aria-pressed", String(on)); i.focus(); }; tail.push(eye); }
   if (num && !o.plain) {
     const step = (d) => { const s = +(o.step || 1); i.value = String(Math.max(o.min === undefined ? -Infinity : +o.min, Math.min(o.max === undefined ? Infinity : +o.max, (+i.value || 0) + d * s))); i.dispatchEvent(new Event("input", { bubbles: true })); i.dispatchEvent(new Event("change", { bubbles: true })); };
     tail.push(mkEl("button", { type: "button", class: "icon-btn fm-in-b", tabindex: "-1", ico: "minus", "aria-label": "Less", disabled: !!o.off, onclick: () => step(-1) }), mkEl("button", { type: "button", class: "icon-btn fm-in-b", tabindex: "-1", ico: "plus", "aria-label": "More", disabled: !!o.off, onclick: () => step(1) }));
   }
   if (o.emoji) {
-    const b = mkEl("button", { type: "button", class: "icon-btn fm-in-b", ico: "smile", title: "Emoji", "aria-label": "Add an emoji", "aria-haspopup": "dialog", disabled: !!o.off });
+    const b = mkEl("button", { type: "button", class: "icon-btn fm-in-b", ico: "smile", title: "Emoji", "aria-label": about("Add an emoji"), "aria-haspopup": "dialog", disabled: !!o.off });
     b.onclick = () => openEmojiPicker(b, { more: true, ta: i, pick: (e) => { const a = i.selectionStart === null ? i.value.length : i.selectionStart, z = i.selectionEnd === null ? a : i.selectionEnd; if (limit && !o.over && i.value.length - (z - a) + e.length > limit) return; i.setRangeText(e, a, z, "end"); i.dispatchEvent(new Event("input", { bubbles: true })); } }); // (one that would be too long stays out, like letters do)
     tail.push(b);
   }
@@ -266,7 +284,7 @@ export function fmField(o) {
   const said = () => i.value.split(/\s*,\s*/).filter(Boolean), is = (x) => (y) => x.toLowerCase() === y.toLowerCase();
   const ready = o.ready && !o.off && mkEl("div", { class: "fm-ready", role: "group", "aria-label": "Ready answers" }, o.ready.map((x) => mkEl("button", { type: "button", onclick: () => { const l = said(), to = (l.some(is(x)) ? l.filter((y) => !is(x)(y)) : [...l, x]).join(", "); if (!limit || to.length <= limit) el.put(to); } }, x)));
   const line = o.front || o.back ? mkEl("div", { class: "fm-line" }, o.front, box, o.back) : box;
-  const el = mkEl("div", { class: named("fm-field", o.cls) }, o.label && mkEl("label", { class: "fm-lab", for: id }, o.label, o.optional && mkEl("span", { class: "fm-opt-l", text: "optional" })), line, ready, under);
+  const el = mkEl("div", { class: named("fm-field", o.cls) }, o.label && mkEl("label", { class: "fm-lab", for: id }, o.label, o.optional && [" ", mkEl("span", { class: "fm-opt-l", text: "optional" })]), line, ready, under);
   let bad = "", caps = false;
   const tell = () => hint.replaceChildren(...(bad ? [icon("alert"), " ", bad] : caps ? [icon("up"), " Caps Lock is on"] : nodes((o.live && o.live(i.value)) || o.hint)));
   const paint = () => {
@@ -307,8 +325,8 @@ export function fmField(o) {
 export function fmLabel(o, ...ctl) {
   const c = nodes(ctl), id = kitId(), one = c.length === 1 && c[0].matches && c[0].matches("select, input, textarea") ? c[0] : null;
   if (one && !one.id) one.id = kitId();
-  for (const x of c) if (x.named) x.named(o.label);
-  return mkEl("div", { class: named("fm-field", o.cls), role: one ? null : "group", "aria-labelledby": one ? null : id }, mkEl(one ? "label" : "span", { class: "fm-lab", id, for: one ? one.id : null }, o.label, o.optional && mkEl("span", { class: "fm-opt-l", text: "optional" })), c, o.hint && mkEl("div", { class: "fm-under" }, mkEl("span", { class: "fm-hint" }, o.hint)));
+  for (const x of c) if (x.named) x.named(wordsOf(o.label));
+  return mkEl("div", { class: named("fm-field", o.cls), role: one ? null : "group", "aria-labelledby": one ? null : id }, mkEl(one ? "label" : "span", { class: "fm-lab", id, for: one ? one.id : null }, o.label, o.optional && [" ", mkEl("span", { class: "fm-opt-l", text: "optional" })]), c, o.hint && mkEl("div", { class: "fm-under" }, mkEl("span", { class: "fm-hint" }, o.hint)));
 }
 export const fmCols = (...f) => mkEl("div", { class: "fm-cols" }, nodes(f)); // fields side by side while there is room
 
@@ -317,13 +335,15 @@ export const fmCols = (...f) => mkEl("div", { class: "fm-cols" }, nodes(f)); // 
 export function fmColor(o) {
   const id = o.id || kitId(), pal = (o.palette || []).map((c) => (Array.isArray(c) ? c : [c, c]));
   let v = o.value || "";
-  const well = mkEl("input", { type: "color", id, class: "fm-well", disabled: !!o.off, title: "Your own colour", "aria-label": `${o.title}: your own colour` });
+  const well = mkEl("input", { type: "color", id, class: named("fm-well", pal.length > 0 && "fm-any"), disabled: !!o.off, title: "Your own colour", "aria-label": `${o.title}: your own colour` });
   const hex = o.hex && mkEl("input", { type: "text", class: "fm-hex", maxlength: "7", autocomplete: "off", spellcheck: "false", disabled: !!o.off, "aria-label": `${o.title} as a #code` });
   const back = o.auto && mkEl("button", { type: "button", class: "icon-btn fm-undo", ico: "undo", title: "Back to: " + o.auto, "aria-label": `${o.title}, back to: ${o.auto}`, disabled: !!o.off });
   const box = mkEl("div", { class: "fm-colors", role: "group", "aria-label": o.title }, back);
   const paint = () => {
     const now = v || (o.shown && o.shown()) || "";
-    for (const b of box.querySelectorAll(".fm-sw")) { const on = (b.dataset.v || "").toLowerCase() === v.toLowerCase(); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+    let own = !!v && pal.length > 0;
+    for (const b of box.querySelectorAll(".fm-sw")) { const on = (b.dataset.v || "").toLowerCase() === v.toLowerCase(); if (on) own = false; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+    well.classList.toggle("on", own); // (one that isn't in the palette)
     if (now) well.value = now;
     well.classList.toggle("none", !v);
     if (hex && document.activeElement !== hex) { hex.value = now; hex.classList.toggle("none", !v); hex.removeAttribute("aria-invalid"); }
@@ -358,7 +378,7 @@ export function fmPicture({ label, hint, src, make, on = !!src, shape = "round",
   const b = mkEl("button", { type: "button", class: named("fm-pic", shape, bare && "bare", bare && cls), disabled: !!off, title: on ? "Change picture" : "Choose a picture", "aria-label": `${label}: ${on ? "change" : "choose"} picture`, "aria-haspopup": asks ? "menu" : null, onclick: (e) => { if (asks) ask(e.currentTarget); else pick(e.currentTarget); } }, now, mkEl("span", { class: "fm-pic-o" }, icon("edit")));
   if (bare) return b;
   return mkEl("div", { class: named("fm-picture", shape, cls) }, b, mkEl("div", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, label), hint && mkEl("span", { class: "fm-d" }, hint),
-    mkEl("div", { class: "fm-btns" }, fmBtn({ label: on ? "Change…" : "Upload…", icon: "upload", small: true, off, run: () => { pick(b); } }), on && clear && fmBtn({ label: "Remove", ghost: true, small: true, off, run: () => { clear(); } }))));
+    mkEl("div", { class: "fm-btns" }, fmBtn({ label: on ? "Change…" : "Upload…", aria: `${on ? "Change" : "Upload"}: ${label}`, icon: "upload", small: true, off, run: () => { pick(b); } }), on && clear && fmBtn({ label: "Remove", aria: `Remove: ${label}`, ghost: true, small: true, off, run: () => { clear(); } }))));
 }
 
 // ---- files: a place to drop them on, or to click and choose them. add(list) gets them, one unless many.
@@ -414,28 +434,30 @@ export function fmBtn(o) {
   if (o.icon) b.append(icon(o.icon), o.label ? " " : "");
   if (o.label) b.append(o.label);
   b.onclick = (e) => {
-    const r = o.run(e, b);
-    if (r && typeof r.then === "function" && o.fb !== false) { let v; withFeedback(b, async () => { v = await r; return v; }, o.fb || {}); }
+    if (b.getAttribute("aria-busy") === "true") return;
+    const had = b === document.activeElement, r = o.run(e, b);
+    if (r && typeof r.then === "function" && o.fb !== false) withFeedback(b, () => r, { ...(o.fb || { quiet: true }), had });
   };
   return b;
 }
 export const fmBtns = (...b) => mkEl("div", { class: "fm-btns" }, nodes(b));
-// copies value; the button says so. say: a toast as well ("Invite link copied")
-export function fmCopyBtn({ value, label = "Copy", say, small, primary, icon: ic = "copy" }) {
+// copies value; the button says so. say: a toast as well ("Invite link copied"); about: what it copies, for a screen reader
+export function fmCopyBtn({ value, label = "Copy", say, small, primary, icon: ic = "copy", about = "" }) {
   let t = 0;
   const b = mkEl("button", { type: "button", class: named("fm-btn", small && "small-btn", primary && "primary") });
-  const paint = (done) => b.replaceChildren(icon(done ? "check" : ic), ...(label ? [" " + (done ? "Copied" : label)] : []));
-  if (!label) b.setAttribute("aria-label", "Copy");
-  b.onclick = async () => { await copy(typeof value === "function" ? value() : value, say || "Copied"); paint(true); clearTimeout(t); t = setTimeout(() => paint(false), 1600); };
+  const paint = (done) => { const w = done ? "Copied" : label || "Copy"; b.replaceChildren(icon(done ? "check" : ic), ...(label ? [" " + w] : [])); if (!label || about) b.setAttribute("aria-label", about ? `${w}: ${about}` : w); };
+  b.onclick = async () => { if (!(await copy(typeof value === "function" ? value() : value, say || "Copied"))) return; paint(true); clearTimeout(t); t = setTimeout(() => paint(false), 1600); };
+  b.named = (words) => { if (!about) { about = words; paint(false); } }; // (its row says what it copies)
   paint(false);
   return b;
 }
 export function fmCopy(o) {
   const code = mkEl("code", { class: named("fm-code", o.cls), tabindex: "0", text: o.value || "…" });
-  const line = mkEl("div", { class: "fm-copy" }, code, fmCopyBtn({ value: o.value, say: o.say, label: o.btn === undefined ? "Copy" : o.btn }));
+  const b = fmCopyBtn({ value: o.value, say: o.say, label: o.btn === undefined ? "Copy" : o.btn, about: wordsOf(o.label) }), line = mkEl("div", { class: "fm-copy" }, code, b);
+  line.named = b.named;
   return o.label ? mkEl("div", { class: "fm-field" }, mkEl("span", { class: "fm-lab" }, o.label), line, o.hint && mkEl("div", { class: "fm-under" }, mkEl("span", { class: "fm-hint" }, o.hint))) : line;
 }
-export const fmFacts = (list) => mkEl("dl", { class: "fm-facts" }, list.filter(Boolean).map((f) => mkEl("div", {}, mkEl("dt", {}, f.icon && icon(f.icon), f.label), mkEl("dd", { class: f.mono ? "mono" : "" }, f.value, f.copy && fmCopyBtn({ value: f.copy === true ? f.value : f.copy, label: "", small: true })))));
+export const fmFacts = (list) => mkEl("dl", { class: "fm-facts" }, list.filter(Boolean).map((f) => mkEl("div", {}, mkEl("dt", {}, f.icon && icon(f.icon), f.label), mkEl("dd", { class: f.mono ? "mono" : "" }, f.value, f.copy && fmCopyBtn({ value: f.copy === true ? f.value : f.copy, label: "", small: true, about: wordsOf(f.label) })))));
 // a sample of what a setting does, in a frame of its own
 export const fmPreview = (...kids) => { const p = mkEl("div", { class: "fm-preview", inert: true }, nodes(kids)); emojify(p); return p; };
 
@@ -443,6 +465,8 @@ export const fmPreview = (...kids) => { const p = mkEl("div", { class: "fm-previ
 // its kind, if it still says the same: ids are new on every draw). What the settings search just pointed at (.set-flash)
 // stays marked too
 const CTL_SEL = "button, input, select, textarea, summary, a[href]";
+// a button that takes something away, closes or saves: the focus never lands on one by itself, Enter may still be held
+const takesAway = (b) => b.matches(".danger, .us-danger, .danger-fill, .fm-chip-x, .us-close, .dlg-x, .save-bar *") || /^(delete|remove|clear|take|leave|revoke|reset|block|ban|kick|unpin|discard|empty|log out|sign out|turn (off|down)|close|transfer|back to)\b/i.test((b.getAttribute("aria-label") || b.textContent).trim());
 const ctlSays = (el) => { // (its name alone: what stands under it may say "on" now)
   const l = el.labels && el.labels[0];
   return el.tagName + "|" + (el.type || "") + "|" + (el.getAttribute("aria-label") || (l && (l.querySelector(".fm-t") || l).textContent) || el.textContent);
@@ -459,8 +483,8 @@ export function focusBack(content, spot) {
   if (spot.says === null) return;
   const list = [...content.querySelectorAll(CTL_SEL)], at = list[spot.i], far = (x) => Math.abs(list.indexOf(x) - spot.i);
   const near = (fits) => list.filter((x) => !x.disabled && fits(x)).sort((a, b) => far(a) - far(b)).find((x) => x.getClientRects().length > 0 && getComputedStyle(x).visibility === "visible");
-  // (gone, with its row: the nearest button there is now, but none that takes something away, saves or closes: Enter may still be held)
-  const el = at && ctlSays(at) === spot.says ? at : near((x) => ctlSays(x) === spot.says) || near((x) => x.tagName === "BUTTON" && !x.matches(".danger, .us-danger, .us-close, .dlg-x, .save-bar *"));
+  // (gone, with its row: the nearest button there is now that takes nothing away)
+  const el = at && ctlSays(at) === spot.says ? at : near((x) => ctlSays(x) === spot.says) || near((x) => x.tagName === "BUTTON" && !takesAway(x));
   if (el && !el.disabled) el.focus({ preventScroll: true });
 }
 // a part of a page that draws itself again after a change: fmLive((again) => element). The focus stays where it was

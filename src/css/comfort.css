@@ -52,13 +52,17 @@ html.compact .log .msg .meta { display: inline-flex; margin-right: 6px; vertical
 html.compact .log .msg .meta + .text { display: inline; }
 html.compact .log .msg .meta .time { order: -1; }
 html.compact .log .side-time { height: calc(var(--chat-font, 15px) + 7px); line-height: calc(var(--chat-font, 15px) + 7px); }
+/* less motion: an animation is over at once (its end is still told, some code waits for that), and nothing glides to its new look. Not
+   "a very short transition": with one, a size read right after a change is the one before it, and each restyle of the page takes longer */
 html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after {
-  animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important;
+  animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important;
 }
+html.reduce-motion .st-run { transition: all 0s .9s !important; } /* ("1,204 messages counted" is there for a moment before it goes) */
 @media (prefers-reduced-motion: reduce) {
   html:not(.full-motion) *, html:not(.full-motion) *::before, html:not(.full-motion) *::after {
-    animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important;
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important;
   }
+  html:not(.full-motion) .st-run { transition: all 0s .9s !important; }
 }
 .cf-dlg .sep { height: 1px; background: var(--line); margin: 4px 0 12px; }
 

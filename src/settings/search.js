@@ -1,23 +1,41 @@
+import { P } from "../shared/governance.js";
+import { chanOf } from "../shared/gov-rules.js";
 import { $ } from "../core/constants.js";
+import { isTouch } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { lsEmpty, lsFind } from "../kit/list.js";
+import { ACCF } from "../account/trusted.js";
+import { iCan } from "../server/governance.js";
+import { locked } from "../protected/keys.js";
+import { openJoins } from "../protected/invite-dialog.js";
+import { rpLive } from "../server/role-picker.js";
 import { openServerSettings, SD, SRV_TABS, srvGo } from "../server/settings-dialog.js";
 import { CH_TABS, chGo, CS, openChannelSettings } from "../channels/settings.js";
 import { isPostChan } from "../channels/forums.js";
 import { cur, curChannel } from "../render/render.js";
+import { KEY_ACTS } from "./keys.js";
+import { prefs } from "./prefs.js";
 import { closeUserSettings, US_TABS, usGo, usId, usTabOf } from "./page.js";
+import { mayClear } from "../channels/clear.js";
 
 // ---- settings search (settings regroup): one box at the top of the nav in User, Server and Channel settings.
 // Entries {label, path, words, run}: every word typed has to be in the label, the path or the words (any case). Enter
 // or a click runs it: open that page and setFlash its heading or row (the titles below are the texts on the page, so a
 // renamed row needs its entry renamed too; a title that isn't on the page, e.g. a row shown only when signed in, just
 // opens the page). The index is hand-written so it can carry other words people search for ("dark mode", "mute").
-// [page id, title on the page ("" = the page itself), more words]
+// [page id, title on the page ("" = the page itself; "Dim|Background": Dim, or where that is while it doesn't show), more words,
+//  what it is called here when that isn't its title, when() → is it on this person's page at all]
 export const US_FIND = [
   ["calls", "Devices", "microphone mic camera webcam speakers headset voice video call"],
-  ["calls", "Calls", "noise suppression ring ringing call"],
+  ["calls", "Show device names|Devices", "microphone camera speakers unknown labels allow permission"],
+  ["calls", "Calls", "call"],
+  ["calls", "Push to talk|Calls", "ptt hold a key microphone mute talk button"],
+  ["calls", "Noise suppression|Calls", "background noise fan krisp microphone"],
+  ["calls", "Ring when someone calls|Calls", "ringing ringtone incoming call sound"],
+  ["calls", "Soundboard|Calls", "sounds in a call hear mute"],
+  ["calls", "Soundboard volume|Soundboard|Calls", "sounds in a call louder quieter"],
   ["calls", "Privacy", "call encryption encrypted"],
   ["account", "Hive account", "sign in sign up log in login create account register trusted limits"],
   ["account", "Username|Hive account", "login name copy my username"],
@@ -25,6 +43,7 @@ export const US_FIND = [
   ["account", "Recovery code|Hive account", "forgot password recover reset"],
   ["account", "Identity and server sync|Hive account", "sync devices"],
   ["account", "Where you're signed in|Hive account", "devices sessions sign out other devices log out everywhere lost phone stolen new sign-in"],
+  ["account", "Trusted accounts|Hive account", "manager limits bigger files trust", "", () => ACCF.manager],
   ["account", "Your identity", "key signing signature"],
   ["account", "User ID", "uid id"],
   ["account", "Safety number", "verify fingerprint"],
@@ -138,30 +157,38 @@ export const US_FIND = [
   ["plugins", "From your servers|Your plugins", "server plugins turn off for me"],
   ["plugins", "Install updates automatically|Your plugins", "plugin updates check for updates look for new versions"],
   ["plugins", "Developer mode", "plugins from a link file outside write your own"],
+  ["plugins", "Allow plugins from outside Hive|Developer mode", "unknown sources sideload third party link file risk"],
   ["ai", "Provider", "ai anthropic claude openai openrouter gpt whose ai"],
   ["ai", "API key", "ai key anthropic claude openai save remove test"],
   ["ai", "Model|API key", "ai model claude gpt"],
   ["ai", "Plugins that may use it", "ai key plugins ai helper usage"],
 ];
-// the server's and the channel's pages (SRV_TABS / CH_TABS ids): also found from User settings while one is open
+// every theme and every shortcut by its name
+US_FIND.push(...HiveTheme.PRESET_ORDER.filter((k) => k !== "system").map((k) => ["appearance", HiveTheme.PRESETS[k].name + "|Theme", "theme colours colors " + (HiveTheme.PRESETS[k].desc || "")]),
+  ...KEY_ACTS.map(([, , text]) => ["keybinds", text.split(": ")[0], "shortcut hotkey key " + text]));
+// all of them that are there for whoever looks, with the themes they made themselves
+export const usFinds = () => [...US_FIND.filter((x) => !x[4] || x[4]()), ...prefs.themes.map((th) => ["appearance", th.name + "|Theme", "theme colours colors my own"])];
+// the server's and the channel's pages (SRV_TABS / CH_TABS ids): also found from User settings while one is open. The fourth:
+// when it is on the page of whoever looks (they may change it, or there is something to read); without one it always is
+const srvRuns = (s) => iCan(s, P.MANAGE_SERVER), srvProt = (s) => !!s.g.prot && !locked(s), srvOnce = (s) => srvRuns(s) || !!s.vo;
 export const SRV_FIND = [
   ["overview", "", "server icon banner picture look members online"],
-  ["overview", "Name", "server name rename"],
-  ["overview", "Description", "server description what it is about"],
+  ["overview", "Name", "server name rename", srvRuns],
+  ["overview", "Description", "server description what it is about", srvRuns],
   ["overview", "Ownership", "owner transfer claim"],
   ["overview", "Protection", "protect protected secure kicks reset server key encryption"],
   ["overview", "Nickname and picture…", "nickname picture bio per server profile"],
   ["overview", "Your safety number", "safety number identity compare verify"],
-  ["overview", "New server like this one…", "copy layout template clone duplicate server"],
+  ["overview", "New server like this one…", "copy layout template clone duplicate server", (s) => s.g.secured && !locked(s)],
   ["overview", "Leave or delete", "leave server delete server"],
   ["roles", "", "role roles permissions rights may can rank order outrank colour color admin administrator moderator everyone duplicate"],
-  ["roles", "Roles people pick themselves", "role picker pick groups interests post self-assignable reaction roles"],
+  ["roles", "Roles people pick themselves", "role picker pick groups interests post self-assignable reaction roles", (s) => s.g.secured && s.g.roleOrder.length > 0 && (iCan(s, P.MANAGE_ROLES) || rpLive(s.g).length > 0)],
   ["members", "", "members people kick nickname timeout timed out warn warned joined newest"],
   ["invites", "Invites", "invite link qr code expire share one link for everyone"],
-  ["invites", "Asking to join", "join requests waiting let in turn down"],
-  ["invites", "Links that work", "invites list revoke"],
-  ["invites", "Links that stopped working", "expired used up revoked invites"],
-  ["invites", "Who lets people in", "join approval approve manual automatic moderator"],
+  ["invites", "Asking to join", "join requests waiting let in turn down", (s) => srvProt(s) && (s.g.approval === "manual" || openJoins(s).length > 0)],
+  ["invites", "Links that work", "invites list revoke", srvProt],
+  ["invites", "Links that stopped working|Links that work", "expired used up revoked invites", (s) => srvProt(s) && [...s.g.invites.values()].some((i) => i.revoked || (i.exp && i.exp <= Date.now()) || (i.max && (s.g.admits.get(i.id) || new Set()).size >= i.max))],
+  ["invites", "Who lets people in", "join approval approve manual automatic moderator", (s) => srvProt(s) && srvRuns(s)],
   ["emoji", "", "custom emoji upload add picture rename server emoji sticker"],
   ["sounds", "", "sound sounds soundboard upload add call voice"],
   ["welcome", "Show it to new people", "welcome screen new members onboarding"],
@@ -176,42 +203,43 @@ export const SRV_FIND = [
   ["receipts", "Read receipts", "receipts read seen delivered ticks"],
   ["receipts", "What is told to whom", "who sees that i read it stored"],
   ["viewonce", "View-once mode", "view once disappear after seen ephemeral"],
-  ["viewonce", "Goes away", "view-once disappear seconds after everyone saw it"],
-  ["viewonce", "At the latest", "view-once longest days"],
+  ["viewonce", "Goes away", "view-once disappear seconds after everyone saw it", srvOnce],
+  ["viewonce", "At the latest", "view-once longest days", srvOnce],
   ["edithist", "Edit history", "edits edited old earlier versions history"],
   ["plugins", "Plugins", "server plugins add-ons turn on for everyone what plugins may do required games dice"],
   ["bots", "Bots", "bot claude mcp commands what bots may do abilities pause command word messages a minute rate limit"],
   ["approvals", "Bot approvals", "approve reject refuse bot proposals requests approvals waiting history"],
 ];
-// (a fourth: only in channels of that kind)
-const onlyPosts = (s, c) => isPostChan(s, c.id), onlyTalk = (s, c) => !isPostChan(s, c.id);
+const inPosts = (s, c) => isPostChan(s, c.id), inTalk = (s, c) => !inPosts(s, c), inServer = (s) => !s.dm, chNow = (s, c) => chanOf(s.g, c.id) || {};
+const chEdits = (s) => (s.dm && s.dm.kind === "dm" ? false : !s.g.secured || iCan(s, P.MANAGE_CHANNELS)), chRuns = (s, c) => iCan(s, P.MANAGE_CHANNELS, c.id); // (the page Overview, the others)
 export const CH_FIND = [
-  ["overview", "Name", "channel name rename icon emoji"],
-  ["overview", "Topic", "channel topic"],
-  ["overview", "Description", "channel description info"],
-  ["overview", "Guidelines", "rules guidelines read first"],
-  ["overview", "Category", "move channel list group"],
-  ["overview", "Make a copy", "duplicate clone channel"],
-  ["overview", "Export the messages", "save download transcript archive", onlyTalk],
-  ["overview", "Clear channel", "clear delete all messages wipe purge"],
-  ["overview", "Delete channel", "remove channel"],
-  ["options", "Type", "text announcements forum media gallery posts channel type"],
-  ["options", "Sorted by", "sort order of posts", onlyPosts],
-  ["options", "Tags", "post tags", onlyPosts],
+  ["overview", "Name", "channel name rename icon emoji", inServer],
+  ["overview", "Topic", "channel topic", inServer],
+  ["overview", "Description", "channel description info", (s, c) => (s.g.secured && chEdits(s)) || !!chNow(s, c).desc],
+  ["overview", "Guidelines", "rules guidelines read first", (s, c) => (s.g.secured && chEdits(s)) || !!chNow(s, c).guide],
+  ["overview", "Category", "move channel list group", (s) => inServer(s) && chEdits(s)],
+  ["overview", "Disappearing messages", "disappear timer expire ephemeral self-destruct ttl", (s) => !s.g.secured],
+  ["overview", "Make a copy", "duplicate clone channel", (s) => inServer(s) && chEdits(s)],
+  ["overview", "Export the messages", "save download transcript archive", inTalk],
+  ["overview", "Clear channel", "clear delete all messages wipe purge", (s, c) => mayClear(s, c.id)],
+  ["overview", "Delete channel", "remove channel", (s) => inServer(s) && chEdits(s)],
+  ["options", "Type", "text announcements forum media gallery posts channel type", inServer],
+  ["options", "Sorted by|Posts are sorted by", "sort order of posts", inPosts],
+  ["options", "Tags", "post tags", (s, c) => inPosts(s, c) && (chRuns(s, c) || (chNow(s, c).tags || []).length > 0)],
   ["options", "Slowmode", "slow mode rate limit wait exempt roles that don't wait"],
-  ["options", "Slowmode in threads", "slow mode thread", onlyTalk],
-  ["options", "Slowmode for replies", "slow mode post", onlyPosts],
+  ["options", "Slowmode in threads", "slow mode thread", (s, c) => inTalk(s, c) && (chRuns(s, c) || chNow(s, c).slow > 0 || chNow(s, c).tslow > 0)],
+  ["options", "Slowmode for replies", "slow mode post", (s, c) => inPosts(s, c) && (chRuns(s, c) || chNow(s, c).slow > 0 || chNow(s, c).tslow > 0)],
   ["options", "Disappearing messages", "disappear timer expire ephemeral self-destruct ttl"],
   ["options", "Notifications", "silent important mute channel"],
-  ["options", "To begin with", "default notifications mentions everything"],
-  ["options", "Close quiet threads", "auto-archive threads archive", onlyTalk],
-  ["options", "Close quiet posts", "auto-archive posts archive", onlyPosts],
-  ["options", "Issue mode", "issues bugs ideas tracker triage"],
-  ["options", "Age-restricted", "nsfw age 18+ adult"],
+  ["options", "To begin with", "default notifications mentions everything", chRuns],
+  ["options", "Close quiet threads|Quiet threads close", "auto-archive threads archive", (s, c) => inTalk(s, c) && (chRuns(s, c) || chNow(s, c).arch > 0)],
+  ["options", "Close quiet posts|Quiet posts close", "auto-archive posts archive", (s, c) => inPosts(s, c) && (chRuns(s, c) || chNow(s, c).arch > 0)],
+  ["options", "Issue mode", "issues bugs ideas tracker triage", (s, c) => inServer(s) && (chRuns(s, c) || (!!chNow(s, c).issues && inTalk(s, c)))],
+  ["options", "Age-restricted", "nsfw age 18+ adult", (s, c) => chRuns(s, c) || !!chNow(s, c).nsfw],
   ["access", "Private channel", "who can see hidden visibility truly private its own key encryption"],
-  ["access", "Limit it further", "minimum lowest role keep out"],
+  ["access", "Limit it further", "minimum lowest role keep out", chRuns],
   ["perms", "Permissions", "permissions overrides role permissions member override allow deny"],
-  ["perms", "Read only", "who can write post announcement", onlyTalk],
+  ["perms", "Read only|Only managers write", "who can write post announcement", inTalk],
   ["ai", "AI", "who can read it claude bots user only"],
   ["ai", "AI helper", "allow ai helper plugin"],
   ["ai", "AI members in this server", "bots claude"],
@@ -264,26 +292,36 @@ export function setSearchBox({ entries, onQuery = () => {}, q = "", label = "Sea
   };
   return { el: mkEl("div", { class: "set-search" }, find, live, list), input, draw };
 }
-// scroll to the heading / setting called title inside root and flash it; the focus goes to its switch, menu or button
-// (never into a text box, which would open a phone's keyboard), else to the heading. false: not on the page
+// scroll to the heading / setting called title inside root and flash it; the focus goes to the control itself: its box, its
+// choice, its switch, else its button (on a touch screen not into a text box, which would open the keyboard), else to the
+// heading. false: not on the page
 const FLASH_SEL = ".fm-h, .fm-t, .fm-lab, .us-h, legend, .us-row-title, .cb-lay-title, .us-card b, .us-btns > button, .srv-sec > h3, .srv-content h4, .srv-field > span, .check b, .check > span";
 // title: "Dim|Background" tries Dim, then its section (a row that only shows sometimes)
 export function setFlash(root, title) {
-  const all = [...root.querySelectorAll(FLASH_SEL)].filter((n) => n.getClientRects().length);
+  // (one that is folded away counts too: its fold is opened)
+  const folds = (n) => { const out = [], own = n.closest("summary"); for (let d = n.closest("details"); d; d = d.parentElement.closest("details")) if (!d.open && !(own && own.parentElement === d)) out.push(d); return out; };
+  const all = [...root.querySelectorAll(FLASH_SEL)], open = all.filter((n) => n.getClientRects().length && !folds(n).length), shut = all.filter((n) => folds(n).length);
   let hit = null;
   for (const t of String(title || "").split("|")) {
-    const want = setNorm(t);
-    hit = want && (all.find((n) => setNorm(n.textContent) === want) || all.find((n) => setNorm(n.textContent).startsWith(want)));
+    const want = setNorm(t), find = (l) => l.find((n) => setNorm(n.textContent) === want) || l.find((n) => setNorm(n.textContent).startsWith(want));
+    hit = want && (find(open) || find(shut));
     if (hit) break;
   }
   if (!hit) return false;
-  const box = hit.matches("h3.fm-h, h2.us-h, h3.us-h, button") ? hit : hit.closest(".fm-item, .fm-row, .fm-opt, .fm-field, .fm-tick, .fm-picture, .us-row, fieldset, .us-form, .srv-field, label.check, .srv-sec, .srv-card, .us-card") || hit;
+  for (const d of folds(hit)) d.open = true;
+  // (a heading over one thing alone is the name of that)
+  const under = hit.matches("h3.fm-h") && hit.closest(".fm-group"), alone = under && under.querySelectorAll(".fm-field, .fm-row, .fm-pick, .fm-note, .ls-row, .ls-empty").length === 1 ? under.querySelector(".fm-field, .fm-row, .fm-pick") : null;
+  const box = alone || (hit.matches("h3.fm-h, h2.us-h, h3.us-h, button") ? hit : hit.closest(".fm-item, .fm-row, .fm-opt, .fm-field, .fm-tick, .fm-picture, .us-row, fieldset, .us-form, .srv-field, label.check, .srv-sec, .srv-card, .us-card") || hit);
   box.scrollIntoView({ block: "center" });
+  hit.scrollIntoView({ block: "nearest" }); // (a group higher than the screen: its name is what was looked for)
   box.classList.remove("set-flash");
   void box.offsetWidth; // restart the flash on a second jump
   box.classList.add("set-flash");
   setTimeout(() => box.classList.remove("set-flash"), 2200);
-  const ctl = hit.matches("button") ? hit : box.matches("button:not(:disabled)") ? box : box.querySelector("input[type=checkbox]:not(:disabled), input[type=radio]:checked:not(:disabled), input[type=range], select:not(:disabled), button:not(:disabled)");
+  // (what only explains, puts back, takes out or adds an emoji is not the control)
+  const first = (sel) => [...box.querySelectorAll(sel)].find((c) => !c.disabled && c.getClientRects().length);
+  const own = hit.matches("button") ? hit : box.matches("button:not(:disabled)") ? box : first("input[type=radio]:checked") || first("input:not([type=file]), select, textarea") || first("button:not(.fm-q, .fm-undo, .fm-chip-x, .fm-in-b, .fm-dots, .ls-act)");
+  const ctl = own && !(isTouch && own.matches("textarea, input:not([type=checkbox], [type=radio], [type=range], [type=color])")) ? own : null;
   if (ctl) ctl.focus({ preventScroll: true });
   else { if (!hit.hasAttribute("tabindex")) hit.tabIndex = -1; hit.focus({ preventScroll: true }); }
   return true;
@@ -294,22 +332,23 @@ export function srvFindEntries(s, prefix = "") {
   const tabs = SRV_TABS.filter((t) => !t.show || t.show(s));
   const out = [];
   for (const t of tabs) out.push({ label: t.label, icon: t.icon, path: prefix + (t.grp || ""), words: "", run: () => setOpenSrv(s, t.id, "") });
-  for (const [id, title, words] of SRV_FIND) {
+  for (const [id, title, words, when] of SRV_FIND) {
     const t = tabs.find((x) => x.id === id);
-    if (t && title && title !== t.label) out.push({ label: title, icon: t.icon, path: prefix + (t.grp ? t.grp + " › " : "") + t.label, words, run: () => setOpenSrv(s, id, title) });
+    if (when && !when(s)) continue;
+    if (t && title && title !== t.label) out.push({ label: title.split("|")[0], icon: t.icon, path: prefix + (t.grp ? t.grp + " › " : "") + t.label, words, run: () => setOpenSrv(s, id, title) });
     else if (t) out[tabs.indexOf(t)].words += " " + words;
   }
   return out;
 }
 export function chFindEntries(s, c, prefix = "") {
   if (!s || !s.g || !c) return [];
-  const tabs = CH_TABS.filter((t) => !t.show || t.show(s));
+  const tabs = CH_TABS.filter((t) => !t.show || t.show(s)).map((t) => (s.dm && t.dm ? { ...t, ...t.dm } : t)); // (a conversation calls some of them something else)
   const out = [];
   for (const t of tabs) out.push({ label: t.label, icon: t.icon, path: prefix + (t.grp || ""), words: "", run: () => setOpenCh(s, c.id, t.id, "") });
   for (const [id, title, words, when] of CH_FIND) {
     const t = tabs.find((x) => x.id === id);
     if (when && !when(s, c)) continue;
-    if (t && title && title !== t.label) out.push({ label: title, icon: t.icon, path: prefix + (t.grp ? t.grp + " › " : "") + t.label, words, run: () => setOpenCh(s, c.id, id, title) });
+    if (t && title && title !== t.label) out.push({ label: title.split("|")[0], icon: t.icon, path: prefix + (t.grp ? t.grp + " › " : "") + t.label, words, run: () => setOpenCh(s, c.id, id, title) });
     else if (t) out[tabs.indexOf(t)].words += " " + words;
   }
   return out;
@@ -335,7 +374,7 @@ export function usFindEntries() {
   const grpOf = {};
   for (const t of US_TABS) { if (t.group) grp = t.group; else grpOf[t.id] = grp; }
   for (const t of tabs) out.push({ label: t.label, icon: t.icon, path: grpOf[t.id], words: t.lead || "", run: () => usGo(t.id) });
-  for (const [id, title, words, label] of US_FIND) {
+  for (const [id, title, words, label] of usFinds()) {
     const t = usTabOf(id);
     if (!t) continue;
     if (!title) { out[tabs.indexOf(t)].words += " " + words; continue; }

@@ -203,7 +203,7 @@ export function wireDialogEsc() {
 export function wireShortcuts() {
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.isComposing) return;
-    const open = document.querySelector("dialog[open]");
+    const open = topDialog(); // (the window on top: one that lies under it isn't what the keys are for)
     if (e.key === "Escape") { if (!open && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) escMarkRead(e); return; }
     const c = keyCombo(e), act = c && KEY_ACTS.find((a) => keyOf(a[0]) === c);
     if (!act) return;

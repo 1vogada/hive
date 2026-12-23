@@ -48,7 +48,7 @@ export const WINDOWS = {
   "theme code": "addThemeCode()",
   // plugins
   "plugin gallery": "plGallery()", "plugin in the gallery": "plGallery({ s, id: 'dice' })", "plugin permissions": "plPermManager({})", "server plugins": "splDialog(s)",
-  "add a plugin": "plSetOn('ai-helper', true)", "add a plugin to a server": "splTurnOnFlow(s, 'dice')", "plugins from outside": "plDevFlow(true)", "plugin from a link": "plUrlFlow()",
+  "add a plugin": "plRegistryReady().then(() => plSetOn('ai-helper', true))", "add a plugin to a server": "splTurnOnFlow(s, 'dice')", "plugins from outside": "plDevFlow(true)", "plugin from a link": "plUrlFlow()",
   "a plugin asks": `plAskPerm(${PLUG}, { surface: "background" }, "messages:read:current", "To count them", 1)`, "a plugin sends": `plAskSend(${PLUG}, { surface: "background" }, s, chan, "Hello everyone", null)`,
   // bots
   "bot without approval": "(() => { const p = botDirect(botDefaults(), 'Claude', () => {}); document.body.append(p); [...p.querySelectorAll('input')].pop().click(); p.remove(); })()",

@@ -2,6 +2,7 @@ import { isTouch } from "../core/helpers.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "./el.js";
+import { heard } from "./float.js";
 import { menuEl, menuJustOpened, openMenu } from "./menu.js";
 import { fmBtn, fmPill, kitId } from "./form.js";
 
@@ -11,7 +12,9 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   lsList({label, rows, empty, plain, sort, few})   rows in a card (plain: without one). empty: lsEmpty's words for no rows
 //                                               few: 6: only the first six, and a button for the rest (rows as objects: made then)
 //   lsRow(row)                                  one of them
-//   lsEmpty({icon, title, text, act})           nothing here yet: what belongs here, and how it gets here
+//   lsEmpty({icon, title, text, act, tools})    nothing here yet: what belongs here in one line, and how it gets here. act: the
+//                                               button that makes the first one (primary). tools: true on a settings page: the
+//                                               page's own buttons (settings/frame.js) stand here, and not beside its title
 //   lsFind({label, value, input(q)})            a search box      lsBar(...)  a line of them and buttons above a list
 //   lsTabs({tabs: [{id, label, icon, n, hot}], on, set(id), look})   "line" (default) or "seg". hot: the number waits for them
 //   lsLong({items, row(item), empty, group})    rows made while scrolling, for hundreds of them (members, a log)
@@ -74,7 +77,7 @@ export function lsList(o) {
 }
 export function lsEmpty(o) {
   const acts = some(o.act || []).map((a) => (a.nodeType ? a : fmBtn(a)));
-  return mkEl("div", { class: clsOf("ls-empty", o.small && "small", o.cls) }, o.icon && mkEl("span", { class: "ls-empty-i" }, icon(o.icon)), o.title && mkEl("b", {}, o.title), o.text && mkEl("p", {}, o.text), acts.length > 0 && mkEl("div", { class: "fm-btns" }, acts));
+  return mkEl("div", { class: clsOf("ls-empty", o.small && "small", o.cls), "data-tools": o.tools ? "" : null }, o.icon && mkEl("span", { class: "ls-empty-i" }, icon(o.icon)), o.title && mkEl("b", {}, o.title), o.text && mkEl("p", {}, o.text), acts.length > 0 && mkEl("div", { class: "fm-btns" }, acts));
 }
 export function lsFind({ label = "Search", value = "", input, cls, id, keys }) {
   const i = mkEl("input", { type: "search", id: id || kitId(), class: "fm-in", placeholder: label, "aria-label": label, autocomplete: "off", spellcheck: "false", enterkeyhint: "search" });
@@ -95,7 +98,7 @@ export function lsLong({ items = [], row, step = 60, empty, label, group, cls, s
   const box = mkEl("div", { class: clsOf("ls fm-card", cls), role: "group", "aria-label": label }), end = mkEl("div", { class: "ls-end" });
   const el = mkEl("div", { class: "ls-long" });
   let list = items, n = 0, last = null;
-  const made = (x) => { const r = row(x), g = r && group ? group(x) : last, head = g !== last && mkEl("div", { class: "ls-gh", role: "heading", "aria-level": "4" }, g); if (r) last = g; return r ? [head, r.nodeType ? r : lsRow(r)] : []; };
+  const made = (x) => { const r = row(x), g = r && group ? group(x) : last, head = g !== last && mkEl("div", { class: "ls-gh", role: "heading", "aria-level": "3" }, g); if (r) last = g; return r ? [head, r.nodeType ? r : lsRow(r)] : []; };
   const more = () => { if (n >= list.length) return; const part = some(list.slice(n, n + step).map(made)); n += step; seen.n = n; end.before(...part); };
   const see = window.IntersectionObserver && new IntersectionObserver((x) => { if (x.some((y) => y.isIntersecting)) { more(); if (n < list.length) { see.unobserve(end); see.observe(end); } } }, { rootMargin: "600px" });
   el.items = (x) => { list = x; n = 0; last = null; box.replaceChildren(end); if (!list.length && empty) { el.replaceChildren(lsEmpty(typeof empty === "function" ? empty() : empty)); return; } el.replaceChildren(box); more(); if (!see) while (n < list.length) more(); };
@@ -174,7 +177,7 @@ export function hitText(text, q, whole = false) {
 //   tab      Tab and Shift+Tab move too (a window that is nothing but this list)
 //   on the element: .input, .draw() after items changed, .focus()
 export function lsPick({ items, pick, on = null, search = "Search", empty = null, max = 150, label = "Pick one", cls, rank = null, grouped = false, word = null, tab = false }) {
-  const lid = kitId(), list = mkEl("div", { class: "ls-opts", id: lid, role: "listbox", "aria-label": label, "aria-multiselectable": on ? "true" : null, tabindex: search === false ? "0" : null });
+  const lid = kitId(), list = mkEl("div", { class: "ls-opts", id: lid, role: "listbox", "aria-label": label, "aria-multiselectable": on ? "true" : null, tabindex: search === false ? "0" : "-1" }); // (with a search box Tab goes on from that: the arrows move in the list)
   let shown = [], at = -1, q = "";
   const mark = (i, scroll = true) => {
     const all = list.querySelectorAll(".ls-o");
@@ -201,7 +204,7 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
     const again = [...typed].every((x) => x === c), w = again ? c : typed, from = again ? at + 1 : Math.max(0, at); // (the same letter again: the next one)
     for (let i = 0; i < shown.length; i++) { const j = (from + i) % shown.length; if (shown[j].label.toLowerCase().startsWith(w)) return mark(j); }
   };
-  const find = search === false ? null : lsFind({ label: search, keys, input: (v) => { q = v; draw(); } });
+  const find = search === false ? null : lsFind({ label: search, keys, input: (v) => { q = v; draw(); if (q.trim()) heard(shown.length ? `${shown.length} found` : "Nothing found", 600); } });
   if (find) for (const [k, v] of [["role", "combobox"], ["aria-expanded", "true"], ["aria-controls", lid], ["aria-autocomplete", "list"]]) find.input.setAttribute(k, v);
   else list.onkeydown = keys;
   function draw(stay = false) {
@@ -211,16 +214,19 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
     else if (rank && !w) all = rank(all);
     shown = all.slice(0, max);
     const out = [];
-    let grp = null;
+    let grp = null, into = out; // into: the group whose options are being made (a box of its own only for a screen reader)
     shown.forEach((it, i) => {
-      if ((!w || grouped) && it.group && it.group !== grp) { grp = it.group; out.push(mkEl("div", { class: "ls-og", role: "presentation", text: grp })); }
+      if ((!w || grouped) && (it.group || null) !== grp) {
+        grp = it.group || null; into = out;
+        if (grp) { into = []; out.push([grp, into]); }
+      }
       const yes = on ? on.has(it.value) : it.on;
-      out.push(mkEl("div", { class: clsOf("ls-o", yes && "on", it.off && "off"), id: `${lid}-${i}`, role: "option", "aria-selected": String(!!yes), "aria-disabled": it.off ? "true" : null, title: typeof it.off === "string" ? it.off : null, onclick: (e) => choose(it, e), onpointermove: (e) => { if ((e.movementX || e.movementY) && at !== i) mark(i, false); } },
+      into.push(mkEl("div", { class: clsOf("ls-o", yes && "on", it.off && "off"), id: `${lid}-${i}`, role: "option", "aria-selected": String(!!yes), "aria-disabled": it.off ? "true" : null, title: typeof it.off === "string" ? it.off : null, onclick: (e) => choose(it, e), onpointermove: (e) => { if ((e.movementX || e.movementY) && at !== i) mark(i, false); } },
         on && mkEl("span", { class: "ls-box" }, yes && icon("check")), it.pic ? mkEl("span", { class: "ls-pic" }, it.pic()) : it.color ? mkEl("span", { class: "ls-pic" }, mkEl("i", { class: "fm-ch-dot", style: `background:${it.color}` })) : it.icon && mkEl("span", { class: "ls-pic sym" }, icon(it.icon)),
         mkEl("span", { class: "ls-text" }, mkEl("span", { class: "ls-t" }, hit && typeof it.label === "string" ? hitText(it.label, hit, it.whole) : it.label), (it.sub || (w && !grouped && it.group)) && mkEl("span", { class: "ls-s" }, hit && typeof it.sub === "string" && fuzzy(hit, typeof it.label === "string" ? it.label : "") < 0 ? hitText(it.sub, hit, true) : it.sub || it.group)), it.note && mkEl("span", { class: "ls-v" }, it.note), it.badge > 0 && mkEl("span", { class: "ls-n hot", text: it.badge > 99 ? "99+" : String(it.badge) }), !on && yes && icon("check")));
     });
     if (all.length > max) out.push(mkEl("p", { class: "ls-more", text: `${all.length - max} more. Type to find them.` }));
-    list.replaceChildren(...(out.length ? out : [lsEmpty({ small: true, ...(w || !empty ? { icon: "search", title: "Nothing found", text: "Try another word." } : empty) })]));
+    list.replaceChildren(...(out.length ? out.map((x) => (Array.isArray(x) ? mkEl("div", { class: "ls-ob", role: "group", "aria-label": x[0] }, mkEl("div", { class: "ls-og", "aria-hidden": "true", text: x[0] }), x[1]) : x)) : [lsEmpty({ small: true, ...(w || !empty ? { icon: "search", title: "Nothing found", text: "Try another word." } : empty) })]));
     emojify(list);
     if (stay) list.scrollTop = top;
     mark(stay ? Math.min(was, shown.length - 1) : (find && (!isTouch || w)) || !find ? 0 : -1, false);
@@ -248,9 +254,17 @@ export function lsSort(box, { done, row = ":scope > .ls-row", grip = ".ls-grip" 
     d.box.forEach((r, i) => { if (i > d.from && mid > r.top + r.height / 2) to = Math.max(to, i); });
     if (to !== d.to) { d.to = to; lay(); }
   };
+  // held near the edge of what scrolls it goes on by itself, faster closer to it
+  const roll = () => {
+    if (!d) return;
+    const r = d.sc.getBoundingClientRect(), up = Math.max(0, r.top) + 44 - d.at, down = d.at - Math.min(innerHeight, r.bottom) + 44, by = up > 0 ? -Math.min(14, Math.ceil(up / 4)) : down > 0 ? Math.min(14, Math.ceil(down / 4)) : 0;
+    if (by && d.moved) { const was = d.sc.scrollTop; d.sc.scrollTop += by; if (d.sc.scrollTop !== was) move(d.at); }
+    d.roll = requestAnimationFrame(roll);
+  };
   const end = (keep) => {
     if (!d) return;
     const { el, all, from, to } = d;
+    cancelAnimationFrame(d.roll);
     for (const r of all) { r.style.translate = ""; }
     el.classList.remove("lift"); box.classList.remove("sorting");
     d = null;
@@ -261,15 +275,12 @@ export function lsSort(box, { done, row = ":scope > .ls-row", grip = ".ls-grip" 
     if (!g || e.button || from < 0 || all.length < 2) return;
     e.preventDefault(); g.focus({ preventScroll: true });
     let sc = box; while (sc && !(sc.scrollHeight > sc.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
-    d = { el, all, from, to: from, y: e.clientY, h: el.offsetHeight, box: all.map((r) => r.getBoundingClientRect()), sc, st: sc ? sc.scrollTop : 0 };
+    d = { el, all, from, to: from, y: e.clientY, at: e.clientY, moved: false, h: el.offsetHeight, box: all.map((r) => r.getBoundingClientRect()), sc, st: sc ? sc.scrollTop : 0 };
     g.setPointerCapture(e.pointerId);
     el.classList.add("lift"); box.classList.add("sorting");
+    if (sc) roll();
   });
-  box.addEventListener("pointermove", (e) => {
-    if (!d) return;
-    if (d.sc) { const r = d.sc.getBoundingClientRect(); if (e.clientY < r.top + 32) d.sc.scrollTop -= 8; else if (e.clientY > r.bottom - 32) d.sc.scrollTop += 8; }
-    move(e.clientY);
-  });
+  box.addEventListener("pointermove", (e) => { if (!d) return; d.at = e.clientY; if (Math.abs(d.at - d.y) > 4) d.moved = true; move(d.at); });
   box.addEventListener("pointerup", () => end(true));
   box.addEventListener("pointercancel", () => end(false));
   box.addEventListener("keydown", (e) => {
@@ -279,7 +290,7 @@ export function lsSort(box, { done, row = ":scope > .ls-row", grip = ".ls-grip" 
     e.preventDefault(); e.stopPropagation();
     const all = rows(), el = all.find((r) => r.contains(g)), i = all.indexOf(el);
     if (!all[i + by]) return;
-    place(el, all, i + by); g.focus({ preventScroll: true }); el.scrollIntoView({ block: "nearest" }); tell();
+    place(el, all, i + by); g.focus({ preventScroll: true }); el.scrollIntoView({ block: "nearest" }); heard(`Moved to ${i + by + 1} of ${all.length}`); tell();
   });
 }
 
@@ -290,7 +301,7 @@ export function lsSort(box, { done, row = ":scope > .ls-row", grip = ".ls-grip" 
 export function lsSlots(box, { done, item = ":scope > *", grip = "" }) {
   let d = null, ended = 0;
   const all = () => [...box.querySelectorAll(item)], at = (el) => all().findIndex((x) => x.contains(el)), hold = (x) => (grip ? x.querySelector(grip) : x);
-  const move = (from, to) => { done(from, to); const x = all()[to]; if (x) hold(x).focus({ preventScroll: true }); };
+  const move = (from, to) => { done(from, to); const l = all(), x = l[to]; if (x) hold(x).focus({ preventScroll: true }); heard(`Moved to ${to + 1} of ${l.length}`); };
   const stop = () => { if (!d) return; d.el.classList.remove("lift"); box.classList.remove("sorting"); for (const x of all()) x.classList.remove("drop"); d = null; };
   box.classList.add("ls-slots");
   box.addEventListener("pointerdown", (e) => {
@@ -299,6 +310,7 @@ export function lsSlots(box, { done, item = ":scope > *", grip = "" }) {
   });
   box.addEventListener("pointermove", (e) => {
     if (!d || e.pointerId !== d.id) return;
+    if (!e.buttons) return stop(); // (let go outside the window: nobody told us)
     if (!d.on) {
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
       d.on = true; try { box.setPointerCapture(e.pointerId); } catch {}
@@ -353,7 +365,7 @@ export function lsLines({ label, values = [], min = 1, max = 20, letters = 100, 
   const changed = () => { say(""); if (input) input(el.values()); };
   const tidy = () => {
     const all = rows();
-    all.forEach((r, i) => { inOf(r).setAttribute("aria-label", `${label} ${i + 1}`); r.querySelector(".ls-line-x").disabled = all.length <= min; if (each) r.querySelector(".ls-line-n").replaceChildren(each(i)); });
+    all.forEach((r, i) => { inOf(r).setAttribute("aria-label", `${label} ${i + 1}`); r.querySelector(".ls-grip").setAttribute("aria-label", `Move ${label} ${i + 1}`); const x = r.querySelector(".ls-line-x"); x.disabled = all.length <= min; x.setAttribute("aria-label", `Take out ${label} ${i + 1}`); if (each) r.querySelector(".ls-line-n").replaceChildren(each(i)); });
     plus.hidden = all.length >= max;
     changed();
   };
@@ -362,8 +374,8 @@ export function lsLines({ label, values = [], min = 1, max = 20, letters = 100, 
     const i = mkEl("input", { type: "text", class: "fm-in", maxlength: String(letters), placeholder, autocomplete: "off", enterkeyhint: "next" });
     i.value = v;
     const r = mkEl("div", { class: "ls-line" }, each && mkEl("span", { class: "ls-line-n" }), mkEl("div", { class: "fm-box" }, i,
-      mkEl("button", { type: "button", class: "icon-btn fm-in-b ls-line-x", ico: "x", tabindex: "-1", title: "Take it out", "aria-label": "Take it out", onclick: () => drop(r) })),
-      mkEl("button", { type: "button", class: "icon-btn ls-grip", ico: "grip", tabindex: "-1", title: "Drag to move (or focus it and use ↑ ↓)", "aria-label": "Move it" }));
+      mkEl("button", { type: "button", class: "icon-btn fm-in-b ls-line-x", ico: "x", tabindex: "-1", title: "Take it out", onclick: () => drop(r) })),
+      mkEl("button", { type: "button", class: "icon-btn ls-grip", ico: "grip", title: "Drag to move (or focus it and use ↑ ↓)", "aria-label": "Move it" }));
     i.oninput = changed;
     i.onkeydown = (e) => {
       const all = rows(), at = all.indexOf(r);

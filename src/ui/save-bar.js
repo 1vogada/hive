@@ -55,10 +55,13 @@ export function saveBar(save, { before = [], dirty = null, discard = null, root 
   Promise.resolve().then(() => start(true));
   return bar;
 }
+// the bars in root that hold something someone would lose. Not those of a page that was already left: on a phone it stays
+// there, unseen, behind the list of pages
+const holding = (root) => [...root.querySelectorAll(".save-bar.dirty")].filter((b) => b.getClientRects().length && (!b.saveHolds || b.saveHolds()));
 // someone is about to leave root while something in it isn't saved: the first time its bar shakes and says so, and true
 // comes back (don't leave yet); again within a few seconds, and they mean it
 export function saveHolds(root) {
-  const bar = root && [...root.querySelectorAll(".save-bar.dirty")].find((b) => !b.saveHolds || b.saveHolds());
+  const bar = root && holding(root)[0];
   if (!bar || Date.now() - (bar.heldAt || 0) < 6000) return false;
   bar.heldAt = Date.now(); bar.classList.add("held");
   bar.querySelector(".save-note").textContent = "Save or discard this first";
@@ -66,7 +69,7 @@ export function saveHolds(root) {
   motion.nudge(bar);
   return true;
 }
-export const unsaved = (root) => [...root.querySelectorAll(".save-bar.dirty")].some((b) => !b.saveHolds || b.saveHolds());
+export const unsaved = (root) => holding(root).length > 0;
 // the bar's "more below" shadow (style.css .save-bar.floating): only while it floats over content that goes on under it
 function saveBarFloat(bar) {
   // the area that scrolls it: looked up once (getComputedStyle up the tree), again only if the bar has moved

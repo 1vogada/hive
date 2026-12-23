@@ -1,7 +1,292 @@
-// the shared parts (src/kit/) as people meet them
+// the shared parts (src/kit/) as people meet them: buttons, windows, choosers, lists, side panels, the settings frame and its search
+
+const top = "dialog[open]:last-of-type";
+// what has the focus, in a few words
+const FOCUS = `(() => { const a = document.activeElement; return !a || a === document.body ? "nothing" : (a.getAttribute("aria-label") || a.innerText || a.value || a.className || a.tagName).trim().replace(/\\s+/g, " ").slice(0, 60); })()`;
+const focus = (t, who = "alice") => t.ev(who, `return ${FOCUS}`);
+// failures that a case makes on purpose are written to the console: not a fault then
+const meant = (t, re) => { for (let i = t.errors.length; i--;) if (re.test(t.errors[i])) t.errors.splice(i, 1); };
+const mid = async (l) => { const b = await l.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+
 export const cases = {
-  "a role two people change at the same time": async (t) => {
+  "a button doesn't say Saved when nothing was saved": async (t) => {
+    const p = await t.page("alice");
+    await t.ev("alice", `prefs.keys = { [KEY_ACTS[0][0]]: "Alt+Shift+K" }; savePrefs(); openUserSettings("keybinds")`);
+    await t.click("alice", "#dlgUser button", "Reset all"); await p.waitForSelector("dialog.dlg[open]");
+    await t.click("alice", "dialog.dlg[open] button", "Cancel"); await t.wait(150);
+    const said = (await t.text("alice", "#dlgUser .us-body button")).filter((x) => /Saved|Saving|Done/.test(x));
+    t.ok("Cancel in the question: the button behind it says nothing", !said.length, said);
+    await t.ev("alice", `const box = mkEl("div", {}); window.__w = dialogBox({ title: "Try", body: [box] }); box.append(fmBtn({ label: "Open it", run: async () => { await new Promise((r) => setTimeout(r, 60)); } }))`);
+    await t.click("alice", `${top} button`, "Open it"); await t.wait(200);
+    t.ok("a button that opened something says nothing of the kind", (await t.text("alice", `${top} .dlg-body button`)).join() === "Open it", await t.text("alice", `${top} .dlg-body button`));
+  },
+  "Copied is only said when it was copied": async (t) => {
+    const p = await t.page("alice");
+    await p.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error("no clipboard here")); document.execCommand = () => false; });
+    await t.ev("alice", `window.__w = dialogBox({ id: "tryCopy", title: "Code", body: [fmCopy({ value: "abc-def", label: "Your code" })] })`);
+    await t.click("alice", "#tryCopy .fm-copy button"); await t.wait(150);
+    t.ok("the button doesn't say it", !/Copied/.test((await t.text("alice", "#tryCopy .dlg-body")).join()), await t.text("alice", "#tryCopy .dlg-body"));
+    meant(t, /clipboard/);
+  },
+  "two choices in a row that can't be saved": async (t) => {
+    await t.ev("alice", `window.__set = []; window.__w = dialogBox({ title: "Pick", body: [fmPick({ title: "Size", options: [["a", "Small"], ["b", "Middle"], ["c", "Large"]], value: "a", set: async (v) => { __set.push(v); await new Promise((r) => setTimeout(r, 250)); throw new Error("The server said no."); } })] })`);
+    await t.click("alice", `${top} .fm-opt`, "Middle"); await t.wait(60); await t.click("alice", `${top} .fm-opt`, "Large");
+    await t.wait(900);
+    const now = await t.ev("alice", `return document.querySelector("dialog[open] .fm-opt.on").innerText.trim()`);
+    t.ok("it ends on what was saved before", now === "Small", { now, tried: await t.ev("alice", "return __set") });
+    meant(t, /server said no/i);
+  },
+  "a list that is opened while another one is open takes the arrow keys": async (t) => {
+    const p = await t.page("alice");
+    await t.ev("alice", `const of = (n) => ["One", "Two", "Three"].map((x) => ({ value: n + x, label: n + " " + x })); window.__w = dialogBox({ title: "Two lists", size: "md", body: [fmLabel({ label: "First" }, fmChoose({ items: of("A"), value: "", set: (v) => { window.__got = v; } })), fmLabel({ label: "Second" }, fmChoose({ items: of("B"), value: "" }))] })`);
+    await p.locator(`${top} .fm-choose`).nth(1).click(); await t.wait(200); // (its list hangs under it: the other one stays in reach)
+    await p.locator(`${top} .fm-choose`).nth(0).click(); await t.wait(250);
+    await p.keyboard.press("ArrowDown"); await p.keyboard.press("Enter"); await t.wait(150);
+    t.ok("the list that is open now was used", (await t.ev("alice", "return window.__got")) === "ATwo", await t.ev("alice", "return window.__got || null"));
+  },
+  "adding several people keeps the keyboard's place": async (t) => {
+    const p = await t.page("alice");
+    await t.ev("alice", `window.__w = dialogBox({ title: "People", size: "md", body: [fmLabel({ label: "Who" }, fmChoose({ many: true, items: ["Ann", "Ben", "Cid"].map((x) => ({ value: x, label: x })), value: ["Ann", "Ben"], add: "Add someone" }))] })`);
+    await p.locator(`${top} .fm-chip-add`).focus(); await p.keyboard.press("Enter"); await t.wait(200);
+    await p.keyboard.press("End"); await p.keyboard.press("Enter"); await t.wait(80); await p.keyboard.press("Escape"); await t.wait(200);
+    t.ok("Esc in the list: the focus is on the button again", /Add someone/.test(await focus(t)), await focus(t));
+    await p.locator(`${top} .fm-chip-x`).nth(1).focus(); await p.keyboard.press("Enter"); await t.wait(80);
+    t.ok("taking one out: the focus stays among them", !/^nothing|^dialog/i.test(await focus(t)) && (await t.ev("alice", `return !!document.activeElement.closest(".fm-choose")`)), await focus(t));
+  },
+  "a switch that asks first keeps the focus after the answer": async (t) => {
+    const p = await t.page("alice");
+    await t.ev("alice", `window.__w = dialogBox({ title: "One", size: "md", body: [fmSwitch({ title: "Careful", on: false, set: async () => { const yes = await dialogBox({ title: "Sure?", acts: [{ label: "Cancel", close: true }, { label: "Yes", primary: true, run: () => true }] }).done; await new Promise((r) => setTimeout(r, 80)); return !!yes; } })] })`);
+    await p.locator(`${top} .us-switch`).focus(); await p.keyboard.press("Space"); await t.wait(200);
+    await t.click("alice", `${top} button`, "Cancel"); await t.wait(300);
+    t.ok("Cancel: off again, and the focus is on it", await t.ev("alice", `const c = document.querySelector("dialog[open] .us-switch"); return !c.checked && document.activeElement === c`), await focus(t));
+  },
+  "a page that a button on another page opens has the focus": async (t) => {
+    const p = await t.page("alice");
+    await t.ev("alice", `openUserSettings("appearance"); const b = mkEl("button", { type: "button", id: "goThere", onclick: () => usGo("notifications") }, "There"); document.querySelector("#dlgUser .us-content").append(b); b.focus()`);
+    await p.keyboard.press("Enter"); await t.wait(200);
+    t.ok("the focus is on what the new page is called", /^Notifications/.test(await focus(t)), await focus(t));
+  },
+  "a window over an open menu": async (t) => {
+    const p = await t.page("alice");
+    await t.ev("alice", `window.__w = dialogBox({ title: "Lists", size: "md", body: [fmChoose({ items: ["A", "B"].map((x) => ({ value: x, label: x })), value: "A", label: "Letter" })] })`);
+    await p.locator(`${top} .fm-choose`).click(); await t.wait(200);
+    await t.ev("alice", `window.__w2 = dialogBox({ title: "Somebody asks", acts: [{ label: "Fine", primary: true }] })`); await t.wait(100);
+    t.ok("the list is closed, so it doesn't lie behind the window", await t.ev("alice", `return !menuEl`));
+    await t.ev("alice", `__w2.close(); document.querySelector("dialog[open] .fm-choose").click()`); await t.wait(200);
+    await t.ev("alice", `__w.close()`); await t.wait(100);
+    t.ok("a window that closes takes its open list along", await t.ev("alice", `return !menuEl`));
+  },
+  "lines typed into a window can be moved with the keyboard": async (t) => {
+    const p = await t.page("alice");
+    await t.ev("alice", `window.__l = lsLines({ label: "Answer", values: ["Red", "Green", "Blue"], min: 2, max: 6 }); window.__w = dialogBox({ title: "Poll", size: "md", body: [__l] })`);
+    await p.locator(`${top} .ls-lines input, ${top} input`).nth(2).focus();
+    await p.keyboard.press("Shift+Tab"); await t.wait(30);
+    let on = await t.ev("alice", `return document.activeElement.className + " " + (document.activeElement.getAttribute("aria-label") || "")`);
+    for (let i = 0; i < 3 && !/ls-grip/.test(on); i++) { await p.keyboard.press("Shift+Tab"); on = await t.ev("alice", `return document.activeElement.className + " " + (document.activeElement.getAttribute("aria-label") || "")`); }
+    t.ok("Tab reaches a line's grip, which has the line's name", /ls-grip.*Move answer \d/i.test(on), on);
+    if (/ls-grip/.test(on)) { await p.keyboard.press("ArrowUp"); await t.wait(100); const v = await t.ev("alice", `return [...document.querySelectorAll("dialog[open] input")].map((i) => i.value).filter(Boolean).join()`); t.ok("the arrows move it", v !== "Red,Green,Blue", v); }
+  },
+  "Tab leaves a list with a search box": async (t) => {
+    const p = await t.page("alice");
+    await t.ev("alice", `window.__r = pickBox({ title: "Many", many: true, ok: "Take them", items: Array.from({ length: 60 }, (_, i) => ({ value: "v" + i, label: "Thing " + i })) })`); await t.wait(100);
+    await p.locator(`${top} .ls-find input`).focus(); await p.keyboard.press("Tab"); await t.wait(30);
+    t.ok("from the search box straight to the buttons", await t.ev("alice", `return !!document.activeElement.closest(".dlg-foot")`), await focus(t));
+  },
+  "a calendar whose first days can't be chosen": async (t) => {
+    const p = await t.page("alice");
+    await t.ev("alice", `const day = (n) => { const d = new Date(Date.now() + n * 864e5); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }; window.__w = dialogBox({ title: "When", size: "md", body: [fmLabel({ label: "Day" }, fmDate({ value: "", min: day(2) }))] })`);
+    await p.locator(`${top} .fm-choose, ${top} .fm-field button`).first().click(); await t.wait(200);
+    t.ok("Tab can reach a day", (await t.ev("alice", `return [...document.querySelectorAll(".cal-day")].filter((b) => b.tabIndex === 0 && !b.disabled).length`)) === 1, await t.ev("alice", `return [...document.querySelectorAll(".cal-day")].filter((b) => b.tabIndex === 0).map((b) => b.disabled)`));
+  },
+  "dragging a row to the edge of a long list": async (t) => {
+    const p = await t.page("alice");
+    await t.ev("alice", `window.__done = null; window.__w = dialogBox({ title: "Order", size: "md", body: [lsList({ label: "Things", rows: Array.from({ length: 60 }, (_, i) => ({ title: "Thing " + i, id: "t" + i, grip: true })), sort: (ids) => { window.__done = ids; } })] })`); await t.wait(100);
+    const g = p.locator(`${top} .ls-grip`).first(), [x, y] = await mid(g), box = await p.locator(`${top} .dlg-body`).boundingBox();
+    await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x, y + 30, { steps: 3 }); await p.mouse.move(x, box.y + box.height - 6, { steps: 6 }); await t.wait(900);
+    const far = await t.ev("alice", `return document.querySelector("dialog[open] .dlg-body").scrollTop`);
+    t.ok("held still at the edge it goes on by itself", far > 150, far);
+    await p.mouse.up(); await t.wait(150);
+    const at = await t.ev("alice", `return __done ? __done.indexOf("t0") : -1`);
+    t.ok("and lands where it was let go", at > 8, at);
+  },
+  "a grey button says why it can't be pressed": async (t) => {
+    const p = await t.page("alice");
+    await t.ev("alice", `window.__w = dialogBox({ title: "Name", size: "sm", body: [fmField({ label: "Name" })], acts: [{ label: "Cancel", close: true }, { label: "Create", primary: true, off: "It needs a name first" }] })`);
+    const b = p.locator(`${top} .dlg-foot button.primary`), [x, y] = await mid(b);
+    await p.mouse.click(x, y); await t.wait(80);
+    t.ok("a click shows the reason", /It needs a name first/.test((await t.text("alice", `${top} .dlg-foot`)).join()), await t.text("alice", `${top} .dlg-foot`));
+    await t.ev("alice", `__w.close(); window.__w = dialogBox({ title: "Name", body: [fmField({ label: "Name" })], acts: [{ label: "Create", primary: true, off: "It needs a name first" }] })`);
+    await p.locator(`${top} input`).focus(); await p.keyboard.press("Enter"); await t.wait(80);
+    t.ok("Enter too", /It needs a name first/.test((await t.text("alice", `${top} .dlg-foot`)).join()), await t.text("alice", `${top} .dlg-foot`));
+    await t.ev("alice", `__w.ready(true)`);
+    t.ok("and it goes once it can be pressed", !/It needs a name/.test((await t.text("alice", `${top} .dlg-foot`)).join()), await t.text("alice", `${top} .dlg-foot`));
+  },
+  "Enter on a switch in a window isn't the window's answer": async (t) => {
+    const p = await t.page("alice");
+    await t.ev("alice", `window.__ran = 0; window.__w = dialogBox({ title: "Add it?", size: "md", body: [fmSwitch({ title: "It may read messages", on: false }), fmTick({ title: "Really" }), fmField({ label: "Name", value: "x" })], acts: [{ label: "Cancel", close: true }, { label: "Add", danger: true, primary: true, keep: true, run: () => { window.__ran++; } }] })`);
+    for (const s of [".us-switch", ".fm-tick input"]) { await p.locator(`${top} ${s}`).focus(); await p.keyboard.press("Enter"); await t.wait(60); }
+    t.ok("nothing was pressed", (await t.ev("alice", "return __ran")) === 0, await t.ev("alice", "return __ran"));
+    await p.locator(`${top} .fm-field input`).focus(); await p.keyboard.press("Enter"); await t.wait(60);
+    t.ok("in a text box it still is", (await t.ev("alice", "return __ran")) === 1, await t.ev("alice", "return __ran"));
+  },
+  "a window's other buttons while one of them works": async (t) => {
+    await t.ev("alice", `window.__other = 0; window.__stop = 0; window.__w = dialogBox({ title: "Send", size: "md", acts: [{ label: "Delete", danger: true, left: true, run: () => { window.__other++; return false; } }, { label: "Stop", stop: true, keep: true, run: () => { window.__stop++; __go(); } }, { label: "Send", primary: true, run: () => new Promise((r) => { window.__go = r; }) }] })`);
+    await t.click("alice", `${top} button`, "Send"); await t.wait(80);
+    t.ok("another one can't be pressed meanwhile", await t.ev("alice", `return [...document.querySelectorAll("dialog[open] .dlg-foot button")].find((b) => b.textContent === "Delete").disabled`));
+    await t.click("alice", `${top} button`, "Stop"); await t.wait(150);
+    t.ok("Stop works", (await t.ev("alice", "return __stop")) === 1, await t.ev("alice", "return __stop"));
+  },
+  "a long text to go on writing": async (t) => {
+    await t.ev("alice", `window.__w = dialogBox({ title: "Text", size: "md", body: [fmField({ label: "Text", rows: 4, value: "What is there already" })] })`); await t.wait(60);
+    const c = await t.ev("alice", `const a = document.activeElement; return [a.tagName, a.selectionStart, a.selectionEnd, a.value.length]`);
+    t.ok("the caret is at its end and nothing is marked", c[0] === "TEXTAREA" && c[1] === c[3] && c[2] === c[3], c);
+  },
+  "the focus never lands on a button that takes something away": async (t) => {
+    const p = await t.page("alice");
+    await t.ev("alice", `const box = mkEl("div", { class: "us-content" }); const draw = (n) => box.replaceChildren(lsList({ label: "Things", rows: Array.from({ length: n }, (_, i) => ({ title: "Thing " + i, id: "t" + i, acts: [{ icon: "trash", label: "Delete", danger: true, run: () => { const s = focusSpot(box); draw(n - 1); focusBack(box, s); } }] })) }), fmBtns(fmBtn({ label: "Clear all", run: () => { window.__cleared = 1; } }))); draw(1); window.__w = dialogBox({ title: "Things", size: "md", body: [box] })`);
+    await p.locator(`${top} .ls-act`).focus(); await p.keyboard.press("Enter"); await t.wait(120);
+    t.ok("the last row was deleted: not on Clear all", !/Clear all/.test(await focus(t)), await focus(t));
+  },
+  "a setting that is found": async (t) => {
+    const p = await t.page("alice");
+    const find = async (words) => {
+      await t.ev("alice", `openUserSettings("account")`);
+      const q = p.locator("#dlgUser .set-q"); await q.fill(words); await t.wait(80);
+      const hit = p.locator("#dlgUser .set-hits button").first();
+      if (!(await hit.count())) return { hit: null };
+      const says = (await hit.innerText()).replace(/\s+/g, " "); await hit.click(); await t.wait(250);
+      return { hit: says, on: await t.ev("alice", `const a = document.activeElement; return a.tagName + " " + (a.type || "") + " " + (a.labels && a.labels[0] ? a.labels[0].innerText.split("\\n")[0] : a.closest(".fm-row, .fm-group, .fm-pick") ? a.closest(".fm-row, .fm-group, .fm-pick").innerText.split("\\n")[0] : "") + " " + a.className`) };
+    };
+    for (const [words, on] of [["push to talk", /INPUT/], ["soundboard volume", /INPUT range/], ["show device names", /INPUT|BUTTON/], ["outside hive", /INPUT checkbox/], ["midnight", /INPUT radio|BUTTON/]]) {
+      const r = await find(words);
+      t.ok(`"${words}" is found, and the focus is on it`, !!r.hit && on.test(r.on) && !/fm-q|fm-undo/.test(r.on), r);
+    }
+  },
+  "a list on a settings page with nothing in it yet": async (t) => {
+    // the page gives its button once: it stands in the empty list, and beside the title as soon as there is something in it
+    await t.ev("alice", `window.__n = 0; const d = settingsDialog("dlgTry", "Try"), draw = () => drawFrame(d, { key: "x", title: "Try", label: "Try", on: "a", inSection: true, keepScroll: true, search: { q: "", entries: () => [], onQuery: () => {}, label: "Search" }, go: () => {}, back: () => {}, close: () => d.close(),
+      tabs: [{ id: "a", label: "Things", icon: "tag", tools: () => [fmBtn({ label: "New thing", icon: "plus", primary: true, run: () => { __n++; draw(); } })] }],
+      render: (el) => { el.append(lsList({ label: "Things", rows: Array.from({ length: __n }, (_, i) => ({ title: "Thing " + i })), empty: { icon: "tag", title: "No things yet", tools: true } })); } }); draw(); d.showModal()`);
+    const where = () => t.ev("alice", `return [...document.querySelectorAll("#dlgTry .us-body button")].filter((b) => /New thing/.test(b.textContent)).map((b) => (b.closest(".ls-empty") ? "in the list" : b.closest(".us-head") ? "beside the title" : "elsewhere"))`);
+    let at = await where(); t.ok("empty: one button, in the list", at.join() === "in the list", at);
+    await t.click("alice", "#dlgTry .ls-empty button", "New thing"); await t.wait(80);
+    at = await where(); t.ok("then: one button, beside the title", at.join() === "beside the title", at);
+    t.ok("the focus went along", /New thing/.test(await focus(t)), await focus(t));
+  },
+  "buttons that say the same in one window": async (t) => {
+    await t.ev("alice", `window.__w = dialogBox({ title: "Several", size: "md", body: [fmField({ label: "Old password", type: "password" }), fmField({ label: "New password", type: "password" }), fmCopy({ label: "Link", value: "a" }), fmRow({ title: "Number", ctl: fmCopy({ value: "b" }) }), lsLines({ label: "Answer", values: ["Red", "Green", "Blue"] })] })`);
+    const names = await t.ev("alice", `return [...document.querySelectorAll("dialog[open] .dlg-body button")].map((b) => b.getAttribute("aria-label") || b.textContent.trim())`);
+    t.ok("each says whose it is", new Set(names).size === names.length, names);
+  },
+  "the small Hive on top of a settings page (phone)": async (t) => {
+    const p = await t.page("alice"); await p.setViewportSize({ width: 360, height: 640 });
+    // what is under the preview's lower edge can be seen (12 px of it are a fade)
+    const low = `document.querySelector("#dlgUser .us-preview-wrap").getBoundingClientRect().bottom - 12`;
+    const over = await t.ev("alice", `openUserSettings("appearance"); const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); await sleep(200); const out = [];
+      for (const x of usFindEntries()) { if (/settings \\(/i.test(x.path || "")) continue; for (const f of document.querySelectorAll(".set-flash")) f.classList.remove("set-flash"); x.run(); await sleep(30);
+        const f = document.querySelector("#dlgUser .set-flash"); if (f && document.querySelector("#dlgUser .us-preview-wrap") && f.getBoundingClientRect().top < ${low} - 1) out.push(x.label); } return out;`, 30000);
+    t.ok("no setting that is found lies behind it", Array.isArray(over) && !over.length, over);
+    await t.ev("alice", `usGo("appearance")`); await t.wait(200);
+    const card = p.locator("#dlgUser .fm-opt", { hasText: "Mist" }).first(); await card.scrollIntoViewIfNeeded(); await t.wait(100);
+    const y = (await card.boundingBox()).y; await card.tap(); await t.wait(400);
+    const moved = Math.abs((await card.boundingBox()).y - y);
+    t.ok("the background that is tapped stays under the finger", moved < 2, moved);
+  },
+  "the search of a server's settings only offers what is there": async (t) => {
     await t.server({ people: ["bob"] });
-    t.ok("Bob is in, with both roles", (await t.until("bob", "return (s.g.memberRoles.get(s.me) || []).length === 2")) === true, await t.ev("bob", "return [...s.g.memberRoles]"));
+    for (const who of ["alice", "bob"]) {
+      const gone = await t.ev(who, `const out = [], sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        for (const [list, id] of [[srvFindEntries(s), "dlgServer"], [chFindEntries(s, chan("general")), "dlgChannel"]]) for (const x of list) {
+          for (const f of document.querySelectorAll(".set-flash")) f.classList.remove("set-flash");
+          x.run(); await sleep(20);
+          const d = document.getElementById(id), page = d.querySelector(".us-head h2");
+          if (!d.querySelector(".set-flash") && page.textContent !== x.label) out.push(x.path + ": " + x.label);
+        }
+        for (const d of document.querySelectorAll("dialog[open]")) d.close();
+        return out;`, 40000);
+      t.ok(`${who === "alice" ? "the owner" : "a member"}: every entry is on its page`, Array.isArray(gone) && !gone.length, gone);
+    }
+  },
+  "unsaved changes that were taken back": async (t) => {
+    await t.server({ people: [] });
+    const p = await t.page("alice");
+    await t.ev("alice", `openServerSettings(s, "overview")`);
+    const i = p.locator("#dlgServer .us-content input[type=text], #dlgServer .us-content input:not([type])").first(), was = await i.inputValue();
+    await i.fill("Another name"); await t.wait(80); await i.fill(was); await t.wait(80);
+    await t.ev("alice", `document.querySelectorAll("#dlgServer .save-bar").forEach((b) => { b.hidden = true; b.classList.add("dirty"); })`); // (a bar nobody sees)
+    await p.locator("#dlgServer .us-tab", { hasText: "Members" }).click(); await t.wait(150);
+    t.ok("a bar that doesn't show holds nobody", /Members/.test((await t.text("alice", "#dlgServer .us-head h2")).join()), await t.text("alice", "#dlgServer .us-head h2"));
+  },
+  "a word that is only half typed": async (t) => {
+    const p = await t.page("alice");
+    await t.ev("alice", `window.__words = []; window.__w = dialogBox({ title: "Words", size: "md", body: [fmWords({ label: "Words", set: (v) => { window.__words = v; } }), fmField({ label: "Other" })], acts: [{ label: "Done", primary: true, keep: true, run: () => {} }] })`);
+    const i = p.locator(`${top} .fm-words input.fm-in`);
+    await i.fill("hal"); await p.keyboard.press("Escape"); await t.wait(100);
+    t.ok("Esc throws it away", (await t.ev("alice", "return __words")).length === 0, await t.ev("alice", "return __words"));
+    if (!(await p.locator(top).count())) await t.ev("alice", `window.__w = dialogBox({ title: "Words", size: "md", body: [fmWords({ label: "Words", set: (v) => { window.__words = v; } }), fmField({ label: "Other" })] })`);
+    await i.fill("half"); await p.locator(`${top} .fm-field input`).last().click(); await t.wait(100);
+    t.ok("a click into the next box keeps it", (await t.ev("alice", "return __words")).join() === "half", await t.ev("alice", "return __words"));
+    await i.fill("two"); await p.locator(`${top} .dlg-x`).click(); await t.wait(150);
+    t.ok("the ✕ doesn't save what was half typed", (await t.ev("alice", "return __words")).join() === "half", await t.ev("alice", "return __words"));
+  },
+  "two people with the same name in a list to choose from": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await t.ev("bob", `await setName("Sam")`); await t.ev("carol", `await setName("Sam")`);
+    await t.until("alice", `return [...s.g.roster.values()].filter((r) => r.name === "Sam").length === 2`);
+    await t.ev("alice", `const two = [...s.g.roster.values()].filter((r) => r.name === "Sam").map((r) => r.uid); window.__tags = two.map(uidTag); window.__w = dialogBox({ title: "Who", size: "md", body: [fmChoose({ items: () => personItems(s), value: two[0], label: "Who" })] })`);
+    const [a, b] = await t.ev("alice", "return __tags"), shows = await t.text("alice", `${top} .fm-choose`);
+    t.ok("the closed box says which one", shows.join().includes(a), shows);
+    await t.click("alice", `${top} .fm-choose`); await t.wait(200);
+    const rows = (await t.text("alice", ".ls-o")).filter((x) => /Sam/.test(x));
+    t.ok("the list tells them apart", rows.length === 2 && rows.some((x) => x.includes(a)) && rows.some((x) => x.includes(b)), rows);
+  },
+  "people's words stay as they wrote them": async (t) => {
+    const r = await t.ev("alice", `const w = dialogBox({ title: "x", body: ["crown Alice", "constructor", "🔒 Bob", "T Rex", "# general"].map((x) => fmRow({ title: x })) }); const got = [...w.el.querySelectorAll(".fm-t")].map((e) => e.textContent.trim() + (e.querySelector(".ui-ico") ? "*" : "")); w.close(); return got`);
+    t.ok("only a glyph of ours becomes an icon", JSON.stringify(r) === JSON.stringify(["crown Alice", "constructor", "Bob*", "T Rex", "# general"]), r);
+  },
+  "side panels without a server and on Home, opened with the keyboard": async (t) => {
+    const p = await t.page("alice");
+    const open = async (where) => {
+      await p.locator("#inboxBtn").focus(); await p.keyboard.press("Enter"); await t.wait(250);
+      const r = await t.ev("alice", `const p = document.querySelector(".mf-panel"), b = p && p.getBoundingClientRect(); return b ? { w: Math.round(b.width), h: Math.round(b.height), focus: p.contains(document.activeElement), says: document.querySelector("#inboxBtn").getAttribute("aria-expanded") } : null`);
+      t.ok(`${where}: the inbox shows`, !!r && r.w > 200 && r.h > 100, r);
+      t.ok(`${where}: the focus is in it, and its button says that it is open`, !!r && r.focus && r.says === "true", r);
+      await p.keyboard.press("Escape"); await t.wait(200);
+      t.ok(`${where}: Esc closes it and the focus is on its button again`, await t.ev("alice", `return !document.querySelector(".mf-panel") && document.activeElement.id === "inboxBtn" && document.activeElement.getAttribute("aria-expanded") === "false"`), await focus(t));
+    };
+    if (await p.locator("#inboxBtn").isVisible()) await open("no server yet");
+    await t.server({ people: [] });
+    await t.ev("alice", `openHome()`); await t.wait(300); await open("Home");
+    await t.ev("alice", `openNotes()`); await t.wait(300); await open("Notes to self");
+    await t.ev("alice", `openServer(s.id)`); await t.wait(300); await open("a server");
+  },
+  "a side panel that is drawn again": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `window.__n = Array.from({ length: 60 }, (_, i) => i); window.__p = sidePanel("try", { title: "Try", draw: () => __n.map((i) => pnItem({ id: "i" + i, icon: "bookmark", who: "Alice", text: "Item " + i, acts: [{ icon: "trash", label: "Remove", danger: true, run: () => { __n = __n.filter((x) => x !== i); __p.draw(); } }] })) })`);
+    await t.ev("alice", `__p.body.scrollTop = 700; __p.draw()`); await t.wait(60);
+    const at = await t.ev("alice", `return __p.body.scrollTop`);
+    t.ok("it stays scrolled where it was", at > 600, at);
+    const names = await t.ev("alice", `return [...__p.querySelectorAll(".pn-act")].slice(0, 2).map((b) => b.getAttribute("aria-label"))`);
+    t.ok("its small buttons are named after their row", /Item 0/.test(names[0]) && /Item 1/.test(names[1]), names);
+    await t.ev("alice", `__p.body.scrollTop = 0`);
+    const p = await t.page("alice"), first = p.locator(".mf-panel .pn-item").first(); await first.hover();
+    const [x, y] = await mid(p.locator(".mf-panel .pn-act").first()); await p.mouse.dblclick(x, y); await t.wait(100);
+    t.ok("a double click takes one away, not two", (await t.ev("alice", "return __n.length")) === 59, await t.ev("alice", "return __n.length"));
+  },
+  "less motion: what is measured right after a change": async (t) => {
+    const r = await t.ev("alice", `const root = document.documentElement, d = document.createElement("div"); root.classList.add("reduce-motion"); d.style.cssText = "position:fixed;left:0;top:0;width:10px;height:10px"; document.body.append(d);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); d.style.width = "200px"; const w = d.offsetWidth; d.remove(); root.classList.remove("reduce-motion"); return w`);
+    t.ok("is the new size (menus and the top bar are placed by that)", r === 200, r);
+  },
+  "facts: a sentence beside a name": async (t) => {
+    const r = await t.ev("alice", `const w = dialogBox({ title: "x", body: fmFacts([{ label: "Type", value: "Text" }, { label: "Who can read it", value: "Encrypted, but anyone with the server's invite link can read it, AI included. Protect the server to choose." }]) });
+      const got = [...w.el.querySelectorAll(".fm-facts > div")].map((x) => { const [n, v] = [...x.children].map((e) => e.getBoundingClientRect()); return { under: v.top >= n.bottom - 1, wide: v.width / x.getBoundingClientRect().width }; }); w.close(); return got`);
+    t.ok("a short one stands beside it", !r[0].under, r); t.ok("a long one under it, over the whole width", r[1].under && r[1].wide > .8, r);
+  },
+  "a drop-down with a lot to read beside it (a plugin's permission)": async (t) => {
+    const r = await t.ev("alice", `const o = [["ask", "Ask every time"], ["no", "Denied"]], long = "Messages, names and times in the channel or DM you are looking at, while it is open. Not other channels, not files, not view-once messages.";
+      const w = dialogBox({ title: "x", size: "md", body: fmGroup({}, fmSelect({ icon: "file", title: "Read the channel", desc: long, value: "ask", options: o }), fmSelect({ icon: "file", title: "Short", value: "ask", options: o })) });
+      const got = [...w.el.querySelectorAll(".fm-row")].map((x) => { const [n, v] = [x.querySelector(".fm-text"), x.querySelector(".fm-ctl")].map((e) => e.getBoundingClientRect()); return { under: v.top >= n.bottom - 1, words: Math.round(n.width) }; }); w.close(); return got`);
+    t.ok("its words have the width, the drop-down stands under them", r[0].under && r[0].words > 300, r); t.ok("with little to read it stays beside", !r[1].under, r);
   },
 };
