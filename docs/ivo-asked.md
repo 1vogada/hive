@@ -8,6 +8,9 @@
   service worker / app version). Lesson of 16 Nov: Pip was in the live store for a fresh profile but not for Ivo,
   whose stored plugin list was from before Pip (the store only re-fetched every 6 h; fixed in d1d9f0d). After
   publishing a plugin or anything cached, check in a profile that already used the feature before.
+- **Menus, windows and settings pages are modular** (22 Dec: "all menus ... as best and modular as possible"). A new one is
+  made of the parts in `src/kit/` ([menu-style.md](menu-style.md)), never by hand, and a feature adds its own entries to the
+  menus it belongs in.
 - Real work goes to background agents so the main chat stays free for status reports; tiny tasks inline after
   saying so.
 - Deploy with `node tools/deploy.mjs` in a visible terminal tab (progress bar). A hung Pages deployment (status never
