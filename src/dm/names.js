@@ -2,7 +2,7 @@ import { colorFor, initials } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { memberAvatar } from "../server/settings-dialog.js";
-import { avatarRef } from "../people/profiles.js";
+import { avatarRef, saidBy } from "../people/profiles.js";
 import { myNick } from "../people/nicknames.js";
 import { boxFor } from "../chat/incoming.js";
 import { DM, dmOpen, groupOn, peerOf } from "./friends.js";
@@ -52,7 +52,7 @@ export function dmIntro(s, h, p) {
     p.textContent = `This is the beginning of the group ${s.name}. Only its members have the key.` + (s.g && s.g.prot ? " When someone is removed or leaves, the key changes." : "");
   }
 }
-export const dmNotifyTitle = (s, msg, t) => (s.dm.kind === "dm" ? msg.n : `${msg.n} · ${s.name}`) + (t ? ` · 🧵 ${t.name}` : "");
+export const dmNotifyTitle = (s, msg, t) => (s.dm.kind === "dm" ? saidBy(s, msg) : `${saidBy(s, msg)} · ${s.name}`) + (t ? ` · 🧵 ${t.name}` : "");
 export function dmLast(s) {
   const ch = dmChan(s), rows = ch ? boxFor(s, ch).rows : [];
   for (let i = rows.length - 1; i >= 0; i--) if (!rows[i].deleted) return rows[i];

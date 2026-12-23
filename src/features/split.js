@@ -16,6 +16,7 @@ import { canSee } from "../channels/private.js";
 import { isPostChan } from "../channels/forums.js";
 import { nsfwBlocked } from "../channels/options.js";
 import { chanAi } from "../server/ai-modes.js";
+import { saidBy } from "../people/profiles.js";
 import { boxFor, IMPORTANT_RE, loadChannel, loadOlder, SILENT_RE } from "../chat/incoming.js";
 import { sendTyping, setLastTyping } from "../chat/live.js";
 import { away, updateTitle } from "../chat/notifications.js";
@@ -296,7 +297,7 @@ export function splitCompose(state) {
   if (!state) return;
   $("splitBarText").replaceChildren(...(state.mode === "reply" ? ["Replying to ", mkEl("b", { text: state.n })] : [mkEl("b", { text: "Editing message" }), " · Esc to cancel"]));
 }
-export function splitReply(m) { splitCompose({ mode: "reply", id: m.id, n: m.n, x: m.exp || 0 }); $("splitText").focus(); }
+export function splitReply(m) { splitCompose({ mode: "reply", id: m.id, n: saidBy(splitS(), m), x: m.exp || 0 }); $("splitText").focus(); }
 export function splitEdit(m) {
   const ta = $("splitText");
   splitCompose({ mode: "edit", id: m.id, n: m.n, prev: ta.value });

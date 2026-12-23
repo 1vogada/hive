@@ -83,7 +83,7 @@ async function rowFor(srv, room, obj, layer) {
 }
 // seal + post one signed event, again with the newest key when the database says the key changed (sendSealed)
 export async function postEvent(ctx, srv, room, signed, layer, signal) {
-  const exp = layer !== "x" && Number.isFinite(signed.exp) ? signed.exp : null;
+  const exp = layer !== "x" && room !== srv.metaRoom && Number.isFinite(signed.exp) ? signed.exp : null; // (sendSealed in src/protected/keys.js says why not in the settings room)
   for (let i = 0; ; i++) {
     const { iv, ct } = await rowFor(srv, room, signed, layer);
     try { return await sendRow(ctx, srv, room, iv, ct, exp, signal); }

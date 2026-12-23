@@ -81,7 +81,10 @@ export const CH_MODES = ["normal", "silent", "important"];
 export const EH_WARN = "People edit messages to fix mistakes or to take back something they regret sharing. Turning this on shows everyone what they wrote before. Only turn it on where it's really needed, for example to keep evidence for moderation.";
 
 // --- polls (src/features/polls.js)
-export const POLL_MAX = 10, POLL_GRACE = 5000; // a vote clicked just before the end may get its row a moment later
+export const POLL_MAX = 10;
+export const POLL_GRACE = 5000; // a vote clicked just before the end may get its row a moment later
+// did a vote come too late for this poll? (at: created_at of its row) It doesn't count, and doesn't push out one that does
+export const voteLate = (poll, at) => !!(poll && poll.end) && Date.parse(at) > poll.end + POLL_GRACE;
 export function cleanPoll(p) {
   if (!p || typeof p !== "object" || !Array.isArray(p.a)) return null;
   const a = p.a.slice(0, POLL_MAX).map((x) => clean(x, 100));

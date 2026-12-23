@@ -14,6 +14,7 @@ import { chanIcon } from "../channels/settings.js";
 import { isPostChan, postTagChips, postThreadHead } from "../channels/forums.js";
 import { threadArchived } from "../channels/options.js";
 import { aiThreadHead } from "../server/ai-modes.js";
+import { saidBy } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
 import { snippet } from "../chat/files.js";
 import { cur, curChannel, renderSide } from "../render/render.js";
@@ -181,7 +182,7 @@ function threadIntro(s, t, c) {
     intro.append(postTagChips(s, t), op);
   } else if (parent && !parent.deleted) {
     const rl = actsAs("link", document.createElement("div")); rl.className = "reply-line thread-parent";
-    const b = document.createElement("b"); b.textContent = parent.n;
+    const b = document.createElement("b"); b.textContent = saidBy(s, parent);
     const sp = document.createElement("span"); sp.textContent = snippet(parent, 200);
     sp.dataset.es = msgPack(parent); emojify(sp, sp.dataset.es);
     rl.append(b, sp);

@@ -14,6 +14,7 @@ import { fmtLeft, quietError } from "../server/role-picker.js";
 import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { threadArchived } from "../channels/options.js";
+import { saidBy } from "../people/profiles.js";
 import { IMPORTANT_RE, SILENT_RE } from "../chat/incoming.js";
 import { snippet } from "../chat/files.js";
 import { renderTray } from "../composer/attachments.js";
@@ -126,7 +127,7 @@ export async function startThreadFlow(s, m) {
   if (!chId || !canStartThread(s, chId, s.me)) return;
   if (!(await ensureName())) return;
   const def = defaultThreadName(m);
-  const name = await ask({ title: "Start a thread", hint: `On ${m.n}'s message. Its replies go in a side panel.`, value: def, placeholder: "Thread name", ok: "Start thread", max: THREAD_NAME_MAX,
+  const name = await ask({ title: "Start a thread", hint: `On ${saidBy(s, m)}'s message. Its replies go in a side panel.`, value: def, placeholder: "Thread name", ok: "Start thread", max: THREAD_NAME_MAX,
     run: async (n) => {
       if (threadOf(s, m.id)) return; // someone was quicker: open theirs
       const gone = msgGone(s, m);

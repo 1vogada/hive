@@ -15,8 +15,8 @@ import { normImg } from "../people/profiles.js";
 import { imgKey, imgReady, imgUrl, uploadImage } from "../people/pictures.js";
 import { cropImage, pickImage } from "../people/crop.js";
 import { cur } from "../render/render.js";
-import { inCode } from "../ui/shortcodes.js";
 import { prefs } from "../settings/prefs.js";
+import { codeAt } from "../composer/suggest.js";
 import { ownTools } from "./own-list.js";
 import { fileKind, filesPage } from "./own-files.js";
 
@@ -188,7 +188,7 @@ export function cemoOut(text, s = cur()) {
   const re = /(^|[^\w:/<]):([a-z0-9_]{2,32}):/gi;
   for (let pass = 0; pass < 20; pass++) { // back to back (:a::b:)
     const src = text;
-    text = src.replace(re, (all, pre, name, off) => { const em = by.get(name.toLowerCase()); return em && !inCode(src, off + pre.length) ? pre + cemoToken(em) : all; });
+    text = src.replace(re, (all, pre, name, off) => { const em = by.get(name.toLowerCase()); return em && !codeAt(src, off + pre.length) ? pre + cemoToken(em) : all; });
     if (text === src) break;
   }
   return text;

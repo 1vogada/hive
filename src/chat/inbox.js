@@ -6,7 +6,7 @@ import { lsWait } from "../kit/list.js";
 import { panelOf, pnItem, sidePanel } from "../kit/panel.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { canSee } from "../channels/private.js";
-import { dispName } from "../people/profiles.js";
+import { saidBy } from "../people/profiles.js";
 import { boxFor, EVERYONE_RE, loadChannel, mentionsMe } from "./incoming.js";
 import { snippet } from "./files.js";
 import { fmtWhen } from "../render/message.js";
@@ -69,7 +69,7 @@ function drawInbox(p) {
   const busy = p._scanning && mkEl("p", { class: "pn-say" }, "Checking all your channels…");
   if (!items.length) return p._scanning ? [busy, lsWait(2)] : { icon: "inbox", title: "All quiet", text: "When someone mentions you or answers a message of yours, it shows here." };
   return [busy, ...items.map((x) => {
-    const c = x.s.channels.get(x.chId), who = x.m.v ? dispName(x.s, x.m.s, x.m.n) : x.m.n;
+    const c = x.s.channels.get(x.chId), who = saidBy(x.s, x.m);
     return pnItem({ pic: memberAvatar(x.m.n, x.m.s, "avatar", x.s), who, where: `${x.s.dm ? dmTitle(x.s) : `${x.s.name} › #${c ? c.name : "?"}`}${x.t ? " › " + x.t.name : ""}`, text: snippet(x.m, 160), when: fmtWhen(x.m.at),
       badges: [INBOX_KIND[x.kind] || x.kind], unread: x.m.at > read, run: () => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null) });
   })];

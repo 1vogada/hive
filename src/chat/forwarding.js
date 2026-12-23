@@ -20,7 +20,7 @@ import { fmtLeft, quietError } from "../server/role-picker.js";
 import { canSee } from "../channels/private.js";
 import { isPostChan } from "../channels/forums.js";
 import { panicCheck } from "../server/panic.js";
-import { dispName } from "../people/profiles.js";
+import { saidBy } from "../people/profiles.js";
 import { pushPing } from "./push.js";
 import { decryptFile, encryptFile } from "./files.js";
 import { openServer } from "../ui/navigation.js";
@@ -50,7 +50,7 @@ export function fwFrom(s, f) {
 // does m's text come from another server, or from who knows where?
 export const isFar = (m) => !!m.fw && (!m.fw.cid || !!m.fw.far);
 export function renderFwHead(s, m, body, text) {
-  const f = m.fw, from = fwFrom(s, f), o = from.m, who = o ? (o.v ? dispName(s, o.s, o.n) : o.n) : f.n, at = o ? o.at : f.at;
+  const f = m.fw, from = fwFrom(s, f), o = from.m, who = o ? saidBy(s, o) : f.n, at = o ? o.at : f.at;
   const head = mkEl("div", { class: "fwd-head" }, mkEl("span", { class: "fwd-ico", text: "↪" }), "Forwarded from ",
     mkEl("b", { text: from.ch + (from.tn ? " › " + from.tn : "") }), apart(" · " + who + (at && !isNaN(new Date(at)) ? " · " + new Date(at).toLocaleDateString() : "")));
   if (f.cid && f.id) { actsAs("link", head).classList.add("link"); head.title = "Jump to the original"; head.onclick = (e) => { e.stopPropagation(); jumpToMessage(s.id, f.cid, f.id, f.tid); }; }

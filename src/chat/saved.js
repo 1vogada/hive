@@ -17,7 +17,7 @@ import { account, accountRpc } from "../account/accounts.js";
 import { sleep } from "../protected/keys.js";
 import { quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
-import { dispName } from "../people/profiles.js";
+import { saidBy } from "../people/profiles.js";
 import { snippet } from "./files.js";
 import { ding } from "../settings/sound-theme.js";
 import { fmtTime, fmtWhen } from "../render/message.js";
@@ -146,7 +146,7 @@ async function drawSaved(p) {
 }
 
 // a message as a quote, on top of the windows that are about one (remind me, forward, a new time for a message)
-export const msgQuote = (s, m) => { const who = m.v ? dispName(s, m.s, m.n) : m.n || "Someone"; return fmQuote({ pic: memberAvatar(who, m.s || "", "avatar", s), who, when: fmtWhen(m.at), text: snippet(m, 240) }); };
+export const msgQuote = (s, m) => { const who = saidBy(s, m) || "Someone"; return fmQuote({ pic: memberAvatar(who, m.s || "", "avatar", s), who, when: fmtWhen(m.at), text: snippet(m, 240) }); };
 
 // ---- reminders: "Remind me…" saves the message (see saved messages) with rem: when (ms). Every open
 // Hive checks them; a due one pops up (notification + toast) once, remFired syncs with the saved list.

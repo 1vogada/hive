@@ -10,7 +10,7 @@ import { idVault } from "../account/vault.js";
 import { iCan } from "../server/governance.js";
 import { quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
-import { dispName } from "../people/profiles.js";
+import { dispName, saidBy } from "../people/profiles.js";
 import { boxFor, loadOlder } from "./incoming.js";
 import { alertTag, updateTitle } from "./notifications.js";
 import { snippet } from "./files.js";
@@ -43,7 +43,7 @@ export function pinsMenu() {
     const box = boxFor(s, c.id), may = !s.g || !s.g.secured || iCan(s, P.MANAGE_MESSAGES, c.id);
     // the pinned message itself when it's loaded. Until then there is only the pin's own copy (pn, pt), the pinner's word for it: so it says
     // whose, and the copy doesn't stand in for a message that was changed or deleted since
-    const pins = [...box.pins.values()].map((x) => { const m = box.byId.get(x.id); return m ? { ...x, n: m.n, t: snippet(m, 300), when: m.at, m } : (box.pendingFx.get(x.id) || []).some((f) => f.k === "edit" || f.k === "del") ? { ...x, t: "Changed or deleted since it was pinned" } : x; }).sort((a, b) => (a.at < b.at ? 1 : -1));
+    const pins = [...box.pins.values()].map((x) => { const m = box.byId.get(x.id); return m ? { ...x, n: saidBy(s, m), t: snippet(m, 300), when: m.at, m } : (box.pendingFx.get(x.id) || []).some((f) => f.k === "edit" || f.k === "del") ? { ...x, t: "Changed or deleted since it was pinned" } : x; }).sort((a, b) => (a.at < b.at ? 1 : -1));
     if (!pins.length && !box.more) return { icon: "pin", title: "Nothing pinned yet", text: may ? `${isTouch ? "Hold" : "Right-click"} a message and pick Pin message.` : "Moderators can pin messages here." };
     const again = () => { if (p.isConnected) p.draw(); };
     const list = pins.map((x) => pnItem({ pic: memberAvatar(x.n, x.m ? x.m.s : "", "avatar", s), who: x.n, text: x.t, when: fmtWhen(x.when || x.at), note: !x.m && `Pinned by ${dispName(s, x.s, x.by)}`, run: () => jumpToMessage(s.id, c.id, x.id).then(again),

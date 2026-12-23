@@ -136,7 +136,7 @@ export function taskRow(s, chId, t, box, row, p, live) {
   const x = l.find((y) => y.task.rid === Number(row.id));
   if (!x || x.done) return;
   const from = dispName(s, x.task.s, x.task.n), due = x.task.d ? ` (due ${dayText(x.task.d, true)})` : "", jump = () => { window.focus(); taskJump(x); };
-  toast(`${from} gave you a task: ${x.text}${due}`, { action: "Show", run: jump, ms: 10000 });
+  toast(`${from} gave you a task: "${x.text}"${due}`, { action: "Show", run: jump, ms: 10000 });
   if (!away() || notifLevel(s, chId) === "none") return;
   ding();
   if (!("Notification" in window) || Notification.permission !== "granted") return;

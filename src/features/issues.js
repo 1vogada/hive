@@ -17,7 +17,7 @@ import { createInvite } from "../protected/invites.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { isPostChan } from "../channels/forums.js";
 import { nsfwBlocked } from "../channels/options.js";
-import { dispName } from "../people/profiles.js";
+import { saidBy } from "../people/profiles.js";
 import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
 import { snippet } from "../chat/files.js";
 import { cur, curChannel } from "../render/render.js";
@@ -269,7 +269,7 @@ export function openIssueArchive() {
       act: issueOver(s, c.id).length > 0 && { label: "Archive what's finished…", primary: true, tip: "The same as /archive done", run: () => issueArchiveDone(s, c.id) } }), more];
     return [...l.map((m) => {
       const i = issueOf(s, box, m);
-      return pnItem({ pic: memberAvatar(m.n, m.s, "avatar", s), who: m.v ? dispName(s, m.s, m.n) : m.n, when: fmtWhen(m.at), text: snippet(m, 200), badges: [mkEl("span", { class: "fm-pill iss-tag iss-" + i.st }, ISS_ST[i.st].label)], run: () => issueJump(s, c.id, m.id),
+      return pnItem({ pic: memberAvatar(m.n, m.s, "avatar", s), who: saidBy(s, m), when: fmtWhen(m.at), text: snippet(m, 200), badges: [mkEl("span", { class: "fm-pill iss-tag iss-" + i.st }, ISS_ST[i.st].label)], run: () => issueJump(s, c.id, m.id),
         acts: issueMayArchive(s, m) ? [{ icon: "undo", label: "Take it out of the archive", run: () => withFeedback(null, () => issueArchive(s, c.id, [m], true), { done: "Unarchived", fail: "Not unarchived" }) }] : [] });
     }), more];
   } });

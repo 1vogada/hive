@@ -54,8 +54,8 @@ function maskedLink(label, href) {
   const looks = [...norm.matchAll(/(?<![\p{L}\p{N}-])((?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,})(?![\p{L}\p{N}-])/gu)].map((x) => x[1]);
   let real = u.hostname;
   try { real = decodeURIComponent(real); } catch {}
-  // (and words that begin like a channel's name: "#design" is a link of Hive's own)
-  if (/^[^\p{L}\p{N}]*#/u.test(norm) || looks.some((h) => host(h) !== host(u.hostname) && host(h) !== host(real))) {
+  // (and words that begin like a channel's or a person's name: "#design" and "@Alice" are links of Hive's own)
+  if (/^[^\p{L}\p{N}]*[#@]/u.test(norm) || looks.some((h) => host(h) !== host(u.hostname) && host(h) !== host(real))) {
     const h = document.createElement("span"); h.className = "masked-host"; h.textContent = " (" + u.hostname + ")";
     a.append(h);
   }

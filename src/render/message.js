@@ -17,7 +17,7 @@ import { nsfwBlocked } from "../channels/options.js";
 import { badgeMarks } from "../server/badges.js";
 import { openProfile } from "../people/profile-card.js";
 import { botFold, botOffText } from "../bots/settings.js";
-import { dispName, srvName, youOr } from "../people/profiles.js";
+import { dispName, saidBy, srvName, youOr } from "../people/profiles.js";
 import { paintName } from "../people/name-style.js";
 import { myNick } from "../people/nicknames.js";
 import { boxFor, mentionsMe } from "../chat/incoming.js";
@@ -163,7 +163,7 @@ export function appendMessage(s, box, m, logEl) {
   if (m.re) {
     const orig = box.byId.get(m.re);
     const rl = actsAs("link", document.createElement("div")); rl.className = "reply-line";
-    const b = document.createElement("b"); b.textContent = orig && !orig.deleted ? orig.n : "";
+    const b = document.createElement("b"); b.textContent = orig && !orig.deleted ? saidBy(s, orig) : "";
     const sp = document.createElement("span");
     sp.textContent = !orig ? (replyGone(s, { id: m.re, x: m.rex }) ? "⏱ message disappeared" : clearedId(s, m.vch, m.re) ? "cleared message" : "an older message") : orig.deleted ? "deleted message" : snippet(orig, 120);
     if (orig && !orig.deleted) { sp.dataset.es = msgPack(orig); emojify(sp, sp.dataset.es); }
@@ -173,7 +173,7 @@ export function appendMessage(s, box, m, logEl) {
   }
   if (!cont) {
     const meta = document.createElement("div"); meta.className = "meta";
-    const who = document.createElement("span"); who.className = "who"; who.textContent = m.v || m.local ? dispName(s, m.s, m.n) : m.n;
+    const who = document.createElement("span"); who.className = "who"; who.textContent = saidBy(s, m);
     if ((m.v || m.local) && myNick(m.s)) who.title = srvName(s, m.s, m.n) + " (your nickname for them: only you see it)";
     who.onclick = (e) => { if (m.v && UID_RE.test(m.s)) openProfile(s, m.s, m.n, who); else insertMention(m.n, inSplit(s, m) ? "split" : !!m.th); e.stopPropagation(); };
     meta.append(who);

@@ -4,6 +4,7 @@ import { S } from "../core/state.js";
 import { openGifs } from "../features/gif-picker.js";
 import { myMaxLen, tooLongText } from "../server/row-gate.js";
 import { openWelcome } from "../server/welcome.js";
+import { saidBy } from "../people/profiles.js";
 import { IMPORTANT_RE, SILENT_RE } from "../chat/incoming.js";
 import { catchUpDue } from "../chat/live.js";
 import { away } from "../chat/notifications.js";
@@ -42,7 +43,7 @@ export function setThreadCompose(state) {
 }
 export function threadStartReply(m) {
   if ($("tComposer").hidden) return;
-  setThreadCompose({ mode: "reply", id: m.id, n: m.n, x: m.exp || 0 });
+  setThreadCompose({ mode: "reply", id: m.id, n: saidBy(T.s, m), x: m.exp || 0 });
   $("tText").focus();
 }
 export function threadStartEdit(m) {

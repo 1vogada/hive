@@ -18,7 +18,7 @@ import { cur } from "../render/render.js";
 import { renderLog } from "../render/log.js";
 import { appendMessage, jumpTo } from "../render/message.js";
 import { renderMembers } from "../render/members.js";
-import { inCode, replaceShortcodes } from "../ui/shortcodes.js";
+import { replaceShortcodes } from "../ui/shortcodes.js";
 import { cancelCompose, setCompose } from "../chat/actions.js";
 import { curThread, T } from "../threads/rules.js";
 import { renderThread } from "../threads/panel.js";
@@ -34,7 +34,7 @@ import { DIS, outExp } from "../features/disappearing.js";
 import { laterBase, laterNote } from "../features/send-later.js";
 import { growTa } from "../composer/box.js";
 import { CMP, refreshComposer, updatePreview } from "../chat/extras.js";
-import { sgClose } from "../composer/suggest.js";
+import { codeAt, sgClose } from "../composer/suggest.js";
 import { stashDraft } from "../composer/drafts.js";
 import { isFar } from "../chat/forwarding.js";
 import { dmTitle } from "../dm/names.js";
@@ -93,7 +93,7 @@ const EMOTICONS = {
 };
 // only as a word of its own (so "1:30", "http://" and ">:(" at the start of a greentext line stay), never in code
 const EMOTICON_RE = new RegExp("(^|\\s)(" + Object.keys(EMOTICONS).sort((a, b) => b.length - a.length).map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")(?=$|\\s|[.,!?])", "g");
-function emoticonize(text) { return text.replace(EMOTICON_RE, (all, pre, e, off) => (inCode(text, off + pre.length) ? all : pre + EMOTICONS[e])); }
+function emoticonize(text) { return text.replace(EMOTICON_RE, (all, pre, e, off) => (codeAt(text, off + pre.length) ? all : pre + EMOTICONS[e])); }
 // (s: the server it goes to, else the open one)
 export function cbOut(v, s) {
   if (prefs.chat.emojiType) v = cemoOut(v, s); // :name: of the server's own emoji → <:name:id> (custom server emoji)

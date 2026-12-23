@@ -9,7 +9,8 @@ import { lsEmpty, lsFind, lsWait } from "../kit/list.js";
 import { pnItem, sidePanel } from "../kit/panel.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { canSee } from "../channels/private.js";
-import { dispName } from "../people/profiles.js";
+import { nsfwBlocked } from "../channels/options.js";
+import { saidBy } from "../people/profiles.js";
 import { boxFor, loadChannel, loadOlder } from "./incoming.js";
 import { snippet } from "./files.js";
 import { cur } from "../render/render.js";
@@ -52,9 +53,9 @@ function msgHas(m, what) {
   if (what === "embed") return urls.some((u) => YT_RE.test(u));
   return false;
 }
-function searchMatch(f, m, chName) {
+function searchMatch(s, f, m, chName) {
   if (m.deleted || m.local) return false;
-  const name = m.n.toLowerCase(), text = (m.t || "").toLowerCase();
+  const name = `${m.n}\n${saidBy(s, m)}`.toLowerCase(), text = (m.t || "").toLowerCase(); // (my private nickname for them finds them too)
   if (f.from.length && !f.from.some((x) => name.includes(x))) return false;
   if (f.in.length && !f.in.some((x) => chName === x || chName.startsWith(x))) return false;
   if (f.has.some((h) => !msgHas(m, h))) return false;
@@ -88,24 +89,24 @@ export function openSearchPanel(prefill) {
       } }));
       if (!input.value.trim()) return [busy ? lsWait(2) : lsEmpty({ icon: "search", title: `Search ${s.name}`, text: "Words, names and files in every channel you can see. The buttons above narrow it down." }), more];
       if (!found.length) return [busy ? lsWait(2) : lsEmpty({ icon: "search", title: "Nothing found", text: "Try another word, or fewer filters." }), more];
-      return [mkEl("p", { class: "pn-say" }, state), ...found.slice(0, 100).map((h) => pnItem({ pic: memberAvatar(h.m.n, h.m.s, "avatar", s), who: h.m.v ? dispName(s, h.m.s, h.m.n) : h.m.n, where: "#" + h.c.name + (h.t ? " › " + h.t.name : ""), text: snippet(h.m, 160), when: fmtWhen(h.m.at),
+      return [mkEl("p", { class: "pn-say" }, state), ...found.slice(0, 100).map((h) => pnItem({ pic: memberAvatar(h.m.n, h.m.s, "avatar", s), who: saidBy(s, h.m), where: "#" + h.c.name + (h.t ? " › " + h.t.name : ""), text: snippet(h.m, 160), when: fmtWhen(h.m.at),
         run: () => jumpToMessage(s.id, h.ch, h.m.id, h.t ? h.t.id : null) })), more];
     } });
   if (!p) return;
   p._server = s.id;
   function run() {
     clearTimeout(timer);
-    const q = input.value.trim(), seen = s.chOrder.filter((ch) => canSee(s, ch)); // channels I can't see aren't searched
+    const q = input.value.trim(), seen = s.chOrder.filter((ch) => canSee(s, ch) && !nsfwBlocked(s, s.channels.get(ch))); // channels I can't see aren't searched, nor those whose age warning I haven't clicked through
     S.lastSearch = q;
     busy = seen.some((ch) => !boxFor(s, ch).loaded);
     found = [];
     if (q) {
       const f = parseSearch(q);
-      for (const ch of seen) { const c = s.channels.get(ch); for (const m of boxFor(s, ch).rows) if (searchMatch(f, m, c.name)) found.push({ m, ch, c, t: null }); }
+      for (const ch of seen) { const c = s.channels.get(ch); for (const m of boxFor(s, ch).rows) if (searchMatch(s, f, m, c.name)) found.push({ m, ch, c, t: null }); }
       if (s.thr) for (const t of s.thr.byId.values()) {
         const c = s.channels.get(t.chId);
         if (t.stub || t.lost || t.gone || !c || !canSee(s, t.chId)) continue;
-        for (const m of t.box.rows) if (searchMatch(f, m, c.name)) found.push({ m, ch: t.chId, c, t });
+        for (const m of t.box.rows) if (searchMatch(s, f, m, c.name)) found.push({ m, ch: t.chId, c, t });
       }
       found.sort((a, b) => (a.m.at < b.m.at ? 1 : -1));
     }

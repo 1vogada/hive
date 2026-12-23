@@ -252,7 +252,9 @@ async function plainRow(payload, zip) {
 }
 // seal + post one event, again with the newest key when the database says the key changed
 export async function sendSealed(s, room, payload, layer = null) {
-  const exp = layer !== "x" && Number.isFinite(payload.exp) ? payload.exp : null; // a disappearing event: the row's expires_at
+  // a disappearing event: the row's expires_at. Never in the settings room: an invite that has ended stays there, for whoever came
+  // in with it has their role from it (the database deleted it, and the role was gone in every app that started after that)
+  const exp = layer !== "x" && room !== s.metaRoom && Number.isFinite(payload.exp) ? payload.exp : null;
   for (let i = 0; ; i++) {
     const { iv, ct } = await rowFor(s, room, payload, layer);
     try { return await s.conn.send(room, iv, ct, exp); }

@@ -10,6 +10,7 @@ import { sendSealed } from "../protected/keys.js";
 import { realDelete } from "../protected/deletes.js";
 import { quietError } from "../server/role-picker.js";
 import { ckBeforeSend } from "../channels/keys.js";
+import { saidBy } from "../people/profiles.js";
 import { boxFor } from "./incoming.js";
 import { updateTitle } from "./notifications.js";
 import { snippet } from "./files.js";
@@ -111,7 +112,7 @@ export function startReply(m) {
   if (m.local || boxOff(answerBox(m))) return;
   if (m.th) return threadStartReply(m);
   if (inSplit(S.servers.get(SP.sid), m)) return splitReply(m);
-  setCompose({ mode: "reply", id: m.id, n: m.n, x: m.exp || 0 });
+  setCompose({ mode: "reply", id: m.id, n: saidBy(cur(), m), x: m.exp || 0 });
   $("text").focus();
 }
 export function startEdit(m) {

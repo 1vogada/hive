@@ -8,7 +8,7 @@ import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { memberAvatar } from "../server/settings-dialog.js";
-import { dispName, youOr } from "../people/profiles.js";
+import { saidBy, youOr } from "../people/profiles.js";
 import { boxFor, loadOlder } from "../chat/incoming.js";
 import { snippet } from "../chat/files.js";
 import { jumpState } from "../chat/read-markers.js";
@@ -127,7 +127,7 @@ function boardText(t) {
   return cut ? out.replace(/\s+$/, "") + "…" : out;
 }
 function boardCard(s, c, box, m, i, nRe) {
-  const signed = m.v || m.local, name = signed ? dispName(s, m.s, m.n) : m.n, when = new Date(m.at);
+  const signed = m.v || m.local, name = saidBy(s, m), when = new Date(m.at);
   const blk = m.v && m.s !== s.me && isBlocked(m.s);
   const av = signed ? memberAvatar(name, m.s, "avatar xs", s) : mkEl("div", { class: "avatar xs", text: initials(m.n) });
   if (!signed) av.style.background = colorFor(m.s);
@@ -199,7 +199,7 @@ function boardMenu(s, m, at, owner = at) {
     t && { label: "Open thread", icon: "thread", run: () => openThread(s, t.id) },
     { label: "Jump to message", icon: "external", run: () => boardJump(s, m.vch, m.id) },
     issueMayArchive(s, m) && { label: "Archive", icon: "archive", hint: "Out of the board, under View archived", run: () => issueArchiveOne(s, m, false) },
-  ], { kind: "issue", label: "Issue", owner, head: { title: m.v && m.s !== s.me && isBlocked(m.s) ? "Message from someone you blocked" : snippet(m, 60) || "Issue", sub: m.v ? dispName(s, m.s, m.n) : m.n, icon: "issue" } });
+  ], { kind: "issue", label: "Issue", owner, head: { title: m.v && m.s !== s.me && isBlocked(m.s) ? "Message from someone you blocked" : snippet(m, 60) || "Issue", sub: saidBy(s, m), icon: "issue" } });
 }
 // move a card: refused with the reason, else shown at once and sent; back where it was if the send fails
 async function boardMove(s, m, st) {

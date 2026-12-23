@@ -204,6 +204,26 @@ export const cases = {
     await run(t, "alice", `dmMenu(${trio}, { x: 300, y: 300 })`);
     await t.click("alice", ".mn .mn-i", "Remove someone"); await t.wait(200); await see("taking someone out of a group", ".mn .mn-i");
   },
+  "votes that come after a poll's end: neither counted, nor do many of them push out the one that is": async (t) => {
+    await t.server({ people: ["bob"] }); await run(t, "alice", `await sendEvent(s, s.current, { k: "msg", t: "Poll", poll: { q: "Tea?", a: ["yes", "no"], multi: false, end: Date.now() + 1500 } }); return 0`); await t.until("bob", `return !!boxFor(s, s.current).rows.at(-1)?.poll`);
+    await run(t, "bob", `const m = boxFor(s, s.current).rows.at(-1); await sendEvent(s, s.current, { k: "vote", ref: m.id, answers: [0] }); return 0`); const count = () => run(t, "alice", `const b = boxFor(s, s.current), m = b.rows.at(-1); return pollTally(s, b, m, m.poll).counts`);
+    await t.until("alice", `const b = boxFor(s, s.current), m = b.rows.at(-1); return pollTally(s, b, m, m.poll).counts[0] === 1`);
+    await run(t, "alice", `const b = boxFor(s, s.current), m = b.rows.at(-1); for (let i = 0; i < 80; i++) onVote(b, { id: 9e9 + i, created_at: new Date(m.poll.end + 6000 + i).toISOString() }, { k: "vote", ref: m.id, answers: [], s: uid("Bob") }); return 0`);
+    t.ok("80 of them that take it back: the vote from before the end stands", (await count()).join() === "1,0", await count());
+  },
+  "my nickname for someone: on their message, in an answer to it, and in the bar while I answer": async (t) => {
+    await t.server({ people: ["bob"] }); await run(t, "bob", `await sendEvent(s, s.current, { k: "msg", t: "first" }); const m = boxFor(s, s.current).rows.at(-1); await sendEvent(s, s.current, { k: "msg", t: "answer", re: m.id }); await sendEvent(s, s.current, { k: "msg", t: "@Bob's idea, @Bob’s plan, @Bob!" }); return 0`);
+    await t.until("alice", `return document.querySelectorAll("#log > .msg").length >= 3`); await run(t, "alice", `myNickSet(uid("Bob"), "Bobby"); renderLog(); startReply(boxFor(s, s.current).rows.at(-1)); return 0`); await t.wait(100);
+    t.ok("everywhere the same", (await t.text("alice", "#log .who")).every((x) => x === "Bobby") && (await t.text("alice", "#log .reply-line b")).join() === "Bobby" && /Replying to Bobby/.test((await t.text("alice", "#composeBar")).join()), [await t.text("alice", "#log .who"), await t.text("alice", "#log .reply-line b"), await t.text("alice", "#composeBar")]);
+    t.ok("@Bob's and @Bob’s are he too", (await t.text("alice", "#log .at")).join(" ") === "@Bobby's @Bobby’s @Bobby!", await t.text("alice", "#log .at"));
+    await t.p.alice.locator("#log .at").first().click(); await t.until("alice", `return !!document.querySelector("#dlgProfile")`); t.ok("a click on it opens his card", /Bobby/.test((await t.text("alice", "#dlgProfile")).join()), await t.text("alice", "#dlgProfile")); await t.p.alice.keyboard.press("Escape");
+    const q = t.p.alice.locator("#mfPanel .ls-find input"); await run(t, "alice", `cancelCompose(); openSearchPanel(""); return 0`); await q.fill("from:Bobby first"); await t.wait(500); t.ok("a search for from:Bobby finds his messages", (await t.text("alice", "#mfPanel .pn-say")).join() === "1 result", await t.text("alice", "#mfPanel"));
+  },
+  "an invite that has ended: its line stays in the settings, and with it the role that came with it": async (t) => {
+    await t.server({ protect: true, people: [] }); await run(t, "alice", `await sendGov(s, { k: "role", rid: "sweepRole001", name: "Guest", color: "#3498db", perms: 0, pv: 1, pn: 1 }); await createInvite(s, 60, 5, null, null, { role: "sweepRole001" }); await sendEvent(s, s.current, { k: "msg", t: "bye", exp: Date.now() + 60000 }); return 0`);
+    const rows = await run(t, "alice", `const all = Object.keys(localStorage).filter((k) => k.startsWith("hive-demo-rows-")).flatMap((k) => JSON.parse(localStorage.getItem(k))); return [all.filter((r) => r.room === s.metaRoom).length, all.filter((r) => r.room === s.metaRoom && r.expires_at).length, all.filter((r) => r.room !== s.metaRoom && r.expires_at).length]`);
+    t.ok("the database is told to delete the message that disappears, and nothing in the settings", rows[0] > 3 && rows[1] === 0 && rows[2] === 1, rows);
+  },
   "someone who calls themselves \"You\": what they did isn't what I did": async (t) => {
     await t.server({ people: ["bob", "carol"] }); const go = (who, m) => run(t, who, `await sendEvent(s, s.current, ${m})`);
     await go("alice", `{ k: "msg", t: "Dinner", es: "native", poll: { q: "Coming?", a: ["Yes", "No"], multi: false, end: null } }`); const id = await t.until("bob", `const m = boxFor(s, s.current).rows.at(-1); return m && !m.local && m.id`), tag = await t.ev("alice", `return "#" + uid("Bob").slice(0, 6)`);

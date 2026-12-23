@@ -1,5 +1,5 @@
 import { mkEl } from "../kit/el.js";
-import { dispName } from "../people/profiles.js";
+import { saidBy } from "../people/profiles.js";
 import { fmtTime } from "../render/message.js";
 import { chats, ROWS, seen } from "./row-keys.js";
 import { logFor, rowMsg } from "../features/split.js";
@@ -51,7 +51,7 @@ export function rowSays(row, news = false) {
   if (!news) for (let p = row.previousElementSibling; p && !p.matches(ROWS); p = p.previousElementSibling) if (p.matches(".day, .new-line")) before.unshift(p.matches(".day") ? p.textContent.trim() + ". " : "New. ");
   const words = saidTidy(saidOf(row.querySelector(":scope > .body") || row));
   // (what stands beside the name is said with it: "bot", "not a member")
-  const who = m ? listed(m.v || m.local ? dispName(s, m.s, m.n) : m.n, ...(meta ? [...meta.querySelectorAll(".tag")].map((x) => x.textContent) : []), !news && fmtTime(new Date(m.at))) + ": "
+  const who = m ? listed(saidBy(s, m), ...(meta ? [...meta.querySelectorAll(".tag")].map((x) => x.textContent) : []), !news && fmtTime(new Date(m.at))) + ": "
     : row.matches(".note") ? row.querySelector(".time, .side-time").textContent + ": " : "";
   return [...before, who, words.length > max ? words.slice(0, max) + "…" : words].join("");
 }

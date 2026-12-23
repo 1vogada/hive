@@ -1,19 +1,23 @@
-import { clean } from "../../src/shared/basics.js";
+import { clean, likeYou } from "../../src/shared/basics.js";
 import { chanOf, rpGroups, rpSafe } from "../../src/shared/gov-rules.js";
 import { P } from "../../src/shared/governance.js";
-import { ISS_SELF, issState, POLL_GRACE, POLL_MAX } from "../../src/shared/messages.js";
+import { ISS_SELF, issState, POLL_MAX, voteLate } from "../../src/shared/messages.js";
 import { postsOnly } from "../../src/shared/rows.js";
 import { authAt, iCan } from "./gov.mjs";
 
 // ---------- message features: polls, role picker cards, checklists, issues ----------
 // Who did something: the name that the server knows for their id, as for a message (the row's own is whatever its sender wrote
-// there: said, only for someone who isn't in the roster). Wherever a tool gives a name, the id stands beside it
-export const whoIs = (srv, uid, said = "") => (uid === srv.me ? "you" : (srv.g.roster.get(uid) || {}).name || said || "#" + String(uid).slice(0, 6));
+// there: said, only for someone who isn't in the roster). Wherever a tool gives a name, the id stands beside it; "you" is this
+// server's own identity, so whoever goes by that name has their id after it, as in the app (otherName)
+export const whoIs = (srv, uid, said = "") => {
+  const tag = "#" + String(uid).slice(0, 6), n = (srv.g.roster.get(uid) || {}).name || said || tag;
+  return uid === srv.me ? "you" : likeYou(n) ? `${n} ${tag}` : n;
+};
 // polls (app.js "5. polls"): {q, a: [2-10 answers], multi, end: ms|null, anon?: true}; votes {k:"vote", ref, answers,
 // an?: 1}. Per sender the latest vote (highest row id) from before the end counts, [] takes it back. An anonymous
 // poll's votes are signed with a one-off key per voter and poll and carry no name: nobody, this tool included, can
 // tell who cast them, so an anonymous poll counts only those (an: 1) and a normal poll only the others.
-// (cleanPoll, POLL_MAX, POLL_GRACE: src/shared/messages.js)
+// (cleanPoll, POLL_MAX, voteLate: src/shared/messages.js)
 // one vote event into votes (Map ref -> Map sender -> [{a, id, at, n, an}])
 export function addVote(votes, ev) {
   const p = ev.p, ref = String(p.ref || ""), sender = String(p.s || "");
@@ -33,7 +37,7 @@ export function pollTally(poll, per, me, roster = null) {
   let total = 0, mine = [];
   if (per) for (const [sender, list] of per) {
     let v = null;
-    for (let i = list.length - 1; i >= 0 && !v; i--) if (!!list[i].an === anon && (!poll.end || Date.parse(list[i].at) <= poll.end + POLL_GRACE)) v = list[i];
+    for (let i = list.length - 1; i >= 0 && !v; i--) if (!!list[i].an === anon && !voteLate(poll, list[i].at)) v = list[i];
     if (!v) continue;
     let a = v.a.filter((i) => i < poll.a.length);
     if (!poll.multi) a = a.slice(0, 1);

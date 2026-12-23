@@ -12,7 +12,7 @@ import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { renderGovHead } from "../server/legacy-claim.js";
 import { memberAvatar } from "../server/settings-dialog.js";
-import { memberByName, srvName } from "./profiles.js";
+import { atNames, memberByName, srvName } from "./profiles.js";
 import { cur, curChannel, renderSide } from "../render/render.js";
 import { renderHead, scheduleRender } from "../render/log.js";
 import { renderMembers } from "../render/members.js";
@@ -83,8 +83,8 @@ export function atShown(tok) {
   if (!myNicks && !store.get(MYNICK_KEY)) return tok; // no nicknames: nothing to look up
   const s = cur();
   if (!s || !s.g) return tok;
-  const raw = tok.slice(1), bare = raw.replace(/[.,!?;:)\]}'"]+$/, "");
-  for (const n of bare === raw ? [raw] : [raw, bare]) {
+  const raw = tok.slice(1);
+  for (const n of atNames(raw)) {
     const uid = memberByName(s, n), my = uid && myNick(uid);
     if (my) return "@" + my + raw.slice(n.length);
   }

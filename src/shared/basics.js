@@ -43,6 +43,9 @@ export const UID_RE = /^[A-Za-z0-9_-]{22}$/;
 export function clean(s, max) { return String(s ?? "").replace(/[\u202A-\u202E\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim().slice(0, max); }
 // the same where nothing may stop: a changed app can send something that can't be made into text ({toString: null}); that is ""
 export const cleanAny = (s, max) => { try { return clean(s, max); } catch { return ""; } };
+// is this name "You", which is me in what Hive says, or does it look like it in other letters?
+export const LIKE_YOU = /^[yуүυγʏ][oоοօᴏ0][uυսʋᴜ]$/;
+export const likeYou = (n) => LIKE_YOU.test(n.normalize("NFKC").replace(/\p{DI}|[^\p{L}\p{N}]/gu, "").toLowerCase());
 // a channel's name as every Hive writes it: small letters of any alphabet, digits, - and _; a space or a dash of any kind becomes
 // a dash (also the dot between two Tibetan syllables), signs go. Two names that look the same are the same: ＡＢＣ and 𝓪𝓫𝓬 are abc,
 // and what can't be seen goes, like a box around a letter. At most 5 marks on a letter (Burmese needs them), or a name would reach

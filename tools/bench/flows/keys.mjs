@@ -396,6 +396,7 @@ export const cases = {
     await forward("lobby"); t.ok("and from there to the next channel of that server: still a word", (await open(away, "lobby")) === 0 && await run(t, "alice", `return !!boxFor(cur(), cur().current).rows.at(-1).fw.cid`));
     await run(t, "alice", `await openServer(${JSON.stringify(here)}, chan("general").id); return 0`); const words = async (x) => { await says(t, "alice", x); return (await t.text("alice", "#log .msg .text")).at(-1); };
     t.ok("a link whose words are a channel's name has its address beside it", (await words("[#design](https://evil.example/)")) === "#design (evil.example)" && (await words("[📢\u3164＃design](https://evil.example/)")).endsWith("design (evil.example)"), await t.text("alice", "#log .msg .text"));
+    t.ok("nor with a person's", (await words("[@Alice](https://evil.example/)")) === "@Alice (evil.example)", await t.text("alice", "#log .msg .text"));
     t.ok("other words don't", (await words("[the new design](https://good.example/) [PR #12](https://good.example/)")) === "the new design PR #12", await t.text("alice", "#log .msg .text"));
   },
   "a name with nothing in it isn't #channel": async (t) => {

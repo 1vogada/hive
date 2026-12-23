@@ -10,7 +10,7 @@ import { iCan } from "../server/governance.js";
 import { rpOf } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { openProfile } from "../people/profile-card.js";
-import { dispName, otherName, youOr } from "../people/profiles.js";
+import { otherName, saidBy, youOr } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
 import { copyImage, downloadFile, snippet } from "../chat/files.js";
 import { togglePin } from "../chat/read-markers.js";
@@ -60,7 +60,7 @@ menuKind("message", {
   quick: ["reply", "edit", "thread", "forward", "copy"], open: ["main", "edit", "share"],
   owner: (c) => c.row,
   // on a phone the sheet covers the message: say which one it is
-  head: (c) => menuAsSheet() && { title: c.m.v ? dispName(c.s, c.m.s, c.m.n) : c.m.n, sub: snippet(c.m, 90) || "Message", pic: () => memberAvatar(c.m.n, c.m.s, "avatar", c.s) },
+  head: (c) => menuAsSheet() && { title: saidBy(c.s, c.m), sub: snippet(c.m, 90) || "Message", pic: () => memberAvatar(c.m.n, c.m.s, "avatar", c.s) },
   // Settings → Messages → Quick reactions
   top: ({ s, m }) => [{ emojis: [...quickRow(s), "…"], label: "Quick reactions", mine: new Set([...(m.reacts || [])].filter(([, who]) => who.has(s.me)).map(([e]) => e)), pick: (e) => {
     if (e !== "…") { react(s, m, e); return false; }

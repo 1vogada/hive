@@ -43,12 +43,6 @@ export function loadShortcodes() {
 }
 export const shortcodesWanted = () => !shortcodes && !shortcodeLoading && Date.now() - shortcodeFailedAt > 30000;
 function codeEmoji(name) { const it = shortcodes && shortcodes.get(name.toLowerCase()); return it ? withTone(it) : null; }
-// is position pos of text inside `inline code` or a ``` block (an unclosed one counts too: it's still being typed)
-export function inCode(text, pos) {
-  const re = /```[\s\S]*?(?:```|$)|`[^`\n]*(?:`|$)/g;
-  for (let m; (m = re.exec(text)) && m.index < pos;) if (pos < m.index + m[0].length) return true;
-  return false;
-}
 // A code needs no word character, ':' or '/' right before it, so times (12:30:45) and URLs stay as they are.
 const SC_DONE = /(^|[^\w:/]):([a-z0-9_+-]{1,40}):$/i;   // just typed the closing colon
 const SC_TYPING = /(^|[^\w:/]):([a-z0-9_+-]{2,40})$/i;  // still typing, for the suggestions
@@ -60,7 +54,7 @@ export function replaceShortcodes(text) {
     const src = text;
     text = src.replace(re, (all, pre, name, off) => {
       const e = codeEmoji(name);
-      return e && !inCode(src, off + pre.length) ? pre + e : all;
+      return e && !codeAt(src, off + pre.length) ? pre + e : all;
     });
     if (text === src) break;
   }
@@ -79,7 +73,7 @@ export function shortcodeTyped(b, ev) {
   const start = pos - m[0].length + m[1].length, own = cemoTyped(m[2], b.at().s);
   if (!own && !shortcodes) return codesThen(() => shortcodeTyped(b, ev));
   const e = own || codeEmoji(m[2]);
-  if (!e || inCode(ta.value, start)) return;
+  if (!e || codeAt(ta.value, start)) return;
   if (ev.isComposing) ta.setRangeText(e, start, pos, "end"); else putText(ta, e, start, pos);
 }
 // ":so" in the message box: the emoji whose name fits (the list is composer/suggest.js). again(): the names have arrived

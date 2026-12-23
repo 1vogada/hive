@@ -4,7 +4,7 @@ import { isBotIn, P, permsIn } from "../../src/shared/governance.js";
 import {
   cardOf, CARDS, cardText, cleanChecklist, cleanDice, cleanEvent, cleanFw, cleanGame, cleanPin, cleanPoll, cleanWb,
   clEvent, clKeep, clState, expField, gifOnly, govFx, issKeep, mayDelete, mayEdit, oneEmoji, rowPlain, textLimit,
-  threadStart, waitIn,
+  threadStart, voteLate, waitIn,
 } from "../../src/shared/messages.js";
 import { botOver, mediaNo, postsOnly, rowGate, SLOW_GRACE, slowFor, slowSoon } from "../../src/shared/rows.js";
 import { fail, log } from "./core.mjs";
@@ -210,7 +210,8 @@ export function buildChannel(srv, ch, events) {
       const fx = pendingFx.get(m.id);
       if (fx) { pendingFx.delete(m.id); for (const f of fx) applyFx(m, f); }
     } else if (ev.kind === "vote") {
-      addVote(votes, ev); // poll votes, counted below
+      const m = byId.get(String(p.ref));
+      if (!m || !voteLate(m.poll, ev.at)) addVote(votes, ev); // poll votes, counted below
     } else if (ev.kind === "issue" || ev.kind === "issue-archive") {
       const rid = Number(ev.id); // issue mode: kept, judged against its message below
       issKeep(iss, p, rid, ev.at, gate, (chanOf(authAt(srv, rid), ch.id) || {}).issueTriage === "everyone");

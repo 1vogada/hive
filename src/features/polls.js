@@ -1,5 +1,5 @@
 import { clean } from "../shared/basics.js";
-import { POLL_GRACE, POLL_MAX } from "../shared/messages.js";
+import { POLL_MAX, voteLate } from "../shared/messages.js";
 import { toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { anonVoteKey, CLOCK_WRONG, clockMissed, clockWrong, signEvent } from "../core/identity.js";
@@ -36,7 +36,8 @@ import { postTarget, reactNo } from "../chat/extras.js";
 export function onVote(box, row, p, gate = null) {
   const ref = String(p.ref || ""), sender = String(p.s || "");
   if (!/^\d{1,18}$/.test(ref) || !sender) return false;
-  const answers = Array.isArray(p.answers) ? [...new Set(p.answers.filter((x) => Number.isInteger(x) && x >= 0 && x < POLL_MAX))] : [];
+  const answers = Array.isArray(p.answers) ? [...new Set(p.answers.filter((x) => Number.isInteger(x) && x >= 0 && x < POLL_MAX))] : [], m = box.byId.get(ref);
+  if (m && voteLate(m.poll, row.created_at)) return false;
   if (!box.votes) box.votes = new Map();
   let per = box.votes.get(ref);
   if (!per) { if (box.votes.size > 5000) return false; per = new Map(); box.votes.set(ref, per); }
@@ -56,7 +57,7 @@ export function pollTally(s, box, m, poll, me = s.me) {
   const per = box.votes && box.votes.get(m.id), anon = !!poll.anon;
   if (per) for (const [sender, list] of per) {
     let v = null;
-    for (let i = list.length - 1; i >= 0 && !v; i--) if (!!list[i].an === anon && (!poll.end || new Date(list[i].at).getTime() <= poll.end + POLL_GRACE)) v = list[i];
+    for (let i = list.length - 1; i >= 0 && !v; i--) if (!!list[i].an === anon && !voteLate(poll, list[i].at)) v = list[i];
     if (!v) continue;
     let a = v.a.filter((i) => i < poll.a.length);
     if (!poll.multi) a = a.slice(0, 1);
