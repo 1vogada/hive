@@ -31,13 +31,14 @@ function kit(ctx, errors, name) {
   t.page = async (who) => p[who] || (p[who] = await (async () => { const page = (await open(ctx, URL_, who)).page; page.setDefaultTimeout(6000); await settle(page, 200); await page.evaluate((nm) => { hiveGov.setName(nm); for (const d of document.querySelectorAll("dialog[open]")) d.close(); }, NAMES[who]); return page; })());
   // the demo's database is the pages' localStorage, and a page hears a moment later what another one wrote there. So a page first
   // waits until it has everything the others wrote (else its next row gets a number that is taken, and nobody sees it)
-  t.ev = async (who, code, ms = 15000) => { const [v, top] = await (await t.page(who)).evaluate(([code, id, ms, top]) => { const at = () => Number(localStorage.getItem("hive-demo-seq-all")) || 0; return Promise.race([(async () => {
-    for (let i = 0; i < 100 && at() < top; i++) await new Promise((r) => setTimeout(r, 5));
+  // (the code itself has to run at once: after a wait the page's CSP allows no eval any more)
+  const heard = (page) => page.evaluate(async (top) => { for (let i = 0; i < 100 && (Number(localStorage.getItem("hive-demo-seq-all")) || 0) < top; i++) await new Promise((r) => setTimeout(r, 5)); }, t.top || 0);
+  t.ev = async (who, code, ms = 15000) => { const page = await t.page(who); await heard(page); const [v, top] = await page.evaluate(([code, id, ms]) => Promise.race([(async () => {
     try {
       const v = await __e(`(async () => { const s = S.servers.get(${JSON.stringify(id)}) || cur(), uid = (x) => ([...s.g.roster.values()].find((r) => r.name === x) || {}).uid, rid = (x) => ([...s.g.roles].find(([, r]) => r.name === x) || [])[0], chan = (x) => [...s.channels.values()].find((c) => c.name === x); ${code} })()`);
       return v === undefined ? null : JSON.parse(JSON.stringify(v));
     } catch (e) { return "ERR " + (e && e.stack || e); }
-  })(), new Promise((r) => setTimeout(() => r("(still open)"), ms))]).then((v) => [v, at()]); }, [code, t.srv, ms, t.top || 0]); t.top = Math.max(t.top || 0, top); return v; };
+  })(), new Promise((r) => setTimeout(() => r("(still open)"), ms))]).then((v) => [v, Number(localStorage.getItem("hive-demo-seq-all")) || 0]), [code, t.srv, ms]); t.top = Math.max(t.top || 0, top); return v; };
   t.until = async (who, code, ms = 6000) => { const t0 = Date.now(); let v; do { v = await t.ev(who, code); if (v && !/^ERR/.test(v)) return v; await wait(80); } while (Date.now() - t0 < ms); return v; };
   t.text = async (who, sel) => (await t.page(who)).evaluate((q) => [...document.querySelectorAll(q)].filter((e) => e.getClientRects().length).map((e) => e.innerText.replace(/\s*\n\s*/g, " | ").trim()), sel);
   t.click = async (who, sel, words) => { const l = (await t.page(who)).locator(sel); await (words ? l.filter({ hasText: words }) : l).first().click(); };

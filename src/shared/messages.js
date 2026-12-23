@@ -259,7 +259,6 @@ export function cleanFw(f) {
     lost: Number.isInteger(f.lost) && f.lost > 0 ? Math.min(f.lost, MAX_FILES) : 0,
     dm: f.dm === 1 ? 1 : 0, // from a DM or group DM (no channel name worth showing)
     far: f.far === 1 ? 1 : 0, // it had been forwarded from another server before: its #names are that server's channels
-    far: f.far === 1 ? 1 : 0, // it had been forwarded from another server before: its #names are that server's channels
   };
 }
 export function cleanWb(o) {

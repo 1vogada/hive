@@ -14,6 +14,7 @@ import { chats, onRow, seen } from "./row-keys.js";
 //   were meant for that, so they go nowhere either, until something is clicked or gets the focus
 let used = null; // the box of the chat that was used last. null: the one in the middle, main chat or my notes
 let lost = false; // that chat went away by itself
+let clicks = 0; // how often something was clicked
 let wrote = null; // the field that is being written in: nothing was clicked since the last letter, nor Enter, Esc or Tab pressed
 const FIELD = "textarea, [contenteditable], input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=file], [type=color])";
 const usedNow = () => used || (chats.find((c) => $("main").contains(c.log) && seen(c.ta)) || {}).ta || null;
@@ -29,8 +30,8 @@ export function useBox(ta, box = true) {
   used = ta; lost = false; wrote = null;
   if (!box || isTouch) return () => {};
   ta.focus();
-  const had = document.activeElement;
-  return () => { if (!lost && [had, document.body].includes(document.activeElement)) ta.focus(); };
+  const had = document.activeElement, was = clicks;
+  return () => { if (!lost && clicks === was && [had, document.body].includes(document.activeElement)) ta.focus(); };
 }
 // what this box belongs to went away by itself, and another chat is in its place
 export function boxLost(ta) {
@@ -56,8 +57,9 @@ function typeOn(e) {
 const gone = (x) => !seen(x) || !!x.closest("[data-m-ghost], [inert]");
 export function wireTypeOn() {
   addEventListener("input", (e) => { if (e.isTrusted) wrote = e.target.matches(FIELD) ? e.target : null; }, true);
-  addEventListener("pointerdown", (e) => { wrote = null; lost = false; use(e.target); }, true);
-  addEventListener("click", (e) => { if (e.isTrusted) wrote = null; setTimeout(() => { if (used && !seen(used)) used = null; }); }, true); // (its ✕, another page: closed by hand)
+  addEventListener("pointerdown", (e) => { clicks++; wrote = null; lost = false; use(e.target); }, true);
+  // (its ✕, another page: closed by hand. Not by a click into a field: the look afterwards can come late, when it closed by itself)
+  addEventListener("click", (e) => { if (e.isTrusted) wrote = null; if (!e.target.matches(FIELD)) setTimeout(() => { if (used && !seen(used)) used = null; }); }, true);
   addEventListener("focusin", (e) => {
     // (a window that closes gives the focus back to where it was before, and that may be a message box)
     if (wrote && e.target !== wrote && gone(wrote) && chats.some((c) => c.ta === e.target)) return e.target.blur();
