@@ -14,6 +14,10 @@ export const WINDOWS = {
   "new channel": "addChannelFlow(s)", "rename channel": "renameChannel(s, c)", "delete channel": "deleteChannel(s, c)", "clear channel": "clearChannelFlow(s, c)",
   "export channel": "exportChannelFlow(s, c)", "new server": "createFlow()", "join a server": "joinFlow()", "leave server": "leaveFlow(s)", "new group": "groupCreateFlow()",
   "forward": "forwardFlow(s, m)", "jump to a date": "jumpDateDialog()", "remind me": "remindDialog(s, m)", "quick switcher": "quickSwitcher()",
+  "new post": "newPostDialog(s, chan)", "new media post": "newPostDialog(s, { ...chan, type: 'media' })",
+  "who can open or do more here": "(openChannelSettings(s, c, 'perms'), chPermsAdd(s, chan))", "let AI read a channel": "aiSwitch(s, chan, 'members')", "a channel for people only": "aiSwitch(s, chan, 'none')",
+  "encrypt a channel": "encryptChannelFlow(Object.assign(Object.create(s), { channels: new Map([[c, { ...chan, plain: true }]]), ks: { m: {}, o: null }, g: Object.assign(Object.create(s.g), { prot: {} }) }), c)", "files from before": "encFilesDialog(s, chan, [{ p: s.id.slice(0, 8) + '/aa11bb22.bin', name: 'plan.pdf' }])",
+  "edit history": "(s.eh = true, s.ehLog = [{ id: 0, on: true }], ehOpen(s, { ...m, t0: 'Hello', t: 'Hello again', eds: [{ rid: 9e9, at: m.at, t: 'Hello again' }] }))", "show edit history": "ehConfirm(s)",
   "folder": "folderDialog({ id: 'x', name: 'Work', color: '', ids: [s.id] })", "what's new": "openNews()", "install": "installHelp()", "shortcuts": "shortcutSheet()",
   // the message box
   "poll": "openPollDialog('main')", "checklist": "openChecklistDialog('main')", "event": "openEventDialog('main')", "time": "timeDialog('main')", "table": "tableDialog('main')", "maths": "mathsDialog('main')",
@@ -23,7 +27,7 @@ export const WINDOWS = {
   "profile": "openProfile(s, me, 'Erin')", "edit profile": "editProfileDialog()", "custom status": "customStatusDialog()",
   "ban": "modFlow(s, bob, 'Bob', 'ban')", "kick": "modFlow(s, bob, 'Bob', 'kick')", "timeout": "modFlow(s, bob, 'Bob', 'timeout')", "warn": "warnFlow(s, bob, 'Bob')", "role for a while": "roleForDialog(s, me)",
   // the server
-  "invite people": "openInviteDialog(s)", "invite as a QR code": "qrDialog(s, 'https://hive.example/#join=abc', 'Works for 7 days')", "welcome": "openWelcome(s)", "roles to pick": "openRolePicker(s)", "post the role picker": "rpPostDialog(s)",
+  "invite people": "openInviteDialog(s)", "invite as a QR code": "qrDialog(s, 'https://hive.example/#join=abc', 'Works for 7 days')", "a link from outside": "inviteConfirm(true)", "asking to join": "joinDialog({ pid: 'x', g: 'y', n: 'Weekend sailors', at: Date.now() - 125000 })", "not let in": "cantJoin(new Error('This invite has expired.'), () => {})", "welcome": "openWelcome(s)", "roles to pick": "openRolePicker(s)", "post the role picker": "rpPostDialog(s)",
   "command": "scmdDialog(s)", "badge": "badgeEdit(s)", "delete server": "deleteServerFlow(s)",
   // the account
   "sign in": "accountDialog('signin')", "sign up": "accountDialog('signup')", "recovery code": "accountDialog('recover')", "change password": "accountDialog('change')", "setup": "setupWizard({ again: true })",
