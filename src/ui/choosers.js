@@ -12,6 +12,7 @@ import { serverPic } from "../render/render.js";
 import { railOrder } from "./server-folders.js";
 import { dmChan } from "../dm/direct.js";
 import { dmList, dmTitle, groupAvatarEl, peerAvatarEl } from "../dm/names.js";
+import { ownOrder } from "../server/own-list.js";
 
 // ---------- people, roles, channels and places to pick from ----------
 // The kit's lists (kit/choose.js fmChoose and pickBox, kit/list.js lsPick) know nothing about servers. These make their
@@ -24,7 +25,7 @@ const personItem = (s, uid, name) => {
   const top = s.g && s.g.secured ? rolesOf(s.g, uid).map((rid) => s.g.roles.get(rid)).find(Boolean) : null, nm = dispName(s, uid, name);
   return { value: uid, label: uid === s.me ? nm + " (you)" : nm, words: name || "", sub: isOwner(s, uid) ? "Owner" : top ? top.name : "", pic: () => memberAvatar(name || nm, uid, "avatar sm", s) };
 };
-export const personItems = (s, { only = null, me = true } = {}) => rosterAll(s).filter((r) => (me || r.uid !== s.me) && (!only || only(r))).map((r) => personItem(s, r.uid, r.name)).sort((a, b) => (b.value === s.me) - (a.value === s.me) || a.label.localeCompare(b.label));
+export const personItems = (s, { only = null, me = true } = {}) => rosterAll(s).filter((r) => (me || r.uid !== s.me) && (!only || only(r))).map((r) => personItem(s, r.uid, r.name)).sort((a, b) => (b.value === s.me) - (a.value === s.me) || ownOrder(a.label, b.label));
 const roleItems = (s, rids = s.g.roleOrder) => rids.filter((rid) => rid !== "everyone" && s.g.roles.has(rid)).map((rid) => { const r = s.g.roles.get(rid); return { value: rid, label: r.name, color: r.color || "var(--muted)" }; });
 const chanItem = (s, c) => { const x = chanIcon(s, c), cat = catOf(s, c.id); return { value: c.id, label: c.name, group: cat ? s.cats.get(cat).name : "Channels", pic: () => mkEl("span", { class: "ch-pic" }, x ? chanIconEl(s, c) : icon("hash")) }; };
 const chanItems = (s, { only = null } = {}) => sideGroups(s).flatMap((g) => g.chs).map((id) => s.channels.get(id)).filter((c) => c && (!only || only(c))).map((c) => chanItem(s, c));
