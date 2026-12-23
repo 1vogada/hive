@@ -229,7 +229,8 @@ export function fmTick(o) {
 //   rows    several lines (it grows with what is in it, up to max rows)
 //   over    more than max can be typed or pasted: nothing is cut off, .ok() says by how much it is too long
 //   hint    a line under it     optional  says so beside the label     placeholder, max (letters: a counter near the end)
-//   icon, before, after   an icon or a few letters inside the box ("#", "@", "px"); emoji: a button that adds one
+//   icon, before, after   an icon or a few letters inside the box ("#", "@", "px"); emoji: a button that adds one (true, or the
+//           server whose own emoji are in it: without one it is the open server's)
 //   tool    {icon, label, run(button, el)}: another small button in the box
 //   ready   ["Spam", "Insults"]: ready answers as small buttons under the box: a click adds one to what is there, one more
 //           click takes it out again
@@ -257,7 +258,7 @@ export function fmField(o) {
   }
   if (o.emoji) {
     const b = mkEl("button", { type: "button", class: "icon-btn fm-in-b", ico: "smile", title: "Emoji", "aria-label": "Add an emoji", "aria-haspopup": "dialog", disabled: !!o.off });
-    b.onclick = () => openEmojiPicker(b, { more: true, ta: i, pick: (e) => { const a = i.selectionStart === null ? i.value.length : i.selectionStart, z = i.selectionEnd === null ? a : i.selectionEnd; if (limit && !o.over && i.value.length - (z - a) + e.length > limit) return; i.setRangeText(e, a, z, "end"); i.dispatchEvent(new Event("input", { bubbles: true })); } }); // (one that would be too long stays out, like letters do)
+    b.onclick = () => openEmojiPicker(b, { more: true, ta: i, s: o.emoji === true ? undefined : o.emoji, pick: (e) => { const a = i.selectionStart === null ? i.value.length : i.selectionStart, z = i.selectionEnd === null ? a : i.selectionEnd; if (limit && !o.over && i.value.length - (z - a) + e.length > limit) return; i.setRangeText(e, a, z, "end"); i.dispatchEvent(new Event("input", { bubbles: true })); } }); // (one that would be too long stays out, like letters do)
     tail.push(b);
   }
   if (o.tool) tail.push(mkEl("button", { type: "button", class: "icon-btn fm-in-b", ico: o.tool.icon, title: o.tool.label, "aria-label": o.tool.label, "aria-haspopup": "dialog", disabled: !!o.off, onclick: (e) => o.tool.run(e.currentTarget, el) }));
