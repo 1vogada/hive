@@ -211,6 +211,15 @@ export const cases = {
     const w = await t.ev("alice", `const e = [...document.querySelectorAll("#log .msg .who")].find((e) => e.textContent.includes("Bob")); return [e.clientWidth, e.scrollWidth]`);
     t.ok("the bubble is as wide as the name needs", w[1] - w[0] <= 1 && w[0] > 15, w);
   },
+  "settings search: the way people put it, with words that are in no setting's name": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), first = async (w) => { await p.locator("dialog[open]").last().getByPlaceholder("Search settings").fill(w); await t.wait(60); return ((await t.text("alice", "dialog[open] .set-hit"))[0] || "nothing").split(" | ")[0]; };
+    await t.ev("alice", `openUserSettings("account")`);
+    const l = {}; for (const w of ["turn off notifications", "change my name", "send with enter", "hide my status", "link preview", "log out"]) l[w] = await first(w);
+    t.ok("your own settings", same(Object.values(l), ["Notifications & Sounds", "Display name", "Sending", "Appear offline (Invisible)", "Video embeds", "Sign out of this device"]), l);
+    await t.ev("alice", `$("dlgUser").close(); openServerSettings(s, "overview")`); t.ok("the server's", same([await first("give someone a role"), await first("who deleted")], ["Members", "Audit log"]), [await first("give someone a role"), await first("who deleted")]);
+    await t.ev("alice", `$("dlgServer").close(); openChannelSettings(s, s.current, "overview")`); t.ok("the channel's", (await first("hide the channel")) === "Private channel", await first("hide the channel"));
+    t.ok("what isn't there still finds nothing", (await first("the pizza")) === "nothing", await first("the pizza"));
+  },
   "a theme whose accent is nearly the page's colour: what has the focus and what is chosen can be seen": async (t) => {
     await t.server({ people: [] }); const p = await t.page("alice");
     // (how much an edge stands out from the window it is on: 3 is what anybody can see)

@@ -5,7 +5,8 @@ phone the list comes first and ← leads back to it. Most switches and choices c
 what, waits for **Save**: a bar at the bottom says so, and leaving the page asks once more. The **?** beside a name tells the
 longer story.
 
-The search box finds a setting by its name or by words like "dark mode", "mute" or "font size", opens its page and marks it.
+The search box finds a setting by its name or by words like "dark mode", "mute" or "font size", also in a sentence ("turn off
+notifications"), opens its page and marks it.
 From your own settings it also finds those of the server and channel you have open. Ctrl+K finds them too.
 
 ## Your settings

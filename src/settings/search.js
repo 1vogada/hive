@@ -46,16 +46,16 @@ export const US_FIND = [
   ["account", "Password|Hive account", "change password"],
   ["account", "Recovery code|Hive account", "forgot password recover reset"],
   ["account", "Identity and server sync|Hive account", "sync devices"],
+  ["account", "Sign out of this device|Hive account", "log out logout leave shared computer"],
   ["account", "Where you're signed in|Hive account", "devices sessions sign out other devices log out everywhere lost phone stolen new sign-in"],
   ["account", "Trusted accounts|Hive account", "manager limits bigger files trust", "", () => ACCF.manager],
   ["account", "Your identity", "key signing signature"],
   ["account", "User ID", "uid id"],
   ["account", "Safety number", "verify fingerprint"],
   ["account", "Setup wizard", "first run onboarding start again setup and signing out"],
-  ["account", "Sign out of this device|Hive account", "log out logout leave shared computer"],
   ["account", "Delete my account|Hive account", "delete account remove close account erase"],
   ["profile", "", "how others see me card"],
-  ["profile", "Display name", "my name rename"],
+  ["profile", "Display name", "change my name rename"],
   ["profile", "Pronouns", "pronouns she he they"],
   ["profile", "Name style", "name colour color gradient font glow shimmer"],
   ["profile", "Profile picture", "avatar photo picture pictures"],
@@ -69,7 +69,7 @@ export const US_FIND = [
   ["status", "Custom status", "status message emoji what's up clear after in a meeting lunch holiday don't clear 30 minutes 1 hour 4 hours today pick a day and time"],
   ["privacy", "Who can send you direct messages", "dm direct messages pm private messages friends and people in your servers friends only nobody"],
   ["privacy", "Who can send you friend requests", "friends friend request directory findable username everyone friends of friends people in your servers nobody"],
-  ["privacy", "Appear offline (Invisible)", "invisible hide online"],
+  ["privacy", "Appear offline (Invisible)", "invisible hide my online status"],
   ["privacy", "Show when you're typing", "typing indicator is typing"],
   ["privacy", "Hide the chat when I look away", "blur blurred hide messages window focus screen shoulder privacy"],
   ["privacy", "Blocked people", "block blocked unblock nobody is blocked"],
@@ -82,9 +82,9 @@ export const US_FIND = [
   ["data", "Open a backup|Encrypted backup", "restore backup import keys read old chats"],
   ["data", "Export settings|Export and import settings", "backup export json file"],
   ["data", "Import settings|Export and import settings", "import json file"],
-  ["data", "Clear local data", "reset wipe delete everything clear storage danger"],
+  ["data", "Clear local data", "reset wipe delete everything clear storage cache cookies danger"],
   ["appearance", "Theme", "dark mode light mode colours colors theme night my system automatic cards effects"],
-  ["appearance", "Make your own from this theme|Edit this theme|Theme", "custom theme new theme editor make my own theme share theme code", "Your own theme"],
+  ["appearance", "Make your own from this theme|Edit this theme|Theme", "custom theme new theme editor make my own theme share theme code colours colors accent scrollbar", "Your own theme"],
   ["appearance", "Make your own from this theme|Edit this theme|Theme", "channel cards smash knock chips hover animation slide left right direction see-through transparent channel list sidebar background glass card tilt lean 3d floating rounded intensity strength blur opacity tint corners radius margin rim padding spacing distance speed",
     "Channel cards, see-through or glass channel list (your own theme › Effects)"],
   ["appearance", "Make your own from this theme|Edit this theme|Theme", "member cards member list members right panel see-through transparent glass card tilt lean knock chips slide",
@@ -105,7 +105,7 @@ export const US_FIND = [
   ["accessibility", "Animations", "reduced motion reduce motion animation motion sickness my system"],
   ["accessibility", "Theme effects", "effects glow gradients calm fx sparkle"],
   ["accessibility", "Lighter effects", "slow computer weak laptop performance lag blur glass gpu graphics faster lite"],
-  ["accessibility", "Message text size", "font size chat font bigger text zoom larger"],
+  ["accessibility", "Message text size", "font size chat font bigger smaller text letters zoom larger"],
   ["accessibility", "The theme's message font and colours", "font typeface message text style weight line height shadow colours colors ignore theme readability"],
   ["accessibility", "Text size in the message box", "font size typing box composer"],
   ["accessibility", "Contrast", "high contrast theme readable electric drone"],
@@ -119,7 +119,7 @@ export const US_FIND = [
   ["messages", "Formatting", "markdown bold italic code"],
   ["messages", "Big emoji", "jumbo emoji large"],
   ["messages", "Name styles", "name color colour gradient glow shimmer badges"],
-  ["messages", "Video embeds", "youtube video player embed links files and effects"],
+  ["messages", "Video embeds", "youtube video player embed links link preview files and effects"],
   ["messages", "File previews", "files attachments pdf audio text preview"],
   ["messages", "Message effects", "confetti fireworks hearts effect animation"],
   ["messages", "Greentext", "quote > lines 4chan"],
@@ -137,7 +137,7 @@ export const US_FIND = [
   ["chatbox", "Turn :name: into emoji", "shortcodes emoji"],
   ["chatbox", "Turn :) into emoji", "emoticons smileys"],
   ["chatbox", "Slash command hints", "commands slash /"],
-  ["chatbox", "Spellcheck", "spelling spell check"],
+  ["chatbox", "Spellcheck", "spelling spell check autocorrect typos"],
   ["chatbox", "Keep drafts per channel", "drafts unsent"],
   ["chatbox", "Formatting preview under the box", "markdown preview"],
   ["chatbox", "Message box buttons", "buttons drawer bar toolbar move drag layout ^"],
@@ -196,9 +196,9 @@ export const SRV_FIND = [
   ["overview", "Your safety number", "safety number identity compare verify"],
   ["overview", "New server like this one…", "copy layout template clone duplicate server", (s) => s.g.secured && !locked(s)],
   ["overview", "Leave or delete", "leave server delete server"],
-  ["roles", "", "role roles permissions rights may can rank order outrank colour color admin administrator moderator everyone duplicate"],
+  ["roles", "", "role roles give take permissions rights may can rank order outrank colour color admin administrator moderator everyone duplicate"],
   ["roles", "Roles people pick themselves", "role picker pick groups interests post self-assignable reaction roles", (s) => s.g.secured && s.g.roleOrder.length > 0 && (iCan(s, P.MANAGE_ROLES) || rpLive(s.g).length > 0)],
-  ["members", "", "members people kick nickname timeout timed out warn warned joined newest"],
+  ["members", "", "members people remove someone kick give role roles nickname timeout timed out warn warned joined newest"],
   ["invites", "Invites", "invite link qr code expire share one link for everyone"],
   ["invites", "Asking to join", "join requests waiting let in turn down", (s) => srvProt(s) && (s.g.approval === "manual" || openJoins(s).length > 0)],
   ["invites", "Links that work", "invites list revoke", srvProt],
@@ -206,7 +206,7 @@ export const SRV_FIND = [
   ["invites", "Who lets people in", "join approval approve manual automatic moderator", (s) => srvProt(s) && srvRuns(s)],
   ["emoji", "", "custom emoji upload add picture rename server emoji sticker"],
   ["sounds", "", "sound sounds soundboard upload add call voice"],
-  ["welcome", "Show it to new people", "welcome screen new members onboarding"],
+  ["welcome", "Show it to new people", "welcome screen message new members onboarding"],
   ["welcome", "Rules", "server rules accept agree"],
   ["welcome", "Roles they can pick", "self-assignable roles role picker pick roles"],
   ["panic", "", "panic button raid spam lockdown lock links slowmode stop joins emergency what it does"],
@@ -214,7 +214,7 @@ export const SRV_FIND = [
   ["badges", "Badges", "badge award medal emoji mark after behind name winner trophy give take back who has it people new"],
   ["stats", "Statistics", "statistics stats analytics insights numbers count charts table busy hours weekdays active quiet channels messages per day week month year growth joined 7 days 30 days 90 days when people write"],
   ["bans", "", "ban unban banned lift blocked what a ban does"],
-  ["audit", "", "audit log history who changed moderation actions ignored forged"],
+  ["audit", "", "audit log history who changed deleted moderation actions ignored forged"],
   ["receipts", "Read receipts", "receipts read seen delivered ticks received only received + read all your servers"],
   ["receipts", "What is told to whom", "who sees that i read it stored"],
   ["viewonce", "View-once mode", "view once disappear after seen ephemeral what it means how it works"],
@@ -252,10 +252,10 @@ export const CH_FIND = [
   ["options", "Close quiet posts|Quiet posts close", "auto-archive posts archive", (s, c) => inPosts(s, c) && (chRuns(s, c) || chNow(s, c).arch > 0)],
   ["options", "Issue mode", "issues bugs ideas tracker triage", (s, c) => inServer(s) && (chRuns(s, c) || (!!chNow(s, c).issues && inTalk(s, c)))],
   ["options", "Age-restricted", "nsfw age 18+ adult", (s, c) => chRuns(s, c) || !!chNow(s, c).nsfw],
-  ["access", "Private channel", "who can see hidden visibility truly private its own key encryption who can open it only you everyone here"],
+  ["access", "Private channel", "who can see hide hidden lock visibility truly private its own key encryption who can open it only you everyone here"],
   ["access", "Limit it further", "minimum lowest role keep out", chRuns],
   ["perms", "Permissions", "permissions overrides role permissions member override allow deny what is different here"],
-  ["perms", "Read only|Only managers write", "who can write post announcement writing", inTalk],
+  ["perms", "Read only|Only managers write", "lock who can write post announcement writing", inTalk],
   ["ai", "AI", "who can read it claude bots user only"],
   ["ai", "AI helper", "allow the ai helper plugin"],
   ["ai", "AI members in this server", "bots claude"],
@@ -266,9 +266,15 @@ export const setNorm = (t) => String(t || "").toLowerCase().replace(/[\s ]+/g, 
 // the first word, then labels holding every word, then the entry's own words; only when none of those match, what
 // just its page's name matches). A typed word matches the start of a word: "ban" finds Bans, not Banner.
 const setWords = (t) => " " + setNorm(t).replace(/[^\p{L}\p{N}@>/+]+/gu, " ") + " "; // ":emoji:" is the word emoji
+// When nothing has them all, the words that only say what somebody wants to do with it are left out: "turn off notifications".
+const FILL = new Set("a an the my me i in on off of to do does how can turn switch disable enable change set make with for is stop".split(" "));
 export function setFind(entries, words) {
-  const out = [], has = (hay, w) => hay.includes(" " + w);
   words = words.map((w) => setWords(w).trim()).join(" ").split(" ").filter(Boolean);
+  const hits = findAll(entries, words), main = words.filter((w) => !FILL.has(w));
+  return hits.length || main.length === words.length ? hits : findAll(entries, main);
+}
+function findAll(entries, words) {
+  const out = [], has = (hay, w) => hay.includes(" " + w);
   if (!words.length) return [];
   for (const e of entries) {
     const lab = setWords(e.label), own = lab + setWords(e.words), hay = own + setWords(e.path);
