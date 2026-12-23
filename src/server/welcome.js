@@ -1,5 +1,5 @@
 import { P, rolePos, topPos } from "../shared/governance.js";
-import { SELF_SAFE } from "../shared/gov-rules.js";
+import { rpSafe, SELF_SAFE } from "../shared/gov-rules.js";
 import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { fbReset } from "../ui/feedback.js";
@@ -61,9 +61,10 @@ export function openWelcome(s, look = null) {
 }
 
 // ---- Server settings → Welcome: on or off, the rules, and which roles there are to pick. The switch works at once, with the
-// rules that are saved; SD.own: {page, rules}, the rules as they are typed
-const welDraft = () => (SD.own && SD.own.page === "welcome" ? SD.own : (SD.own = { page: "welcome", rules: null }));
-const welSend = (s, p) => { const w = s.g.welcome; return sendGov(s, { k: "welcome", on: w.on, rules: w.rules, roles: w.roles, ...p }); };
+// rules that are saved; SD.own: {page, rules, old}, the rules as they are typed, and whether the older list is unfolded
+const welDraft = () => (SD.own && SD.own.page === "welcome" ? SD.own : (SD.own = { page: "welcome", rules: null, old: false }));
+// (a role of the older list that was deleted, or that may do too much by now, stays behind: nobody can pick it, and the event would be refused with it)
+const welSend = (s, p) => { const w = { ...s.g.welcome, ...p }; return sendGov(s, { k: "welcome", on: w.on, rules: w.rules, roles: s.g.roleOrder.filter((rid) => w.roles.includes(rid) && rpSafe(s.g, rid)) }); };
 export const welcomeTools = (s) => [fmBtn({ label: "Preview", icon: "eye", run: () => { const d = welDraft(); openWelcome(s, { rules: (d.rules === null ? s.g.welcome.rules : d.rules).trim() }); } })];
 export function srvWelcome(s, el) {
   const g = s.g, w = g.welcome, d = welDraft(), groups = rpLive(g).filter((x) => x.id !== "welcome");
@@ -85,14 +86,11 @@ export function srvWelcome(s, el) {
 const welRoles = () => { if (!saveHolds($("dlgServer"))) srvGo("roles"); };
 // the list from before there were role groups: only while it has something in it
 function welOld(s) {
-  const g = s.g, w = g.welcome, owner = isOwner(s), top = topPos(g, s.me), picked = new Set(w.roles);
-  if (!w.roles.length) return null;
-  return fmGroup({}, fmMore({ label: "Older list of roles", desc: "One more group, “Roles”, while this screen is on" }, fmTicks({
-    label: "Older list of roles", on: picked,
+  const g = s.g, w = g.welcome, owner = isOwner(s), top = topPos(g, s.me), d = welDraft();
+  if (!w.roles.some((rid) => g.roles.has(rid))) return null;
+  return fmGroup({}, fmMore({ label: "Older list of roles", desc: "One more group, “Roles”, while this screen is on", open: d.old, toggle: (on) => { d.old = on; } }, fmTicks({
+    label: "Older list of roles", on: new Set(w.roles),
     options: g.roleOrder.map((rid) => { const r = g.roles.get(rid); return { value: rid, label: r.name, color: r.color || "var(--muted)", off: r.perms & ~SELF_SAFE ? "It may do more than send, react, attach and invite, so nobody can give it to themselves" : !owner && rolePos(g, rid) >= top ? "It is not below your own highest role" : "" }; }),
-    set: async (rid, on) => {
-      if (on) picked.add(rid); else picked.delete(rid);
-      try { await welSend(s, { roles: s.g.roleOrder.filter((x) => picked.has(x)) }); } catch (e) { if (on) picked.delete(rid); else picked.add(rid); throw e; }
-    },
+    set: (rid, on) => welSend(s, { roles: on ? [...s.g.welcome.roles, rid] : s.g.welcome.roles.filter((x) => x !== rid) }),
   })));
 }
