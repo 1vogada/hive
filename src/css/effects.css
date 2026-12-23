@@ -108,7 +108,7 @@ html.fx-glow-names :is(.who, .member-list .name, .me-name) { text-shadow: 0 0 va
 html.fx-glow-text .log .text { text-shadow: 0 0 var(--fx-glow-rt) var(--fx-glow-t); }
 html.fx-glow-text .log .text :is(pre, code, .spoiler) { text-shadow: none; }
 html.fx-glow-chans .channel-list li:not(.cat) .name { text-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
-html.fx-glow-heads :is(.chan-head h1, .server-title > span:first-child, .log .intro h2, .us-h) { text-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
+html.fx-glow-heads :is(.chan-head h1, .server-title > span:first-child, .log .intro h2) { text-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
 html.fx-hover :is(button, .rail-btn, .channel-list li:not(.cat), .member-list li):is(:hover, :focus-visible),
 html.fx-hover .input-box:focus-within { box-shadow: 0 0 calc(var(--fx-glow-r, 8px) + 4px) var(--fx-halo); }
 /* the accent gradient: buttons, the open server, the jump button, tags */
@@ -453,7 +453,6 @@ html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filt
    small margin and rounded corners (round 2) */
 .us-tsw.fx-scard .us-tsw-side { margin: 4px 0 4px 4px; border: 1px solid var(--fx-scard-line); border-radius: var(--r-sm); background: var(--fx-scard-bg); }
 .us-tsw.fxm-scard::after { content: ""; width: 14%; margin: 4px 4px 4px 0; border: 1px solid var(--fxm-scard-line); border-radius: var(--r-sm); background: var(--fxm-scard-bg); }
-.us-tcard .us-fx-badge { position: absolute; top: 5px; right: 5px; z-index: 1; font-size: 10px; font-weight: 700; line-height: 16px; padding: 0 6px; border-radius: var(--r-md); background: var(--panel); color: var(--text); border: 1px solid var(--line); pointer-events: none; white-space: nowrap; }
 /* the newer effects in the previews (still patterns; text and message text as on the page) */
 .us-mini, .us-tsw, .tg-sky { --fx-sky-pv: initial; --fx-sky2: initial; --fx-tl: initial; }
 .us-mini.fx-sky-x::after { background: var(--fx-sky-pv, var(--fx-sky2, none)), var(--fx-veil); }

@@ -18,7 +18,7 @@ dialog :is(input:not([type="checkbox"], [type="radio"]), select, textarea):disab
 /* one tick box and radio button */
 dialog input:is([type="checkbox"]:not(.us-switch), [type="radio"]) { width: 16px; height: 16px; flex: none; accent-color: var(--accent); cursor: pointer; }
 /* the buttons of a dialog, a row or a save bar: one size */
-dialog :is(.row, .save-bar, .us-btns, .us-row-ctl, .us-copy, .pl-ask-btns) > button:not(.icon-btn, .link-btn, .x) { min-height: 34px; padding: 5px 14px; font-size: var(--fs-row); }
+dialog :is(.row, .save-bar, .pl-ask-btns) > button:not(.icon-btn, .link-btn, .x) { min-height: 34px; padding: 5px 14px; font-size: var(--fs-row); }
 dialog button:disabled:not(.busy, .fb-busy, .fb-done, .us-tab) { opacity: .5; cursor: not-allowed; }
 .check { display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-row); margin: -4px 0 14px; cursor: pointer; }
 .check input { margin-top: 3px; }
@@ -26,51 +26,18 @@ dialog button:disabled:not(.busy, .fb-busy, .fb-done, .us-tab) { opacity: .5; cu
 /* server settings (full screen), roles, members, audit log, profile */
 dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--bg); }
 /* (the frame around them, nav and page: settings.css, settings/frame.js) */
-.srv-content { gap: var(--sp-5); } .srv-content:not(:has(> :is(.srv-card, .srv-sec, .row:not(.save-bar)))) { gap: 0; } /* (a page made of the kit's parts: they keep their own distance, as in User settings) */
-.srv-sec { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
-.srv-sec > h3 { margin: 0; }
 .srv-content input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"]), .srv-content textarea, .srv-content select {
   width: 100%; border: 1px solid var(--ctl-line); border-radius: var(--r-md); padding: 7px 10px; background-color: var(--field); color: var(--text); margin: 0;
 }
 .srv-content .row select { width: auto; flex: 1; min-width: 0; }
 .srv-content textarea { resize: vertical; }
-.srv-card { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
-.srv-card :is(h3, h4) { margin: 0; }
-.srv-card > .us-row, .role-edit > .us-row { padding: 2px 0; border: 0; }
-.srv-card p { margin: 0; font-size: var(--fs-row); line-height: 1.45; }
-.srv-card p.muted { font-size: var(--fs-help); }
-.srv-card summary { cursor: pointer; font-size: var(--fs-row); }
-.srv-field { display: flex; flex-direction: column; gap: 4px; }
-.srv-field > span { font-size: var(--fs-help); font-weight: 600; color: var(--text); }
 .srv-content .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: flex-start; }
 .srv-content .row.end { justify-content: flex-end; }
 .srv-content .check { margin: 0; }
 .uid { font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--muted); }
 .small { font-size: var(--fs-cap); }
-.danger-text { color: var(--bad) !important; }
-.roles-grid { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; align-items: start; }
-.role-col { display: flex; flex-direction: column; gap: 8px; position: sticky; top: 0; }
-.role-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
-.role-list li { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: var(--r-sm); cursor: pointer; border: 2px solid transparent; }
-.role-list li:hover { background: var(--hover); }
-.role-list li.on { background: var(--active); font-weight: 600; }
-.role-list li:not(.movable) .nm { margin-left: 18px; }
-.role-list .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.role-list .n { color: var(--muted); font-size: var(--fs-cap); }
-.role-list .dot, .role-chip i { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
-.role-edit { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.role-edit h3, .role-edit h4 { margin: 4px 0 0; }
-.role-edit p { margin: 0; font-size: var(--fs-row); }
-.role-edit input[type="color"] { width: 44px; height: var(--ctl-h); padding: 3px; border: 1px solid var(--ctl-line); border-radius: var(--r-md); background: var(--field); }
-/* the action bar of a long form (Save, Reset, Delete...): stays in view at the very bottom of the settings
-   page while scrolling, and sits
-   after the last field once scrolled to the end */
-.srv-content .sticky { position: sticky; bottom: 0; z-index: 3; background: var(--bg); margin: 0 -8px; padding: 10px 8px;
-  border-top: 1px solid var(--line); transition: box-shadow .15s; }
-.srv-content .sticky.floating { box-shadow: 0 -8px 12px -10px rgba(0, 0, 0, .3); } /* only while more is below (stickyWatch) */
-.role-edit .sticky, .srv-card .sticky { background: var(--panel); }
-.srv-card .sticky { margin: 0 -16px; padding: 10px 16px; }
-/* the save bar (saveBar in app.js): Save / Apply / Create and their Cancel, Discard... at the bottom of whatever scrolls
+.role-chip i { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
+/* the save bar (ui/save-bar.js): Save / Apply / Create and their Cancel, Discard... at the bottom of whatever scrolls
    (a settings page, a dialog), the content passing under it; after the last field once scrolled to the end. While
    something is unsaved: "Unsaved changes" on the left and the save button highlighted. Theme colours only. */
 .save-bar { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px;
@@ -83,7 +50,7 @@ dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none
 .save-bar.dirty .save-note::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--warn); vertical-align: 1px; }
 button.primary.save-hl:not(:disabled) { box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 1px var(--accent); }
 /* the scroller leaves room for it: a field reached with Tab or the phone keyboard isn't left under the bar */
-.us-scroll, dialog:not(.srv-dlg):has(.save-bar), dialog.welcome-dlg form { scroll-padding-bottom: 72px; }
+.us-scroll, dialog:not(.srv-dlg):has(.save-bar) { scroll-padding-bottom: 72px; }
 /* a settings page: a bar of its own over the page, there only while something isn't saved */
 .us-content .save-bar { bottom: 14px; min-height: 54px; margin: var(--sp-5) 0 0; padding: 9px 9px 9px 16px; border: 1px solid var(--btn-line); border-radius: var(--r-pop); background: var(--panel); box-shadow: var(--menu-shadow); }
 .us-content .save-bar:not(.dirty, .keep, :has(.fb-busy, .fb-done)) { visibility: hidden; opacity: 0; translate: 0 12px; }
@@ -92,10 +59,8 @@ html.m-ready .us-content .save-bar.dirty { transition-duration: var(--m-in); }
 .us-content .save-bar.keep:not(.dirty) { box-shadow: none; }
 /* dialogs (not the full-screen settings ones): flush with the dialog's bottom and sides (its padding), on its panel colour */
 dialog:not(.srv-dlg) .save-bar { bottom: -20px; margin: 10px -20px -20px; padding: 12px 20px; background: var(--panel); border-radius: 0 0 var(--r-lg) var(--r-lg); }
-dialog.welcome-dlg .save-bar { bottom: -18px; margin: 0 -18px -18px; padding: 12px 18px; }
 /* a phone on its side, or a short window: the bar would take too much of the height, so it scrolls with the page */
-@media (max-height: 420px) { .save-bar, .srv-content .sticky { position: static; } }
-.perm-list { display: flex; flex-direction: column; }
+@media (max-height: 420px) { .save-bar { position: static; } }
 .perm { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .perm > span { display: flex; flex-direction: column; min-width: 0; }
 .perm small { font-size: var(--fs-cap); }
@@ -105,10 +70,6 @@ dialog.welcome-dlg .save-bar { bottom: -18px; margin: 0 -18px -18px; padding: 12
 .role-chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: var(--fs-cap); background: var(--bg); max-width: 100%; }
 .role-chip .x { border: 0; background: none; padding: 0 0 0 2px; color: var(--muted); font-size: 11px; }
 .role-chip .x:hover { color: var(--bad); }
-.mem-table { display: flex; flex-direction: column; }
-.mem-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 10px; align-items: center; padding: 8px 6px; border-bottom: 1px solid var(--line); }
-.mem-row .nm { font-weight: 600; }
-.mem-row .avatar { position: relative; }
 .crown { margin-left: 4px; font-size: var(--fs-cap); flex: none; }
 .tag.unverified { background: transparent; color: var(--muted); border: 1px solid var(--line); font-weight: 600; cursor: help; }
 .member-list li.mgroup { font-size: var(--fs-cap); font-weight: 600; color: var(--muted); padding: 14px 8px 4px; min-height: 0; cursor: default; } /* (sentence case, like the channel categories) */
@@ -154,10 +115,8 @@ dialog.welcome-dlg .save-bar { bottom: -18px; margin: 0 -18px -18px; padding: 12
 .banner.claim button { padding: 4px 12px; font-size: var(--fs-help); }
 /* protected servers: no key banner, pending joins on the rail */
 .banner.prot { color: var(--text); background: var(--accent-soft); }
-#dlgConfirmText { white-space: pre-line; }
 .rail-btn.pending-join { opacity: .6; border: 2px dashed var(--muted); }
 .rail-btn .badge.wait { background: var(--panel); color: var(--text); font-size: 10px; padding: 0 3px; }
-.mem-row .row { flex-wrap: wrap; justify-content: flex-end; }
 /* an invite as a QR code: plain #000 on #fff whatever the theme (the white is inside the svg), since scanners want dark on
    light; small enough to leave the buttons on screen on a short phone */
 .qr-card { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: 0; }
@@ -168,10 +127,6 @@ dialog button.inv-qr { flex: none; width: 108px; height: 108px; min-height: 0; p
 .qr-card figcaption { color: var(--muted); font-size: var(--fs-help); line-height: 1.45; text-align: center; text-wrap: balance; }
 textarea:disabled { cursor: not-allowed; }
 @media (max-width: 680px) {
-  .roles-grid { grid-template-columns: 1fr; }
-  .role-col { position: static; }
-  .mem-row { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .mem-row .chips { grid-column: 2 / 4; grid-row: 2; }
 }
 
 /* the account window (account/server-list.js accountDialog): sign in, create an account, a new password, the recovery code */
@@ -187,17 +142,12 @@ dialog input.acc-who.acc-who { position: absolute; width: 1px; height: 1px; marg
 .acc-code > .fm-btns { justify-content: center; }
 @media (max-width: 680px) { dialog.dlg.acc-dlg .dlg-head + .dlg-body { padding-left: 18px; } }
 /* a field and an error of windows that aren't made of kit/form.js yet */
-.acc-field { display: block; }
-.acc-field > span { display: block; font-size: var(--fs-help); font-weight: 600; margin: 0 0 4px; }
-.acc-field input { margin-bottom: 12px !important; }
-.acc-err { color: var(--bad); font-weight: 600; margin: -2px 0 12px !important; }
 @keyframes acc-spin { to { transform: rotate(360deg); } }
 .link-btn {
   border: 0; background: none; padding: 2px 0; color: var(--link); font: inherit; font-size: var(--fs-help);
   text-decoration: underline; text-underline-offset: 2px; cursor: pointer; text-align: left;
 }
 .link-btn:hover { text-decoration-thickness: 2px; }
-.cf-dlg button:disabled:not(.busy) { opacity: .45; cursor: not-allowed; }
 /* installing (ui/install-app.js): the steps, each with what to look for */
 .in-steps { margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; list-style: none; counter-reset: step; }
 .in-steps li { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; font-size: var(--fs-row); line-height: 1.45; } .in-steps li::before { position: absolute; left: 0; border-radius: 50%; }

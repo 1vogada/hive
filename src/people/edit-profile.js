@@ -124,20 +124,6 @@ export function profileEditor({ srv = null, changed = null } = {}) {
     toServer: () => { const g = form.querySelector(".pf-one"); if (!g) return; g.scrollIntoView({ block: "center" }); if (nick && !isTouch) (nick.input.disabled ? g.querySelector("button:not([disabled])") || g : nick.input).focus({ preventScroll: true }); },
   };
 }
-// Upload… / Remove for one picture of a draft: d[key] becomes a blob: url (new), null (removed) or stays a ref
-function imgPicker(d, key, label, crop, draw) {
-  const rm = mkEl("button", { type: "button", class: "ghost", text: "Remove", hidden: !d[key], onclick: () => { d[key] = null; rm.hidden = true; draw(); } });
-  const up = mkEl("button", { type: "button", text: "Upload…", onclick: async () => {
-    const f = await pickImage();
-    if (!f) return;
-    up.disabled = true;
-    const blob = await cropImage(f, crop);
-    up.disabled = false;
-    if (!blob) return;
-    d[key] = URL.createObjectURL(blob); d[key + "Blob"] = blob; rm.hidden = false; draw();
-  } });
-  return mkEl("div", { class: "srv-field" }, mkEl("span", { text: label }), mkEl("div", { class: "row" }, up, rm));
-}
 const picsUp = new WeakMap(); // a new picture (its blob) → where it is once it was sent: saving again doesn't send it again
 // uploads new pictures (a blob: url in d means "new"), stores the profile and syncs every server. d.per: the nickname and
 // picture of each server that has other ones now. d.was: what the form began with. What wasn't touched in it stays as it is by

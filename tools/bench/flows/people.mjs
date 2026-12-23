@@ -414,7 +414,7 @@ export const cases = {
     await first.fill("Painter"); await t.click("alice", save); await t.click("alice", `${page} label.fm-row`, "Anyone can @mention it");
     await t.until("alice", `return !!rid("Painter")`); await t.wait(250);
     t.ok("a role", (await t.ev("alice", `return !!SD.draft && SD.draft.mentionable !== s.g.roles.get(rid("Painter")).mentionable`)) && (await t.text("alice", bar)).join() === "Unsaved changes" && (await t.text("alice", title)).join() === "Painter", [await t.text("alice", title), await t.text("alice", "#dlgServer .save-bar")]);
-    await t.ev("alice", `SD.draft = null; srvGo("overview")`);
+    await t.ev("alice", `SD.draft = null; srvGo("overview", "", { sure: true })`);
     await p.locator(`${page} textarea`).first().fill("For sailors"); await t.click("alice", save); await first.fill("Bench two");
     await t.until("alice", `return s.g.profile.desc === "For sailors"`); await t.wait(250); await first.press("Tab"); await t.wait(100);
     t.ok("the overview", (await first.inputValue()) === "Bench two" && (await t.text("alice", bar)).join() === "Unsaved changes", [await first.inputValue(), await t.text("alice", "#dlgServer .save-bar")]);

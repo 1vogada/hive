@@ -145,7 +145,8 @@ export const cases = {
     const p = await t.page("alice");
     await t.ev("alice", `const box = mkEl("div", { class: "us-content" }); const draw = (n) => box.replaceChildren(lsList({ label: "Things", rows: Array.from({ length: n }, (_, i) => ({ title: "Thing " + i, id: "t" + i, acts: [{ icon: "trash", label: "Delete", danger: true, run: () => { const s = focusSpot(box); draw(n - 1); focusBack(box, s); } }] })) }), fmBtns(fmBtn({ label: "Clear all", run: () => { window.__cleared = 1; } }))); draw(1); window.__w = dialogBox({ title: "Things", size: "md", body: [box] })`);
     await p.locator(`${top} .ls-act`).focus(); await p.keyboard.press("Enter"); await t.wait(120);
-    t.ok("the last row was deleted: not on Clear all", !/Clear all/.test(await focus(t)), await focus(t));
+    const at = await t.ev("alice", `const a = document.activeElement; return { button: a.tagName === "BUTTON", inside: !!a.closest("dialog[open]") }`);
+    t.ok("the last row was deleted: not on Clear all, but still in the window", !at.button && at.inside, at);
   },
   "a setting that is found": async (t) => {
     const p = await t.page("alice");
@@ -234,7 +235,7 @@ export const cases = {
     t.ok("given up on purpose: it goes at once", /Roles/.test(await page("#dlgServer")), await page("#dlgServer"));
     await t.ev("alice", `$("dlgServer").close(); openUserSettings("profile")`); await t.wait(200);
     const bio = p.locator("#dlgUser .us-content textarea").first(); await bio.fill("something about me"); await t.wait(80);
-    await t.ev("alice", `usGo("notifs")`); await t.wait(150);
+    await t.ev("alice", `usGo("notifications")`); await t.wait(150);
     t.ok("User settings do the same", (await bio.count()) === 1 && (await bio.inputValue()) === "something about me", await page("#dlgUser"));
   },
   "a word that is only half typed": async (t) => {

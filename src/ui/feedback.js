@@ -19,7 +19,6 @@ const FB = new Map(); // key -> {st: "busy"|"done"|"error", busy, done, msg, at}
 const FB_LABEL = new WeakMap(); // button -> its own label (nodes: emojify may have put images in it)
 const FB_DONE_MS = 1500, FB_ERR_MS = 30000;
 let fbSeq = 0;
-const nextFbSeq = () => ++fbSeq; // (dialogs: a key of their own; an imported variable can't be assigned to)
 const fbVisible = (el) => !!el && el.isConnected && (!el.closest("dialog") || el.closest("dialog").open);
 const fbFind = (key, btn) => (btn && btn.isConnected && btn.dataset.fb === key ? btn : document.querySelector(`[data-fb="${CSS.escape(key)}"]`));
 // where the red reason stands: at the end of a line (kit/form.js, kit/list.js) or in a note under its words, which would

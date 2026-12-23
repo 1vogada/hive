@@ -2,7 +2,6 @@
 .channel-list li .ch-lock { font-size: 10px; opacity: .7; margin-left: -2px; flex: none; }
 /* a description or guidelines, formatted as a message is: Channel info, above the messages, a new post, Channel settings */
 .ch-says { min-height: 0; line-height: 1.5; } .ch-says > :first-child { margin-top: 0; } .ch-says > :last-child { margin-bottom: 0; }
-.warn-note { color: var(--warn); font-size: var(--fs-row); margin: 0; }
 .post-intro h2 { margin: 0 0 4px; }
 .post-bar { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; padding: 0 16px 8px; } .post-bar > .ls-tabs { align-self: center; }
 .post-bar .ls-tab { flex: none; border: 0; color: var(--muted); font-size: var(--fs-row); white-space: nowrap; } .post-bar .ls-tab:not(.on) { background: none; }

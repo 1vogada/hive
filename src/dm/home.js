@@ -1,6 +1,5 @@
 import { $, DEMO } from "../core/constants.js";
-import { clearHash, colorFor, initials, store, toast } from "../core/helpers.js";
-import { withFeedback } from "../ui/feedback.js";
+import { clearHash, colorFor, initials, store } from "../core/helpers.js";
 import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
@@ -26,14 +25,10 @@ import { setCompose } from "../chat/actions.js";
 import { submitComposer } from "../chat/sending.js";
 import { curThread } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
-import { prefs, savePrefs } from "../settings/prefs.js";
 import { mentionsOf } from "../settings/notify-levels.js";
 import { quickResults } from "../ui/quick-switcher.js";
-import { closeUserSettings, usBtn, usH, usHr, usP, usRadios, usRow } from "../settings/page.js";
 import { stashDraft } from "../composer/drafts.js";
-import {
-  DM, DM_FROM, FR_FROM, friendsList, normSocial, peerOf, pendingIn, SOCIAL_KEY, socialApply, socialSync,
-} from "./friends.js";
+import { DM, friendsList, normSocial, peerOf, pendingIn, SOCIAL_KEY, socialApply, socialSync } from "./friends.js";
 import {
   blockedBy, dmBlockNote, dmChan, dmClose, dmDbBlock, dmOpenFrom, dmOpenWith, dmServerOf, dmTokens,
 } from "./direct.js";
@@ -296,26 +291,6 @@ export function dmQuickItems() {
   return out;
 }
 
-// --- User settings → Privacy & Safety: who can message me, who can add me
-function usSocialPrivacy(el) {
-  const blocked = DM.social ? Object.values(DM.social.p).filter((r) => r.blk).length : 0;
-  el.append(usH("Direct messages and friends"),
-    usRadios("Who can send you direct messages", [
-      ["servers", DM_FROM.servers, "Anyone you share a server or group with, and your friends."],
-      ["friends", DM_FROM.friends, "Conversations you already have stay open."],
-      ["none", DM_FROM.none, "New conversations from anyone but your friends are ignored. Friends can still message you."],
-    ], prefs.dmFrom, (v) => { prefs.dmFrom = v; savePrefs(); toast("Saved: " + DM_FROM[v]); }),
-    usRadios("Who can send you friend requests", [
-      ["everyone", FR_FROM.everyone, "Also anyone who knows your Hive username (it's findable in the friend directory)."],
-      ["fof", FR_FROM.fof, "Only people who are friends with one of your friends. Your username stays findable."],
-      ["servers", FR_FROM.servers, "Only people you share a server with. Your username isn't findable."],
-      ["none", FR_FROM.none, "Your username isn't findable, and requests are ignored."],
-    ], prefs.frFrom, (v) => { prefs.frFrom = v; savePrefs(); withFeedback(null, async () => { await dirPublish(); return "Saved: " + FR_FROM[v]; }, { fail: "Saved on this device, but the friend directory wasn't updated" }); }),
-    usP("Your own Hive checks these: what's refused is ignored without telling the sender. The friend directory (with a Hive account) only gives out your public keys, never your name or servers, and only while your username is findable."),
-    usRow({ title: "Blocked people", desc: blocked ? `${blocked} blocked. Their messages, direct messages and friend requests are hidden.` : "Nobody. Block someone from their profile, a message or Home → Friends.",
-      ctl: usBtn("Show", () => { closeUserSettings(); openHome(); DM.tab = "blocked"; homeDraw(); }) }),
-    usHr());
-}
 
 // --- boot: after the saved servers. My DM list as this device has it, and the account's read markers (readFirst: main
 // pulls them right after the sign-in check, so they mostly come in while the servers load). True: socialLoad next

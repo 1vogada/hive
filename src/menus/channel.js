@@ -3,7 +3,6 @@ import { chanOf } from "../shared/gov-rules.js";
 import { $ } from "../core/constants.js";
 import { copy, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
-import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd, menuKind, openKind } from "../kit/menu-parts.js";
 import { catOf, sideGroups } from "../server/lifecycle.js";
@@ -116,5 +115,3 @@ export function newChannelMenu(s, at, catId = null) {
   return openMenu(at, [...newKinds(s, catId), !catId && "-", !catId && { label: "Category", icon: "folder", hint: "Groups channels in the list", run: () => addCategoryFlow(s) }],
     { kind: "newchannel", label: "New channel", head: { title: cat ? `New channel in ${cat.name}` : "New channel", sub: s.name, icon: "plus" } });
 }
-// a dot of a channel's emoji or icon, for lists of channels (quick switcher, pickers)
-const chanPic = (s, c) => mkEl("span", { class: "mn-emo", ico: chanIcon(s, c) });

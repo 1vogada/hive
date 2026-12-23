@@ -19,7 +19,6 @@
 /* ===== comfort: keyword alerts, notification dialog ===== */
 mark.kw { background: var(--accent-soft); color: var(--link); border-radius: 3px; padding: 0 2px; font-weight: 600; }
 .msg.keyword:not(.mention) { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
-.cf-dlg .acc-field p.muted { font-size: var(--fs-help); margin: 0 0 6px; }
 
 /* ===== the quick switcher (ui/quick-switcher.js): a search box on top, results in groups, what else it finds below ===== */
 dialog.dlg.qs-dlg { width: min(620px, calc(100vw - 24px)); }
@@ -64,7 +63,6 @@ html.reduce-motion .st-run { transition: all 0s .9s !important; } /* ("1,204 mes
   }
   html:not(.full-motion) .st-run { transition: all 0s .9s !important; }
 }
-.cf-dlg .sep { height: 1px; background: var(--line); margin: 4px 0 12px; }
 
 /* ===== comfort: server folders ===== */
 .rail-folder { display: flex; flex-direction: column; align-items: center; gap: 8px; border-radius: 24px; flex: none; }

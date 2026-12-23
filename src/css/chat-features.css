@@ -33,15 +33,11 @@ img.emoji { width: 1.375em; height: 1.375em; vertical-align: -0.3em; object-fit:
 .disappear-btn .dis-left:empty { display: none; }
 .disappear-btn.on { color: var(--link); background: var(--accent-soft); }
 .input-box.disappear { border-color: var(--link); }
-.warn-text { color: var(--warn); }
 @media (max-width: 500px) { .sys-line { margin: 6px 8px; } }
 
 /* channel notification types */
 .chan-mode { flex: none; font-size: var(--fs-cap); line-height: 1; }
 .channel-list .thread-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); flex: none; margin: 0 4px; }
-.select-row { display: flex; align-items: center; gap: 8px; font-size: var(--fs-row); margin: -4px 0 14px; }
-.select-row > span { flex: none; }
-.select-row select { flex: 1; min-width: 0; }
 
 /* threads: the bar under a message */
 .thread-bar {

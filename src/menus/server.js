@@ -2,7 +2,6 @@ import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
 import { copy } from "../core/helpers.js";
 import { S } from "../core/state.js";
-import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd, menuKind, openKind } from "../kit/menu-parts.js";
 import { iCan } from "../server/governance.js";
@@ -79,4 +78,3 @@ export const inviteWays = (s) => [
   invites(s) && { label: gated(s) ? "Copy a 7-day link" : "Copy invite link", icon: "link", run: () => copyInvite(s) },
   invites(s) && { label: "Show QR code", icon: "qr", run: () => showInviteQr(s) },
 ];
-const folderPic = (color) => mkEl("span", { class: "mn-folder", style: `--fc:${color}`, ico: "folder" });

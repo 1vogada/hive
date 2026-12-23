@@ -14,7 +14,7 @@ import { fmBtn, fmField, fmGroup, fmLive, fmNote, fmRow } from "../kit/form.js";
 import { fmChoose, fmEmoji } from "../kit/choose.js";
 import { catOf } from "../server/lifecycle.js";
 import { iCan } from "../server/governance.js";
-import { openServerSettings, rosterAll, stickyWatch } from "../server/settings-dialog.js";
+import { openServerSettings, rosterAll } from "../server/settings-dialog.js";
 import { addCategoryFlow, chanNameSays, chanNameWhy } from "./new-channel.js";
 import { canSee, chanPrivate } from "./private.js";
 import { chTtlRow, typeInfo } from "./options-tab.js";
@@ -87,7 +87,6 @@ export function renderChannelSettings({ nav = false } = {}) {
     render: (el) => on.render(s, el, c, CS.sub),
     search: { q: CS.q, entries: () => (s.channels.has(c.id) ? chFindEntries(s, s.channels.get(c.id)) : []), onQuery: (q) => { CS.q = q; }, label: "Search these settings" },
   });
-  stickyWatch(d.querySelector(".us-scroll"));
 }
 // on news. When someone deleted the channel, what was typed about it has nowhere to go: the window goes too
 export function refreshChannelSettings() {

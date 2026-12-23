@@ -212,7 +212,6 @@ function closeFrom(depth) {
     if (sheet) { cameUp(); lv.el.remove(); lv.up.el.hidden = false; motion.in(lv.up.el, "from-left"); if (had) lv.up.el.focus({ preventScroll: true }); } else { if (had && lv.row && lv.row.isConnected) lv.row.focus({ preventScroll: true }); motion.out(lv.el); }
   }
 }
-const closeSub = () => closeFrom(1);
 function openSub(up, b, it, focus) {
   clearTimeout(hoverT);
   const now = levels[up.depth + 1];

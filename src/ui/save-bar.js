@@ -8,7 +8,7 @@ import { quietError } from "../server/role-picker.js";
 import { motion } from "./motion.js";
 
 // ---------- the save bar: a form's commit buttons (Save, Apply, Create…) in a bar that never scrolls away ----------
-// saveBar(save, {before, dirty, discard, root, track}) → <div class="row end sticky save-bar">. It stays at the bottom of
+// saveBar(save, {before, dirty, discard, root, track}) → <div class="row end save-bar">. It stays at the bottom of
 // whatever scrolls with the content passing under it; it comes after the fields, so it's also last in the tab order.
 // While there are unsaved changes it says so ("Unsaved changes", or the string dirty() returns), the save button is
 // highlighted, and a Discard button shows (only when discard is given). On a settings page it isn't there at all until
@@ -24,7 +24,7 @@ import { motion } from "./motion.js";
 export function saveBar(save, { before = [], dirty = null, discard = null, root = null, track = true, holds = null, cls = "" } = {}) {
   const note = mkEl("span", { class: "save-note", "aria-live": "polite" });
   const disc = discard && mkEl("button", { type: "button", class: "ghost", text: "Discard", title: "Put back what is saved", hidden: true, onclick: discard });
-  const bar = mkEl("div", { class: "row end sticky save-bar" + (track && ![].concat(before).some(Boolean) ? "" : " keep") + (cls ? " " + cls : "") }, note, ...[].concat(before), disc, save);
+  const bar = mkEl("div", { class: "row end save-bar" + (track && ![].concat(before).some(Boolean) ? "" : " keep") + (cls ? " " + cls : "") }, note, ...[].concat(before), disc, save);
   let base = null, r = null, fresh = false; // fresh: just saved, and dirty() may not know yet (until the next edit)
   const check = () => {
     const v = !track || (dirty && fresh) ? false : dirty ? dirty() : r ? fieldState(r, bar) !== base : false;

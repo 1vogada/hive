@@ -24,7 +24,6 @@
 .mn-ico { flex: none; width: 20px; height: 20px; display: grid; place-items: center; color: var(--muted); font-size: 16px; }
 .mn-ico.pic { width: 24px; height: 24px; margin: -2px; }
 .mn-emo { display: grid; place-items: center; width: 22px; height: 22px; font-size: 16px; line-height: 1; } .mn-emo img.emoji { width: 20px; height: 20px; margin: 0; }
-.mn-folder { display: grid; color: var(--fc); }
 .mn-ico.pic .avatar { width: 24px; height: 24px; font-size: 10px; }
 .mn-list.plain .mn-ico.none { display: none; }
 .mn-dot { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent); }

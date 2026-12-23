@@ -39,7 +39,7 @@ function contextAt(target, at) {
   if (near("#topBtns")) return topBarMenu(target, at); // (the buttons beside the channel's name)
   if (near(".thread-head") && T.s) return threadMenu(T.s, curThread(), at);
   if (near(".split-head") && !near("button")) { const v = splitView(); return v && channelMenu(v.s, v.chId, at); }
-  if (near("#topBar") && !near("button")) return s && s.current ? channelMenu(s, s.current, at, { last: topBarTune }) : openMenu(at, topBarTune(), { kind: "top", label: "The buttons up here" });
+  if (near("#topBar") && (!near("button") || near("#chanName"))) return s && s.current ? channelMenu(s, s.current, at, { last: topBarTune }) : openMenu(at, topBarTune(), { kind: "top", label: "The buttons up here" });
   return null;
 }
 

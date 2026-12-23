@@ -33,7 +33,6 @@ import { phoneLayout } from "../render/panes.js";
 import { openServer } from "../ui/navigation.js";
 import { srvReceipts } from "../chat/delivery.js";
 import { drawFrame, frameFocus, frameNews, frameSection, settingsDialog } from "../settings/frame.js";
-import { usId, usRow } from "../settings/page.js";
 import { srvFindEntries } from "../settings/search.js";
 import { srvViewOnce } from "../features/view-once.js";
 import { srvEditHist } from "../features/edit-history.js";
@@ -149,34 +148,6 @@ export function renderServerSettings({ nav = false } = {}) {
     render: (el) => on.render(s, el, SD.sub),
     search: { q: SD.q, entries: () => srvFindEntries(s), onQuery: (q) => { SD.q = q; }, label: "Search these settings" },
   });
-  stickyWatch(d.querySelector(".us-scroll"));
-}
-// a sticky Save bar only casts its "more below" shadow while there really is more to scroll to
-// (save bars, .save-bar, do this themselves: saveBarFloat.) Once a frame at most; the watch ends with the page.
-export function stickyWatch(content) {
-  if (content.swOn) return;
-  content.swOn = true;
-  let q = 0;
-  const upd = () => {
-    q = 0;
-    const more = content.scrollTop + content.clientHeight < content.scrollHeight - 2;
-    for (const b of content.querySelectorAll(".sticky:not(.save-bar)")) b.classList.toggle("floating", more && b.getBoundingClientRect().bottom >= content.getBoundingClientRect().bottom - 2);
-  };
-  const soon = () => { if (!q) q = requestAnimationFrame(upd); };
-  content.addEventListener("scroll", soon, { passive: true });
-  if (window.ResizeObserver) { const ro = new ResizeObserver(() => (content.isConnected ? soon() : ro.disconnect())); ro.observe(content); }
-  soon();
-}
-// a section of a settings page: its heading, then its panel (User settings' look: usH and a group of rows). No heading
-// when it would only repeat the page's title
-function srvCard(title, ...kids) { return srvSection(title, mkEl("div", { class: "srv-card" }, ...kids)); }
-function srvSection(title, card) { return title ? mkEl("section", { class: "srv-sec" }, mkEl("h3", { itext: title }), card) : card; }
-// an on/off setting in a panel, the same row and switch as User settings' (usRow, usSwitch)
-function srvSwitch(input, title, desc = "") {
-  input.id = input.id || usId();
-  input.classList.add("us-switch");
-  input.setAttribute("role", "switch");
-  return usRow({ id: input.id, title, desc, ctl: input });
 }
 // the server's banner over the channel list (Discord-style), when it has one
 export function renderServerBanner(s) {

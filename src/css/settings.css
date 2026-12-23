@@ -48,49 +48,10 @@ button.us-who:hover { border-color: var(--muted); }
 .us-close:focus-visible .us-x { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .us-content { display: flex; flex-direction: column; font-size: var(--fs-body); }
-/* section headings: sentence case in the text colour (they were small grey capitals), the line under them is their footnote */
-.us-content .us-h, .us-radios legend.us-h { font-size: var(--fs-sec); font-weight: 650; line-height: 1.3; color: var(--text); margin: 0 0 var(--sp-1); padding: 0; }
-.us-content .us-h + .us-desc { margin-bottom: var(--sp-3); }
-/* sections are set apart by space and their grouped rows, not a rule */
-.us-hr { border: 0; height: 0; margin: var(--sp-6) 0 var(--sp-2); width: 100%; flex: none; }
-dialog .us-desc { color: var(--muted); font-size: var(--fs-help); line-height: 1.4; margin: 3px 0 0; overflow-wrap: anywhere; }
-.us-content > .us-desc, .us-form > .us-desc { margin: 0 0 var(--sp-3); }
-.us-dlg .us-note { margin-top: var(--sp-2); }
-.us-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 14px 0; }
-.us-row + .us-row { border-top: 1px solid var(--line); }
-.us-row-tight { padding: 8px 0; }
-/* a run of rows straight in a page is one group: a rounded panel with hairlines between the rows (like a grouped
-   form in macOS System Settings); a lone row is a group of one. Rows inside cards and forms keep the flat look */
-:is(.us-content, .us-wall) > .us-row { background: var(--panel); border: 1px solid var(--line); border-block-width: 0; padding: var(--sp-3) var(--sp-4); }
-:is(.us-content, .us-wall) > .us-row + .us-row { border-top-width: 1px; }
-:is(.us-content, .us-wall) > .us-row:not(.us-row + .us-row) { border-top-width: 1px; border-start-start-radius: var(--r-lg); border-start-end-radius: var(--r-lg); margin-top: var(--sp-1); }
-:is(.us-content, .us-wall) > .us-row:not(:has(+ .us-row)) { border-bottom-width: 1px; border-end-start-radius: var(--r-lg); border-end-end-radius: var(--r-lg); margin-bottom: var(--sp-2); }
-:is(.us-content, .us-wall) > .us-row.us-row-tight { padding-block: var(--sp-2); }
-.us-row-text { flex: 1 1 260px; min-width: 0; }
-/* a switch stays on the right of its text, also on a phone (toggles.md: a switch belongs in the row it controls) */
-.us-row:has(> .us-row-ctl > input.us-switch:only-child) { flex-wrap: nowrap; }
-.us-row:has(> .us-row-ctl > input.us-switch:only-child) > .us-row-text { flex-basis: 0; }
-.us-row-title { display: block; font-weight: 500; font-size: var(--fs-body); line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
-label.us-row-title { cursor: pointer; }
-.us-row-ctl { flex: 0 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
-.us-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
 .us-dlg button.us-danger { color: var(--bad); border-color: var(--bad); background: transparent; }
 .us-dlg button.us-danger:hover { background: var(--bad); color: var(--on-bad); }
-.us-pill { display: inline-block; font-size: var(--fs-cap); font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--hover); color: var(--muted); white-space: nowrap; }
-.us-pill.ok { background: rgba(47,158,91,.15); background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
-.us-pill.bad { background: rgba(209,75,75,.12); background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
-.us-pill.warn { background: var(--accent-soft); color: var(--warn); }
-.us-card { display: flex; align-items: center; gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--sp-4); margin: 0 0 var(--sp-5); flex-wrap: wrap; }
-.us-copy { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.us-copy code { font: 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; background: var(--code); padding: 6px 8px; border-radius: var(--r-sm); user-select: all; overflow-wrap: anywhere; min-width: 0; }
-.us-copy button { flex: none; }
-.us-list { margin: 0 0 12px; padding-left: 20px; font-size: var(--fs-row); }
-.us-list li { margin: 4px 0; overflow-wrap: anywhere; }
-.us-kv { list-style: none; margin: 0 0 4px; padding: 0; }
-.us-kv li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-row); }
-.us-kv-k { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* controls: switch, radio cards, slider, select, text */
+/* the switch */
 dialog input.us-switch { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 42px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 999px; background: var(--muted); cursor: pointer; transition: background .15s; }
 dialog input.us-switch::before { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--panel); box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
 dialog input.us-switch:checked { background: var(--accent); }
@@ -105,39 +66,9 @@ dialog input.us-switch:disabled { opacity: .45; cursor: not-allowed; }
   dialog input.us-switch:checked::before { background: HighlightText; }
   dialog input.us-switch:disabled { border-color: GrayText; }
 }
-/* a choice of one: a group of rows like the settings above and below it, the picked one tinted */
-.us-radios { border: 0; margin: 0 0 var(--sp-2); padding: 0; min-width: 0; display: flex; flex-direction: column; }
-.us-content > .us-radios legend.us-h { margin: 0 0 var(--sp-2); }
-.us-content > .us-radios:not(:first-child), .us-content > :is(.us-btns, .us-radios) + .us-h { margin-top: var(--sp-4); }
-.us-content > .us-h + .us-radios:not(:first-child) { margin-top: var(--sp-2); }
-.us-content > .us-h + .us-radios legend.us-h, .us-content > .us-h + .us-radios ~ .us-radios:not(.us-hr ~ .us-radios) legend.us-h { font-size: var(--fs-row); }
-.us-radio { display: flex; align-items: center; gap: 12px; padding: var(--sp-3) var(--sp-4); border: 1px solid var(--line); background: var(--panel); min-width: 0; }
-.us-radio + .us-radio { border-top: 0; }
-.us-radio:not(.us-radio + .us-radio) { border-start-start-radius: var(--r-lg); border-start-end-radius: var(--r-lg); }
-.us-radio:not(:has(+ .us-radio)) { border-end-start-radius: var(--r-lg); border-end-end-radius: var(--r-lg); }
-.us-radio:hover { background: color-mix(in srgb, var(--text) 4%, var(--panel)); }
-.us-radio.on { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
-.us-radio:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
-.us-dlg .us-radio input[type="radio"] { margin: 0; padding: 0; }
-.us-radio label { flex: 1; min-width: 0; display: flex; flex-direction: column; cursor: pointer; }
-.us-radio-label { font-weight: 500; }
-.us-radio .us-desc { margin: 1px 0 0; }
-.us-range-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; width: var(--ctl-w); max-width: 100%; }
-.us-dlg input.us-range { flex: 1; width: 0; min-width: 0; height: var(--ctl-h); margin: 0; padding: 0; border: 0; background: none; }
-.us-dlg input.us-range:disabled { cursor: not-allowed; opacity: .45; }
-/* the value next to a slider: a small fixed-width readout, so the slider doesn't jump as it changes */
-.us-out { flex: none; min-width: 48px; padding: 2px 6px; border-radius: var(--r-sm); background: var(--hover); text-align: center; font-variant-numeric: tabular-nums; color: var(--text); font-size: var(--fs-cap); font-weight: 600; }
-.us-select { min-height: var(--ctl-h); border: 1px solid var(--ctl-line); border-radius: var(--r-md); padding: 5px 10px; background-color: var(--field); color: var(--text); font: inherit; font-size: var(--fs-row); max-width: 100%; cursor: pointer; }
-.us-row-ctl > .us-select:only-child { width: var(--ctl-w); }
-.us-select:hover:not(:disabled) { border-color: var(--text); }
-.us-select:disabled { opacity: .45; cursor: not-allowed; }
-.us-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* tick boxes in settings: the accent, a little bigger than the browser's */
 .us-dlg input[type="checkbox"]:not(.us-switch):disabled { cursor: not-allowed; }
 .us-dlg .check:has(input:disabled) { color: var(--muted); cursor: not-allowed; }
-.us-form { display: flex; flex-direction: column; }
-.us-form > .us-row-title { margin: 0 0 4px; }
-.us-dlg .acc-err { margin: 0 0 8px !important; }
 
 /* appearance preview: real message markup, so it follows compact / font size / spacing / emoji */
 .us-preview-wrap { margin: 0 0 24px; }
@@ -166,15 +97,6 @@ dialog input.us-switch:disabled { opacity: .45; cursor: not-allowed; }
 .us-mini { container-type: inline-size; }
 @container (max-width: 400px) { .us-mini-side { display: none; } }
 
-.us-tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 10px; }
-.us-tcard { position: relative; display: flex; flex-direction: column; border: 2px solid var(--line); border-radius: var(--r-md); background: var(--panel); color: var(--text); min-width: 0; padding: 0; overflow: hidden; }
-.us-tcard:hover { border-color: var(--muted); }
-.us-tcard.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.us-tcard:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.us-tcard > label { display: flex; flex-direction: column; cursor: pointer; min-width: 0; }
-.us-dlg input.us-tcard-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; padding: 0; pointer-events: none; }
-.us-tcard-name { padding: 6px 8px; font-size: var(--fs-help); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.us-tcard.on .us-tcard-name::before { content: "✓ "; color: var(--link); }
 .us-tsw { display: flex; height: 58px; background: var(--bg); border-bottom: 1px solid var(--line); }
 .us-tsw-side { width: 26%; background: var(--side); border-right: 1px solid var(--line); }
 .us-tsw-body { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 0 10px; }
@@ -186,10 +108,7 @@ dialog input.us-switch:disabled { opacity: .45; cursor: not-allowed; }
 .us-tsw-split .us-tsw { flex: 1; min-width: 0; }
 .us-tsw-split .us-tsw + .us-tsw .us-tsw-side { display: none; }
 
-.us-dlg input.us-input { width: 100%; min-height: var(--ctl-h); border: 1px solid var(--ctl-line); border-radius: var(--r-md); padding: 6px 10px; background: var(--field); color: var(--text); font: inherit; font-size: var(--fs-row); margin: 0; }
-.us-wall { display: flex; flex-direction: column; }
 @media (max-width: 400px) {
-  .us-tgrid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
   .us-tsw { height: 44px; }
   .us-mini { height: 200px; }
 }
@@ -228,7 +147,6 @@ dialog input.us-switch:disabled { opacity: .45; cursor: not-allowed; }
   .us-head h2 { font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .us-head .us-lead { display: none; } .us-lead-in { display: block; margin: 0 2px var(--sp-4); }
   .us-back, .us-back.on { display: inline-grid; place-items: center; width: 44px; height: 44px; margin: 0; padding: 0; }
-  .us-copy { flex-wrap: wrap; }
 }
 
 /* settings search and grouped settings navs (settings regroup): a search box at the top of the User, Server and

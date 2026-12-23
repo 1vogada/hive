@@ -1,5 +1,5 @@
 import { $ } from "../core/constants.js";
-import { copy, rangeFill, store } from "../core/helpers.js";
+import { store } from "../core/helpers.js";
 import { saveHolds } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
@@ -124,59 +124,3 @@ export function usRenderSection({ keepScroll = false, nav = false } = {}) {
 
 // --- building blocks: a section heading, a divider, a setting row, switches, radios, sliders
 export const usId = () => "us" + ++US.seq;
-export const usH = (text) => mkEl("h3", { class: "us-h", text });
-export const usHr = () => mkEl("hr", { class: "us-hr" });
-export const usP = (text, cls = "us-desc") => mkEl("p", { class: cls, text });
-// title + description on the left, the control on the right; id: the control's id (label + describedby)
-export function usRow({ title, desc = "", ctl = null, id = "", cls = "" }) {
-  const did = id && desc ? id + "-d" : null;
-  const text = mkEl("div", { class: "us-row-text" },
-    id ? mkEl("label", { class: "us-row-title", for: id, itext: title }) : mkEl("div", { class: "us-row-title", itext: title }),
-    desc && mkEl("p", { class: "us-desc", id: did, text: desc }));
-  const row = mkEl("div", { class: "us-row" + (cls ? " " + cls : "") }, text, ctl && mkEl("div", { class: "us-row-ctl" }, ctl));
-  if (did) { const c = row.querySelector("#" + id); if (c) c.setAttribute("aria-describedby", did); }
-  return row;
-}
-function usSwitch(id, on, onchange) {
-  const c = mkEl("input", { type: "checkbox", id, class: "us-switch", role: "switch" });
-  c.checked = !!on;
-  c.onchange = () => onchange(c.checked);
-  return c;
-}
-// opts: [[value, label, desc?, extra?]]; extra: a node after the label (a ▶ button, a swatch...)
-export function usRadios(legend, opts, value, onpick, cls = "") {
-  const name = usId();
-  const fs = mkEl("fieldset", { class: "us-radios" + (cls ? " " + cls : "") }, mkEl("legend", { class: "us-h", text: legend }));
-  for (const [v, label, desc, extra] of opts) {
-    const id = usId();
-    const r = mkEl("input", { type: "radio", name, id, value: v });
-    r.checked = v === value;
-    r.onchange = () => { if (r.checked) onpick(v); };
-    fs.append(mkEl("div", { class: "us-radio" + (v === value ? " on" : "") }, r,
-      mkEl("label", { for: id }, mkEl("span", { class: "us-radio-label", text: label }), desc && mkEl("span", { class: "us-desc", text: desc })), extra));
-  }
-  fs.addEventListener("change", () => { for (const el of fs.querySelectorAll(".us-radio")) el.classList.toggle("on", el.querySelector("input").checked); });
-  return fs;
-}
-function usRange(id, min, max, value, unit, oninput, onchange) {
-  const out = mkEl("output", { class: "us-out", for: id, text: value + unit });
-  const r = mkEl("input", { type: "range", id, min, max, step: 1, class: "us-range" });
-  r.value = value;
-  r.setAttribute("aria-valuetext", value + unit);
-  r.oninput = () => { out.textContent = r.value + unit; r.setAttribute("aria-valuetext", r.value + unit); rangeFill(r); if (oninput) oninput(+r.value); };
-  if (onchange) r.onchange = () => onchange(+r.value);
-  rangeFill(r);
-  return mkEl("div", { class: "us-range-wrap" }, r, out);
-}
-function usSelect(id, opts, value, onchange) {
-  const s = mkEl("select", { id, class: "us-select" });
-  for (const [v, label] of opts) s.append(mkEl("option", { value: v, text: label }));
-  s.value = value;
-  s.onchange = () => onchange(s.value);
-  return s;
-}
-export const usBtn = (text, onclick, cls = "") => mkEl("button", { type: "button", class: cls, text, onclick });
-function usCopyVal(value, msg, cls = "") {
-  return mkEl("div", { class: "us-copy" }, mkEl("code", { class: cls, text: value || "…" }), usBtn("Copy", () => copy(value, msg)));
-}
-function usPill(text, kind = "") { return mkEl("span", { class: "us-pill" + (kind ? " " + kind : ""), text }); }

@@ -31,7 +31,6 @@ import { openUserSettings } from "../settings/page.js";
 // What plugins add (the section "plugin") always stands together under its heading, also in a menu without sections, and is
 // never a quick button: nobody should take it for one of Hive's own entries.
 const MENU_GROUPS = [["main", "Actions"], ["notify", "Notifications"], ["org", "Organise"], ["edit", "Edit & settings"], ["share", "Copy & share"], ["plugin", "Plugins"], ["mod", "Moderation"], ["danger", "Danger zone"]];
-const GROUP_AT = new Map(MENU_GROUPS.map(([k], i) => [k, i]));
 const MENU_MIN = 6; // shorter menus are never put in sections
 export const QUICK_MAX = 5;
 const byPlace = (a, b) => (a.at || 500) - (b.at || 500) || a.n - b.n;
