@@ -237,7 +237,7 @@ export const cases = {
     await fill("oldanna"); const q = await t.until("alice", `const d = $("dlgConfirm"); return d && d.innerText`), a = await words();
     t.ok("nothing says that the password stays here while Hive asks if it may be sent", /sends your password/.test(q) && !a, [q, a]);
     await t.click("alice", "#dlgConfirmCancel"); await t.until("alice", `return !$("dlgConfirm")`);
-    await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d._w.close(); const real = pwKeys; pwKeys = async (...x) => { await new Promise((r) => setTimeout(r, 400)); return real(...x); };`);
+    await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d._w.close(); const real = accountKeys; accountKeys = async (...x) => { await new Promise((r) => setTimeout(r, 400)); return real(...x); };`);
     await fill("kim"); const b = await t.until("alice", `const x = document.querySelector("#dlgAccount .dlg-say"); return x && !x.hidden && x.textContent`, 2500);
     t.ok("for an account that uses the new way it does", /^Securing your password on this device/.test(b), b);
     await t.until("alice", `return /wrong/i.test($("dlgAccount").innerText)`);
