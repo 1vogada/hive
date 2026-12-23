@@ -34,11 +34,26 @@ The **+** next to "Channels", or right-click a category → **New channel here**
 | Voice, Stage | [talking](calls.md), with a call server |
 
 - **Name**: small letters without spaces or signs. The box says what your words become, and when there is a channel with that name already.
-- **Private channel**: only the owner, administrators and the people and roles you add can open it. In a protected server it gets a key of its own; in one that isn't protected it is only hidden, and the window says so.
+- **Private channel**: only the owner, administrators and the people and roles you add [can open it](#who-can-open-a-channel). In a protected server it gets a key of its own; in one that isn't protected it is only hidden, and the window says so.
 - **Who can read it**: people only, or AI members too ([AI modes](ai-modes.md)).
 - **Topic and notifications**: a line beside the channel's name, and what it notifies ([more in its settings](settings.md)).
 
 **Category** in the same menu makes a heading in the channel list, with the channels you pick. Right-click a channel → **Move** puts it into another one, or drag it there.
+
+## Who can open a channel
+
+Right-click a channel → **Settings** → **Access** (needs Manage channels; everyone else sees there how it is):
+
+- **Private channel**: only the owner, administrators and the people and roles on the list can open it.
+- **Limit it further**: a **Lowest role** (whoever has no role that high can't open it, whatever else they are allowed) and **Keep out** (people who can't open it, also when a role of theirs could).
+- **"5 people can open it"** lists them and says why, with what you have chosen so far.
+
+The page **Permissions** has the same right as "View channel", next to writing, reacting and the others: for everyone, a role or one person. What one role allows wins over what another role denies, so a role that is denied keeps nobody out whom another role lets in.
+
+- Nothing changes before **Save**. When a private channel opens to more people, Save asks first and names them: they can read back what was written before, and nobody can take that back.
+- Only what you changed is saved: whom another manager let in or took out meanwhile stays in or out.
+- Whoever changes it stays in: when you would lose the channel yourself, you are put on the list.
+- **What it doesn't hide:** in a protected server nobody else can read a private channel, not even a moderator. But its name can still show in the audit log ([security model](security-model.md)).
 
 ## Folders in the server list
 
@@ -48,4 +63,4 @@ The **+** next to "Channels", or right-click a category → **New channel here**
 
 ## Code
 
-`src/server/new-server.js` (the windows, and the page without a server), `src/server/lifecycle.js` (`createServer`, `addServer`), `src/channels/new-channel.js`, `src/chat/flows.js` (the questions), `src/ui/server-folders.js`.
+`src/server/new-server.js` (the windows, and the page without a server), `src/server/lifecycle.js` (`createServer`, `addServer`), `src/channels/new-channel.js`, `src/channels/access.js` and `permissions.js` (who can open it), `src/chat/flows.js` (the questions), `src/ui/server-folders.js`.

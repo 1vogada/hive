@@ -17,7 +17,7 @@ and Channel settings → AI. Pick it when you make the channel.
   one (an admin's mark on top of that just keeps it a bot if it ever stops saying so).
 - **How "User only" is enforced (protected servers):** the channel always has its own key (like a private channel's, made
   before its first message), wrapped only to members who aren't AI members. An AI member has no permissions in it at all,
-  whatever its roles (also as owner or Administrator): it doesn't see the channel, what it posts there is dropped by every
+  whatever its roles (also as owner or Administrator): the channel isn't in its list, what it posts there is dropped by every
   app, it can't hand out or change the key, and key events that wrap the key to it are refused. When a member who had the
   key becomes an AI member, the channel gets a new key without them. Switching to **AI + users** makes a new key *without*
   the old one inside: AI members read from the switch on, never what was written while it was user only (people let in
@@ -28,7 +28,8 @@ and Channel settings → AI. Pick it when you make the channel.
   There User only can't be picked for a new channel, and Channel settings → AI says why; protect the server to get
   user-only channels.
 - DMs and groups have no AI modes (no AI members there).
-- Not covered: messages from before a channel got its own key (an existing channel, from before this version) stay sealed
+- Not covered: the channel's name, which stands in the server's settings log like every channel's (the server's key opens it,
+  so an AI member's program can read it). Messages from before a channel got its own key (an existing channel, from before this version) stay sealed
   with the server key, which AI members have. An older Hive app doesn't know any of this: it can hand a user-only key to
   an AI member (every app of this version and the MCP server refuse that event, but a dishonest bot keeps what it got) and
   may post there with the server key (dropped by every app, but readable with the server key). Keep everyone on the

@@ -16,6 +16,7 @@ import { memberAvatar, openServerSettings } from "./settings-dialog.js";
 import { CH_TABS, chanIcon, chShow } from "../channels/settings.js";
 import { canSee } from "../channels/private.js";
 import { ckRotate, ckSoon, ckTick } from "../channels/keys.js";
+import { ACC_NAME } from "../channels/access.js";
 import { dispName } from "../people/profiles.js";
 import { cur, curChannel } from "../render/render.js";
 import { confirmBox } from "../ui/dialogs.js";
@@ -179,7 +180,7 @@ function chAi(s, el, c) {
         : may ? fmPick({ title: "Who can read it", look: "cards", value: mode, options: ["none", "members"].map((k) => ({ value: k, label: AI_INFO[k].label, icon: AI_INFO[k].icon, desc: AI_INFO[k].card })), set: (v) => aiSwitch(s, c, v) })
           : fmGroup({ title: "Who can read it", foot }, fmRow({ icon: i.icon, title: i.label, desc: i.line })),
     g.prot && !c.plain && fmMore({ label: "What that means", icon: "info" }, fmPoints([
-      { icon: "shield", title: "User only", text: "The channel has a key of its own, and AI members never get it, whatever their roles. They can't read the channel, write in it or see that it is there." },
+      { icon: "shield", title: "User only", text: "The channel has a key of its own, and AI members never get it, whatever their roles. They can't read the channel or write in it. " + ACC_NAME },
       { icon: "bot", title: "AI + users", text: "AI members get the key too. What is written here is sent to their provider to be answered, and everyone sees a warning in the channel." },
       { icon: "history", title: "Changing it", text: "AI that is let in reads from then on, not what was written before. AI that is taken out keeps what it has read. What is older than the channel's own key stays readable with the server's key, which AI members have." },
       { icon: "database", title: "The database", text: "It can't read either of them. It sees when something is posted and how much." }])),
