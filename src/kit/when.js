@@ -11,7 +11,7 @@ import { fmtTime } from "../render/message.js";
 //   fmWhen({title, options, none, value, min, max, set})         "1 hour", "tomorrow at 9:00", or a day and a time of your own
 //   fmAmount({title, options, value, own, set})                  a length or a number: a few to click, or your own
 //   calMonth({value, min, max, marks, pick})                     a month to click a day in (← → ↑ ↓, Page up and down)
-//   whenText(ms)   "tomorrow at 9:00"     dayText("2026-12-24")   "Tomorrow"     fmtIn(ms)   "2 h 5 min"
+//   whenText(ms)   "tomorrow at 9:00" (ms, false: only "tomorrow")     dayText("2026-12-24")   "Tomorrow"     fmtIn(ms)   "2 h 5 min"
 // A day is always "2026-12-24" (dayValue(date), dayStr(1) is tomorrow), a moment is ms.
 const two = (n) => String(n).padStart(2, "0");
 export const dayValue = (d) => `${String(d.getFullYear()).padStart(4, "0")}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; // (an <input type=date>'s value)
@@ -22,9 +22,9 @@ const daysTo = (d) => Math.round((dayDate(dayValue(d)) - dayDate(dayStr())) / 86
 const shortDay = (d) => d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
 export function dayText(v) { const d = dayDate(v), n = daysTo(d); return n === 0 ? "Today" : n === 1 ? "Tomorrow" : n === -1 ? "Yesterday" : shortDay(d); }
 // "today at 20:00", "tomorrow at 9:00", "Thursday at 20:00" (this week), "Thu, 24 Dec at 20:00"
-export function whenText(ms) {
+export function whenText(ms, time = true) {
   const d = new Date(ms), n = daysTo(d);
-  return `${n === 0 ? "today" : n === 1 ? "tomorrow" : n === -1 ? "yesterday" : n > 1 && n < 7 ? d.toLocaleDateString([], { weekday: "long" }) : shortDay(d)} at ${fmtTime(d)}`;
+  return `${n === 0 ? "today" : n === 1 ? "tomorrow" : n === -1 ? "yesterday" : n > 1 && n < 7 ? d.toLocaleDateString([], { weekday: "long" }) : shortDay(d)}${time ? ` at ${fmtTime(d)}` : ""}`;
 }
 export const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 export function fmtIn(ms) {
