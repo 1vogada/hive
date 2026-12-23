@@ -59,9 +59,14 @@ export async function gateRow(srv, row, p, chId = null) {
   if (botWhy(a, ver.uid, kind, chId, { thread: !!chId && srv.rooms.get(row.room) !== chId, files: kind === "msg" && anyFiles(p) })) return null;
   return { ok: true, sec: true, mm: !!(perms & P.MANAGE_MESSAGES), lm: !!(perms & P.LONG_MESSAGES) };
 }
+// A row that breaks on the way (a changed app can put anything in one) is left out by itself, like in the app (handleRow):
+// what reads a channel or waits for messages goes on with the ones after it
+export const leftOut = (id, e) => log(`row ${id} left out:`, (e && e.message) || e);
 // gate a batch, lowest row id first (the lowest id keeps a nonce); drops what fails
 export async function gateEvents(srv, events) {
-  for (const ev of [...events].sort((a, b) => Number(a.id) - Number(b.id))) ev.gate = await gateRow(srv, ev.row, ev.p, ev.chId);
+  for (const ev of [...events].sort((a, b) => Number(a.id) - Number(b.id))) {
+    try { ev.gate = await gateRow(srv, ev.row, ev.p, ev.chId); } catch (e) { ev.gate = null; leftOut(ev.id, e); }
+  }
   return events.filter((ev) => ev.gate);
 }
 const LEGACY_GATE = { ok: false, sec: false, mm: false, lm: false };
@@ -168,11 +173,11 @@ function ownMsg(srv, m) {
 export function buildChannel(srv, ch, events) {
   const msgs = [], byId = new Map(), pendingFx = new Map(), pins = new Map(), gone = new Set(), seenBy = new Map(), openBy = new Map(), iss = { st: new Map(), arch: new Map() }, votes = new Map(), checks = new Map();
   const cut = ch.clearTo || 0, cleared = (x) => /^\d{1,18}$/.test(String(x ?? "")) && Number(x) <= cut;
-  for (const ev of events) {
+  const one = (ev) => {
     const p = ev.p;
-    if (cut && (cleared(ev.id) || (ev.kind !== "msg" && cleared(p.ref)))) continue; // the channel was cleared after it
+    if (cut && (cleared(ev.id) || (ev.kind !== "msg" && cleared(p.ref)))) return; // the channel was cleared after it
     if (ev.kind === "seen") { // view-once: signed only, only for earlier rows; the first time counts
-      if (!ev.gate || !ev.gate.ok || !Array.isArray(p.ids)) continue;
+      if (!ev.gate || !ev.gate.ok || !Array.isArray(p.ids)) return;
       const at = Date.parse(ev.at), uid = String(p.s || ""), into = p.o === 1 ? openBy : seenBy; // o: 1: opened a view-once attachment
       for (const x of p.ids.slice(0, 200)) {
         const id = String(x);
@@ -181,16 +186,16 @@ export function buildChannel(srv, ch, events) {
         if (!by) into.set(id, (by = new Map()));
         if (!(by.get(uid) <= at)) by.set(uid, at);
       }
-      continue;
+      return;
     }
     // disappeared: the message (remembered, so what refers to it goes too), and events whose own exp passed
-    if (ev.kind !== "msg" && (expired(expField(p.exp)) || gone.has(String(p.ref ?? "")))) continue;
+    if (ev.kind !== "msg" && (expired(expField(p.exp)) || gone.has(String(p.ref ?? "")))) return;
     if (ev.kind === "msg") {
       const m = toMsg(srv, ch, ev);
-      if (!m) continue;
-      if (expired(m.exp)) { gone.add(m.id); continue; }
+      if (!m) return;
+      if (expired(m.exp)) { gone.add(m.id); return; }
       if (m.lat > nowSrv() && !(srv.laterNow && srv.laterNow.has(m.id))) { // send later: not due yet (laterNow: laterDue found it due)
-        if (m.s !== srv.me) { laterSaw(srv, ch, m, ev.at); continue; } // others': as if it weren't there
+        if (m.s !== srv.me) { laterSaw(srv, ch, m, ev.at); return; } // others': as if it weren't there
         m.sched = true; // mine: shown with scheduled_for
       }
       let i = msgs.length;
@@ -210,7 +215,7 @@ export function buildChannel(srv, ch, events) {
       if (e) { const l = checks.get(e.ref) || []; if (l.length < 3000) l.push(e); checks.set(e.ref, l); }
     } else if (ev.kind === "pin") {
       const ref = String(p.ref || "");
-      if (!ref) continue;
+      if (!ref) return;
       if (p.on === false) pins.delete(ref); else pins.set(ref, true);
     } else if (ev.kind === "edit" || ev.kind === "del" || ev.kind === "react") {
       const f = {
@@ -224,7 +229,8 @@ export function buildChannel(srv, ch, events) {
       if (target) applyFx(target, f);
       else { const list = pendingFx.get(ref) || []; if (list.length < 100) list.push(f); pendingFx.set(ref, list); }
     }
-  }
+  };
+  for (const ev of events) { try { one(ev); } catch (e) { leftOut(ev.id, e); } }
   // view-once messages: gone once seen (see voDue), else their "seen by" and how long they have left
   for (let i = msgs.length - 1; i >= 0; i--) {
     const m = msgs[i];
@@ -234,7 +240,7 @@ export function buildChannel(srv, ch, events) {
     if (due && (!m.exp || due < m.exp)) m.exp = due;
     if (expired(m.exp)) { msgs.splice(i, 1); byId.delete(m.id); }
   }
-  for (const m of msgs) if (m.poll) m.pollRes = pollTally(m.poll, votes.get(m.id), srv.me);
+  for (const m of msgs) if (m.poll) m.pollRes = pollTally(m.poll, votes.get(m.id), srv.me, srv.g.roster);
   for (const m of msgs) if (m.cl) m.clItems = clState(m, m.cl, checks.get(m.id) || []); // checklists: the items as they are now
   const on = issueOn(srv, ch); // issue mode: {status, archived} on every message (m.iss also when it is off: hive_issues)
   for (const m of msgs) { m.iss = issueState(m, iss); if (on) m.issue = { status: m.iss.status, archived: m.iss.archived }; }
@@ -370,7 +376,8 @@ export async function fetchMessage(ctx, srv, ch, id, signal) {
     if (!v.ok && v.why === "unsigned" && authAt(srv, Number(ev.id)).secured) fail(`Message ${id} in #${ch.name} isn't signed (an old version of Hive or of this MCP server sent it), so it doesn't count in this owned server.`);
     fail(`No message ${id} in #${ch.name} (or its sender wasn't allowed to post it, so the app doesn't show it).`);
   }
-  const m = toMsg(srv, ch, ev);
+  let m = null;
+  try { m = toMsg(srv, ch, ev); } catch (e) { leftOut(ev.id, e); }
   if (!m) fail(`Message ${id} in #${ch.name} is empty.`);
   if (m.lat > nowSrv() && m.s !== srv.me) fail(`No message ${id} in #${ch.name}.`); // send later: not there yet for anyone but its sender
   if (expired(m.exp)) fail(`Message ${id} in #${ch.name} has disappeared (it was a disappearing message).`);

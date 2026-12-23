@@ -14,6 +14,7 @@ import { sendSealed } from "../protected/keys.js";
 import { quietError } from "../server/role-picker.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { fillSaid } from "../channels/names.js";
+import { youOr } from "../people/profiles.js";
 import { scheduleRender } from "../render/log.js";
 import { fillInline } from "../render/markdown.js";
 import { patchMessage } from "../render/message.js";
@@ -61,7 +62,7 @@ export function pollTally(s, box, m, poll, me = s.me) {
     if (!poll.multi) a = a.slice(0, 1);
     if (!a.length) continue;
     total++;
-    for (const i of a) { counts[i]++; if (!anon) voters[i].push(v.n); }
+    for (const i of a) { counts[i]++; if (!anon) voters[i].push(youOr(s, sender, v.n)); }
     if (me && sender === me) mine = a;
   }
   return { counts, voters, total, mine };

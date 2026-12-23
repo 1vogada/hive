@@ -29,8 +29,11 @@ export const cases = {
     h = await press(t, "alice", "ArrowDown"); t.ok("and ↓ from there: the first message", h.id === ids[0], h);
     h = await press(t, "alice", "End"); t.ok("End: the newest", h.id === ids[3], h);
     h = await press(t, "alice", "Escape"); t.ok("Esc: the message box", h.at === "text", h);
+    let k = 0; const past = []; do { h = await press(t, "alice", "Shift+Tab"); past.push(h.at); k++; } while (!h.log && k < 12);
+    t.ok("Shift+Tab gets there too, past what stands before the box", h.id === ids[3] && !h.in && k <= 3, [k, past, h]);
+    await run(t, "alice", `$("text").focus(); return 0`);
     await press(t, "alice", "Shift+F6", "ArrowUp"); await run(t, "alice", `document.querySelector("#topBtns button:not([hidden])").focus(); return 0`);
-    let k = 0; do { h = await press(t, "alice", "Tab"); k++; } while (!h.log && k < 25);
+    k = 0; do { h = await press(t, "alice", "Tab"); k++; } while (!h.log && k < 25);
     t.ok("Tab from the buttons on top: the chat, at the message where the keys were last", h.id === ids[2] && !h.in, h);
     h = await press(t, "alice", "ArrowDown"); k = 0; do { h = await press(t, "alice", "Tab"); k++; } while (h.id === ids[3] && k < 12);
     t.ok("and Tab goes on to the message box, past every other message", !h.log && k <= 7, [k, h]);
@@ -98,6 +101,21 @@ export const cases = {
     h = await press(t, "alice", "ArrowUp"); t.ok("↑ again: the one before it", h.row === "n " + (Number(top.slice(2)) - 1), h);
     h = await press(t, "alice", "PageDown"); const n1 = Number(h.row.slice(2)); t.ok("Page down: a screen further", n1 > Number(top.slice(2)) + 3, h);
     h = await press(t, "alice", "PageUp"); t.ok("Page up: back up", Number(h.row.slice(2)) < n1 - 3, h);
+  },
+  "a reply to a message that isn't loaded, here and in the chat beside": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"); await p.setViewportSize({ width: 1500, height: 800 });
+    await run(t, "alice", `await sendEvent(s, s.current, { k: "msg", t: "the first" }); for (let i = 0; i < 420; i++) await sendEvent(s, s.current, { k: "msg", t: "n " + i }); const m = boxFor(s, s.current).rows.find((x) => x.t === "the first"); await sendEvent(s, s.current, { k: "msg", t: "I answer that", re: m.id }); window.__c = s.current; return 0`, 90000);
+    const again = `s.msgs.delete(window.__c); await openChannel(s, chan("design").id);`, quote = (log) => p.locator(`#${log} .msg:has-text("I answer that") .reply-line`), seen = (log) => run(t, "alice", `const f = document.querySelector("#${log} .msg.flash"), r = f && f.getBoundingClientRect(), l = document.querySelector("#${log}").getBoundingClientRect(); return f && r.top >= l.top && r.bottom <= l.bottom ? f.querySelector(".text").textContent.trim() : ""`);
+    await run(t, "alice", `${again} openSplit(s, window.__c); return 0`); await quote("splitLog").waitFor(); t.ok("the first isn't loaded yet", !(await run(t, "alice", `return boxFor(s, window.__c).rows.some((x) => x.t === "the first")`)));
+    // without a connection it says so once
+    await run(t, "alice", `window.__said = []; const was = toast; toast = (x, o) => { window.__said.push(x); return was(x, o); }; window.__h = s.conn.history; s.conn.history = async () => { throw new TypeError("Failed to fetch"); }; return 0`);
+    await quote("splitLog").click(); await t.wait(500); t.ok("no connection: said once", (await run(t, "alice", `return window.__said.join("|")`)) === "Couldn't load older messages", await run(t, "alice", `return window.__said.join("|")`));
+    for (let i = t.errors.length; i--;) if (/Failed to fetch/.test(t.errors[i])) t.errors.splice(i, 1); // (the one this case made)
+    await run(t, "alice", `s.conn.history = window.__h; return 0`);
+    await quote("splitLog").click(); await t.until("alice", `return !!document.querySelector("#splitLog .msg.flash")`, 8000); t.ok("the chat beside loads it and shows it", (await seen("splitLog")) === "the first", await seen("splitLog"));
+    t.ok("the main chat stays where it was", (await run(t, "alice", `return s.channels.get(s.current).name`)) === "design");
+    await run(t, "alice", `document.querySelector("#splitX").click(); ${again} await openChannel(s, window.__c); return 0`); await quote("log").waitFor(); await quote("log").click(); await t.until("alice", `return !!document.querySelector("#log .msg.flash")`, 8000); await t.wait(200);
+    t.ok("in the main chat as well", (await seen("log")) === "the first", await seen("log"));
   },
   "the same keys in a thread, in the chat beside and in my notes": async (t) => {
     await t.server({ people: ["bob"] }); const p = await t.page("alice");

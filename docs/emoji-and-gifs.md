@@ -2,7 +2,7 @@
 
 ## The list above the message box
 
-Type `/`, `@` or `:` with two letters, and what fits comes up right above the box: commands, people and emoji. It is the
+Type `/`, `@`, `#` or `:` with two letters, and what fits comes up right above the box: commands, people, channels and emoji. It is the
 same in a channel, in a thread, in the [second chat](split-view.md) and while you edit a message (commands don't work there).
 
 - **↑ ↓** and **Page up / Page down** go through it, **Enter** or **Tab** takes one, and so does a click or a tap. **Esc** closes
@@ -17,6 +17,9 @@ same in a channel, in a thread, in the [second chat](split-view.md) and while yo
   lately comes first, someone who can't see this channel last. Under them are the roles you may mention, and @everyone with the
   right for it. Someone who calls themselves "everyone" or "here" can't be mentioned alone by you then: their row says that it
   rings the whole channel.
+- **`#`** finds the channels of this server that you can see, by the start of any word in their name. What goes out is the name as
+  you read it (`#general`), and everyone who can see that channel can click it. See
+  [Making servers and channels](servers-and-channels.md#a-new-channel). "we're #1" is left alone: there Enter sends.
 - **`:sm`** finds emoji by their name, this server's own first, then the ones you use. `:name:` typed out becomes its emoji by itself.
   A time such as "see you at :30" goes out with **Enter** as it is; there **Tab** takes an emoji, or Enter after an arrow key. A face
   (":-D") brings no list.
@@ -62,7 +65,7 @@ this browser made up), not who you are in Hive or where you post.
 ## How it works
 
 `src/composer/suggest.js` draws the list and has its keys; what is in it comes from `src/composer/slash-list.js` (commands),
-`src/composer/mentions.js` and `src/ui/shortcodes.js`. A plugin's or a server's commands show up by themselves. The pickers are
+`src/composer/mentions.js`, `src/channels/names.js` (`#`) and `src/ui/shortcodes.js`. A plugin's or a server's commands show up by themselves. The pickers are
 `src/ui/emoji-picker.js` (its data and what you used last: `emoji-data.js`) and `src/features/gif-picker.js` (searching, favourites
 and GIFs in messages: `gifs.js`), both a pop-up of the kit ([openPop](menu-style.md)). Nearly two thousand emoji buttons are made a few
 lines at a time, as they come near. On this device: `hive-emoji-recent`, `hive-skin`, `hive-gif-off`, `hive-gif-width`,

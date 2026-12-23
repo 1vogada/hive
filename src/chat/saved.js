@@ -29,9 +29,12 @@ import { dmTitle } from "../dm/names.js";
 // the secret), and who/what/where sealed with that server's key, so the account database never sees
 // the text. Signing in moves the browser's list into the account.
 const SAVED_KEY = "saved", SAVED_LOCAL = "hive-saved", SAVED_MAX = 300;
+// what was saved on another device, and above all a reminder set there, is looked up every five minutes while Hive is open. The
+// words are in the list, so a long one is looked up less often: 20 KB for each five minutes at most
+const SAVED_FRESH = 5 * 60000, SAVED_STEP = 20e3;
 const savedCopy = (l) => JSON.parse(JSON.stringify(l));
 export const savedMsgs = {
-  items: [], src: "", gen: 0, edits: 0, timer: 0, saving: null, loading: null,
+  items: [], src: "", gen: 0, edits: 0, timer: 0, saving: null, loading: null, due: 0, // due: when the next look at it is
   base: [], // a copy of the list as it was when it was last loaded or saved
   clean(l) {
     if (!Array.isArray(l)) return [];
@@ -44,6 +47,7 @@ export const savedMsgs = {
   load() {
     if (this.loading) return this.loading;
     const g = ++this.gen;
+    this.due = Date.now() + SAVED_FRESH;
     const p = this.loading = (async () => {
       for (;;) {
         while (this.timer || this.saving) await this.flush(); // (what was changed here a moment ago first: the answer would not have it)
@@ -58,6 +62,7 @@ export const savedMsgs = {
           const remote = this.clean(v);
           this.items = this.clean([...local, ...remote].sort((a, b) => b.ts - a.ts));
           this.src = "account"; this.base = savedCopy(remote);
+          this.due = Date.now() + SAVED_FRESH * Math.max(1, JSON.stringify(remote).length / SAVED_STEP);
           if (local.length) { store.del(SAVED_LOCAL); this.save(); }
         } catch (e) { console.error(e); if (g === this.gen && !this.src) here(); } // (what is on the screen stays there)
         return;
@@ -206,6 +211,7 @@ function remSoon() {
 }
 async function remTick() {
   try {
+    if (savedMsgs.src === "account" && Date.now() >= savedMsgs.due) await Promise.race([savedMsgs.load(), sleep(4000)]);
     const now = () => (S.serversLoaded ? savedMsgs.items.filter((x) => remOk(x.rem) && x.rem <= Date.now()) : []); // (just started: without the servers it couldn't say what about)
     const mine = now().filter(remOn);
     // another device or tab may have moved one to later, taken it out or told it already since this one loaded the list: it is looked up first

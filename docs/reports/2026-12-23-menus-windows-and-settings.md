@@ -134,15 +134,32 @@ title once there is one; deleting is one red row at the very end of a page; a wi
 Not tried: real phones, Firefox and Safari, a real screen reader, the real database, calls between real accounts,
 notifications while Hive is closed.
 
+## The third part: what was left
+
+After those two were live, most of what stood under "Left" was done as well:
+
+- **The messages with the keyboard** ([page](../shortcuts.md#hive-without-a-mouse)). A chat is one stop of Tab, ↑ ↓ go from
+  message to message, Enter opens a message's menu, Esc goes back to the message box; F6 goes from one part of the window to the
+  next. In every chat: threads, two side by side, notes. Typing with nothing selected goes into the message box. A screen
+  reader says each message in one sentence, and new ones when they come. A drawn chat costs what it did before: a row says what
+  it is only once the keys are on it.
+- **Channel names in any alphabet**, by one rule for the app and the MCP server (`channelSlug` in `src/shared/basics.js`). Names
+  that look the same are the same. An older Hive that is still open somewhere shows such a name as dashes until it loads again.
+- **`#`** brings up the server's channels while you type, and `#name` is a link in messages, polls, checklists and events, only
+  for those who can see the channel ([page](../servers-and-channels.md#a-new-channel)).
+- **Reminders set on another device** ring on this one within five minutes. That asks the database once in five minutes while
+  Hive is open, less often for a long list.
+- **Undo** after an item was taken off a checklist. **A reply** to a message that isn't loaded yet finds it in the chat beside too.
+  **Several places** can be picked with the keyboard alone. **Mute** says "Until you switch it off" when it has no end.
+- **The names** under a poll's answers, an event and a reaction are those the server knows, not what the voter's app says.
+- **For Claude and other bots:** one broken message in a channel made `hive_read` and the waiting for messages fail for the whole
+  channel. Only that message is left out now, as in the app. A date no calendar has (31 February, the year 200000000) counts as
+  none.
+
 ## Left
 
 - Opening a window or a sheet makes the browser work out the look of the whole page once more: 8 ms on a computer, some 30 ms
   on a phone four times slower. That comes with the browser's own dialogs, which keep the keyboard inside the window.
 - A formula of nearly 5,000 braces inside each other takes over two seconds to draw.
-- The names under a poll's answers and reactions are the ones the voters' own apps sent, as before.
-- A single message can't be reached with the keyboard, only what is in it, and a screen reader isn't told when a new one comes.
-- A channel's name keeps only a to z, digits, - and _: one in Bulgarian becomes a row of dashes. `#` in the message box offers no
-  channels.
 - Whoever comes back after leaving, a kick or a ban has all their roles again. A kick or a ban leaves their messages.
-- A reminder set on another device rings here only once the list was loaded again: at the next start, or when Saved is opened.
 - A browser that still runs an older Hive can put an old name back in a server that is new to it.

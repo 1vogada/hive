@@ -720,6 +720,14 @@ const appCl = SHARED; // cleanChecklist, clText, clNowText, clEvent, clState, CL
   const sb = appCl.clState(msg, appCl.cleanChecklist(big), bigEvs(appCl));
   check(`checklists (app.js rules): at most ${appCl.CL_MAX} items; adds past that are dropped, room made by a removal is used by later adds`,
     sb.length === 30 && sb.at(-2).t === "n0.4" && sb.at(-1).t === "after rm" && !sb.some((x) => x.t === "i0"), sb.map((x) => x.t));
+  { // a removal that is taken back (Undo)
+    const e = (rid, s, p, mm = false) => appCl.clEvent({ ref: "10", s, n: s.slice(0, 3), ...p }, rid, "", signed(s, mm)), say = (cl, ...l) => appCl.clState(msg, appCl.cleanChecklist(cl), l.reverse()).map((x) => x.t + (x.done ? "+" : "")).join();
+    const tick = e(11, B, { i: "1", on: true }), rm = e(12, AU, { rm: ["1"] }), back = (rid, who, mm) => e(rid, who, { rm: ["1"], un: true }, mm);
+    check("checklists (app.js rules): a removed item comes back where it was, with its tick; only who may remove can do that, and not past the most a list holds",
+      say(closed, tick, rm) === "a,c" && say(closed, tick, rm, back(13, AU)) === "a,b+,c" && say(closed, tick, rm, back(13, MOD, true)) === "a,b+,c" && say(closed, tick, rm, back(13, B)) === "a,c" && say(open, tick, rm, back(13, B)) === "a,c"
+        && say(closed, back(11, AU), rm) === "a,c" && say(closed, rm, back(13, AU), e(14, AU, { rm: ["1"] })) === "a,c"
+        && say({ ...big, i: Array.from({ length: 30 }, (_, i) => "i" + i) }, rm, e(13, B, { add: ["new"] }), back(14, AU)).split(",").length === 30);
+  }
   { // tasks: an item given to someone, with a day
     const U = "u".repeat(22), as = (x, rid, f = signed(B)) => appCl.clEvent({ ref: "10", s: B, n: "Bob", i: "1", as: x }, rid, "", f);
     const task = (...e) => { const x = appCl.clState(msg, appCl.cleanChecklist(closed), e.filter(Boolean).reverse())[1].task; return x && [x.u, x.d, x.rid].join(); };
@@ -741,6 +749,10 @@ section("1g0. events: what counts as one");
   check("no title, a bad or far-off time: not an event; a bad end is left out, and it's over after an hour",
     [{ t: "", at }, { t: "x", at: "5" }, { t: "x", at: 9e15 }, { t: "x", at: 5 }, null, "x"].every((x) => cleanEvent(x) === null)
     && [at, at - 1, at + 1e11, "x"].every((end) => cleanEvent({ t: "x", at, end }).end === null) && evtOver(cleanEvent({ t: "x", at })) === at + 36e5);
+  // a time that no date can show is none, everywhere: toISOString would throw on it, a screen would say "Invalid Date"
+  const { cleanPoll, cleanTask, expField } = SHARED, odd = [1e300, 864e13 + 1, Infinity, NaN, -1, 0, "5", null, { toString: null }];
+  check("a poll's end, a message's end: a time that no date can show is none", odd.every((v) => expField(v) === 0 && cleanPoll({ q: "?", a: ["a", "b"], end: v }).end === null) && expField(at + 0.4) === at && cleanPoll({ q: "?", a: ["a", "b"], end: at }).end === at);
+  check("a task's day is a real one", ["2026-02-31", "2026-13-01", "2026-00-10", "2027-02-29", "26-01-01", 5].every((d) => cleanTask({ d }) === null) && ["2026-02-28", "2028-02-29", "2026-12-31"].every((d) => cleanTask({ d }).d === d));
 }
 
 // ---------- 1g1. bans and roles with an end (module replay; the rules: src/shared/governance.js) ----------
@@ -1261,6 +1273,27 @@ try {
   r = await mcp.call("hive_wait_for_messages", { server: "Test Hive", timeout_seconds: 10 });
   check("hive_wait_for_messages server-wide (filters bad rows, names channel)", r.data?.messages?.length === 1 && r.data.messages[0].channel === "#claude" && r.data.messages[0].text === "plain ping", r.text);
 
+  // rows that a changed app made, with something in a field that can't even be read as text: left out by themselves. What comes after them is still read
+  const ODD = [{ toString: null }, { toString: null, length: 3 }, [{ toString: null }], 1e300, 9e15, null, {}, []];
+  const oddRows = async (base, fields) => { for (const f of fields) for (const v of ODD) await post(genRoom, { n: "Odd", s: "odd", ...base, [f]: v }); };
+  await oddRows({ k: "msg", t: "odd" }, ["t", "n", "s", "re", "f", "vf", "exp", "rex", "at", "la", "poll", "cl", "evt", "game", "dice", "rp", "gt", "es", "vmsg"]);
+  await oddRows({ k: "react", ref: String(hello.id), e: "🔥", on: true }, ["ref", "e", "on", "s", "n"]); await oddRows({ k: "edit", ref: String(hello.id), t: "x" }, ["ref", "t", "s"]); await oddRows({ k: "del", ref: String(hello.id) }, ["ref", "s"]);
+  await oddRows({ k: "vote", ref: String(hello.id), answers: [0] }, ["ref", "answers", "s", "n", "an"]); await oddRows({ k: "check", ref: String(hello.id), i: "0", on: true }, ["ref", "i", "on", "add", "rm", "s"]);
+  await oddRows({ k: "pin", ref: String(hello.id) }, ["ref", "on", "pn", "pt", "pat"]); await oddRows({ k: "seen", ids: [hello.id] }, ["ids", "s", "o"]); await oddRows({ k: "issue", ref: String(hello.id), st: "open" }, ["ref", "st", "as"]); await oddRows({ k: "issue-archive", ids: [hello.id] }, ["ids"]);
+  await oddRows({}, ["k"]);
+  for (const v of ODD) await post(genRoom, { k: "msg", t: "an odd poll", poll: { q: "?", a: ["a", "b"], end: v }, n: "Odd", s: "odd" });
+  await post(genRoom, { k: "msg", t: "after the odd ones", n: "Ivo", s: IVO });
+  r = await mcp.call("hive_wait_for_messages", { channel: "general", timeout_seconds: 10 });
+  check("hive_wait_for_messages: rows that can't be read are left out, the rest is there", !r.isError && r.data.messages.at(-1)?.text === "after the odd ones", r.text.slice(0, 300));
+  r = await mcp.call("hive_read", { channel: "general", limit: 200 });
+  check("hive_read: the same", !r.isError && r.data.messages.at(-1).text === "after the odd ones" && r.data.messages.some((m) => m.text === "are you there?") && r.data.messages.some((m) => m.text === "two files"), r.text.slice(0, 300));
+  for (const kind of ["server", "channel", "rename-channel", "topic", "order", "delete-channel", "channel-mode", "channel-category", "category", "category-order", "server-setting", "roster", "role", "claim-owner", "ban", "rekey", "keys", "chan-keys", "clear-channel"])
+    for (const v of [{ toString: null }, [{ toString: null }]]) await meta({ k: kind, id: v, name: v, ids: v, topic: v, cat: v, mode: v, key: v, value: v, uid: v, rid: v, epk: v, w: v, newPk: v, pk: v, desc: v });
+  await meta({ k: "channel", id: "afterOdd0001", name: "after-odd" });
+  r = await mcp.call("hive_list_channels", { server: "Test Hive" });
+  check("settings events that can't be read are skipped: the channels are all there", !r.isError && /general/.test(r.text) && /after-odd/.test(r.text), r.text.slice(0, 300));
+  await meta({ k: "delete-channel", id: "afterOdd0001" });
+
   // cancellation: a long wait is dropped without a response; the server keeps answering
   const waitId = 9001;
   const lost = mcp.rpc("tools/call", { name: "hive_wait_for_messages", arguments: { channel: "general", timeout_seconds: 60 } }, { id: waitId, timeout: 2500 }).then(() => "answered", () => "no answer");
@@ -1443,7 +1476,7 @@ try {
   check("an anonymous vote checks out with app.js's verifyEvent and carries no name", (await app.verifyEvent(verState(O.id), { id: 1, room: lobby, created_at: new Date(Date.now() + app.CLOCK.off).toISOString() }, ivoAnon)).ok === true
     && !("n" in ivoAnon) && !("lme" in ivoAnon) && ivoAnon.s === kIvo.uid && !JSON.stringify(ivoAnon).includes(app.ID.uid));
   await seal(lobby, await ivoSays(lobby, { k: "vote", ref: String(pollN.id), answers: [0] }));
-  await seal(lobby, await ivoSays(lobby, { k: "vote", ref: String(pollN.id), answers: [1] }, mallory));
+  await seal(lobby, await ivoSays(lobby, { k: "vote", ref: String(pollN.id), answers: [1], n: "Ivo" }, mallory)); // (her app says that she is Ivo)
   await seal(lobby, await anonSays(kMal, av(pollN.id, [0]))); // anonymous vote in a normal poll: ignored
   await seal(lobby, ivoAnon);
   await seal(lobby, await anonSays(kMal, av(pollA.id, [1])));
@@ -1454,7 +1487,7 @@ try {
   await new Promise((ok) => setTimeout(ok, 2100));
   r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby", limit: 10 });
   const pn = r.data?.messages?.find((m) => m.id === String(pollN.id))?.poll, pa = r.data?.messages?.find((m) => m.id === String(pollA.id))?.poll;
-  check("hive_read: a normal poll with counts and voters' names", pn && !pn.anonymous && pn.total_votes === 2 && pn.answers.map((x) => `${x.text}:${x.votes}:${x.percent}:${x.by.join("+")}`).join() === "Pizza:1:50:Ivo,Soup:1:50:Mallory", pn);
+  check("hive_read: a normal poll with counts and voters' names (those the server knows)", pn && !pn.anonymous && pn.total_votes === 2 && pn.answers.map((x) => `${x.text}:${x.votes}:${x.percent}:${x.by.join("+")}`).join() === "Pizza:1:50:Ivo,Soup:1:50:Mallory", pn);
   check("hive_read: an anonymous poll counts only valid anonymous votes, latest per key", pa?.anonymous === true && pa.total_votes === 2 && pa.answers.map((x) => x.votes).join() === "2,0" && pa.answers[0].percent === 100, pa);
   const paJson = JSON.stringify(pa || {});
   check("hive_read: no names or ids in an anonymous poll", pa && pa.answers.every((x) => !("by" in x) && !("mine" in x)) && !/Ivo|Mallory/.test(paJson)

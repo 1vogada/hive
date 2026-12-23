@@ -1,7 +1,7 @@
 import { chanOf } from "../../src/shared/gov-rules.js";
 import { aiModeOf } from "../../src/shared/governance.js";
 import { B64K, ckAt, ckCur, ckOf, KID_RE, layerOf } from "../../src/shared/keys.js";
-import { unb64u } from "./core.mjs";
+import { log, unb64u } from "./core.mjs";
 import { aesKey, hkdfHex, kidOf, skidOf, unseal, unwrapFrom } from "./crypto.mjs";
 import { govDefaults } from "./gov.mjs";
 import { verifyRow } from "./identity.mjs";
@@ -159,10 +159,13 @@ export async function replayMeta(srv) {
     Object.assign(srv, { channels: new Map(), chOrder: [], rooms: new Map(), name: null, g: govDefaults(), authHist: [], voLog: [], keyGot: false, cats: new Map(), chCat: new Map(), chMode: new Map(), catPref: null, desc: "", sset: {} });
     let held = 0;
     for (const row of rows) {
-      const o = await openMeta(srv, row);
-      if (!o) continue;
-      if (o.locked != null) { held++; continue; }
-      await applyEntry(srv, { id: Number(row.id), at: row.created_at, m: o.p, ver: await verifyRow(srv, row, o.p), ep: o.L, srv: row.server || null, rk: o.rk });
+      // one bad event must never stop the replay (app.js rebuildMeta): everything after it (bans, role changes, keys) would be lost here
+      try {
+        const o = await openMeta(srv, row);
+        if (!o) continue;
+        if (o.locked != null) { held++; continue; }
+        await applyEntry(srv, { id: Number(row.id), at: row.created_at, m: o.p, ver: await verifyRow(srv, row, o.p), ep: o.L, srv: row.server || null, rk: o.rk });
+      } catch (e) { delete srv.g.now; log(`settings event ${row.id} skipped:`, (e && e.message) || e); }
     }
     await walkChanPrev(srv);
     srv.metaHeld = held;

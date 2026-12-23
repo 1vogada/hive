@@ -16,7 +16,7 @@ import { nsfwBlocked } from "../channels/options.js";
 import { badgeMarks } from "../server/badges.js";
 import { openProfile } from "../people/profile-card.js";
 import { botFold, botOffText } from "../bots/settings.js";
-import { dispName, srvName } from "../people/profiles.js";
+import { dispName, srvName, youOr } from "../people/profiles.js";
 import { paintName } from "../people/name-style.js";
 import { myNick } from "../people/nicknames.js";
 import { boxFor, mentionsMe } from "../chat/incoming.js";
@@ -64,7 +64,7 @@ import { inSplit } from "../features/split.js";
 const TIME_OPTS = { t12: { hour: "numeric", minute: "2-digit", hour12: true }, t24: { hour: "2-digit", minute: "2-digit", hour12: false }, t: { hour: "2-digit", minute: "2-digit" } };
 const timeFmts = new Map();
 function fmtWith(k, d) {
-  if (isNaN(d)) return "Invalid Date"; // (what toLocaleTimeString says; format() would throw)
+  if (isNaN(d)) return ""; // (no time: format() would throw, toLocaleTimeString says "Invalid Date")
   let f = timeFmts.get(k);
   if (!f) timeFmts.set(k, (f = new Intl.DateTimeFormat([], TIME_OPTS[k])));
   return f.format(d);
@@ -220,7 +220,7 @@ export function appendMessage(s, box, m, logEl) {
     for (const [e, who] of m.reacts) {
       const b = document.createElement("button");
       b.className = "react" + (who.has(s.me) ? " on" : "");
-      b.title = [...who.values()].join(", ");
+      b.title = [...who].map(([uid, n]) => youOr(s, uid, n)).join(", ");
       b.dataset.e = e; b.dataset.who = b.title; // the hover adds :name: (emojiHover)
       const em = document.createElement("span"); em.textContent = e;
       const n = document.createElement("span"); n.className = "n"; n.textContent = who.size;

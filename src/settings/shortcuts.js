@@ -82,8 +82,8 @@ export const keyCaps = (id) => keyParts(keyOf(id), KEY_MAC);
 const keyTitle = (id) => keyAct(id)[2].split(": ")[0];
 // the page and the sheet show them in the same groups
 const KEY_GROUPS = [["Moving around", ["quick", "chUp", "chDown", "unUp", "unDown", "srvUp", "srvDown", "areaNext", "areaPrev"]], ["Windows and lists", ["side", "settings", "list", "flash"]]];
-// the way into the messages, in words: "Shift + F6 or Tab" (from the message box)
-const areaKeys = () => { const k = keyText("areaPrev"); return k ? `Shift + Tab or ${k.replace(/\+/g, " + ")}` : "Shift + Tab"; };
+// the way into the messages, in words. (Shift + Tab stops at the buttons in front of the message box first)
+const areaKeys = () => `From the message box: ${keyText("areaPrev").replace(/\+/g, " + ") || "Shift + Tab, a few times"}`;
 // what is always the same: [group, [[keys, what, when]]]. What Enter does is a setting (Chat box)
 export function keysFixed() {
   const mod = MOD_KEY, ctrl = prefs.chat.enter === "ctrl";
@@ -94,7 +94,7 @@ export function keysFixed() {
     [["Tab"], "Take the marked command, name or emoji from the list", "Enter does it too, except for what follows a command: there it sends"],
     [["Esc"], "Cancel a reply, an edit or a popup", "Nothing to cancel: it marks the channel as read"],
   ]], ["In the messages", [
-    [["↑", "↓"], "Go from message to message", `${areaKeys()} takes you there. ↑ on the first one loads older ones`],
+    [["↑", "↓"], "Go from message to message", `${areaKeys()}. ↑ on the first one loads older ones`],
     [["Tab"], "Go to the links and buttons in a message"],
     [["Enter"], "Open the message's menu"],
     [["Esc"], "Back to the message box", "So does any letter you type"],

@@ -30,7 +30,8 @@ export const ONE_EMOJI = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component})+$/u
 // disappearing messages (src/features/disappearing.js): a channel's timers, an event that only sets the timer, a row's expiry
 export const TTL_STEPS = [0, 300, 3600, 28800, 86400, 604800]; // off, 5 min, 1 h, 8 h, 1 day, 7 days
 export const ttlOnly = (m) => "ttl" in m && !("slow" in m) && !("ann" in m);
-export const expField = (v) => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
+export const DATE_MAX = 864e13; // the last moment that can be written as a date: a time after it (a changed app's) is no time at all
+export const expField = (v) => (Number.isFinite(v) && v > 0 && v <= DATE_MAX ? Math.round(v) : 0);
 // a channel's notification type (src/channels/notify-types.js)
 export const CH_MODES = ["normal", "silent", "important"];
 // what turning edit history on warns about (Server settings, and the MCP server's proposals)
@@ -42,7 +43,7 @@ export function cleanPoll(p) {
   if (!p || typeof p !== "object" || !Array.isArray(p.a)) return null;
   const a = p.a.slice(0, POLL_MAX).map((x) => clean(x, 100));
   if (a.length < 2 || a.some((x) => !x)) return null;
-  return { q: clean(p.q, 300) || "Poll", a, multi: p.multi === true, end: Number.isFinite(p.end) && p.end > 0 ? p.end : null, ...(p.anon === true ? { anon: true } : {}) };
+  return { q: clean(p.q, 300) || "Poll", a, multi: p.multi === true, end: Number.isFinite(p.end) && p.end > 0 && p.end <= DATE_MAX ? p.end : null, ...(p.anon === true ? { anon: true } : {}) };
 }
 
 // --- events (src/features/events.js): something planned, on a message whose poll asks who comes
@@ -68,11 +69,12 @@ export function cleanGame(x) {
 // --- tasks (src/features/tasks.js): who a checklist item or an issue is for, and its day
 // "as" of a "check" or "issue" row: {u: uid | null, d: "YYYY-MM-DD" | null} (both null: nobody's any more), or null when bad.
 // d is a day, not a moment, so it is the same day in every time zone
+export const isDay = (d) => { const t = new Date(d + "T00:00:00Z"); return !isNaN(t) && t.toISOString().startsWith(d); }; // (31 February is none: some browsers take it for 3 March, others for nothing)
 export function cleanTask(x) {
   if (!x || typeof x !== "object" || Array.isArray(x)) return null;
   const u = x.u ?? null, d = x.d ?? null;
   if (u !== null && !(typeof u === "string" && UID_RE.test(u))) return null;
-  if (d !== null && !(typeof d === "string" && /^20\d\d-\d\d-\d\d$/.test(d) && !isNaN(Date.parse(d + "T00:00:00Z")))) return null;
+  if (d !== null && !(typeof d === "string" && /^20\d\d-\d\d-\d\d$/.test(d) && isDay(d))) return null;
   return { u, d };
 }
 
@@ -90,7 +92,7 @@ export const clText = (cl) => ("☑️ " + cl.t + "\n" + cl.i.map((x) => "☐ " 
 // the list as it is now, as text (forwarding, the MCP's text)
 export const clNowText = (cl, items) => "☑️ " + cl.t + "\n" + items.map((x) => (x.done ? "✅ " : "☐ ") + x.t).join("\n");
 // one "check" row (p: its payload; rid, at: its row id and created_at; f: govFx's {v, sec, mm, lme}) -> what of it
-// counts, or null: {ref, rid, at, s, n, v, sec, mm, lme, op: "tick" | "task" | "add" | "rm",
+// counts, or null: {ref, rid, at, s, n, v, sec, mm, lme, op: "tick" | "task" | "add" | "rm" | "back",
 // key + on | key + as | add | rm}
 export function clEvent(p, rid, at, f) {
   const ref = String(p.ref ?? ""), id = Number(rid);
@@ -108,7 +110,7 @@ export function clEvent(p, rid, at, f) {
   }
   if (Array.isArray(p.rm)) {
     const rm = [...new Set(p.rm.slice(0, CL_MAX * 2).filter((y) => typeof y === "string" && CL_KEY.test(y)))];
-    return rm.length ? { ...e, op: "rm", rm } : null;
+    return rm.length ? { ...e, op: p.un === true ? "back" : "rm", rm } : null; // (un: taken back)
   }
   return null;
 }
@@ -135,6 +137,8 @@ export function clState(msg, cl, evs) {
       });
     } else if (e.op === "rm" && mayDelete(msg, e)) {
       for (const k of e.rm) if (byKey.has(k) && !gone.has(k)) { gone.add(k); live--; }
+    } else if (e.op === "back" && mayDelete(msg, e)) { // where it was, with its tick and whose it is
+      for (const k of e.rm) if (gone.has(k) && live < CL_MAX) { gone.delete(k); live++; }
     }
   }
   return items.filter((x) => !gone.has(x.key));

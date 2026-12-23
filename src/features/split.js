@@ -43,6 +43,7 @@ import { attachNo, boxOff } from "../chat/extras.js";
 import { SLASH } from "../composer/slash.js";
 import { sgClose, sgWire } from "../composer/suggest.js";
 import { draftIn, draftKeep } from "../composer/drafts.js";
+import { flashTo, olderTo } from "../chat/message-links.js";
 import { dmTitle } from "../dm/names.js";
 
 // ---------- two chats side by side ----------
@@ -237,6 +238,15 @@ function renderSplit(keep = false) {
   readSoon();
   back();
   log.scrollTop = atBottom ? log.scrollHeight : top;
+}
+// the message that a reply here answers, when it is further back: it is loaded here, the main chat stays where it is
+export async function splitJump(id) {
+  const s = splitS(), chId = SP.chId, box = boxFor(s, chId);
+  if (!(await olderTo(box, "firstId", id, () => loadOlder(s, chId), () => splitIs(s, chId) && splitShown()))) return;
+  const m = box.byId.get(id);
+  if (!m || m.deleted) return toast(m ? "That message was deleted" : "Couldn't find that message");
+  renderSplit(true);
+  flashTo(id, $("splitLog"));
 }
 // draws what changed on the next frame: only the new last message when that is all, else the log
 function splitSoon(full = false) {

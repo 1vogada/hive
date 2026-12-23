@@ -71,7 +71,7 @@ Supabase URL and key: taken from `../config.js` next to the script, so a clone o
 
 What the app would refuse is refused here too, with the reason, instead of a success that nobody sees: posting without Send (an announcement channel, a timeout, a channel override), reacting without React, a channel it may not see, more than 2,000 characters without Send long messages, a server it was kicked or banned from, a protected server whose current key it doesn't have. (Before, a post to a protected server went straight into the table, which the database refuses for protected servers.)
 
-You can give a server or channel by name (case-insensitive, `#` optional) or by id. With only one server configured, `server` can be left out.
+You can give a server or channel by name (case-insensitive, `#` optional, "General chat" finds `#general-chat`) or by id. A channel's name can be in any alphabet (`channelSlug` in `src/shared/basics.js`, the app's own rule). A message the server can't make sense of is left out of what it reads, with a line on stderr; the ones around it still come. With only one server configured, `server` can be left out.
 
 ## Identity and signatures
 

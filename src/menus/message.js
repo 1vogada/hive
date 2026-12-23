@@ -9,7 +9,7 @@ import { iCan } from "../server/governance.js";
 import { rpOf } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { openProfile } from "../people/profile-card.js";
-import { dispName } from "../people/profiles.js";
+import { dispName, youOr } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
 import { copyImage, downloadFile, isImage, snippet } from "../chat/files.js";
 import { togglePin } from "../chat/read-markers.js";
@@ -127,7 +127,7 @@ function quoteIn(m, text) {
 // one line per reaction: the emoji and everyone who gave it; a click gives it too, or takes mine back
 function reactsList(s, m) {
   return [...m.reacts].map(([e, who]) => {
-    const names = [...who].map(([uid, n]) => (uid === s.me ? "You" : dispName(s, uid, n)));
+    const names = [...who].map(([uid, n]) => youOr(s, uid, n));
     return { label: names.slice(0, 12).join(", ") + (names.length > 12 ? ` and ${names.length - 12} more` : ""), pic: () => mkEl("span", { class: "mn-emo" }, emojiChip(e)), value: String(who.size), cls: "wrap", tip: who.has(s.me) ? "Take yours back" : "React with it too", run: () => react(s, m, e) };
   });
 }

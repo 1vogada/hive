@@ -21,8 +21,8 @@ import {
 } from "../live.mjs";
 import { propOut } from "../manage.mjs";
 import {
-  buildChannel, checkOwn, decodeRow, expired, fetchMessage, fmtMsg, gateRow, laterDue, laterSaw, loadHistory, markSeen,
-  toMsg,
+  buildChannel, checkOwn, decodeRow, expired, fetchMessage, fmtMsg, gateRow, laterDue, laterSaw, leftOut, loadHistory,
+  markSeen, toMsg,
 } from "../messages.mjs";
 import { metaReplaySoon, refreshMeta } from "../meta.mjs";
 import { ensureMember, insert, insertMeta, knock, mayWrite, needPerm } from "../posting.mjs";
@@ -306,9 +306,12 @@ export const CHAT_TOOLS = [
             const c = srv.channels.get(srv.rooms.get(r.room));
             if (!c || channelAi(srv, c) === "none") continue; // never a user-only channel (AI modes)
             if (srv.g.secured && botWhy(srv.g, srv.me, "wait", c.id)) continue; // paused, or not active in that channel (bot settings)
-            const ev = await decodeRow(srv, c, r);
-            if (!ev || ev.kind !== "msg" || !(ev.gate = await gateRow(srv, ev.row, ev.p, c.id))) continue;
-            const m = toMsg(srv, c, ev);
+            let ev, m;
+            try {
+              ev = await decodeRow(srv, c, r);
+              if (!ev || ev.kind !== "msg" || !(ev.gate = await gateRow(srv, ev.row, ev.p, c.id))) continue;
+              m = toMsg(srv, c, ev);
+            } catch (e) { leftOut(r.id, e); continue; }
             if (!m || m.s === srv.me || expired(m.exp) || Number(m.id) <= (c.clearTo || 0)) continue; // (cleared channel)
             if (m.lat > nowSrv()) { laterSaw(srv, c, m, ev.at); continue; } // send later: handed out when it's due (laterDue)
             if (issueOn(srv, c)) m.issue = { status: m.iss0 ? "open" : null, archived: false }; // issue mode: just posted, nothing changed it yet

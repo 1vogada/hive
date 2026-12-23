@@ -1,6 +1,6 @@
 # Changing the shortcuts
 
-Settings → Keybinds lists every shortcut that can be changed: the quick switcher, moving between channels, unread channels and servers, the channel list, User settings, the list of shortcuts, and (only while your hidden notes are open) their flashlight.
+Settings → Keybinds lists every shortcut that can be changed: the quick switcher, moving between channels, unread channels, servers and the parts of the window, the channel list, User settings, the list of shortcuts, and (only while your hidden notes are open) their flashlight.
 
 - Click the keys of a shortcut and press the new ones. Esc keeps the old ones, Backspace turns the shortcut off. The small buttons beside the keys (point at the row, on a phone they always show) turn it off (✕) or bring back Hive's own keys (↺). **Reset all…** beside the page's title does that for all of them.
 - The search box finds a shortcut by its name or by its keys: "channel", "ctrl k" ("cmd k" on a Mac).
@@ -11,13 +11,35 @@ Settings → Keybinds lists every shortcut that can be changed: the quick switch
 
 **All of them at a glance:** Ctrl+/, or click your picture at the bottom left → Keyboard shortcuts, or Settings → Accessibility → See them all. The pencil in that window opens Keybinds.
 
-Enter, Shift+Enter, Esc, Tab and ↑ always do the same; they are listed under the others. What Enter does is in Settings → Chat box → Sending.
+Enter, Shift+Enter, Esc, Tab and ↑ always do the same, and so do the keys in the messages; they are listed under the others. What Enter does is in Settings → Chat box → Sending.
 
 The code: `src/settings/keys.js` (the list and the rules), `src/settings/shortcuts.js` (runs them, and the page), `prefs.keys` (only what you changed). Test: `node tools/keys.test.mjs`.
 
-## The lists beside the chat
+## Hive without a mouse
 
-The channels (at Home the conversations) and the members are one stop of Tab each: the row that is open, or the one you were on. **↑ ↓**, **Home** and **End** move from there, **Enter** opens it, **Shift+F10** its menu, where everything is that the small buttons in a row do (`lsRows` in `src/kit/list.js`). A message can't have the focus yet: its menu needs the mouse or a finger.
+**F6** goes to the next part of the window, **Shift+F6** to the one before: the servers, the channels, the buttons on top, the messages, the message box, the chat beside it, an open thread or side panel, the members. On many laptops that is **Fn+F6**; other keys for it can be picked in Settings → Keybinds.
+
+### The messages
+
+However many links and buttons its messages have, a chat is one stop of Tab. From the message box **Shift+F6** goes to it (Shift+Tab does too, past the button in front of the box): to the newest message on the screen, or to the one you were on last while that is there.
+
+- **↑ ↓** go from message to message, **Page up** and **Page down** a screen at a time, **Home** and **End** to the first and the last one that is loaded. ↑ on the first one loads what is older, ↓ on the last one goes into the message box.
+- **Enter** opens the message's menu, with everything in it: react, reply, edit, forward... On a run of messages that is folded away, it shows them.
+- **Tab** goes to the links, names and buttons in the message, **Esc** from there back to the message.
+- **Esc** goes back to the message box. So does a letter: just type.
+- A message you jumped to (from the search, a link, a reply) has the focus then, so you can go on from there.
+
+It is the same in a thread, in the [chat beside](split-view.md) and in your [notes](notes-to-self.md).
+
+**Typing with nothing selected**, for instance after a click on the chat, goes into the message box you used last. Ctrl+V too.
+
+**A screen reader** says for each message who wrote it, when, what it answers and what stands under it, like its reactions. Of a hidden spoiler it only says that there is one. A new message is read out while its chat is on the screen.
+
+The code: `src/chat/row-keys.js`. Test: `tools/bench/flows.mjs <url> keys`.
+
+### The lists beside the chat
+
+The channels (at Home the conversations) and the members are one stop of Tab each: the row that is open, or the one you were on. **↑ ↓**, **Home** and **End** move from there, **Enter** opens it, **Shift+F10** its menu, where everything is that the small buttons in a row do (`lsRows` in `src/kit/list.js`).
 
 ## The quick switcher
 

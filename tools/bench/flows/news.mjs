@@ -24,6 +24,24 @@ const type = async (t, box, words) => { const l = (await t.page("alice")).locato
 
 // goes the way an entry's text names; gives back [what must be there, is it, what was there instead]
 const WAYS = {
+  "chat-keys": async (t) => {
+    if (t.phone) return []; // (it takes a keyboard)
+    const p = await t.page("alice"), key = async (...l) => { for (const k of l) await p.keyboard.press(k); await t.wait(150); return run(t, "alice", `const a = document.activeElement; return a.matches(".msg") ? "message" : a.matches(".intro") ? "the start" : a.closest(".mn") ? "menu" : a.id || a.tagName`); };
+    await tap(t, "#text"); const a = await key("Shift+F6"), up = await key("ArrowUp"), b = await key("ArrowDown", "Enter"), c = await key("Escape"), d = await key("Escape"), e = await key("F6");
+    await run(t, "alice", `document.activeElement.blur(); return 0`); await p.keyboard.type("hello"); const f = await run(t, "alice", `return $("text").value`);
+    return [["Shift+F6 in the message box: a message, and ↑ what is before it", a === "message" && up === "the start", [a, up]], ["Enter: its menu", b === "menu", b], ["Esc closes it, once more Esc goes back to the box", c === "message" && d === "text", [c, d]], ["F6: another part of the window", e !== "text" && e !== "BODY", e], ["what is typed with nothing selected", f === "hello", f]];
+  },
+  "chan-links": async (t) => {
+    await chat(t); await type(t, "#text", "#des"); const a = await says(t, ".sg-list"); await tap(t, ".sg-list [role=option]"); await tap(t, "#composer .send"); await t.wait(300);
+    await tap(t, "#log .chan-link", "#design"); await t.wait(300); const b = await run(t, "alice", `return s.channels.get(s.current).name`);
+    await fresh(t); await hold(t, "#side li, #side button", "design"); await inMenu(t, "Rename"); await type(t, "dialog[open] input", "Общи приказки"); await tap(t, "dialog[open] button", /^Rename$/); await t.wait(500);
+    const c = await says(t, "#side"); await run(t, "alice", `await sendGov(s, { k: "rename-channel", id: chan("общи-приказки").id, name: "design" }); return 0`);
+    return [["# lists the channels", /design/.test(a), a], ["a click on its name goes there", b === "design", b], ["Rename channel, in any alphabet", /общи-приказки/.test(c), c.slice(0, 200)]];
+  },
+  "rings-everywhere": async (t) => {
+    await chat(t); await hold(t, "#log .msg .text", "take this along"); await inMenu(t, "Remind me"); const a = await says(t, ".mn");
+    return [["Remind me, with times to pick", /20 minutes/.test(a) && /Pick a time/.test(a), a]];
+  },
   "made-again": async (t) => {
     await mine(t, "Chat box"); const lay = await run(t, "alice", `return document.querySelectorAll("#dlgUser .cb-lay [data-id], #dlgUser .cb-lay button").length`);
     return [["Settings, then Chat box: the message box with its buttons", lay > 4, lay], ["a ? beside a name", await has(t, "#dlgUser .fm-q")]];

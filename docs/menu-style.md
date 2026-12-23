@@ -22,7 +22,9 @@ to be styled again. The comment at the top of each file lists every option; this
 | A list beside the chat | `sidePanel(kind, {title, icon, btn, draw})` | `kit/panel.js` |
 | A page in User, Server or Channel settings | an entry in `US_TABS`, `SRV_TABS`, `CH_TABS` + the form parts | `settings/frame.js` |
 | Something else that floats by a button | `openPop(button, () => element, {label})`; `fill` when it has its own search box and scrolls by itself, `stay` and `back` when something is typed in it | `kit/menu.js` |
-| Something to offer while someone writes a message | a view for the one list above the box: `slashView`, `mentionView`, `emojiView` are three | `composer/suggest.js` |
+| A chat of its own (messages with a box under them) | `wireChat(log, box, "What it is called")`: its rows get the keys of every chat | `chat/row-keys.js` |
+| A name, a quote or a piece of a line that can be clicked, where a button would break the text | `actsAs("link", el)` or `actsAs("button", el)`: the Tab key, Enter and a screen reader know it then | `kit/el.js` |
+| Something to offer while someone writes a message | a view for the one list above the box: `slashView`, `mentionView`, `channelView`, `emojiView` are four | `composer/suggest.js` |
 
 Never build one of these by hand, and never a second version of a part: when something is missing, add it to the part, so
 everyone gets it. Styles are in `src/css/kit-*.css`; a feature's own stylesheet only has what no part has (the grid of a
@@ -139,7 +141,8 @@ const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", 
 
 - `lsRow` / `lsList` for rows: a picture or an icon, a title, a quieter line, badges, a value, small buttons, a ⋯ menu.
   `run` makes the whole row a button. `lsPick` is a searchable list to pick from (one, or several with `on`), with arrow
-  keys. `lsSort` lets rows be dragged, also with the keyboard, `lsSlots` does the same for small tiles (six emoji, the
+  keys; where several can be picked, Enter ticks the marked one and so does Space while the search box is empty, and what was
+  typed is marked then, so that the next word takes its place. `lsSort` lets rows be dragged, also with the keyboard, `lsSlots` does the same for small tiles (six emoji, the
   colours of a gradient). `lsLines` is a list of short texts to type.
 - `sidePanel` with `pnItem` for messages, tasks, events: who, where, when, the text, badges, and small buttons that show
   up with the mouse. `draw` is called again with `p.draw()`; it keeps the scroll place and the focus.
@@ -217,6 +220,10 @@ The parts do this by themselves; a hand-built control has to do all of it, which
 - Every menu, list, tab bar and grid moves with the arrow keys, and so do the lists in a side panel; Esc closes the topmost
   thing and the focus goes back to where it was.
 - A bar or a grid of buttons (tools, symbols) is one stop of Tab, and the arrows move in it: `lsKeys(el)`.
+- A chat is one stop too ([its keys](shortcuts.md#the-messages)). What draws a chat again asks for the place of the focus before
+  and puts it back after: `const back = msgSpot(log)`, then `back()` (`kit/form.js`). Whatever a message can hold needs nothing
+  more than being a real button or link, or `actsAs`.
+- What happens without the focus moving there is said with `heard("...")` (`kit/float.js`): "picked", "Loading older messages".
 - A button that is only an icon needs words all the same: `label` in a row's, a panel's or a window's small buttons (the
   tooltip and the name), `tip` and `aria` for `fmBtn`.
 - What is chosen, focused or on shows without colour too: Windows' high contrast draws no shadows, gradients or tints. The

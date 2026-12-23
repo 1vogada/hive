@@ -37,7 +37,7 @@ export function addVote(votes, ev) {
   per.set(sender, list.slice(-50));
 }
 // the results: {total, counts, voters (names; empty lists in an anonymous poll), mine (answer indexes)}
-export function pollTally(poll, per, me) {
+export function pollTally(poll, per, me, roster = null) {
   const counts = poll.a.map(() => 0), voters = poll.a.map(() => []), anon = !!poll.anon;
   let total = 0, mine = [];
   if (per) for (const [sender, list] of per) {
@@ -48,7 +48,8 @@ export function pollTally(poll, per, me) {
     if (!poll.multi) a = a.slice(0, 1);
     if (!a.length) continue;
     total++;
-    for (const i of a) { counts[i]++; if (!anon) voters[i].push(v.n); }
+    const who = (roster && (roster.get(sender) || {}).name) || v.n; // (the name that the server knows, as for a message)
+    for (const i of a) { counts[i]++; if (!anon) voters[i].push(who); }
     if (!anon && sender === me) mine = a;
   }
   return { total, counts, voters, mine };

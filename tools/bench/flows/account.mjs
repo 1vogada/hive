@@ -197,6 +197,13 @@ export const cases = {
     t.ok("and the other one has both now", (await t.ev("bob", `return savedMsgs.items${words}`)) === "one (reminder), two", await t.ev("bob", `return savedMsgs.items${words}`));
     await turn("bob", "one"); await turn("alice", "three");
     t.ok("what was taken out stays out", (await list()) === "three, two", await list());
+    // a reminder that was set there rings here, on a Hive that has been open all the time
+    await t.ev("bob", `window.__told = []; const was = toast; toast = (x, o) => { if (/Reminder/.test(x)) window.__told.push(x.split(": ").pop()); return was(x, o); }; clearTimeout(remTimer); return 0`);
+    await t.ev("alice", `await remindAt(s, boxFor(s, s.current).rows.find((r) => r.t === "three"), Date.now() + 1500, false); await savedMsgs.flush(); clearTimeout(remTimer); return 0`);
+    const five = await t.ev("bob", `return Math.round((savedMsgs.due - Date.now()) / 6e4)`); t.ok("the list is looked up every five minutes", five === 5 || five === 4, five);
+    await t.wait(1600); await t.ev("bob", `savedMsgs.due = 0; await remTick(); return 0`); await t.until("bob", `return window.__told.length`, 3000);
+    t.ok("a reminder from another device rings here too", (await t.ev("bob", `return window.__told.join()`)) === "three", await t.ev("bob", `return window.__told.join()`));
+    await t.ev("bob", `await savedMsgs.flush(); return 0`); await t.ev("alice", `await savedMsgs.load(); return 0`); t.ok("and the other one knows that it did", await t.ev("alice", `return savedMsgs.items.some((x) => x.remFired)`));
     const star = (who, x) => t.ev(who, `gifFavs.toggle({ url: "https://media.giphy.com/media/${x}/giphy.gif" }); await gifFavs.flush();`);
     const gifs = () => t.ev("alice", `return (await accountRpc("hive_get", { p_token: account.token, p_key: "gif_favs" })).map((f) => f.url.split("/")[4]).sort().join()`);
     await star("alice", "aa"); await star("bob", "bb"); await star("alice", "cc");

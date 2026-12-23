@@ -31,7 +31,8 @@ import { taskChip, taskDialog } from "./tasks.js";
 //   {k:"check", ref, add: [1-10 texts]}            new items at the end. The checklist's author, anyone with Manage
 //                                                  messages, or (cl.open, "Anyone here can add items") anyone who
 //                                                  may post there
-//   {k:"check", ref, rm: [item keys]}              items removed: the author or Manage messages (mayDelete's rule)
+//   {k:"check", ref, rm: [item keys], un: true?}   items removed: the author or Manage messages (mayDelete's rule). un: back
+//                                                  again, where they were (an older app sees them as removed)
 //   {k:"check", ref, i: item key, as: {u, d}}      who the item is for and its day (src/features/tasks.js). Anyone who may
 //                                                  post there; the latest row per item wins
 // Item keys: "0".."n-1" for the message's own items, "<row id of the add>.<j>" for added ones, so nobody can pick a
@@ -112,7 +113,7 @@ export function renderChecklist(s, box, m, cl, body, text) {
     if (mayRm) {
       const rm = mkEl("button", { type: "button", class: "icon-btn cl-rm", title: "Remove this item" }, icon("x"));
       rm.setAttribute("aria-label", "Remove " + x.t);
-      rm.onclick = (e) => { e.stopPropagation(); clSend(s, m, { rm: [x.key] }, rm); };
+      rm.onclick = (e) => { e.stopPropagation(); clRemove(s, m, x, rm); };
       row.append(rm);
     }
     list.append(row);
@@ -132,9 +133,13 @@ export function renderChecklist(s, box, m, cl, body, text) {
 async function clSend(s, m, ev, btn) {
   if (btn && btn.getAttribute("aria-busy")) return;
   if (btn) btn.setAttribute("aria-busy", "true"); // until the row comes back and the card is drawn again (switched off it would lose the keyboard's focus)
-  try { await sendFor(s, m, { k: "check", ref: m.id, ...ev }); }
+  try { await sendFor(s, m, { k: "check", ref: m.id, ...ev }); return true; }
   catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Not saved")); }
   finally { if (btn) btn.removeAttribute("aria-busy"); }
+}
+// gone for everyone at once, so it doesn't ask first: Undo puts it back where it was
+async function clRemove(s, m, x, btn) {
+  if (await clSend(s, m, { rm: [x.key] }, btn)) toast(`Removed “${x.t}”`, { action: "Undo", ms: 8000, run: () => (clItemsOf(s, m).length < CL_MAX ? clSend(s, m, { rm: [x.key], un: true }) : toast("The list is full now")) });
 }
 // ---- writing one. A pasted list becomes one item per line, without its bullets, numbers and boxes
 const clLine = (x) => clean(x.replace(/^\s*(?:(?:[-*•]|\[[ xX]?\]|☐|☑️?|✅|\d+[.)])\s+)+/, ""), CL_ITEM);

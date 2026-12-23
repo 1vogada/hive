@@ -7,7 +7,7 @@ import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { memberAvatar } from "../server/settings-dialog.js";
-import { dispName } from "../people/profiles.js";
+import { dispName, youOr } from "../people/profiles.js";
 import { boxFor, loadOlder } from "../chat/incoming.js";
 import { snippet } from "../chat/files.js";
 import { jumpState } from "../chat/read-markers.js";
@@ -151,7 +151,7 @@ function boardCard(s, c, box, m, i, nRe) {
   const rx = m.reacts ? [...m.reacts].filter(([, w]) => w.size).sort((a, b) => b[1].size - a[1].size) : [];
   if (rx.length) {
     const el = mkEl("span", { class: "reacts iss-card-rx" });
-    for (const [e, who] of rx.slice(0, 3)) el.append(mkEl("span", { class: "react" + (who.has(s.me) ? " on" : ""), "data-e": e, title: [...who.values()].join(", ") }, mkEl("span", { text: e }), mkEl("span", { class: "n", text: String(who.size) })));
+    for (const [e, who] of rx.slice(0, 3)) el.append(mkEl("span", { class: "react" + (who.has(s.me) ? " on" : ""), "data-e": e, title: [...who].map(([uid, n]) => youOr(s, uid, n)).join(", ") }, mkEl("span", { text: e }), mkEl("span", { class: "n", text: String(who.size) })));
     if (rx.length > 3) el.append(mkEl("span", { class: "iss-card-more", text: "+" + (rx.length - 3) }));
     foot.append(el);
   }

@@ -16,7 +16,7 @@ Forwarding, reminders, checklists, times, jumping to a date, exporting, message 
 ## Remind me about a message
 
 - Right-click a message (or long-press it) → **Remind me** → in 20 minutes, 1 hour, 3 hours, tomorrow morning, Monday morning, or **Pick a time…** (up to a year ahead).
-- It pops up on whichever device has Hive open at that time, with a notification when you allowed those. One that you moved to later or took away on another device meanwhile doesn't. Nothing wakes a closed Hive.
+- It pops up on whichever device has Hive open at that time, with a notification when you allowed those. With a Hive account that is also the one where you didn't set it: an open Hive looks for new ones every five minutes. One that you moved to later or took away on another device meanwhile doesn't ring. Nothing wakes a closed Hive.
 - The message goes into Saved messages (the bookmark at the top right, on a phone in the ⋯ there) with the time on it; the alarm button there changes the reminder, and also adds one to a message you saved before. **Remove reminder** is in the same window and in the message's menu.
 - Not for view-once messages: a copy would outlive them. Code: `src/chat/saved.js`.
 
@@ -24,6 +24,7 @@ Forwarding, reminders, checklists, times, jumping to a date, exporting, message 
 
 - In the message box: **^ → the checklist button**, or `/checklist Before the release`. A title and 1 to 30 items: Enter goes to the next one, a list pasted from somewhere else becomes one item per line (its bullets, numbers and boxes are taken off), the dots at the end of a line move it. **Post checklist**.
 - Everyone who can post there can tick and untick items. **Everyone here can add items** (on by default) decides whether they can add some too: **+ Add items** under the list. You, and people with Manage messages in a server with an owner, can always add and remove items.
+- **✕** on an item takes it off the list, and **Undo** in the line that comes up puts it back: at its place, with its tick and whose task it is.
 - An item can be given to someone, with a day: [Tasks](tasks.md). Code: `src/features/checklists.js`.
 
 ## Times in everyone's own time zone
@@ -39,6 +40,10 @@ Forwarding, reminders, checklists, times, jumping to a date, exporting, message 
 - The channel scrolls to the first message of that day. When nobody wrote that day, to the next message after it, and it says so.
 - Everything between that day and what is loaded is read in one go, so there is no gap; the window stays open with a bar until it is there. Over about 10,000 messages back it asks for a later day first. Forums, post channels and the issue board don't have it.
 - Code: `src/chat/jump-date.js`, `loadBackTo` in `src/chat/incoming.js`, `idAt` in `src/core/transport.js`.
+
+## Go to the message a reply answers
+
+Click the line above a reply. When that message isn't loaded yet, Hive loads back until it is there (up to about 5,000 messages and reactions). The same goes for a link to a message, a search result and a pinned one. It works in a thread and in the [chat beside](split-view.md) too. Code: `src/chat/message-links.js`.
 
 ## Export messages
 

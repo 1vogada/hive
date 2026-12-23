@@ -22,8 +22,8 @@ with your account) and takes effect at once.
   box shows it's on. "Ask before sending long messages" (500 / 1,000 / 1,500 characters) uses the same window everywhere.
   Polls have their own window and are not asked again; reactions never ask.
 - **Sending:** Enter sends (Shift+Enter new line) or Ctrl/⌘+Enter sends (Enter new line); typing indicator on/off.
-- **While you type:** the lists above the box, each with its own switch: @mention suggestions, :emoji: suggestions, slash
-  command hints (the commands work either way), see [Emoji, GIFs and the list while you type](emoji-and-gifs.md). Then
+- **While you type:** the lists above the box, each with its own switch: @name and #channel suggestions, :emoji: suggestions,
+  slash command hints (the commands work either way), see [Emoji, GIFs and the list while you type](emoji-and-gifs.md). Then
   :name: → emoji, text emoticons → emoji on send (`:)` 🙂, not in code, off by default), the formatting preview, spellcheck,
   keep drafts per channel (off: the box empties on a switch and saved drafts are deleted).
 - **Message box buttons:** a picture of the box with the drawer open. Drag a button from one to the other or to another

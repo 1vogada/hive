@@ -3,7 +3,7 @@ import {
   BOT_MGMT_NO, PROP_ACTS, PROP_LEN, PROP_TTL, PROP_WHY, propActWhy, propNeed, propState, selfRaiseWhy,
 } from "../../src/shared/bots.js";
 import { isBotIn, P } from "../../src/shared/governance.js";
-import { EH_WARN } from "../../src/shared/messages.js";
+import { DATE_MAX, EH_WARN } from "../../src/shared/messages.js";
 import { b64u, fail, unb64u } from "./core.mjs";
 import { inviteKeys, lobbyKeys, seal, sha256hex } from "./crypto.mjs";
 import { rpc } from "./db.mjs";
@@ -45,7 +45,7 @@ export const MGMT_LABEL = { channels: "Manage channels", roles: "Manage roles", 
 export const roleName = (srv, rid) => (rid === "everyone" ? "@everyone" : (srv.g.roles.get(rid) || {}).name || "a role");
 export const memberName = (srv, uid) => (srv.g.roster.get(uid) || {}).name || "#" + String(uid).slice(0, 6);
 const chName = (srv, id) => (srv.channels.has(id) ? "#" + srv.channels.get(id).name : "a channel");
-export const isoOf = (ms) => (ms ? new Date(ms).toISOString() : null);
+export const isoOf = (ms) => (ms ? new Date(Math.min(ms, DATE_MAX)).toISOString() : null);
 // an owned server, this bot's management ability on, it may post at all
 export async function mgmtServer(ctx, a, abilities, signal) {
   const { srv } = await resolve(ctx, a, signal, { channel: false });

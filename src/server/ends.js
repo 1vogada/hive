@@ -1,5 +1,6 @@
 import { P, permsIn } from "../shared/governance.js";
 import { nickScopeWhy } from "../shared/gov-rules.js";
+import { DATE_MAX } from "../shared/messages.js";
 import { toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
 import { fmLabel } from "../kit/form.js";
@@ -19,7 +20,7 @@ import { nowSrv } from "../features/disappearing.js";
 // The rules (who, when, how every app agrees on it): src/shared/governance.js "bans and roles that end by themselves".
 // Here: the ends to pick from (fmWhen counts them on the database's clock, nowSrv), and the window that gives a role for a while.
 // fmtEnd: a day and a time for what stays written down (the audit log), where "tomorrow" would soon be wrong
-export const fmtEnd = (ms) => { const d = new Date(ms); return `${d.toLocaleDateString([], { dateStyle: "medium" })}, ${fmtTime(d)}`; };
+export const fmtEnd = (ms) => { const d = new Date(Math.min(ms, DATE_MAX)); return `${d.toLocaleDateString([], { dateStyle: "medium" })}, ${fmtTime(d)}`; };
 export const END_STEPS = [[36e5, "1 hour"], [864e5, "1 day"], [2592e5, "3 days"], [6048e5, "1 week"], [2592e6, "30 days"]];
 export const roleEnd = (g, uid, rid) => (g.roleEnds.get(uid) && g.roleEnds.get(uid).get(rid)) || 0;
 // may I give (or time) this role: what checkRoles asks of a role that is being given

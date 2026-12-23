@@ -177,7 +177,8 @@ export function hitText(text, q, whole = false) {
 // with them, as in any drop-down
 //   items    [{value, label, sub, words, pic: () => element | color | icon, group, note, badge, off}] or (q) => those (whole: true:
 //            this one wasn't found by single letters, so none are marked in it)
-//   pick(item, e)   one was picked         on: a Set of values: several can be ticked (pick again takes it back)
+//   pick(item, e)   one was picked         on: a Set of values: several can be ticked (pick again takes it back; Space does too,
+//            while the search box is empty). What was typed is selected then: the next name goes over it
 //   search   the box's words (false: no box)   empty: lsEmpty's words when nothing matches   max  rows drawn at once
 //   grouped  the groups' names stay while something is typed (items is a function that gives a group's together)
 //   word(q)  what of the typed text is looked for, and marked in the rows (a sign in front of it taken off)
@@ -196,12 +197,19 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
     box.setAttribute("aria-activedescendant", b.id);
     if (scroll) b.scrollIntoView({ block: "nearest" });
   };
-  const choose = (it, e) => { if (!it || it.off) return; pick(it, e); if (on) draw(true); };
+  const choose = (it, e) => {
+    if (!it || it.off) return;
+    const had = on && on.has(it.value);
+    pick(it, e);
+    if (!on) return;
+    draw(true);
+    if (on.has(it.value) !== had) heard(`${typeof it.label === "string" ? it.label + ": " : ""}${had ? "not picked any more" : "picked"}`);
+  };
   const keys = (e) => {
     const n = shown.length;
     if (e.key === "ArrowDown" || e.key === "ArrowUp" || (tab && n && e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey)) { e.preventDefault(); if (n) mark((at + (e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey) ? 1 : -1) + n) % n); }
     else if (e.key === "PageDown" || e.key === "PageUp") { e.preventDefault(); if (n) mark(Math.max(0, Math.min(n - 1, at + (e.key === "PageDown" ? 8 : -8)))); }
-    else if ((e.key === "Enter" || (!find && e.key === " " && Date.now() - typedAt > 800)) && !e.ctrlKey && !e.metaKey && !e.isComposing) { e.preventDefault(); choose(shown[at], e); }
+    else if ((e.key === "Enter" || (e.key === " " && (find ? on && !find.input.value.trim() : Date.now() - typedAt > 800))) && !e.ctrlKey && !e.metaKey && !e.isComposing) { e.preventDefault(); choose(shown[at], e); if (on && find) find.input.select(); }
     else if (!find && (e.key === "Home" || e.key === "End")) { e.preventDefault(); if (n) mark(e.key === "Home" ? 0 : n - 1); }
     else if (!find && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); jump(e.key.toLowerCase()); }
   };
