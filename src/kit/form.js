@@ -335,13 +335,15 @@ export const fmCols = (...f) => mkEl("div", { class: "fm-cols" }, nodes(f)); // 
 export function fmColor(o) {
   const id = o.id || kitId(), pal = (o.palette || []).map((c) => (Array.isArray(c) ? c : [c, c]));
   let v = o.value || "";
-  const well = mkEl("input", { type: "color", id, class: "fm-well", disabled: !!o.off, title: "Your own colour", "aria-label": `${o.title}: your own colour` });
+  const well = mkEl("input", { type: "color", id, class: named("fm-well", pal.length > 0 && "fm-any"), disabled: !!o.off, title: "Your own colour", "aria-label": `${o.title}: your own colour` });
   const hex = o.hex && mkEl("input", { type: "text", class: "fm-hex", maxlength: "7", autocomplete: "off", spellcheck: "false", disabled: !!o.off, "aria-label": `${o.title} as a #code` });
   const back = o.auto && mkEl("button", { type: "button", class: "icon-btn fm-undo", ico: "undo", title: "Back to: " + o.auto, "aria-label": `${o.title}, back to: ${o.auto}`, disabled: !!o.off });
   const box = mkEl("div", { class: "fm-colors", role: "group", "aria-label": o.title }, back);
   const paint = () => {
     const now = v || (o.shown && o.shown()) || "";
-    for (const b of box.querySelectorAll(".fm-sw")) { const on = (b.dataset.v || "").toLowerCase() === v.toLowerCase(); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+    let own = !!v && pal.length > 0;
+    for (const b of box.querySelectorAll(".fm-sw")) { const on = (b.dataset.v || "").toLowerCase() === v.toLowerCase(); if (on) own = false; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+    well.classList.toggle("on", own); // (one that isn't in the palette)
     if (now) well.value = now;
     well.classList.toggle("none", !v);
     if (hex && document.activeElement !== hex) { hex.value = now; hex.classList.toggle("none", !v); hex.removeAttribute("aria-invalid"); }

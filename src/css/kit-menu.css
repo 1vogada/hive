@@ -100,7 +100,7 @@
 .mn .mn-segb.on { background: var(--seg-on); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.18); }
 .mn-swatches { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0; }
 .mn .mn-sws { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 20%, transparent); cursor: pointer; }
-.mn .mn-sws.on { outline: 2px solid var(--text); outline-offset: 2px; }
+.mn .mn-sws.on { outline: 2px solid var(--text); outline-offset: 2px; } .mn[data-keys] .mn-sws:focus { outline-offset: 2px; } .mn[data-keys] .mn-sws.on:focus { outline-offset: 4px; box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--text); } /* (the chosen one under the keyboard: both rings) */
 
 /* a sentence; what is on its way; a part that folds */
 .mn-note { display: flex; gap: 10px; padding: 6px 10px; max-width: 320px; font-size: var(--fs-help); line-height: 1.4; color: var(--muted); white-space: normal; }
@@ -151,7 +151,7 @@ button.mn-hd-main { cursor: pointer; }
 }
 /* a phone: a sheet at the bottom, each part a card of its own */
 dialog.mn-sheet {
-  --line: color-mix(in srgb, var(--text) 11%, transparent); inset: auto 0 var(--kb, 0px); z-index: 100; width: 100%; min-width: 0; max-width: 100%; max-height: min(86dvh, calc(var(--vh, 100dvh) - 48px)); margin: 0; padding: 0 0 env(safe-area-inset-bottom);
+  --line: var(--hair); inset: auto 0 var(--kb, 0px); z-index: 100; width: 100%; min-width: 0; max-width: 100%; max-height: min(86dvh, calc(var(--vh, 100dvh) - 48px)); margin: 0; padding: 0 0 env(safe-area-inset-bottom);
   border: 0; border-top: 1px solid var(--btn-line); border-radius: 20px 20px 0 0; overflow: hidden;
 }
 dialog.mn-sheet:not([open]) { display: none; }
@@ -182,7 +182,7 @@ dialog.mn-sheet:not([open]) { display: none; }
 .mn-sheet .mn .mn-e { min-height: 46px; font-size: 27px; }
 .mn-sheet .mn .mn-e img.emoji { width: 29px; height: 29px; }
 .mn-sheet .emojis.grid { max-width: none; }
-.mn-sheet .mn-range, .mn-sheet .mn-choice { padding: 10px 14px 12px; }
+.mn-sheet .mn-range, .mn-sheet .mn-choice { padding: 10px 14px 12px; font-size: 16px; } .mn-sheet .mn-rh { gap: 14px; }
 .mn-sheet .mn-note { max-width: none; padding: 10px 14px; font-size: var(--fs-row); }
 .mn-sheet .mn-sw { width: 44px; height: 26px; } .mn-sheet .mn-sw::before { width: 20px; height: 20px; } .mn-sheet .mn-sw.on::before { transform: translateX(18px); }
 .mn-sheet .mn-find { padding: 0 12px 8px; } .mn-sheet .mn-find > .ui-ico { left: 24px; top: 14px; font-size: 16px; }

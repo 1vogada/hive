@@ -106,6 +106,7 @@ body.resizing-v, body.resizing-v * { cursor: row-resize !important; user-select:
   font-weight: 700; color: #fff; font-size: 15px; background: var(--muted); user-select: none;
 }
 .avatar.sm { width: 30px; height: 30px; font-size: 13px; }
+.avatar.srv-pic { background-color: var(--btn); color: var(--text); } /* (a server without a picture: its letters, as on its button in the rail) */
 
 /* main */
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }

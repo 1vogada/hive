@@ -1,6 +1,6 @@
 /* ===== windows (kit/dialog.js): every question, form, list to pick from and card; a sheet along the bottom on a phone ===== */
 dialog.dlg {
-  --card: var(--tile); --line: color-mix(in srgb, var(--text) 11%, transparent); /* (on a card in a window the page's hairline would be gone in a dark theme) */ width: min(420px, calc(100vw - 32px)); max-height: min(calc(100dvh - 48px), 880px); padding: 0; flex-direction: column; overflow: hidden;
+  --card: var(--tile); --line: var(--hair); width: min(420px, calc(100vw - 32px)); max-height: min(calc(100dvh - 48px), 880px); padding: 0; flex-direction: column; overflow: hidden;
   border: 1px solid var(--btn-line); border-radius: 16px; background: var(--panel); outline: none;
 }
 dialog.dlg[open] { display: flex; }
@@ -12,9 +12,10 @@ dialog.dlg-top { margin-top: min(12vh, 110px); max-height: min(calc(100dvh - 24v
 .dlg-form { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .dlg > .mn-grab { display: none; }
 
-/* the top: an icon or a picture, what it is, the way out */
-.dlg-head { flex: none; position: relative; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; padding: 18px 20px 0; border-bottom: 1px solid transparent; }
-.dlg-head:not(:has(.dlg-sub)) { align-items: center; }
+/* the top: an icon or a picture, what it is, the way out. --pad: the room above it; --tool: a small button's size; --mid: the
+   middle of the title's line, from the pad: the ✕ and the way back are level with it in every window */
+.dlg-head { --pad: 18px; --tool: 34px; --mid: 11px; flex: none; position: relative; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; padding: var(--pad) 20px 0; border-bottom: 1px solid transparent; }
+.dlg-head:not(:has(.dlg-sub)) { align-items: center; } .dlg-head:not(:has(.dlg-sub)):has(> :is(.dlg-ico, .dlg-pic)) { --mid: 20px; }
 .dlg-ico { --c: var(--link); flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--r-lg); background: color-mix(in srgb, var(--c) 15%, transparent); color: var(--c); font-size: 20px; }
 .dlg-ico.danger { --c: var(--bad); } .dlg-ico.warn { --c: var(--warn); } .dlg-ico.ok { --c: var(--ok); }
 .dlg-pic { flex: none; display: grid; }
@@ -22,10 +23,9 @@ dialog.dlg-top { margin-top: min(12vh, 110px); max-height: min(calc(100dvh - 24v
 .dlg-t { flex: 1 1 0; min-width: 0; }
 .dlg .dlg-t h3 { margin: 0; padding-right: calc(var(--tools, 0) * 36px - 6px); }
 .dlg .dlg-sub { margin: 3px 0 0; color: var(--muted); font-size: var(--fs-row); line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
-.dlg-tools { position: absolute; top: 12px; right: 12px; display: flex; gap: 2px; }
-.dlg-head:not(:has(.dlg-sub, .dlg-ico, .dlg-pic)) .dlg-tools { top: 13px; }
-.dlg .dlg-tool { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: var(--r-md); font-size: 16px; }
-.dlg .dlg-back { margin: -4px -6px 0 -8px; }
+.dlg-tools { position: absolute; top: calc(var(--pad) + var(--mid) - var(--tool) / 2); right: 12px; display: flex; gap: 2px; }
+.dlg .dlg-tool { width: var(--tool); height: var(--tool); padding: 0; display: grid; place-items: center; border-radius: var(--r-md); font-size: 16px; }
+.dlg .dlg-back { margin: calc(11px - var(--tool) / 2) -6px calc(11px - var(--tool) / 2) -8px; }
 /* a head of its own (a banner): edge to edge, the small buttons lie on it */
 .dlg-head.own { display: block; padding: 0; } .dlg-head.own:has(+ .dlg-body.up) { margin-bottom: -1px; padding-bottom: 0; }
 .dlg-head.own > .dlg-tools { top: 10px; right: 10px; gap: 6px; } .dlg-head.own > .dlg-back { position: absolute; z-index: 1; top: 10px; left: 10px; margin: 0; }
@@ -64,9 +64,9 @@ dialog.dlg-at::backdrop { background: transparent; }
   }
   dialog.dlg-xl { inset: 0; width: 100%; max-width: 100%; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; }
   .dlg:not(.dlg-xl, .dlg-full) > .mn-grab { display: block; }
-  .dlg-head { gap: 12px; padding: 8px 18px 0; } .dlg-tools { top: -2px; right: 6px; } .dlg .dlg-t h3 { padding-right: calc(var(--tools, 0) * 46px - 12px); }
-  .dlg:is(.dlg-xl, .dlg-full) .dlg-head { padding-top: calc(12px + env(safe-area-inset-top)); } .dlg:is(.dlg-xl, .dlg-full) .dlg-tools { top: calc(2px + env(safe-area-inset-top)); }
-  .dlg .dlg-tool { width: 44px; height: 44px; font-size: 18px; }
+  .dlg-head { --pad: 8px; --tool: 44px; gap: 12px; padding-inline: 18px; } .dlg-tools { right: 6px; } .dlg .dlg-t h3 { padding-right: calc(var(--tools, 0) * 46px - 12px); }
+  .dlg:is(.dlg-xl, .dlg-full) .dlg-head { --pad: calc(12px + env(safe-area-inset-top)); }
+  .dlg .dlg-tool { font-size: 18px; }
   .dlg .dlg-head.own { padding: 0; } .dlg .dlg-head.own .dlg-tool { width: 44px; height: 44px; padding: 4px; background-clip: content-box; } .dlg-head.own > .dlg-tools { top: 6px; right: 6px; gap: 0; } .dlg-head.own > .dlg-back { top: 6px; left: 6px; } /* (a finger's room round a smaller circle) */
   .dlg:has(.dlg-head.own) > .mn-grab { position: absolute; inset: 0 0 auto; z-index: 2; background: rgba(255,255,255,.75); box-shadow: 0 0 2px rgba(0,0,0,.5); }
   .dlg-body { padding: 14px 18px 4px; }
@@ -77,4 +77,4 @@ dialog.dlg-at::backdrop { background: transparent; }
   dialog.dlg .dlg-foot > button.ghost { background: var(--btn); } dialog.dlg .dlg-foot > button.ghost:not(.us-danger) { color: var(--text); }
 }
 /* a phone on its side: the whole height for what is in it */
-@media (max-height: 420px) { dialog.dlg:not(.dlg-at) { max-height: 100dvh; } dialog.dlg:not(.dlg-at, .dlg-xl, .dlg-full) { overflow-y: auto; } .dlg:not(.dlg-at, .dlg-xl, .dlg-full) > .dlg-form { flex: none; } .dlg:not(.dlg-at, .dlg-xl, .dlg-full) .dlg-body { overflow: visible; } .dlg-head { padding-top: 10px; } .dlg-body { padding-top: 10px; } .dlg-foot { padding-block: 8px; } }
+@media (max-height: 420px) { dialog.dlg:not(.dlg-at) { max-height: 100dvh; } dialog.dlg:not(.dlg-at, .dlg-xl, .dlg-full) { overflow-y: auto; } .dlg:not(.dlg-at, .dlg-xl, .dlg-full) > .dlg-form { flex: none; } .dlg:not(.dlg-at, .dlg-xl, .dlg-full) .dlg-body { overflow: visible; } .dlg-head { --pad: 10px; } .dlg-body { padding-top: 10px; } .dlg-foot { padding-block: 8px; } }

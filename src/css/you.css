@@ -38,7 +38,7 @@ ul.data-key { display: grid; grid-template-columns: repeat(auto-fit, minmax(230p
 
 /* a backup that was just made: as loud as Hive gets */
 dialog.dlg-loud .dlg-head { padding-bottom: 16px; margin-bottom: 16px; background: var(--bad); color: var(--on-bad); } dialog.dlg-loud .dlg-head :is(h3, .dlg-sub, .dlg-tool) { color: inherit; } dialog.dlg-loud .dlg-ico { background: color-mix(in srgb, var(--on-bad) 18%, transparent); color: inherit; }
-@media (max-width: 680px) { dialog.dlg-loud > .mn-grab { position: absolute; inset: 0 0 auto; z-index: 1; background: color-mix(in srgb, var(--on-bad) 45%, transparent); } dialog.dlg-loud .dlg-head { padding-top: 24px; } }
+@media (max-width: 680px) { dialog.dlg-loud > .mn-grab { position: absolute; inset: 0 0 auto; z-index: 1; background: color-mix(in srgb, var(--on-bad) 45%, transparent); } dialog.dlg-loud .dlg-head { --pad: 24px; } }
 
 /* the chats in a backup (account/backup.js) */
 .bk-read .dlg-head { padding-bottom: 14px; } .bk-read.dlg .dlg-body.dlg-body { padding: 0; overflow: hidden; } .bk-cols { flex: 1; display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--line); }
