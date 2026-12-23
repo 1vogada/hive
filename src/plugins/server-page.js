@@ -24,7 +24,7 @@ import { PL_USER_ONLY } from "./overlay.js";
 import { plAboutSay, plByRisk, plFace, plFrom, plNamed, plPermRow, plWords } from "./parts.js";
 import { plUpdatesPart } from "./updates.js";
 import {
-  plServerable, splAllow, splAsks, splKey, splList, splMarkSeen, splMine, splNewPerms, splSetAsked, splSetMine,
+  plServerable, splAllow, splAsks, splKey, splList, splMarkSeen, splMine, splNewPerms, splSetAsked, splSetMine, splSoon,
 } from "./server-plugins.js";
 import { plPage, plTargetBy } from "./plugin-page.js";
 import { plGallery, splTurnOffFlow, splTurnOnFlow } from "./gallery.js";
@@ -66,7 +66,7 @@ export function srvPluginsSub(s, id) {
 export function srvPlugins(s, el, sub) {
   const may = mayPlug(s), all = [...s.g.plugins.values()].map((e) => [plName(e.id), e]).sort((a, b) => a[0].localeCompare(b[0])).map(([, e]) => e);
   const on = all.filter((e) => e.on), off = may ? all.filter((e) => !e.on && plServerable(e.id)) : [];
-  plLoadMissing([...on, ...off].map((e) => e.id).filter(plServerable), () => { if (SD.s === s && SD.tab === "plugins") refreshServerSettings(); });
+  plLoadMissing([...on, ...off].map((e) => e.id).filter(plServerable), () => { splSoon(); if (SD.s === s && SD.tab === "plugins") refreshServerSettings(); }); // (splSoon: one that is on here starts now, also after "Try again")
   if (sub) return el.append(...srvPluginPage(s, sub, may));
   const log = iCan(s, P.VIEW_AUDIT_LOG) && s.g.audit.filter((a) => a.k === "server-plugin");
   return el.append(...[

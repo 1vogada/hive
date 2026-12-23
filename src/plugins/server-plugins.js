@@ -11,7 +11,7 @@ import {
   PL, plDeclared, plIsOpt, plStateOk, PLUGIN_BUILTIN_REG, PLUGIN_PERMS, PLUGIN_SDATA, PLUGIN_SRV,
 } from "./plugins.js";
 import { hasOwn, plRefreshRegistry } from "./source.js";
-import { plLoadMissing, plName, plSandbox } from "./pictures.js";
+import { plForgetBuilt, plLoadMissing, plName, plSandbox } from "./pictures.js";
 import { plLaunch, plPermText, plSalt, plStop } from "./runtime.js";
 import { PL_USER_ONLY } from "./overlay.js";
 import { plUseForget } from "./permissions.js";
@@ -114,6 +114,8 @@ export function splMine(sid, id, make = false) {
 export function splSetMine(sid, id, patch) {
   Object.assign(splMine(sid, id, true), patch);
   splSavePrefs();
+  const b = PL.built.get(id);
+  if (patch.off === false && b && !b.man) plForgetBuilt(id); // (on again, and it couldn't be loaded before: that is tried again too)
   splSync();
 }
 // permissions a newer version of a plugin hosted with Hive added (PLUGIN_BUILTIN_REG since) that server s doesn't

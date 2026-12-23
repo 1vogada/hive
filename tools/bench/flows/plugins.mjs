@@ -28,6 +28,17 @@ const asks = async (t, acts) => {
   return ref;
 };
 
+// Alice's server has Dice on, and its files didn't come when Hive loaded them (now they would)
+const broken = async (t) => {
+  await t.server({ people: [] });
+  const p = await t.page("alice"), files = /\/hive-plugins\/dice\/(manifest|plugin)/;
+  await p.context().route(files, (r) => r.abort());
+  await run(t, "alice", `await sendGov(s, { k: "server-plugin", id: "dice", on: true, perms: ["ui:command"] })`);
+  await t.until("alice", `return (PL.built.get("dice") || {}).err`);
+  await p.context().unroute(files);
+  t.errors.splice(0, Infinity, ...t.errors.filter((e) => !files.test(e))); // (those were meant)
+};
+
 export const cases = {
   "a plugin of mine that left the plugin list": async (t) => {
     const p = await t.page("alice");
@@ -223,5 +234,17 @@ export const cases = {
     await run(t, "alice", `plAskSend(PL.run.get("evil"), { surface: "background" }, s, chan("design"), "hello", null); 0`);
     const d = await t.text("alice", "dialog.pl-send-ask");
     t.ok("a plugin, and where it is from", d.length === 1 && d[0].includes("A plugin you added from a file"), d);
+  },
+  "a server's plugin that couldn't be loaded: Try again": async (t) => {
+    await broken(t);
+    await run(t, "alice", `openServerSettings(s, "plugins", "dice")`);
+    await t.click("alice", "#dlgServer .fm-note button", "Try again");
+    t.ok("loads it and starts it", await t.until("alice", `return [...PL.run.keys()].some((k) => k.endsWith(":dice")) && !!document.querySelector("#spl-dice-ui-command")`, 2000), await t.ev("alice", `return [...PL.run.keys()]`));
+  },
+  "a server's plugin that couldn't be loaded: off and on again for me": async (t) => {
+    await broken(t);
+    await run(t, "alice", `splDialog(s); 0`);
+    for (const _ of "12") await t.click("alice", "#dlgSrvPlugins .ls-row .fm-flip");
+    t.ok("loads it and starts it", await t.until("alice", `return [...PL.run.keys()].some((k) => k.endsWith(":dice")) && !/Couldn't be loaded/.test(document.querySelector("#dlgSrvPlugins .ls-row").textContent)`, 2000), await t.text("alice", "#dlgSrvPlugins .ls-row"));
   },
 };
