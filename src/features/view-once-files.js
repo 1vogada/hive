@@ -1,3 +1,4 @@
+import { isImage, isVideo, VIDEO_TYPES } from "../shared/messages.js";
 import { DEMO } from "../core/constants.js";
 import { isTouch, store, toast } from "../core/helpers.js";
 import { CLOCK } from "../core/identity.js";
@@ -7,7 +8,7 @@ import { mkEl } from "../kit/el.js";
 import { fileCap } from "../account/trusted.js";
 import { nameOf } from "../server/rekey.js";
 import { quietError } from "../server/role-picker.js";
-import { closeViewer, isImage, viewerUp } from "../chat/files.js";
+import { closeViewer, viewerUp } from "../chat/files.js";
 import { renderTray } from "../composer/attachments.js";
 import { cur } from "../render/render.js";
 import { fmtTime } from "../render/message.js";
@@ -17,7 +18,6 @@ import { sendThreadEvent } from "../threads/sending.js";
 import { fmtTtl, nowSrv } from "./disappearing.js";
 import { voCheck, voLeftText, voRedraw, voState } from "./view-once.js";
 import { fileBytes } from "../chat/forwarding.js";
-import { isVideo, VIDEO_TYPES } from "./embeds.js";
 import { fpDecode, fpKind } from "./file-previews.js";
 import { SP } from "./split.js";
 

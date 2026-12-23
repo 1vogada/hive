@@ -1,3 +1,4 @@
+import { plText } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
@@ -13,7 +14,7 @@ import { CMP, composeOf, updatePreview } from "../chat/extras.js";
 import { SLASH } from "../composer/slash.js";
 import { sgUpdate } from "../composer/suggest.js";
 import { dmTitle } from "../dm/names.js";
-import { PL, plGranted, plLine, plReg, plText, PLUGIN_BUILTIN, PLUGIN_BUILTIN_REG } from "./plugins.js";
+import { PL, plGranted, plLine, plReg, PLUGIN_BUILTIN, PLUGIN_BUILTIN_REG } from "./plugins.js";
 import { plName } from "./pictures.js";
 import { plEmit, plGrant, plStart } from "./runtime.js";
 import { plComposerOpen } from "./surfaces.js";

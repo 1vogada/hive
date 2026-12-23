@@ -1,3 +1,5 @@
+import { plText } from "../../src/shared/basics.js";
+
 // ---------- basics: this server's own limits, logging and errors (the app's limits and clean(): src/shared/basics.js) ----------
 export const subtle = globalThis.crypto.subtle;
 
@@ -13,6 +15,8 @@ export const FETCH_TIMEOUT = 20000;
 export const log = (...a) => console.error("[hive-mcp]", ...a);
 export class UserError extends Error {}
 export const fail = (msg) => { throw new UserError(msg); };
+// a tool's answer without what nobody sees in the app (plText): a message, a name or a file could carry words that only Claude reads
+export const asSeen = (v) => (typeof v === "string" ? plText(v) : Array.isArray(v) ? v.map(asSeen) : v && typeof v === "object" && v.type !== "image" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, asSeen(x)])) : v);
 
 // ---------- helpers (same behaviour as app.js) ----------
 export const b64u = (bytes) => Buffer.from(bytes).toString("base64url");

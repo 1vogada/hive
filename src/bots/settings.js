@@ -1,5 +1,6 @@
-import { isBotIn, P, permsIn } from "../shared/governance.js";
+import { P, permsIn } from "../shared/governance.js";
 import { BOT_ABL, BOT_CMD, BOT_RATE, botCfgNorm, botCmdWhy, botObj, botWhy, botWordOf } from "../shared/bots.js";
+import { botOver } from "../shared/rows.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { authAt, iCan } from "../server/governance.js";
@@ -125,17 +126,8 @@ export const botOffText = (why) => "Hidden by this server's bot settings: " + (w
 export function botMsgMark(s, box, row, msg, gate) {
   if (gate.bot) { msg.botOff = gate.bot; return; }
   if (!msg.v || !gate.sec) return;
-  const a = authAt(s, Number(row.id)), c = a.botCfg && isBotIn(a, msg.s) ? a.botCfg.get(msg.s) : null;
-  if (!c) return;
-  const t = Date.parse(msg.at), from = t - 60e3;
-  let n = 0;
-  for (let i = box.rows.length - 1; i >= 0; i--) {
-    const x = box.rows[i], xt = Date.parse(x.at);
-    if (xt > t) continue;
-    if (xt <= from) break;
-    if (x.s === msg.s && x.id !== msg.id && !x.botOff && !x.local) n++;
-  }
-  if (n >= c.rate) msg.botOff = `over its limit of ${c.rate} message${c.rate === 1 ? "" : "s"} a minute here`;
+  const over = botOver(authAt(s, Number(row.id)), box.rows, msg.id, Date.parse(msg.at), msg.s);
+  if (over) msg.botOff = over;
 }
 // appendMessage's hook: a run of one bot's folded messages is one line; "Show" opens that run
 export function botFold(s, m, log) {

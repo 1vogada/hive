@@ -1,5 +1,6 @@
-import { LONG_MAX } from "../shared/basics.js";
+import { LONG_MAX, plText } from "../shared/basics.js";
 import { panicLinkNo } from "../shared/gov-rules.js";
+import { diceParse, diceText } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
@@ -20,7 +21,7 @@ import { DIS, replyExp } from "../features/disappearing.js";
 import { CMP, postNo } from "../chat/extras.js";
 import { draftHere } from "../composer/drafts.js";
 import { VTX_LANG, vtxInstall, vtxLangOf, vtxSoon, vtxStatus } from "../features/voice-transcripts.js";
-import { AI_MAX_IN, PL, plErr, plGranted, plLine, plText, PLUGIN_MAX_DATA, PLUGIN_MAX_MSG } from "./plugins.js";
+import { AI_MAX_IN, PL, plErr, plGranted, plLine, PLUGIN_MAX_DATA, PLUGIN_MAX_MSG } from "./plugins.js";
 import { PL_MAGIC } from "./pictures.js";
 import { plPost, plStop } from "./runtime.js";
 import { plChanInfo, plCurrent, plEvery, plMsg, plOnline, plVisible } from "./rpc.js";
@@ -32,7 +33,7 @@ import { plActWatch } from "./activity.js";
 import { plNoteHide, plNoteShow } from "./notes.js";
 import { plGesture, plQuery, plRequest } from "./permissions.js";
 import { plAiGenerate, plAiStatus } from "./ai-provider.js";
-import { diceParse, diceRoll, diceText } from "../features/dice.js";
+import { diceRoll } from "../features/dice.js";
 
 // ---- the methods (API 1). Add new ones here; never change what an existing one means (PLUGINS.md, "Versions").
 export const PLUGIN_RPC = {

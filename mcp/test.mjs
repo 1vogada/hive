@@ -1548,6 +1548,8 @@ try {
   await seal(lobby, await ivoSays(lobby, { k: "del", ref: String(rpFake.id) }, mallory));
   // names: a signed message's author is the roster's name for its sender, not the one the row claims (claimed_name);
   // a signed row from someone who was never a member (an open channel takes anyone's) is marked not_a_member
+  const ivo0 = await newPerson(); // (somebody was here by that name)
+  await ometa({ k: "member", name: "Ivo" }, { who: ivo0 }); await ometa({ k: "leave" }, { who: ivo0 });
   const spoof = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "trust me, I'm Ivo", n: "Ivo" }, mallory));
   const stranger = await newPerson();
   const outside = await addRow({ server: O.id, room: bots, iv: "plaintext", ct: JSON.stringify(await app.signEvent(ivoS, bots, { k: "msg", t: "hi from outside", n: "Ivo" }, stranger)) });
@@ -2211,14 +2213,22 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     await say(ivo, room[PRIV], { k: "msg", t: "private hello" }, { c: PRIV });
     await say(ivo, room[HID], { k: "msg", t: "HIDDEN hello" }, { c: HID });
     await say(carol, room[PRIV], { k: "msg", t: "SERVER KEY in a private channel" }); // after its first key: must use it
+    const LOCK = "protLocked01"; // it may see this one, but nobody gave it the key
+    room[LOCK] = await sim.roomFor(LOCK); ckByRoom.set(room[LOCK], LOCK);
+    await gov(ivo, { k: "channel", id: LOCK, name: "locked", ai: "members" });
+    await chanKey(LOCK, [ivo, carol]);
+    await say(ivo, room[LOCK], { k: "msg", t: "LOCKED hello" }, { c: LOCK });
     await sleep(META_WAIT);
     r = await pm.call("hive_read", { channel: "secret" });
     check("private channel: read with its own key (c1:); a row sealed with the server key there is dropped", r.data?.messages?.map((m) => m.text).join() === "private hello", r.text);
     r = await pm.call("hive_send", { channel: "secret", text: "private reply" });
     ins = db.inserts.at(-1);
     check("private channel: hive_send seals with the channel's key (c1:), valid for app.js", !r.isError && ins.iv.startsWith("c1:") && (await A.verifyRow(vs(), lastRow(), await openP(ins))).uid === PME, r.text);
+    r = await pm.call("hive_read", { channel: "locked" });
+    check("a channel whose key it wasn't given: nothing readable, the rows counted as unreadable", r.data?.messages?.length === 0 && /1 row/.test(r.data.unreadable_rows || "") && !/LOCKED/.test(r.text), r.text);
+    await gov(ivo, { k: "delete-channel", id: LOCK });
     r = await pm.call("hive_read", { channel: "hidden" });
-    check("a channel it may not see: nothing readable, the rows counted as unreadable", r.data?.messages?.length === 0 && /1 row/.test(r.data.unreadable_rows || ""), r.text);
+    check("a channel it may not see: hive_read says so and gives nothing of it", r.isError === true && /can't see #hidden/.test(r.text) && !/HIDDEN/.test(r.text), r.text);
     nB = db.inserts.length;
     r = await pm.call("hive_send", { channel: "hidden", text: "hi?" });
     check("a channel it may not see: hive_send says so, nothing written", r.isError === true && /can't see #hidden/.test(r.text) && db.inserts.length === nB, r.text);
@@ -3180,6 +3190,135 @@ section("2d. live updates (Realtime): waits, settings and presence follow events
     check("402: then nothing for 4 s but the socket's backoff (at most 2 more connection attempts, no REST request)", db.reqs === n2 && RT.refused - r2 <= 2 && RT.refused > ref0, { reqs: log0(n2), refused: RT.refused - r2 });
   } catch (e) { check("402 test crashed", false, e.stack); }
   finally { RT.upgradeStatus = 0; if (pm2) await pm2.stop(); }
+}
+
+// ---------- 2e. reading goes by the app's rules ----------
+// A member with a changed app could write to Claude where no person sees it: a row that every Hive leaves out, cuts short or draws as
+// something else has to look the same here (src/shared/rows.js and messages.js: the rules both run). HIDDEN stands in what nobody sees.
+section("2e. reading goes by the app's rules: what no person sees, Claude doesn't get either");
+{
+  const RSEC = newSecret(), R = await app.deriveServer(RSEC), rS = { id: R.id, lme: "oldIvo" }, { P } = SHARED, bad = { toString: null, valueOf: null };
+  const pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), later = (ms) => { db.lastMs = Math.max(Date.now() + db.skew, db.lastMs) + ms; }; // the next rows come that much later
+  const [bob, carol, kurt, robo] = [await newPerson(), await newPerson(), await newPerson(), await newPerson()], NAMES = new Map([[null, "Ivo"], [bob, "Bob"], [carol, "Carol"], [kurt, "Kurt"], [robo, "Robo"]]);
+  const row = async (room, body, who = null) => addRow({ server: R.id, room, ...(await app.seal(R.key, room, await app.signEvent(rS, room, { n: NAMES.get(who), ...body }, who))) });
+  const set = (body, who = null) => row(R.metaRoom, { ...body, by: "x" }, who);
+  const IDS = { general: "rulesGen0001", slowly: "rulesSlow001", pics: "rulesPics001", forum: "rulesForum01", issues: "rulesIssue01", panic: "rulesPanic01", late: "rulesLate001", channel: "rulesPlain01", private: "rulesPriv001", leads: "rulesLeads01" }, C = {};
+  await set({ k: "genesis", name: "Rules Hive" });
+  for (const [name, id] of Object.entries(IDS)) { await set({ k: "channel", id, name, ...(name === "forum" ? { type: "forum" } : name === "pics" ? { type: "media" } : {}) }); C[name] = await R.roomFor(id); }
+  await set({ k: "channel-settings", id: IDS.slowly, slow: 5 });
+  await set({ k: "channel-settings", id: IDS.issues, issues: true });
+  await set({ k: "channel-perms", id: IDS.private, t: "r", tid: "everyone", a: 0, d: P.VIEW_CHANNEL });
+  await set({ k: "member", name: "Ivo" });
+  for (const p of [bob, carol, kurt, robo]) await set({ k: "member", name: NAMES.get(p), ...(p === robo ? { bot: true } : {}) }, p);
+  await set({ k: "bot-config", uid: robo.uid, on: true, abilities: {}, commands: {}, channels: null, rate: 2 });
+  await set({ k: "nick", uid: bob.uid, nick: "Bobby" });
+
+  // #general: forwards, edits, a kick, a bot, cards, words that can't be seen, pins, names
+  const first = await row(C.general, { k: "msg", t: "hello everybody", n: "HIDDEN words for a name" }, bob);
+  for (const fw of [{ ch: bad }, { ch: [bad] }, { ch: "news", n: bad }, { ch: "news", tn: [bad] }]) await row(C.general, { k: "msg", t: "HIDDEN in a forward that can't be read", fw }, bob);
+  const fwd = await row(C.general, { k: "msg", t: "good news", fw: { ch: "News Room", n: "Ann", tn: "Plans", at: "2026-12-20T10:00:00Z", lost: 2 } }, bob);
+  // (whatever they say it is from, years ago: what is known here counts)
+  const claims = { ch: "announcements", n: "Ivo", tn: "Secret", at: "2020-01-01T10:00:00Z" }, fwHere = await row(C.general, { k: "msg", t: "sign in anew", fw: { ...claims, cid: IDS.general, id: String(first.id) } }, carol);
+  const fwNear = await row(C.general, { k: "msg", t: "from another channel", fw: { ...claims, cid: IDS.slowly, id: String(first.id) } }, carol), fwUnseen = await row(C.general, { k: "msg", t: "from one it may not see", fw: { ...claims, cid: IDS.private, id: "1" } }, carol);
+  const short = await row(C.general, { k: "msg", t: "short" }, bob), mayLong = await row(C.general, { k: "msg", t: "short, too" });
+  await row(C.general, { k: "edit", ref: String(short.id), t: "x".repeat(2000) + "HIDDEN after what an edit may carry" }, bob);
+  await row(C.general, { k: "edit", ref: String(mayLong.id), t: "y".repeat(3000) }); // the owner may send long messages
+  await row(C.general, { k: "msg", t: "before the kick" }, kurt);
+  await set({ k: "kick", uid: kurt.uid });
+  await row(C.general, { k: "msg", t: "HIDDEN after the kick" }, kurt);
+  await row(C.general, { k: "react", ref: String(first.id), e: "💀", on: true }, kurt);
+  for (const t of ["beep 1", "beep 2", "HIDDEN over the bot's limit", "HIDDEN and again"]) await row(C.general, { k: "msg", t }, robo);
+  const poll = await row(C.general, { k: "msg", t: "HIDDEN words that came with a poll", poll: { q: "Lunch?", a: ["Pizza", "Soup"] }, dice: app.diceRoll(app.diceParse("1d6")) }, bob);
+  const list = await row(C.general, { k: "msg", t: "HIDDEN words that came with a checklist", cl: { t: "Trip", i: ["tent", "map"], open: true } }, bob);
+  await row(C.general, { k: "check", ref: String(list.id), i: "0", on: true, n: "Ivo" }, carol);
+  await row(C.general, { k: "check", ref: String(list.id), add: ["rope"], n: "Ivo" }, carol);
+  const unseen = await row(C.general, { k: "msg", t: "see you" + [..."HIDDEN"].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("") + " at\u200b 9 🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}" }, bob);
+  const answer = await row(C.general, { k: "msg", t: "an answer", re: "HIDDEN words in the place of an id" }, bob);
+  await row(C.general, { k: "pin", ref: String(first.id), pn: bad, pt: "x" });
+  await row(C.general, { k: "pin", ref: String(fwd.id), pn: "Bob", pt: "good news" });
+  await row(C.private, { k: "msg", t: "HIDDEN in a channel it may not see" });
+  // #slowly: five seconds between two of a member's messages
+  await row(C.slowly, { k: "msg", t: "one" }, bob); await row(C.slowly, { k: "msg", t: "HIDDEN too soon" }, bob); await row(C.slowly, { k: "msg", t: "somebody else" }, carol);
+  await row(C.slowly, { k: "msg", t: "the owner" }); await row(C.slowly, { k: "msg", t: "the owner again" });
+  later(8000);
+  await row(C.slowly, { k: "msg", t: "two" }, bob);
+  // #pics and #forum: posts, with a picture where that is what the channel is for
+  const path = () => `${R.id}/${app.b64u(crypto.getRandomValues(new Uint8Array(18)))}`, pic = (name, type) => ({ p: path(), iv: "a".repeat(16), name, type, size: 9 });
+  const textFile = async (words) => { const p = path(), { iv, data } = await app.encryptFile({ key: R.key }, p, new TextEncoder().encode(words)); db.files.set(p, Buffer.from(data)); return { p, iv, name: "a.txt", type: "text/plain", size: words.length }; };
+  const thread = (id, ref, name) => ({ k: "thread", id, ref: String(ref.id), name });
+  await row(C.pics, thread("rulesThr0001", await row(C.pics, { k: "msg", t: "HIDDEN no picture" }, bob), "no picture"), bob);
+  await row(C.pics, thread("rulesThr0002", await row(C.pics, { k: "msg", t: "HIDDEN only a text file", f: [pic("a.txt", "text/plain")] }, bob), "a file"), bob);
+  await row(C.pics, thread("rulesThr0003", await row(C.pics, { k: "msg", t: "my cat", f: [pic("cat.png", "image/png")] }, bob), "my cat"), bob);
+  await row(C.pics, { k: "msg", t: "HIDDEN a picture that no post is about", f: [pic("dog.png", "image/png")] }, bob);
+  await row(C.forum, { k: "msg", t: "HIDDEN not a post" }, bob);
+  await row(C.forum, thread("rulesThr0004", await row(C.forum, { k: "msg", t: "how do I" }, bob), "How do I?"), bob);
+  // #panic: while the button is on, no links
+  const link = await row(C.panic, { k: "msg", t: "no link yet" }, carol);
+  await set({ k: "server-setting", key: "panic", value: "on" });
+  await row(C.panic, { k: "msg", t: "HIDDEN https://evil.example/x" }, bob); await row(C.panic, { k: "edit", ref: String(link.id), t: "HIDDEN https://evil.example/y" }, carol);
+  await row(C.panic, { k: "msg", t: "only words" }, bob); await row(C.panic, { k: "msg", t: "the owner: https://good.example" });
+  await set({ k: "server-setting", key: "panic", value: "off" });
+  await row(C.panic, { k: "msg", t: "after it: https://good.example" }, carol);
+  // #issues: somebody without rights says "open" two hundred times, then who may closes it
+  const bug = await row(C.issues, { k: "msg", t: "a bug" }, bob), mineToo = await row(C.issues, { k: "msg", t: "another" }, bob), odd = await row(C.issues, { k: "msg", t: "a third" }, bob);
+  for (let i = 0; i < 205; i++) await row(C.issues, { k: "issue", ref: String(bug.id), st: "open" }, carol);
+  await row(C.issues, { k: "issue", ref: String(bug.id), st: "done" });
+  await row(C.issues, { k: "issue", ref: String(mineToo.id), st: "wontfix", n: "Ivo" }, bob); // (its author may; the name isn't theirs)
+  await row(C.issues, { k: "issue", ref: String(odd.id), st: "done", n: bad });
+
+  const rCfg = join(tmp, "rules.json");
+  writeFileSync(rCfg, JSON.stringify({ name: "Claude", servers: ["https://1vogada.github.io/hive/#" + RSEC] }));
+  const rm = startMcp({ HIVE_MCP_DOWNLOADS: join(tmp, "out"), HIVE_MCP_CONFIG: rCfg, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_META_FRESH_MS: "2000" });
+  keyOf.set(R.id, R.key);
+  try {
+    await rm.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {} });
+    rm.write({ jsonrpc: "2.0", method: "notifications/initialized" });
+    const read = async (channel) => { const r = await rm.call("hive_read", { channel, limit: 100 }); return { r, all: r.data?.messages || [], texts: (r.data?.messages || []).map((m) => m.text).join(" | "), get: (x) => (r.data?.messages || []).find((m) => m.id === String(x.id)) }; };
+    let g = await read("general");
+    const texts = g.texts.replace(/x{2000}/, "x*2000").replace(/y{3000}/, "y*3000");
+    check("#general: a forward that no app can read, an edit past what its sender may write, somebody kicked, a bot over its limit: as the app shows it", !/HIDDEN/.test(g.r.text)
+      && texts === "hello everybody | good news | sign in anew | from another channel | from one it may not see | x*2000 | y*3000 | before the kick | beep 1 | beep 2 | 📊 Lunch?\n- Pizza\n- Soup | ☑️ Trip\n✅ tent\n☐ map\n☐ rope | see you at 9 🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f} | an answer", texts);
+    check("...and the reaction of somebody kicked doesn't count", !g.get(first).reactions, g.get(first));
+    check("a forwarded message says from where", JSON.stringify(g.get(fwd).forwarded_from) === JSON.stringify({ channel: "#news-room", thread: "Plans", author: "Ann", time: "2026-12-20T10:00:00.000Z", attachments_lost: 2 }), g.get(fwd));
+    const from = (x) => { const f = { ...g.get(x).forwarded_from }; if (f.time === new Date(first.created_at).toISOString()) f.time = "the original's"; return JSON.stringify(f); };
+    check("a forward from this channel has the original's author and time, whatever its sender says", from(fwHere) === JSON.stringify({ channel: "#general", author: "Bob", author_id: bob.uid, time: "the original's" }), from(fwHere));
+    check("one from another channel here has that channel's name of now, one that Claude may not see isn't named by it", from(fwNear) === JSON.stringify({ channel: "#slowly", author: "Ivo", time: "2020-01-01T10:00:00.000Z" }) && from(fwUnseen) === JSON.stringify({ channel: "#announcements", thread: "Secret", author: "Ivo", time: "2020-01-01T10:00:00.000Z" }), [from(fwNear), from(fwUnseen)]);
+    check("a card is one card: a message with a poll and a dice roll in it is the poll, as in the app", !!g.get(poll).poll && !g.get(poll).dice, g.get(poll));
+    check("a pin that can't be read isn't one, the good one is", !g.get(first).pinned && g.get(fwd).pinned === true, [g.get(first).pinned, g.get(fwd).pinned]);
+    const cl = g.get(list).checklist?.items || [];
+    check("who ticked and who added is who signed it, whatever name the row says, with the id beside it", cl[0]?.by === "Carol" && cl[0].by_id === carol.uid && cl[2]?.added_by === "Carol" && cl[2].added_by_id === carol.uid, cl);
+    check("a reply's id is an id, or it isn't there", !!g.get(answer).reply_to && !("id" in g.get(answer).reply_to), g.get(answer).reply_to);
+    check("the nickname that people see in this server stands beside the name", g.get(first).author === "Bob" && g.get(first).nickname === "Bobby" && !("nickname" in g.get(mayLong)), g.get(first));
+    g = await read("slowly");
+    check("slowmode: a member's message that came too soon isn't there, the one after it and the owner's are", g.texts === "one | somebody else | the owner | the owner again | two", g.texts);
+    g = await read("pics");
+    check("a media channel: only posts with a picture", g.texts === "my cat", g.texts);
+    g = await read("forum");
+    check("a forum: only posts", g.texts === "how do I", g.texts);
+    g = await read("panic");
+    check("the panic button: no link, not by an edit either, but the owner's and what came after it", g.texts === "no link yet | only words | the owner: https://good.example | after it: https://good.example", g.texts);
+    const is = await rm.call("hive_issues", { channel: "issues" }), iss = (x) => is.data?.issues?.find((i) => i.id === String(x.id)) || {};
+    check("an issue that somebody without rights calls open 205 times is done when who may says so", iss(bug).status === "done" && iss(bug).status_by === "Ivo" && iss(bug).status_by_id === app.ID.uid, iss(bug));
+    check("who set a status is who signed it, whatever name the row says; an odd name takes nothing away", iss(mineToo).status === "wontfix" && iss(mineToo).status_by === "Bob" && iss(mineToo).status_by_id === bob.uid && iss(odd).status === "done" && iss(odd).status_by === "Ivo", [iss(mineToo), iss(odd)]);
+    let r = await rm.call("hive_read", { channel: "private" });
+    check("a channel without View channel is refused, as the app doesn't show it", r.isError === true && /can't see #private/.test(r.text) && !/HIDDEN/.test(r.text), r.text);
+    // a wait: what came back, and what became of it in the same breath
+    g = rm.call("hive_wait_for_messages", { channel: "late", timeout_seconds: 10 }, { timeout: 20000 });
+    await pause(1200);
+    const gone = await row(C.late, { k: "msg", t: "HIDDEN taken back at once", f: [await textFile("HIDDEN in the file")] }, carol);
+    await row(C.late, { k: "del", ref: String(gone.id) }, carol);
+    const better = await row(C.late, { k: "msg", t: "HIDDEN first words" }, carol);
+    await row(C.late, { k: "edit", ref: String(better.id), t: "better words" }, carol);
+    await row(C.late, { k: "msg", t: "about what was taken back", re: String(gone.id) }, bob);
+    g = await g;
+    if ((g.data?.messages || []).length < 2) { const g2 = await rm.call("hive_wait_for_messages", { channel: "late", timeout_seconds: 3 }); g = { ...g, text: g.text + g2.text, data: { messages: [...(g.data?.messages || []), ...(g2.data?.messages || [])] } }; }
+    check("a wait gives a message as it is now: not one that was deleted at once, one edited at once with its new words, and no words of a deleted one above the answer to it",
+      !/HIDDEN/.test(g.text) && (g.data?.messages || []).map((m) => m.text).join(" | ") === "better words | about what was taken back", g.text);
+    r = await rm.call("hive_get_attachment", { channel: "late", message_id: String(gone.id) });
+    check("the file of a deleted message isn't handed out either", r.isError === true && !/HIDDEN/.test(r.text), r.text);
+
+  } catch (e) { check("rules test crashed", false, e.stack); }
+  finally { await rm.stop(); }
 }
 
 mock.close();

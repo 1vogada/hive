@@ -1,10 +1,10 @@
+import { slowFor } from "../shared/rows.js";
 import { copy, store, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { CLOCK } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { enqueue } from "../server/lifecycle.js";
 import { quietError } from "../server/role-picker.js";
-import { slowFor } from "../channels/slowmode.js";
 import { boxFor, loadChannel, readForward } from "./incoming.js";
 import { readMeta } from "../server/settings-logs.js";
 import { openServer } from "../ui/navigation.js";

@@ -1,4 +1,5 @@
 import { clean } from "../shared/basics.js";
+import { ID_RE } from "../shared/messages.js";
 import { $ } from "../core/constants.js";
 import { isTouch, store, toast } from "../core/helpers.js";
 import { seal, unseal } from "../core/crypto.js";
@@ -21,7 +22,7 @@ import { ding } from "../settings/sound-theme.js";
 import { fmtTime, fmtWhen } from "../render/message.js";
 import { mergeEntries, sameSettings } from "../settings/merge.js";
 import { expTrack, savedExpire } from "../features/disappearing.js";
-import { ID_RE, jumpToMessage, msgGone, whereOf } from "./message-links.js";
+import { jumpToMessage, msgGone, whereOf } from "./message-links.js";
 import { dmTitle } from "../dm/names.js";
 
 // ---- 8. saved messages: per account (hive_set 'saved'), or this browser while signed out.

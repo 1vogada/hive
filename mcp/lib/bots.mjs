@@ -6,7 +6,7 @@ import { label } from "./servers.mjs";
 // ---------- bot settings: this server as a bot (the rules, the app's own: src/shared/bots.js) ----------
 // {k:"bot-config", uid, on, abilities, commands, channels, rate, word?}: what a bot may do in a server, set in Server settings →
 // Bots (Manage server). This MCP server is a bot: it refuses what its own settings don't allow (botRefuse), with the reason,
-// and drops other bots' rows that the apps ignore or fold (gateRow). No settings saved for it: nothing extra is restricted.
+// and leaves out other bots' rows that the apps ignore (gateRow) or fold (buildChannel). No settings saved for it: nothing extra is restricted.
 // what this MCP server's settings say, for hive_list_channels / hive_wait_for_messages and tools/claude-bot.mjs. Not set
 // up: everything allowed (only roles and AI modes limit it), rate null (the bot's own limits only)
 export function botConfigOut(srv, name = "Claude") {

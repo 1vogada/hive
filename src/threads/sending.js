@@ -1,4 +1,5 @@
 import { clean } from "../shared/basics.js";
+import { THREAD_NAME_MAX } from "../shared/messages.js";
 import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
@@ -20,7 +21,7 @@ import { renderTray } from "../composer/attachments.js";
 import { ask } from "../ui/dialogs.js";
 import { rowTaken, sendEvent } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
-import { canStartThread, curThread, mayEditThread, T, THREAD_NAME_MAX, threadOf } from "./rules.js";
+import { canStartThread, curThread, mayEditThread, T, threadOf } from "./rules.js";
 import { openThread } from "./panel.js";
 import { setThreadCompose } from "./composer.js";
 import { sendOptimistic } from "../chat/delivery.js";

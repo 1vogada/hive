@@ -67,7 +67,7 @@ Folders hold an area; files follow the order they run in (`src/main.js`).
 
 | Folder | What is in it |
 |---|---|
-| `shared/` | The rules the MCP server runs too, one copy (see "src/shared/" below): limits and `clean`, permissions and the kinds of settings events, roles, nicknames, the role picker, channel settings and overrides, key layers and private channels' key rules, message rules (edit, delete, polls, checklists, disappearing), bot settings and bot approvals |
+| `shared/` | The rules the MCP server runs too, one copy (see "src/shared/" below): limits and `clean`, permissions and the kinds of settings events, roles, nicknames, the role picker, channel settings and overrides, key layers and private channels' key rules, message rules (edit, delete, what a message can hold, polls, checklists, issues, disappearing), bot settings and bot approvals, which settings events and which rows count (`gov-check.js`, `rows.js`) |
 | `core/` | First to run: the frame and stale-page guards, constants (and Hive's design in one comment: `constants.js`), helpers, crypto, identity keys and signatures, the database client, its plain calls (`dbRpc`) and its brake (`transport.js`), presence at the pace the database allows (`pace.js`), the state `S` |
 | `kit/` | What every menu, window, settings page and side panel is made of (docs/menu-style.md): `el.js` (`mkEl`), `float.js` (where a floating thing goes), `menu.js` + `menu-rows.js` (a menu and what it can hold), `menu-parts.js` (menus every feature adds its own entries to), `form.js`, `list.js`, `choose.js` (picking one or many from a list; people, roles, channels and places for it: `ui/choosers.js`), `when.js` (days, times, for how long), `dialog.js`, `panel.js` |
 | `menus/` | The menus of a message, channel, category, server, member, yourself, thread, DM, group and friend: their names, heads and own entries (features add theirs with `menuAdd`); what a right-click and a long press open (`context.js`) |
@@ -102,12 +102,13 @@ is why `src/package.json` says `"type": "module"`.
 
 | File | What is in it |
 |---|---|
-| `basics.js` | The limits every Hive app enforces (text, files, rows), `UID_RE`, `clean` |
+| `basics.js` | The limits every Hive app enforces (text, files, rows), `UID_RE`, `clean`, `channelSlug`, `plText` (text without what can't be seen) |
 | `governance.js` | Permission bits and `permsIn` / `chanPerms` / `rolePos`, the kinds of settings events and what each needs, AI modes (`aiModeOf`, `aiShut`, `isBotIn`), bot marks |
 | `gov-rules.js` | The role picker, the welcome screen's check, channel settings and overrides (`setChan`, `chanOf`), nicknames, `normRole` / `normOrder` |
-| `keys.js` | Which key layer a row may use (`layerOf`, `protLayerWhy`), private channels' key rules (`ckOf` … `ckDue`) |
-| `messages.js` | `textLimit`, `govFx`, `mayEdit` / `mayDelete`, `rowPlain`, disappearing times, edit history's warning, polls, checklists |
+| `keys.js` | Which key layer a row may use (`layerOf`, `protLayerWhy`), key events, invites and private channels' keys: which count and what they change (`protWhy`, `applyProt`, `chanKeyWhy`, `applyChanKeys`, `wrapList`) |
+| `messages.js` | `textLimit`, `govFx`, `mayEdit` / `mayDelete`, `rowPlain`, disappearing times, edit history's warning, what a message can hold (`cleanFile`, `cleanFw`, `cleanPoll`, `cleanDice`, …) and which of it is drawn (`cardOf`), checklists, issues (`issKeep`, `issState`) |
 | `bots.js` | Bot settings (`botCfgWhy`, `botWhy`, `botCmdWhy`) and bot approvals (`botGovWhy`, `propWhy`, `selfRaiseWhy`, …) |
+| `rows.js` | Which rows of a channel count and show: the gate (`rowGate`), slowmode (`slowFor`, `slowSoon`), a bot's rate (`botOver`), media and forum channels (`mediaNo`, `postsOnly`) |
 | `gov-check.js` | Which settings events count (`govWhy`: the whole check, every kind and every field), what the ones for channels, warnings and rekeys change |
 
 What may go in: code with no page, no app state and no I/O, which only uses other `shared/` modules before it and
@@ -118,6 +119,12 @@ on WebCrypto and the MCP server's on Node's, so `b64u`, `hkdf`, signing and veri
 Moving another rule here: cut it out of its module into the `shared/` file of its area (or a new one, imported from
 `main.js` after the ones it uses), run `node tools/check.mjs --fix`, then delete the MCP server's copy and run
 `node tools/check-mcp.mjs --fix`, which imports the shared one wherever the copy was used. `node mcp/test.mjs` runs
-the app's rules against the MCP server's replay of scripted settings logs (sections 0 and 1d to 1i). Several of these
-rules are part of the gate every row passes (`textLimit`, `govFx`, `mayEdit`, `mayDelete`, `layerOf`, `protLayerWhy`):
-change them with the same care as `server/row-gate.js`.
+the app's rules against the MCP server's replay of scripted settings logs (sections 0 and 1d to 1j). `rows.js`,
+`gov-check.js` and `keys.js`, and `textLimit`, `govFx`, `mayEdit` and `mayDelete`, are the gate that every row passes: they
+need the most care of all. People have older Hives open for days, and everybody has to make the same server out of the same
+rows, so what counted yesterday has to count tomorrow.
+
+A new rule that hides or shortens something, or a new kind or field of a settings event, belongs here from the start: what the
+app leaves out and the MCP server doesn't is a way to write to Claude where no person sees it, and an event that only one of
+them takes gives the two different members, channels and keys. That goes for reading a field too: a value that can't be made into
+text (`{toString: null}`) breaks the replay of that event off, so both have to read it at the same place (`textOk`).

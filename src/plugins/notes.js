@@ -1,10 +1,11 @@
+import { plText } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { boxFor } from "../chat/incoming.js";
 import { cur } from "../render/render.js";
 import { T } from "../threads/rules.js";
-import { PL, plCanRead, plErr, plLine, plText } from "./plugins.js";
+import { PL, plCanRead, plErr, plLine } from "./plugins.js";
 import { plEmit } from "./runtime.js";
 import { plCurrent, plVisible } from "./rpc.js";
 

@@ -1,3 +1,4 @@
+import { cleanDice, DICE_RE, diceParse, diceText } from "../shared/messages.js";
 import { DEMO } from "../core/constants.js";
 import { mkEl } from "../kit/el.js";
 import { nowSrv } from "./disappearing.js";
@@ -12,23 +13,8 @@ import { nowSrv } from "./disappearing.js";
 // instead of the text. A dice message rendered for the first time on this device within a minute of arriving (or my
 // own, while it's sending) tumbles for about a second, then shows the result; history and reloads show it at once.
 // Appearance > Animations "Reduce" (or the system setting) skips the tumble.
-const DICE_SIDES = [4, 6, 8, 10, 12, 20, 100];
-const DICE_MAX_N = 20, DICE_MAX_MOD = 999, DICE_MS = 800; // DICE_MS: style.css --dice-ms
-const DICE_RE = /^(\d{1,2})?d(\d{1,3})([+-]\d{1,3})?$/;
+const DICE_MS = 800; // style.css --dice-ms
 const DICE_PARTIAL = /^(\d{1,2})?(d(\d{1,3}([+-]\d{0,3})?)?)?$/; // what can still become a valid spec while typing
-// "2d6+3" → {n, sides, mod, spec}; "" → null; anything else → {err}
-export function diceParse(raw) {
-  const t = String(raw ?? "").trim().toLowerCase().replace(/\s+/g, "");
-  if (!t) return null;
-  const m = DICE_RE.exec(t);
-  if (!m) return { err: "Write dice like d20, 2d6 or 2d6+3" };
-  const n = m[1] ? Number(m[1]) : 1, sides = Number(m[2]), mod = m[3] ? Number(m[3]) : 0;
-  if (n < 1) return { err: "Roll at least one die" };
-  if (n > DICE_MAX_N) return { err: `At most ${DICE_MAX_N} dice at once` };
-  if (!DICE_SIDES.includes(sides)) return { err: "Dice have 4, 6, 8, 10, 12, 20 or 100 sides" };
-  if (Math.abs(mod) > DICE_MAX_MOD) return { err: `The bonus can be at most ${DICE_MAX_MOD}` };
-  return { n, sides, mod, spec: (n > 1 ? n : "") + "d" + sides + (mod ? (mod > 0 ? "+" : "") + mod : "") };
-}
 // the reason a spec is wrong, "" when it's fine; partial: still being typed (only what can't become valid is wrong)
 export function diceWhy(v, partial) {
   const t = String(v || "").trim().toLowerCase();
@@ -46,24 +32,6 @@ function diceDie(sides) {
 export function diceRoll(d) {
   const rolls = Array.from({ length: d.n }, () => diceDie(d.sides));
   return { spec: d.spec, sides: d.sides, rolls, mod: d.mod, total: rolls.reduce((a, b) => a + b, 0) + d.mod };
-}
-// the plain-text fallback: "🎲 2d6+3 → 4 + 6 + 3 = 13", "🎲 d20 → 17", "🎲 d20-2 → 17 − 2 = 15"
-export function diceText(d) {
-  const parts = d.rolls.map(String);
-  if (d.mod) parts.push(String(Math.abs(d.mod)));
-  let sum = parts[0];
-  for (let i = 1; i < parts.length; i++) sum += (i === d.rolls.length && d.mod < 0 ? " − " : " + ") + parts[i];
-  return `🎲 ${d.spec} → ${parts.length > 1 ? sum + " = " + d.total : d.total}`;
-}
-// a received dice payload, checked: the spec parses, the rolls fit it, the total adds up. Else null (the text shows).
-export function cleanDice(x) {
-  if (!x || typeof x !== "object" || typeof x.spec !== "string" || x.spec.length > 12) return null;
-  const d = diceParse(x.spec);
-  if (!d || d.err || d.spec !== x.spec || x.sides !== d.sides || x.mod !== d.mod) return null;
-  if (!Array.isArray(x.rolls) || x.rolls.length !== d.n || !x.rolls.every((r) => Number.isInteger(r) && r >= 1 && r <= d.sides)) return null;
-  const total = x.rolls.reduce((a, b) => a + b, 0) + d.mod;
-  if (x.total !== total) return null;
-  return { spec: d.spec, sides: d.sides, rolls: x.rolls.slice(), mod: d.mod, total };
 }
 const DICE = { fresh: new WeakMap(), t0: new WeakMap() }; // message → when it arrived live / when its tumble started
 // msgExtras' hook: a live dice message is new on this device (a catch-up of old rows isn't)

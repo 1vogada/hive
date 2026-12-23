@@ -1,6 +1,8 @@
 import { clean, PLAIN_IV } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { expField, govFx, oneEmoji, rowPlain, textLimit } from "../shared/messages.js";
+import {
+  expField, govFx, oneEmoji, rowPlain, textLimit, THREAD_NAME_MAX, threadStart, waitIn,
+} from "../shared/messages.js";
 import { $, HISTORY } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { plainUnzip } from "../core/crypto.js";
@@ -18,7 +20,7 @@ import { threadArchived } from "../channels/options.js";
 import { panicDrop } from "../server/panic.js";
 import { botMsgMark } from "../bots/settings.js";
 import {
-  applyFx, boxFor, fxCame, fxWait, insertSorted, mentionsMe, pastSilent, readForward, waitIn,
+  applyFx, boxFor, fxCame, fxWait, insertSorted, mentionsMe, pastSilent, readForward,
 } from "../chat/incoming.js";
 import { alertFor, away } from "../chat/notifications.js";
 import { cleanFiles } from "../chat/files.js";
@@ -57,7 +59,6 @@ import { heardMsg } from "../chat/row-keys.js";
 // subscription; handleRow hands them to threadRow by room.
 export const T = { s: null, id: null, compose: null, attach: [] }; // the thread open in the side panel
 const THREAD_ID = /^[A-Za-z0-9_-]{8,40}$/;
-export const THREAD_NAME_MAX = 100;
 const threadRoom = (s, id) => s.roomFor("thread/" + id);
 export const rememberKey = (s) => "hive-threads-" + s.id;
 
@@ -249,8 +250,8 @@ export async function threadEvent(s, chId, p, row, draw) {
   if (!id) return;
   const sender = String(p.s || "");
   if (p.k === "thread") {
-    const ref = String(p.ref || "");
-    if (!ref || ref.length > 64 || !canStartThread(s, chId, sender)) return;
+    const start = threadStart(p), ref = start && start.ref;
+    if (!start || !canStartThread(s, chId, sender)) return;
     let t = st.byId.get(id);
     if (t && !t.stub) return; // seen it already
     if (!t) t = makeThread(s, id, await threadRoom(s, id), chId);
@@ -258,8 +259,8 @@ export async function threadEvent(s, chId, p, row, draw) {
     const parent = boxFor(s, chId).byId.get(ref);
     const exp = Math.min(...[expField(p.exp), parent && parent.exp].filter((x) => x > 0), Infinity);
     Object.assign(t, {
-      chId, ref, starter: sender, starterN: clean(p.n, 30) || "someone", at: row.created_at, stub: false,
-      name: clean(p.name, THREAD_NAME_MAX) || "thread", nameAt: row.created_at, exp: exp < Infinity ? exp : 0, tags: postTags(p.tags), tagsAt: row.created_at,
+      chId, ref, starter: sender, starterN: start.n, at: row.created_at, stub: false,
+      name: start.name, nameAt: row.created_at, exp: exp < Infinity ? exp : 0, tags: postTags(p.tags), tagsAt: row.created_at,
       startRow: String(row.id), // view-once: its start row's expiry goes forward with the parent (voAsk)
     });
     expTrack(t.exp);

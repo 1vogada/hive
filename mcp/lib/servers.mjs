@@ -3,7 +3,7 @@ import { context, readJsonFile, writeConfig } from "./config.mjs";
 import { fail, log } from "./core.mjs";
 import { deriveServer, senderId } from "./crypto.mjs";
 import { brakeAfter, brakeCheck, withTimeout } from "./db.mjs";
-import { aiRefuse, govDefaults } from "./gov.mjs";
+import { chanRefuse, govDefaults } from "./gov.mjs";
 import { myIdentity } from "./identity.mjs";
 import { refreshMeta } from "./meta.mjs";
 
@@ -165,6 +165,6 @@ export function findChannel(srv, spec) {
 export async function resolve(ctx, args, signal, { channel = true } = {}) {
   const srv = await findServer(ctx, args.server, signal);
   const ch = channel ? findChannel(srv, args.channel) : null;
-  if (ch) aiRefuse(srv, ch); // a user-only channel: no tool reads or writes it (AI modes)
+  if (ch) chanRefuse(srv, ch); // a user-only channel, or one it may not see: no tool reads or writes it
   return { srv, ch };
 }

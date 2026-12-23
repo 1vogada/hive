@@ -1,3 +1,4 @@
+import { plText } from "../shared/basics.js";
 import { chanOf } from "../shared/gov-rules.js";
 import { DEMO } from "../core/constants.js";
 import { GUEST, store, toast } from "../core/helpers.js";
@@ -8,7 +9,7 @@ import { chanAi } from "../server/ai-modes.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { curThread, fmtAgo, T } from "../threads/rules.js";
 import { openUserSettings, usGo, usRenderSection } from "../settings/page.js";
-import { AI_MAX_IN, PL, PL_STATES, plDeclared, plErr, plGranted, plReg, plText } from "./plugins.js";
+import { AI_MAX_IN, PL, PL_STATES, plDeclared, plErr, plGranted, plReg } from "./plugins.js";
 import { hasOwn } from "./source.js";
 import { plEmit, plPost } from "./runtime.js";
 import { plCurrent } from "./rpc.js";

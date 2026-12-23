@@ -1,6 +1,8 @@
 import { clean, PLAIN_IV } from "../shared/basics.js";
-import { chanOf } from "../shared/gov-rules.js";
-import { expField, govFx, mayDelete, mayEdit, oneEmoji, rowPlain, textLimit } from "../shared/messages.js";
+import {
+  cleanPin, expField, govFx, mayDelete, mayEdit, oneEmoji, rowPlain, textLimit, waitIn,
+} from "../shared/messages.js";
+import { mediaNo } from "../shared/rows.js";
 import { $, HISTORY, MAX_PAGES, PAGE } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { plainUnzip } from "../core/crypto.js";
@@ -20,7 +22,7 @@ import { panicDrop } from "../server/panic.js";
 import { botMsgMark } from "../bots/settings.js";
 import { nickOf } from "../people/nicknames.js";
 import { alertFor, away, updateTitle } from "./notifications.js";
-import { cleanFiles, isImage } from "./files.js";
+import { cleanFiles } from "./files.js";
 import { bumpJump, markSeen, readSeen } from "./read-markers.js";
 import { renderRail, renderSide, unreadDrawn } from "../render/render.js";
 import { renderHead, renderLog, scheduleRender } from "../render/log.js";
@@ -41,7 +43,6 @@ import { ehKeep } from "../features/edit-history.js";
 import { vofMsg } from "../features/view-once-files.js";
 import { onVote } from "../features/polls.js";
 import { onCheck } from "../features/checklists.js";
-import { isVideo } from "../features/embeds.js";
 import { msgExtras } from "./extras-wiring.js";
 import { blockedMsg } from "../dm/friends.js";
 import { dmGateRow, dmRowOk } from "../dm/direct.js";
@@ -92,17 +93,6 @@ export function applyFx(msg, f) {
   }
 }
 
-// what is about a message that isn't loaded yet (pages come newest first) waits for it and is judged then, by its author. So nobody's may
-// push out anybody else's: a hundred reactions kept the author's own delete from counting. Of each person's, the newest `max` of a kind stay
-export function waitIn(list, x, max) {
-  const own = list.filter((y) => y.s === x.s && y.k === x.k);
-  if (own.length >= max) {
-    const old = own.reduce((a, b) => (Number(b.rid) < Number(a.rid) ? b : a));
-    if (Number(old.rid) > Number(x.rid)) return false;
-    list.splice(list.indexOf(old), 1);
-  }
-  return list.push(x) > 0;
-}
 export function fxWait(box, ref, f) {
   const list = box.pendingFx.get(ref) || [];
   waitIn(list, f, 100);
@@ -204,7 +194,7 @@ export async function handleRowInner(s, row, live) {
     const files = cleanFiles(p.f, pt, s.id), vf = cleanFiles(p.vf, pt, s.id); // vf: view-once attachments
     const t = typeof p.t === "string" ? p.t.slice(0, textLimit(gate)) : "";
     if (!t.trim() && !files.length && !vf.length) return;
-    if (chanOf(authAt(s, Number(row.id)), chId)?.type === "media" && ![...files, ...vf].some((f) => isImage(f) || isVideo(f))) return; // media channel: a picture or video, or nothing
+    if (mediaNo(authAt(s, Number(row.id)), chId, [...files, ...vf])) return; // media channel: a picture or video, or nothing
     const msg = {
       id, at: row.created_at, s: String(p.s || ""), n: clean(p.n, 30) || "someone",
       t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
@@ -274,7 +264,7 @@ export async function handleRowInner(s, row, live) {
     if (Number(id) < (last.get(ref) || 0)) return; // (an older page: it was unpinned, or pinned again, since)
     last.set(ref, Number(id));
     if (p.on === false || (m && m.deleted)) box.pins.delete(ref);
-    else { box.pins.set(ref, { id: ref, n: clean(p.pn, 30) || "someone", t: typeof p.pt === "string" ? p.pt.slice(0, 300) : "", at: typeof p.pat === "string" ? p.pat : row.created_at, s: f.s, by: clean(p.n, 30), exp, rid: id }); expTrack(exp); }
+    else { box.pins.set(ref, { id: ref, ...cleanPin(p, row.created_at), s: f.s, exp, rid: id }); expTrack(exp); }
     if (viewing && !box.batch) { refDrawn(s, chId, box, ref, kind); renderHead(); }
     return;
   }

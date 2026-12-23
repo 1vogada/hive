@@ -1,7 +1,6 @@
-import { clean } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
-import { cleanTask } from "../shared/messages.js";
+import { ISS_ORDER, ISS_SELF, issKeep, issState } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
@@ -51,7 +50,7 @@ import { taskDialog } from "./tasks.js";
 // reload and for a late joiner.
 // Events are kept per box (box.iss / box.isa: ref -> [{rid, s, mm, tri, st | un}], row-id order) and judged when
 // needed against their message (issueOf, which knows its author), so one that arrives before its message (older
-// pages) still counts. Archived issues leave the log (appendMessage → issueHides) while the channel is in issue
+// pages) still counts (issKeep, issState: src/shared/messages.js). Archived issues leave the log (appendMessage → issueHides) while the channel is in issue
 // mode; the 🗄 View archived list has them (jump shows one again, "Unarchive"). Search, the inbox, unread counts
 // and threads are unchanged. The counts and the archived list cover the loaded messages.
 export const ISS_ST = {
@@ -60,9 +59,6 @@ export const ISS_ST = {
   done: { label: "Done", icon: "iss-done" },
   wontfix: { label: "Won't fix", icon: "iss-wontfix" },
 };
-export const ISS_ORDER = ["open", "doing", "done", "wontfix"];
-const ISS_REF = /^\d{1,18}$/;
-const ISS_SELF = new Set(["open", "done", "wontfix"]); // what an author may set on their own message
 // filter: "<server>|<channel>" -> a status (else all); peek: "<server>|<id>" archived issues shown again (jumped to);
 // last: the last message whose issue menu was opened ({sv, ch, id, at}: /done without a reply, for ISS_LAST_MS)
 export const ISS = { filter: new Map(), peek: new Set(), last: null, sig: "" };
@@ -72,46 +68,17 @@ export const issueModeAt = (s, chId, rowId) => !!s && !s.dm && (chanOf(authAt(s,
 const issKey = (s, chId) => s.id + "|" + chId;
 export const issFilter = (s, chId) => ISS.filter.get(issKey(s, chId)) || "all";
 export const issueSlashOk = (k) => k === "main" && issueMode(cur(), cur() && cur().current);
-// handleRowInner's part: keep a signed issue / issue-archive event; true when it was kept
+// handleRowInner's part: keep a signed issue / issue-archive event (issKeep); true when it was kept
 export function issueRow(s, box, chId, row, p, gate) {
-  if (!gate.ok || s.dm) return false; // signed only
+  if (s.dm) return false;
   const rid = Number(row.id);
-  const e = { rid, s: String(p.s || ""), mm: gate.mm || !gate.sec, tri: (chanOf(authAt(s, rid), chId) || {}).issueTriage === "everyone" };
-  let kept = false;
-  const add = (map, ref, x) => {
-    if (!ISS_REF.test(ref) || Number(ref) >= rid) return; // only about earlier rows
-    const l = map.get(ref) || [];
-    if (l.some((y) => y.rid === rid)) return;
-    l.push(x); l.sort((a, b) => a.rid - b.rid);
-    const own = l.filter((y) => y.s === x.s); // (judged later, so nobody's may push out anybody else's: of each person's the newest 200 stay)
-    if (own.length > 200) l.splice(l.indexOf(own[0]), 1);
-    map.set(ref, l);
-    kept = true;
-  };
-  if (p.k === "issue" && p.as) { // (tasks)
-    const as = cleanTask(p.as);
-    if (as) add(box.ist ||= new Map(), String(p.ref ?? ""), { ...e, n: clean(p.n, 30) || "someone", at: row.created_at, as });
-  } else if (p.k === "issue") {
-    if (!(p.st === null || (typeof p.st === "string" && Object.prototype.hasOwnProperty.call(ISS_ST, p.st)))) return false;
-    add(box.iss ||= new Map(), String(p.ref ?? ""), { ...e, st: p.st });
-  } else {
-    if (!Array.isArray(p.ids)) return false;
-    for (const x of p.ids.slice(0, 200)) add(box.isa ||= new Map(), String(x), { ...e, un: p.un === true });
-  }
-  return kept;
+  return issKeep(box, p, rid, row.created_at, gate, (chanOf(authAt(s, rid), chId) || {}).issueTriage === "everyone");
 }
 // a message's issue state: {st, arch, task} or null (not an issue)
 export function issueOf(s, box, m) {
   if (!m || !box || m.th || m.local || m.deleted) return null;
-  const own = (e) => !!m.v && e.s === m.s;
-  let st = m.iss0 ? "open" : null, arch = false, task = null;
-  const tasks = ((box.ist && box.ist.get(m.id)) || []).filter((e) => e.mm || e.tri || own(e)); // (tasks)
-  const given = (e) => { let u = null; for (const t of tasks) if (t.rid < e.rid) u = t.as.u; return u === e.s; }; // it was theirs then
-  for (const e of (box.iss && box.iss.get(m.id)) || []) if (e.mm || e.tri || (own(e) && ISS_SELF.has(e.st)) || (e.st && given(e))) st = e.st;
-  for (const e of (box.isa && box.isa.get(m.id)) || []) if (e.mm || own(e)) arch = !e.un;
-  const last = tasks[tasks.length - 1];
-  if (last && (last.as.u || last.as.d)) task = { ...last.as, s: last.s, n: last.n, at: last.at, rid: last.rid };
-  return st ? { st, arch, task } : null;
+  const x = issState(box, m);
+  return x.st ? x : null;
 }
 // what I may do now (the UI; every app checks again on arrival)
 export function issueMay(s, m, st) {
