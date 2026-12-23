@@ -33,6 +33,14 @@ const hidden = async (t, set = true) => {
   return t.page("alice");
 };
 
+// alice and bob, who share a server, are friends → who they are
+const friends = async (t) => {
+  const ids = { alice: await t.ev("alice", `return ID.uid`), bob: await t.ev("bob", `return ID.uid`) };
+  for (const [w, o] of [["alice", "bob"], ["bob", "alice"]]) await t.ev(w, `const ro = s.g.roster.get("${ids[o]}"); await friendAdd(ro.uid, ro.ek, ro.name);`);
+  await t.until("alice", `return friendsList().length`);
+  return ids;
+};
+
 export const cases = {
   "backup: stopped while it is being made": async (t) => {
     await t.server({ people: [] }); await kim(t); await t.ev("alice", SLOW);
@@ -148,9 +156,7 @@ export const cases = {
 
   "profile: a nickname and a picture in the group or conversation that is open": async (t) => {
     await t.server({ people: ["bob"] }); const p = await t.page("alice"), srv = t.srv;
-    const ids = { alice: await t.ev("alice", `return ID.uid`), bob: await t.ev("bob", `return ID.uid`) };
-    for (const [w, o] of [["alice", "bob"], ["bob", "alice"]]) await t.ev(w, `const ro = s.g.roster.get("${ids[o]}"); await friendAdd(ro.uid, ro.ek, ro.name);`);
-    await t.until("alice", `return friendsList().length`);
+    const ids = await friends(t);
     const group = await t.ev("alice", `const g = await groupCreate(["${ids.bob}"], "Weekend trip"); const v = [...S.servers.values()].find((x) => x.dm && x.dm.kind === "group"); await openServer(v.id); return v.id;`);
     const one = () => t.text("alice", "#dlgProfileEdit .pf-one"), live = () => t.text("alice", "#dlgProfileEdit .pf-live .ls-tab");
     await t.ev("alice", `editProfileDialog();`); const a = (await one())[0] || "";
@@ -163,6 +169,21 @@ export const cases = {
     t.ok("so are the direct messages that are open", /Bob/.test(b) && /For this conversation only/.test(b) && !/Weekend trip/.test(b), b);
     await t.ev("alice", `$("dlgProfileEdit")._w.close(); openServer("${srv}"); editProfileDialog();`); const c = (await one())[0] || "";
     t.ok("in a server only the servers", /^Only in Bench/.test(c) && /For this server only/.test(c), [c, await live()]);
+  },
+
+  "folder: all my servers in it, and direct messages beside them": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"), ids = await friends(t);
+    await t.ev("alice", `await dmOpenWith("${ids.bob}"); await createServer("Second"); openServer("${t.srv}"); folderDialog(null, railOrder());`); await t.until("alice", `return !!$("dlgFolder")`); await t.wait(250);
+    const add = () => t.ev("alice", `return [...document.querySelectorAll("#dlgFolder button")].filter((b) => /Add servers/.test(b.textContent)).map((b) => [b.disabled, b.title, !!b.closest(".ls-empty")])`);
+    const names = () => t.ev("alice", `return [...document.querySelectorAll("#dlgFolder .ls-row .ls-t")].map((x) => x.textContent)`);
+    const a = await add(); t.ok("there is no server left to add, and it says so", a.length === 1 && a[0][0] && a[0][1] === "All your servers are in it", a);
+    t.ok("no card in a card, no hole above the buttons", await t.ev("alice", `const d = $("dlgFolder"), b = d.querySelector(".dlg-body"), l = d.querySelector(".ls"), hole = b.getBoundingClientRect().bottom - l.getBoundingClientRect().bottom - parseFloat(getComputedStyle(b).paddingBottom); return !l.parentElement.closest(".fm-card:not(.bare)") && Math.abs(hole) < 4 || [hole, l.parentElement.className]`) === true);
+    await p.locator("#dlgFolder .ls-grip").first().focus(); await p.keyboard.press("ArrowDown"); const o = await names(), f = await t.ev("alice", `const r = document.activeElement.closest("#dlgFolder .ls-row"); return document.activeElement.matches(".ls-grip") && r.querySelector(".ls-t").textContent`);
+    t.ok("moved with the keyboard, the focus stays on that server", o.join() === "Second,Bench" && f === "Bench", [o, f]);
+    await t.click("alice", "#dlgFolder .dlg-foot button", "Create folder"); await t.until("alice", `return !$("dlgFolder")`);
+    t.ok("Create folder makes it", (await t.ev("alice", `return prefs.folders.map((f) => f.ids.map((id) => S.servers.get(id).name).join())`)).join("|") === "Second,Bench");
+    await t.ev("alice", `folderDialog(prefs.folders[0]);`); for (let i = 0; i < 2; i++) await p.locator("#dlgFolder .ls-row button[aria-label^='Take it out']").first().click();
+    const e = await add(); t.ok("without a server the button to add one stands where they would be, once", e.length === 1 && !e[0][0] && e[0][2], e);
   },
 
   "signed out: the password was changed on another device": async (t) => {

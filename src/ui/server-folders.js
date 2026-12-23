@@ -6,7 +6,7 @@ import { icon } from "./icons.js";
 import { mkEl } from "../kit/el.js";
 import { closeMenu, openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
-import { fmColor, fmField, fmGroup } from "../kit/form.js";
+import { fmColor, fmField, fmGroup, focusBack, focusSpot } from "../kit/form.js";
 import { clsOf, lsList } from "../kit/list.js";
 import { pickBox } from "../kit/choose.js";
 import { dialogBox } from "../kit/dialog.js";
@@ -136,10 +136,12 @@ function folderDialog(f, ids = []) {
   const pic = mkEl("span", {}), box = mkEl("div", {}), order = mkEl("input", { type: "hidden" }); // (order: so the window knows that something changed)
   const name = fmField({ label: "Name", value: f ? f.name : "", max: 40, optional: true, emoji: true, placeholder: "Friends, Games, Work…", hint: "Without one it shows the names of its servers." });
   const draw = () => {
+    const spot = focusSpot(box), plus = { label: "Add servers…", icon: "plus", small: true, run: () => { add(); }, off: railOrder().every((id) => list.includes(id)) ? "All your servers are in it" : "" };
     pic.replaceChildren(folderTile(color, list)); order.value = list.join(" ");
-    box.replaceChildren(fmGroup({ title: "Servers in it", level: 3, desc: list.length > 1 ? "In this order. Drag one by its dots to move it." : "", act: { label: "Add servers…", icon: "plus", small: true, run: () => { add(); }, off: list.length === S.servers.size ? "All your servers are in it" : "" } },
+    box.replaceChildren(order, fmGroup({ title: "Servers in it", level: 3, bare: true, desc: list.length > 1 ? "In this order. Drag one by its dots to move it." : "", act: list.length > 0 && plus },
       lsList({ label: "Servers in it", sort: (to) => { list = to; draw(); }, rows: list.map((id) => ({ id, grip: list.length > 1, title: nameOf(id), pic: serverPic(S.servers.get(id), "avatar sm"), acts: [{ icon: "x", label: "Take it out", run: () => { list = list.filter((x) => x !== id); draw(); } }] })),
-        empty: { icon: "folder", small: true, title: "No servers in it", text: "A folder without servers goes away." } })), order);
+        empty: { icon: "folder", small: true, title: "No servers in it", text: "A folder without servers goes away.", act: plus } })));
+    if (spot) focusBack(box, spot);
   };
   const add = async () => {
     const more = await pickBox({ title: "Add servers", sub: name.value.trim() ? `To the folder ${name.value.trim()}` : "To this folder", icon: "folder", many: true, ok: "Add", search: "Search your servers",
@@ -148,7 +150,7 @@ function folderDialog(f, ids = []) {
   };
   draw();
   dialogBox({ id: "dlgFolder", size: "md", title: f ? "Folder" : "New folder", pic, guard: true, body: [name, fmGroup({}, fmColor({ title: "Colour", value: color, palette: FOLDER_COLORS.map((c, i) => [c, COLOR_NAMES[i]]), live: (c) => { color = c; pic.replaceChildren(folderTile(color, list)); } })), box],
-    acts: [f && { label: "Take the folder apart", icon: "folder-out", left: true, cls: "ghost", tip: "The folder goes, the servers stay", run: () => { folderApart(f); } }, { label: "Cancel", close: true }, { label: f ? "Save" : "Make folder", primary: true, run: () => {
+    acts: [f && { label: "Take the folder apart", icon: "folder-out", left: true, cls: "ghost", tip: "The folder goes, the servers stay", run: () => { folderApart(f); } }, { label: "Cancel", close: true }, { label: f ? "Save" : "Create folder", primary: true, run: () => {
       list = known(list); // (one may have gone meanwhile)
       const to = (f && folderById(f.id)) || f || newFolder([]);
       to.name = clean(name.value, 40);
