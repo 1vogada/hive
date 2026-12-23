@@ -35,7 +35,8 @@ menuAdd(["channel", "dm"], "share", { id: "export", name: "Export messages…", 
 ```
 
 - The entry lives in the feature's own module. `make` gives back what differs from the name and icon, or nothing when it
-  doesn't belong in the menu right now. Kinds: message, channel, category, server, member, me, thread, dm, group, friend.
+  doesn't belong in the menu right now. Kinds: message, channel, category, thread, server, member, friend, me, and dm (also
+  a group chat's: `make` gets `one: true` between two people).
 - Sections (in this order): `main`, `notify`, `org`, `edit`, `share`, `plugin`, `mod`, `danger`. Red entries go in
   `danger`. `at` is the place in the section, in steps of ten.
 - `short` is the name on a tile: one word, for the quick buttons on top.
@@ -43,7 +44,8 @@ menuAdd(["channel", "dm"], "share", { id: "export", name: "Export messages…", 
   ([menus.md](menus.md)).
 - A choice that is on or off is a switch (`on`, `set`) in the menu, not "Turn on ..." / "Turn off ...". One of a few is
   `picked` in a submenu, or `seg` when the words are short.
-- Entries that open a window or ask something end in "…".
+- An entry says what it does: "Rename channel", "Delete channel". Nearly all of them open or ask something, so that needs no
+  "…"; it is only there where the name alone sounds as if it happened at once ("Forward…", "Export messages…").
 
 ## Windows
 
@@ -57,8 +59,15 @@ const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", 
 - `run` gives back a promise: the button shows that it is busy, then the window closes; when it fails the reason shows
   next to the buttons and nothing typed is lost. Never close first and show a toast when it went wrong.
 - `false` from `run` keeps it open: say why at the field (`name.err("Give it a name")`).
-- Cancel on the left, the main button last. The main button says what it does ("Post event", never "OK" or "Submit").
-  Red only for what takes something away.
+- Cancel on the left, the main button last. The main button says what it does ("Rename", never "OK" or "Submit") and has no
+  icon. Something new to keep is made with "Create"; "Post" is for what goes into the chat at once. Red only for what takes
+  something away.
+- `off: "why"` greys a button out, and shows the reason beside it when someone tries; `w.ready(on, why)` changes that while
+  they fill it in.
+- While a button works, the others are grey; Cancel and ✕ always go. One that has a point just then ("Stop", "Hide") gets
+  `stop: true`.
+- Enter in a text box presses the main button; on a switch or a tick box it doesn't. An Enter that is still held when a
+  window comes up doesn't answer it.
 - `guard: true` where someone writes more than a line: Esc asks once more.
 - Better still, keep what was written for the next time (a new post in a forum does): then nothing has to ask, ✕ is the way
   out, and no Cancel is needed. A long text that may be pasted takes `over: true`, so nothing of it is cut off silently.
@@ -102,7 +111,8 @@ const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", 
   on a page of its own (`sub`) or in a window. No card that only says what the page is for: that is the lead line.
 - A part that changes with a switch is `fmLive((again) => fmGroup(...))`: call `again()`; the focus stays.
 - Nothing here yet: `lsEmpty` with an icon, what belongs here, and a button that makes the first one.
-- Every setting needs an entry in the settings search (`src/settings/search.js`), by its exact title.
+- Every setting needs an entry in the settings search (`src/settings/search.js`), by its exact title, with `when` for what
+  isn't there for everyone.
 - New settings start off, or as Hive was before; nothing is picked for someone by their device.
 
 ## Lists and side panels
@@ -116,6 +126,30 @@ const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", 
 - Names are sorted with `nameOrder` (kit/list.js): "Room 2" before "Room 10".
 - On its way: `lsWait()`. Never an empty box.
 
+## The same everywhere
+
+What was decided once, so that no page or window has to choose again. The parts do most of it.
+
+- **An empty list** shows its picture, one line about what belongs here, and the button that makes the first one: a main
+  button of the normal size. The page's header has no button then; with one entry or more it stands there, and nowhere
+  else. A settings page gives it once: as `tools` in its entry, and `tools: true` in the list's `empty`.
+- **"New ..." in a page's header** is a main button. ("Ban someone…" isn't: nobody has to be tempted.)
+- **Deleting a thing for good** is one row at the very end of its page, red, with an arrow and no button in it:
+  `fmGroup({}, fmRow({ icon: "trash", tone: "danger", title: "Delete role…", desc: "What goes with it.", go: () => ... }))`.
+- **Buttons on a page** have the normal size. The small one is only where the kit puts it: beside a card's title, in a note,
+  under a picture. What opens another page is a row with an arrow, not a button.
+- **A window with nothing to save** has no buttons at the bottom, only its ✕.
+- **"…"** at the end of a button or a row says that it asks or opens something first ("Change password…").
+- **Two in a row or more**: a button in a list says whose it is ("Delete: Moderator"). The kit does that for the small
+  buttons of rows, fields and panels; a button of your own takes `aria`.
+- **People** are shown with their #tag wherever someone picks one (`personItems`), so that two with the same name can be told
+  apart. What people wrote (a name, a role, a channel, an answer) goes into a title, a pill or a choice as an element,
+  `mkEl("span", { text: name })`: in plain words the kit turns a glyph at the start into one of Hive's icons.
+- **What plugins add** to a menu stands under a small heading "Plugins", with the plugin's own icon (or the puzzle piece)
+  and "Plugin: its name" under it, so that nobody takes it for Hive's.
+- **"Saved"** is only said by a button that has saved: when `run` gives back a promise that comes to nothing, the button says
+  nothing, unless it has words for it (`fb: { done: "Sent" }`).
+
 ## The look
 
 Everything uses the theme's own colours, so a custom theme gets it too. The tokens are at the top of `src/css/base.css`.
@@ -123,9 +157,10 @@ Everything uses the theme's own colours, so a custom theme gets it too. The toke
 | Part | How it looks |
 |---|---|
 | Button | `--btn` fill, `--btn-line` edge, 34 px high; `primary` for the main one, `ghost` for Cancel, red only for what takes something away |
-| Text field, drop-down | `--field` fill, `--ctl-line` edge (just over 3:1 in every theme) |
-| Card | `--card` fill, `--line` edge, corners `--r-lg`, a hairline between its rows |
-| Menus, windows, panels | `--panel` fill, `--btn-line` edge, corners `--r-pop`, `--menu-shadow` |
+| Text field, drop-down | `--field` fill, `--ctl-line` edge (3:1 or more in every theme); a `<select>` and `fmChoose` look the same |
+| Card | `--card` fill, `--line` edge, corners `--r-lg`, a hairline between its rows (in a window `--line` is `--hair`) |
+| Menus, windows, panels | `--panel` fill, `--btn-line` edge, `--menu-shadow`; corners: a menu `--r-pop`, a window 16, a sheet on a phone 20 |
+| Quiet words | `--muted`; on a fill of their own (a pill, a chosen row) `--muted-on`, a step nearer to the text. Never `opacity` |
 | Row under the mouse, pressed | `--row-on`, `--row-press`; the picked one is tinted with the accent |
 | Text sizes | window title 17, page title 22, body 15, row 14, helper 13, caption 12 (`--fs-*`); headings in sentence case |
 | Corners | small 6, controls 8, cards 12, what floats 14 (`--r-*`); pills 999 px |
@@ -149,7 +184,10 @@ The parts do this by themselves; a hand-built control has to do all of it, which
 - Every menu, list, tab bar and grid moves with the arrow keys; Esc closes the topmost thing and the focus goes back to
   where it was.
 - A bar or a grid of buttons (tools, symbols) is one stop of Tab, and the arrows move in it: `lsKeys(el)`.
-- An icon-only button has a `label` (its tooltip and its name).
+- A button that is only an icon needs words all the same: `label` in a row's, a panel's or a window's small buttons (the
+  tooltip and the name), `tip` and `aria` for `fmBtn`.
+- What is chosen, focused or on shows without colour too: Windows' high contrast draws no shadows, gradients or tints. The
+  rules for it (`forced-colors`) are at the end of the parts' stylesheets.
 
 ## The theme editor
 
@@ -180,5 +218,8 @@ node tools/bench/menus.mjs http://127.0.0.1:8788/ pages 'server/roles'    # only
 ```
 
 The emoji and the GIF picker and the list above the message box have a bench of their own, `tools/bench/pickers.mjs`.
+`tools/bench/contrast.mjs` measures every kind of words, icon and edge of the kit in every theme: words 4.5:1, icons and the
+edges of what can be used 3:1. `tools/bench/flows.mjs` plays what people do step by step (`flows/kit.mjs`: with the kit's own
+parts); a fault that someone could meet becomes a case there.
 
 Then look at it: a computer and a phone (390 px), a light and a dark theme, with nothing in it and with a lot in it.
