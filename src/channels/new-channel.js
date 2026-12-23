@@ -15,6 +15,7 @@ import { CH_TYPES } from "./forums.js";
 import { aiPicker, isBotUid } from "../server/ai-modes.js";
 import { cur } from "../render/render.js";
 import { placeChannel } from "../render/sidebar.js";
+import { shutDrawers } from "../render/panes.js";
 import { openChannel, openServer } from "../ui/navigation.js";
 import { MODE_INFO } from "./notify-types.js";
 import { chanItems, personItems, roleItems } from "../ui/choosers.js";
@@ -99,6 +100,7 @@ export async function addChannelFlow(s = cur(), plain = false, cat = null, ann =
   const w = dialogBox({ id: "dlgNewChannel", title: "New channel", sub: `In ${s.name}`, icon: "plus", size: "md", body: [what, name, place, bare, ai, more], focus: () => (isTouch ? null : name.input),
     acts: [{ label: "Cancel", close: true }, { label: "Create channel", primary: true, fb: { busy: "Creating…", done: "Created", fail: "" }, run: make }] });
   if (!(await w.done) || !s.channels.has(id)) return;
+  shutDrawers(); // (on a phone the list of channels lay over it)
   if (S.current !== s.id) await openServer(s.id, id); else await openChannel(s, id);
 }
 

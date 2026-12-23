@@ -569,4 +569,12 @@ export const cases = {
     const r = await t.ev("alice", `const g = document.createRange(); return [...document.querySelectorAll("dialog[open] .nc-kinds .fm-opt")].map((o) => { g.selectNodeContents(o.querySelector(".fm-t")); return Math.round(o.getBoundingClientRect().right - g.getBoundingClientRect().right); })`);
     t.ok("with room beside it", r.length === 4 && r.every((n) => n >= 6), r);
   },
+  "a channel made on a phone is in front, not under the list of channels (phone)": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), ID = (name) => `([...s.channels.values()].find((x) => x.name === "${name}") || {}).id`;
+    const there = async (name) => { await t.until("alice", `return ${ID(name)} && ${ID(name)} === s.current`); await t.wait(400); return t.ev("alice", `return $("app").classList.contains("show-side") ? "the list lies over it" : ""`); };
+    await t.ev("alice", `toggleSide(); addChannelFlow(s)`); await t.wait(150); await p.locator("#dlgNewChannel input[type=text]").first().fill("just us"); await t.click("alice", "#dlgNewChannel button[type=submit]");
+    let got = await there("just-us"); t.ok("a new one", got === "", got);
+    await t.ev("alice", `toggleSide(); cloneChannelFlow(s, ${ID("just-us")})`); await t.wait(150); await p.locator("dialog[open] button[type=submit]").last().click();
+    got = await there("just-us-copy"); t.ok("a copy", got === "", got);
+  },
 };
