@@ -76,7 +76,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 
 ## Accounts, security and running a Hive
 
-- [Accounts](accounts.md): your identity, servers and settings on every device, the first visit, and what the database can see
+- [Accounts](accounts.md): your identity, name, servers and settings on every device, the first visit, and what the database can see
 - [Security model](security-model.md): what protects what, and the security notes
 - [Hidden message sizes](hidden-sizes.md): why every message looks about as long as the next
 - [Setup](setup.md): your own Hive: Supabase, the setup files in order, and the state of each

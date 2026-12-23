@@ -58,7 +58,8 @@ Older than this work:
   ones on the account, also who may write to you. Now only what was changed on a device counts, for that one setting
   (`src/settings/merge.js`).
 - **Your name on a new device.** Signing in somewhere new put the username in the place of your name and took your profile
-  away, in every server. Now a device says who you are only when you changed it there, and the newest change counts.
+  away, in every server. Now a device says who you are only when you changed it there, and the newest change counts
+  ([accounts](../accounts.md)).
 - **Leaving a server** put you back in its member list right after, in a protected one also on the list of who gets its key,
   and your other devices stayed in it. Now they leave it too.
 - **A copy of a private channel** was open to everyone when whoever made it wasn't allowed one of the things that are denied
