@@ -30,7 +30,7 @@ import { motion } from "../ui/motion.js";
 //   on:       the open tab's id; inSection: phones: the page is open (else the nav)
 //   render:   (content) => draws the page
 //   go(id), back(), close(): a tab picked, the back button, ✕ (each asks once more while the page has unsaved changes)
-//   search:   {q, entries, onQuery, label}: see setSearchBox
+//   search:   {q, entries, onQuery}: see setSearchBox
 //   foot:     {key, make: () => [elements]} under the tabs, rebuilt when key changes
 //   nav:      true: build the nav again whatever it showed
 //   emoji:    draw emoji in the page and the nav in my emoji style (names people typed)

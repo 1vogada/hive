@@ -184,4 +184,14 @@ export const cases = {
       t.ok(`${w} wide`, dr.length > 9 && us.length > 9 && [...dr, ...us].every((x) => x[1]), { drawer: dr.filter((x) => !x[1]).map((x) => x[0]), settings: us.filter((x) => !x[1]).map((x) => x[0]) });
     }
   },
+  "the search box over the list of pages shows its words, in a narrow window too": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    for (const w of [1024, 820]) {
+      await p.setViewportSize({ width: w, height: 700 });
+      for (const [what, open] of [["mine", `openUserSettings("account")`], ["the server's", `openServerSettings(s, "overview")`], ["a channel's", `openChannelSettings(s, s.current)`]]) {
+        const r = await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); ${open}; const i = [...document.querySelectorAll("dialog[open] input.set-q")].pop(), c = getComputedStyle(i), x = document.createElement("canvas").getContext("2d"); x.font = c.font; return [i.placeholder, Math.ceil(x.measureText(i.placeholder).width), Math.floor(i.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight))]`);
+        t.ok(`${what}, ${w} wide`, r[0] && r[1] <= r[2], r);
+      }
+    }
+  },
 };

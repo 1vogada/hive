@@ -145,7 +145,7 @@ export function renderServerSettings({ nav = false } = {}) {
     tabs: tabs.map((t) => ({ ...t, badge: t.badge ? t.badge(s) : 0, tools: t.tools && (() => t.tools(s)), sub: t.sub && ((id) => t.sub(s, id)) })), on: SD.tab, sub: SD.sub, up: () => srvGo(SD.tab), inSection: SD.inSection,
     go: (id) => srvGo(id), back: () => { SD.inSection = false; frameSection(d, false); }, close: closeServerSettings,
     render: (el) => on.render(s, el, SD.sub),
-    search: { q: SD.q, entries: () => srvFindEntries(s), onQuery: (q) => { SD.q = q; }, label: "Search these settings" },
+    search: { q: SD.q, entries: () => srvFindEntries(s), onQuery: (q) => { SD.q = q; } },
   });
 }
 // the server's banner over the channel list (Discord-style), when it has one

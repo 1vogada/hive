@@ -85,7 +85,7 @@ export function renderChannelSettings({ nav = false } = {}) {
     tabs: tabs.map((t) => ({ ...t, ...(dm && t.dm), tools: t.tools && (() => t.tools(s, c)), sub: t.sub && ((id) => t.sub(s, id, c)) })), on: CS.tab, sub: CS.sub, up: () => chGo(CS.tab), inSection: CS.inSection,
     go: (id) => chGo(id), back: () => { if (tabs.length < 2) return closeChannelSettings(); CS.inSection = false; frameSection(d, false); return null; }, close: closeChannelSettings,
     render: (el) => on.render(s, el, c, CS.sub),
-    search: { q: CS.q, entries: () => (s.channels.has(c.id) ? chFindEntries(s, s.channels.get(c.id)) : []), onQuery: (q) => { CS.q = q; }, label: "Search these settings" },
+    search: { q: CS.q, entries: () => (s.channels.has(c.id) ? chFindEntries(s, s.channels.get(c.id)) : []), onQuery: (q) => { CS.q = q; } },
   });
 }
 // on news. When someone deleted the channel, what was typed about it has nowhere to go: the window goes too

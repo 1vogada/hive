@@ -279,8 +279,8 @@ export function setFind(entries, words) {
   return out.filter((x) => !best || x[1] < 3).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
 }
 // the search box with its list of matches. onQuery(text) on every change (the nav hides its pages while there is text)
-export function setSearchBox({ entries, onQuery = () => {}, q = "", label = "Search settings" }) {
-  const id = usId(), find = lsFind({ label, value: q, id, input: () => draw() }), input = find.input;
+export function setSearchBox({ entries, onQuery = () => {}, q = "" }) {
+  const id = usId(), find = lsFind({ label: "Search settings", value: q, id, input: () => draw() }), input = find.input;
   input.classList.add("set-q");
   for (const [k, v] of [["aria-controls", id + "-r"], ["aria-describedby", id + "-n"], ["enterkeyhint", "go"]]) input.setAttribute(k, v);
   const list = mkEl("div", { id: id + "-r", class: "set-hits", role: "group", "aria-label": "Matching settings", hidden: true });
