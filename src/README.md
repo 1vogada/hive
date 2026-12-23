@@ -81,7 +81,7 @@ Folders hold an area; files follow the order they run in (`src/main.js`).
 | `features/` | Features of their own: GIFs, disappearing messages, send later, view-once (messages and files), edit history, polls, checklists, video embeds, voice messages and transcripts, file previews, issue mode and the issue board, dice |
 | `dm/` | Friends and direct messages: the state, 1-on-1 DMs and blocking, names, the inbox, friend actions and the username directory, group DMs, Home |
 | `notes/` | Notes to self, hidden notes and the flashlight, the view |
-| `plugins/` | Plugins (see PLUGINS.md): manifests, the plugin source, gallery pictures, running them, the RPC and methods, commands, surfaces, overlays, activity, notes, installing, permissions, updates, Settings → Plugins, server plugins, the gallery, the AI provider |
+| `plugins/` | Plugins (see PLUGINS.md): manifests, the plugin source, gallery pictures, running them, the RPC and methods, commands, surfaces, overlays, activity, notes, adding and reviews (`install.js`), permissions, updates, what every plugin page and window is made of (`parts.js`), Settings → Plugins, a plugin's page (`plugin-page.js`), server plugins and their pages (`server-page.js`), the gallery, the AI provider and Settings → AI keys |
 | `boot.js`, `main.js` | `main()` wires everything up and opens the app; `main.js` lists every module in order and calls it |
 | `css/` | The stylesheets, in `src/style.css`'s order: `base.css` (colour tokens) and `layout.css` first, `effects.css` and `message-style.css` near the end |
 

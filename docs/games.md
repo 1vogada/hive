@@ -4,8 +4,10 @@ Chess, four in a row and quizzes in a channel, from the **Games** plugin (hosted
 
 ## Turn it on
 
-- **For a whole server** (Manage plugins): Server settings → Plugins → Browse plugins → Games → **Turn on for this server**. Nobody else has to install anything.
-- **For yourself**, also for DMs: Settings → Plugins → Browse plugins → Games → **Turn on for me**. The other player needs it too.
+- **For a whole server** (Manage plugins): **Server settings → Plugins → Browse plugins** → **Add** on the Games card → **Turn on for everyone**. Nobody else has to install anything.
+- **For yourself**, also for DMs: **Settings → Plugins → Browse plugins** → click **Games** → **Add it** (**Add for me** when you could also add it to the open server) → **Add it**. The other player needs it too.
+
+What it may do, turning it off and removing it: its page in the same place ([Plugins](plugins.md)).
 
 ## Play
 
