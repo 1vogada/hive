@@ -116,7 +116,7 @@ function chReadOnly(s, c, x) {
     return job.then(() => chShow(s, c), (e) => { said = was; throw e; });
   };
   const who = only && (why ? list.length > 0 && fmRow({ title: "Who still writes", ctl: owPills(s, list) }) : fmRow({ title: "Who still writes", desc: locked ? `Besides the owner${s.dm ? "" : " and administrators"}.` : s.dm ? "Besides the group's owner." : "Besides everyone with Manage server or Manage channels.", ctl: fmChoose({ many: true, value: list, items, add: "Add", gone: "Someone who left", set: change }) }));
-  if (x.ann && !locked) return fmGroup({ foot }, fmRow({ icon: "megaphone", title: "Only managers write", desc: s.dm ? "Everyone else reads and reacts." : "It is an announcement channel. Everyone else reads and reacts.", ctl: may && fmBtn({ label: s.dm ? "Options" : "Type & options", run: () => chGo("options") }), sub: who || [] }));
+  if (x.ann && !locked) return fmGroup({ foot }, fmRow({ icon: "megaphone", title: "Only managers write", desc: s.dm ? "Everyone else reads and reacts." : "It is an announcement channel. Everyone else reads and reacts.", ...(may && { value: s.dm ? "Options" : "Type & options", go: () => chGo("options") }), sub: who || [] }));
   if (why) return fmGroup({ foot }, fmRow({ icon: "lock", title: "Read only", desc: "Nobody writes here, except who is allowed to.", value: locked ? "On" : "Off", sub: who || [] }));
   return fmGroup({}, fmSwitch({ icon: "lock", title: "Read only", desc: "Nobody writes here, except who you let. Everyone who can open it still reads and reacts.", on: locked, set: (on) => { const [a, d] = owOf(s, c, id); return setOw(s, c, id, a & ~SEND, on ? d | SEND : d & ~SEND).then(() => chShow(s, c)); }, sub: who || [] }));
 }

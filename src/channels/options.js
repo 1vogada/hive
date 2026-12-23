@@ -174,7 +174,7 @@ export async function cloneChannelFlow(s, chId) {
     if (patch.minRole && !s.g.roles.has(patch.minRole)) { delete patch.minRole; skipped++; }
     if (Object.keys(patch).length) await soft(sendGov(s, { k: "channel-settings", id, ...patch }));
   };
-  const name = await ask({ title: `Clone #${c.name}`, hint: "Same settings and permissions, no messages.", label: "Name", value: (c.name + "-copy").slice(0, 40), ok: "Clone", max: 40, need: true, live: (v) => chanNameSays(s, v, id),
+  const name = await ask({ title: `Clone #${c.name}`, icon: "copy", hint: "Same settings and permissions, no messages.", label: "Name", value: (c.name + "-copy").slice(0, 40), ok: "Clone", max: 40, need: true, live: (v) => chanNameSays(s, v, id),
     run: (name) => make(name).catch((e) => { // (made, and stopped halfway: another press goes on from there. Until then it says what the copy is)
       const said = s.channels.has(id) ? `#${s.channels.get(id).name} is made, but ${open() || "not everything is copied"} so far: ${fbText(e, "").replace(/^./, (x) => x.toLowerCase())}` : fbText(e, "Not cloned");
       throw Object.assign(new Error(said), { plain: true, quiet: e.quiet, cause: e });
