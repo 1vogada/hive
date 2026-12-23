@@ -1,5 +1,6 @@
 import { clean } from "../shared/basics.js";
 import { P, permsIn, rolePos, topPos } from "../shared/governance.js";
+import { nickScopeWhy } from "../shared/gov-rules.js";
 import { toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
 import { icon } from "../ui/icons.js";
@@ -96,8 +97,8 @@ export function memberRoleWhy(s, uid, rid) {
   const top = topPos(g, s.me);
   if (uid !== s.me && topPos(g, uid) >= top) return `${nameOf(s, uid)}'s top role isn't below yours`;
   if (rolePos(g, rid) >= top) return "This role isn't below your own top role";
-  if (!(g.memberRoles.get(uid) || []).includes(rid) && (g.roles.get(rid).perms & ~permsIn(g, s.me))) return "This role has permissions you don't have";
-  return null;
+  if ((g.memberRoles.get(uid) || []).includes(rid)) return null; // (taking it away is fine)
+  return g.roles.get(rid).perms & ~permsIn(g, s.me) ? "This role has permissions you don't have" : nickScopeWhy(g, s.me, g.roles.get(rid), null) ? "This role may change nicknames that you may not" : null;
 }
 const rolePending = new Map(); // "uid|rid" -> on: toggles on their way (shown ticked or not, busy)
 const roleQueue = new Map(); // uid -> the last toggle's promise: one member's toggles go one after the other
