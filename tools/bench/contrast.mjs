@@ -47,6 +47,7 @@ function scan(root) {
   const idle = (el) => !!el.closest(":disabled, .off, [aria-disabled=true], [inert], .busy, .us-mini, .emo, img, canvas, .avatar, .msg, .thm-p, .fm-top, .wf, .dlg-pic, .fm-pic, .dr-empty, .role-msg"); // (pictures, words on a white board, previews of other themes, a role's colour being tried out, which says itself when it is hard to read, and greyed things)
   const name = (el) => { const c = (x) => (x.className && x.className.baseVal === undefined ? "." + String(x.className).trim().split(/\s+/).slice(0, 3).join(".") : ""); let up = el.parentElement; while (up && !c(up).slice(1)) up = up.parentElement; return `${up ? c(up) + " > " : ""}${el.tagName.toLowerCase()}${c(el)}`.replace(/\.(?=\s|$)/g, ""); };
   const out = [], put = (kind, el, words, r, need) => { if (r < need - 0.005) out.push([kind, name(el), words.trim().replace(/\s+/g, " ").slice(0, 40), Math.round(r * 100) / 100, need]); };
+  const strong = document.documentElement.dataset.themeId === "contrast"; // (there a search box has an edge too)
   let n = 0;
   const words = (el, text, pseudo = null) => {
     const s = getComputedStyle(el, pseudo), px = parseFloat(s.fontSize), large = px >= 24 || (px >= 18.66 && +s.fontWeight >= 700), ink = parse(s.webkitTextFillColor || s.color);
@@ -61,8 +62,8 @@ function scan(root) {
     if (el.matches("input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=hidden]), textarea")) { if (el.value) words(el, el.value); else if (el.placeholder) words(el, el.placeholder, "::placeholder"); }
     if (el.matches("select")) words(el, el.selectedOptions[0] ? el.selectedOptions[0].text : "");
     if (el.matches(".ui-ico")) { const [back, on] = seen(el, parse(getComputedStyle(el).color)); n++; put("icon", el, el.dataset.i || el.parentElement.textContent || el.parentElement.getAttribute("aria-label") || "", ratio(back, on), 3); }
-    // an edge: against what is round it and what is in it. (A search box is known by its icon and its words, a button by its words)
-    if (el.matches(".fm-box:not(.ls-find), select, button.fm-choose, .fm-choose.many, .ls-box, .mn-box, .fm-emoji-b, .fm-files, input.fm-hex, input.fm-well, .fm-field > .fm-choose.many")) {
+    // an edge: against what is round it and what is in it. (A search box is known by its icon and its words, except in High contrast; a button by its words)
+    if (el.matches(".fm-box:not(.ls-find), select, button.fm-choose, .fm-choose.many, .ls-box, .mn-box, .fm-emoji-b, .fm-files, input.fm-hex, input.fm-well, .fm-field > .fm-choose.many") || (strong && el.matches(".ls-find, .mn-q"))) {
       const s = getComputedStyle(el), line = parse(s.borderTopColor);
       if (!parseFloat(s.borderTopWidth) || s.borderTopStyle === "none") continue;
       const [out1, on1] = seen(el, line, false), [in1, on2] = seen(el, line); n++;

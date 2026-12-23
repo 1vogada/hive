@@ -40,7 +40,10 @@
   /* what floats (menus, cards) and the rows in it: its corners; the row under the mouse or the keyboard, and pressed; a
      tile's own fill; the chosen part of a segmented control */
   --r-pop: 14px; --row-on: color-mix(in srgb, var(--text) 8%, transparent); --row-press: color-mix(in srgb, var(--text) 13%, transparent);
-  --tile: color-mix(in srgb, var(--text) 5%, transparent); --seg-on: light-dark(var(--panel), color-mix(in srgb, var(--text) 20%, var(--panel)));
+  --tile: color-mix(in srgb, var(--text) 5%, transparent); --seg-on: light-dark(var(--panel), color-mix(in srgb, var(--text) 20%, var(--panel))); --seg-sh: 0 1px 2px rgba(0,0,0,.18);
+  /* three edges that only show when more contrast is asked for (below): round a search box, which is known by its icon and its words,
+     round the row the mouse or the keyboard is at and round the chosen part of a segmented control, which have their fill */
+  --find-line: transparent; --row-line: transparent; --seg-edge: 0 0 #0000;
   /* quiet and coloured words on a fill (a pill, a segment, the chosen row, the one under the mouse): a step toward the text, so
      they keep 4.5:1 there in every theme. A part with a fill sets --muted: var(--muted-on): all that is quiet in it follows
      (tools/bench/contrast.mjs measures it) */
@@ -100,8 +103,11 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; -webkit-appearance
 input[type="range"]::-moz-range-track { height: 6px; border-radius: 999px; background: linear-gradient(to right, var(--accent) var(--fill), var(--track) var(--fill)); }
 input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--accent); }
 /* more contrast, asked for by the device or as the theme "High contrast": strong edges and lines in windows and menus too */
-@media (prefers-contrast: more) { :root { --ctl-line: color-mix(in srgb, var(--text) 75%, var(--panel)); --track: color-mix(in srgb, var(--text) 45%, var(--panel)); --hair: color-mix(in srgb, var(--text) 40%, var(--panel)); --btn-line: color-mix(in srgb, var(--text) 55%, var(--panel)); } }
-:root[data-theme-id="contrast"] { --hair: var(--line); --btn-line: var(--line); }
+@media (prefers-contrast: more) { :root { --ctl-line: color-mix(in srgb, var(--text) 75%, var(--panel)); --track: color-mix(in srgb, var(--text) 45%, var(--panel)); --hair: color-mix(in srgb, var(--text) 40%, var(--panel)); --btn-line: color-mix(in srgb, var(--text) 55%, var(--panel));
+  --find-line: var(--ctl-line); --row-line: var(--text); --seg-edge: 0 0 0 1px var(--text); --seg-sh: var(--seg-edge); }
+  .us-dlg, .mf-panel { --line: var(--hair); } }
+:root[data-theme-id="contrast"] { --hair: var(--line); --btn-line: var(--line); --find-line: var(--line); --row-line: var(--text); --seg-edge: 0 0 0 1px var(--text); --seg-sh: var(--seg-edge);
+  --row-on: color-mix(in srgb, var(--text) 15%, transparent); --row-press: color-mix(in srgb, var(--text) 24%, transparent); }
 @media (forced-colors: active) { select:not([multiple], [size]), input[type="range"], input[type="range"]::-webkit-slider-thumb { appearance: auto; -webkit-appearance: auto; } }
 .icon-btn { background: transparent; border: 0; padding: 6px 8px; border-radius: 6px; color: var(--muted); white-space: nowrap; flex: none; }
 .icon-btn:hover { background: var(--hover); color: var(--text); }

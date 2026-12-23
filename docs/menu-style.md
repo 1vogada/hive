@@ -162,6 +162,7 @@ Everything uses the theme's own colours, so a custom theme gets it too. The toke
 | Menus, windows, panels | `--panel` fill, `--btn-line` edge, `--menu-shadow`; corners: a menu `--r-pop`, a window 16, a sheet on a phone 20 |
 | Quiet words | `--muted`; on a fill of their own (a pill, a chosen row) `--muted-on`, a step nearer to the text. Never `opacity` |
 | Row under the mouse, pressed | `--row-on`, `--row-press`; the picked one is tinted with the accent |
+| More contrast (the theme High contrast, or the device asks for it) | the same tokens, stronger, and a line where there is only a fill otherwise: a search box `--find-line`, the current row `--row-line`, the chosen segment `--seg-edge` |
 | Text sizes | window title 17, page title 22, body 15, row 14, helper 13, caption 12 (`--fs-*`); headings in sentence case |
 | Corners | small 6, controls 8, cards 12, what floats 14 (`--r-*`); pills 999 px |
 

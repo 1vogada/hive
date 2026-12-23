@@ -100,7 +100,7 @@ dialog .fm-pick:is(.cards, .pics, .seg, .chips) .fm-opt > input { position: abso
 .seg > .fm-opts { --muted: var(--muted-on); display: inline-flex; flex-wrap: wrap; max-width: 100%; gap: 2px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--text) 7%, transparent); }
 .seg > .fm-opts > .fm-opt { padding: 5px 14px; border-radius: 7px; } .seg > .fm-opts > .fm-opt .fm-t { font-size: var(--fs-row); color: var(--muted); }
 .seg > .fm-opts > .fm-opt:hover .fm-t { color: var(--text); }
-.seg > .fm-opts > .fm-opt.on { background: var(--seg-on); box-shadow: 0 1px 2px rgba(0,0,0,.18); } .seg > .fm-opts > .fm-opt.on .fm-t { color: var(--text); font-weight: 600; }
+.seg > .fm-opts > .fm-opt.on { background: var(--seg-on); box-shadow: var(--seg-sh); } .seg > .fm-opts > .fm-opt.on .fm-t { color: var(--text); font-weight: 600; }
 .chips > .fm-opts { display: flex; flex-wrap: wrap; gap: 6px; }
 .chips > .fm-opts > .fm-opt { gap: 6px; min-height: 32px; padding: 4px 12px; border: 1px solid var(--btn-line); border-radius: 999px; background: var(--btn); } .chips > .fm-opts > .fm-opt .fm-t { font-size: var(--fs-help); }
 .chips > .fm-opts > .fm-opt > .fm-ico { width: auto; } .chips > .fm-opts > .fm-opt:hover:not(.off) { border-color: var(--muted); }
