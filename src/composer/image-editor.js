@@ -105,9 +105,11 @@ export async function openImageEditor(a, tray, list) {
       const gx = x + w * i + (i ? (i === 1 ? o : 0) : -o), gy = y + h * j + (j ? (j === 1 ? o : 0) : -o), sx = i ? -L : L, sy = j ? -L : L;
       if (i === 0.5) { if (w > 90 * u) grips.push([[gx - L / 2, gy], [gx + L / 2, gy]]); } else if (j === 0.5) { if (h > 90 * u) grips.push([[gx, gy - L / 2], [gx, gy + L / 2]]); } else grips.push([[gx + sx, gy], [gx, gy], [gx, gy + sy]]);
     }
+    // (the corners and sides to pull stick out of the picture: white in a dark window, in a light one the accent)
+    const css = getComputedStyle(view.el), dark = css.colorScheme.includes("dark");
     g.lineCap = g.lineJoin = "round";
-    line("rgba(0,0,0,.6)", 7, ...grips); g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = 3 * u; g.strokeRect(x, y, w, h);
-    g.strokeStyle = "#fff"; g.lineWidth = 1.25 * u; g.strokeRect(x, y, w, h); line("#fff", 4, ...grips);
+    line(dark ? "rgba(0,0,0,.6)" : "rgba(255,255,255,.9)", 7, ...grips); g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = 3 * u; g.strokeRect(x, y, w, h);
+    g.strokeStyle = "#fff"; g.lineWidth = 1.25 * u; g.strokeRect(x, y, w, h); line(dark ? "#fff" : css.getPropertyValue("--accent"), 4, ...grips);
   }
 
   // --- what a stroke does
