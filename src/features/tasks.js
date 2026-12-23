@@ -146,7 +146,7 @@ export function taskRow(s, chId, t, box, row, p, live) {
 }
 export const taskJump = (x) => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null);
 export function openTasks() {
-  const p = sidePanel("tasks", { title: "My tasks", sub: "What people gave you, in every server", icon: "checklist", btn: $("tasksBtn"), tools: [{ icon: "calendar", label: "Calendar", run: () => openCalendar() }], draw: drawTasks });
+  const p = sidePanel("tasks", { title: "My tasks", sub: "Given to you, in every server", icon: "checklist", btn: $("tasksBtn"), tools: [{ icon: "calendar", label: "Calendar", run: () => openCalendar() }], draw: drawTasks });
   if (p) taskScan(p);
 }
 const taskLost = (s, box) => [box.checks, box.ist].some((map) => map && [...map].some(([ref, l]) => !box.byId.has(ref) && l.some((e) => e.as && e.as.u === s.me)));

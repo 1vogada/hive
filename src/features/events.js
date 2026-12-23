@@ -157,7 +157,7 @@ const evtRedraw = () => { const p = panelOf("cal"); if (p) { clearTimeout(p._soo
 setInterval(evtRedraw, 60e3); // new messages, answers and the time passing
 export function openCalendar() {
   const at = { day: "", cal: null }; // the day picked in the month on top
-  const p = sidePanel("cal", { title: "Calendar", sub: "Events, your tasks and birthdays", icon: "calendar", btn: $("calBtn"), draw: (q) => drawCal(q, at) });
+  const p = sidePanel("cal", { title: "Calendar", sub: "Events, tasks and birthdays", icon: "calendar", btn: $("calBtn"), draw: (q) => drawCal(q, at) });
   if (p) calScan(p);
 }
 // where its + plans something: the chat that is open, when I can post in it ("" when not: then there is no +)
