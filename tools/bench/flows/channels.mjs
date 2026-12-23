@@ -371,6 +371,18 @@ export const cases = {
     const said = await t.ev("alice", "return window.__said");
     t.ok("and the button never shows its id", !said.some((x) => /[A-Za-z0-9_-]{16}/.test(x)), [...new Set(said)]);
   },
+  "a new post with a link while the panic button is on": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `await sendGov(s, { k: "channel-settings", id: ${D}, type: "forum" }); await sendGov(s, { k: "server-setting", key: "panic", value: "on" }); return 0`); await t.until("bob", "return !!s.g.panic");
+    await t.ev("bob", `await openServer(s.id, ${D}); newPostDialog(s, s.channels.get(${D})); return 0`);
+    await t.p.bob.locator("#dlgNewPost input[type=text]").first().fill("A find"); await t.p.bob.locator("#dlgNewPost textarea").first().fill("Look: https://example.com/x");
+    const posts = (who) => t.ev(who, `return [...(s.thr ? s.thr.byId.values() : [])].map((x) => x.name + ": " + ((x.box && boxFor(s, x.chId).byId.get(x.ref)) || {}).t).join()`);
+    await t.click("bob", "#dlgNewPostOk"); await t.wait(500);
+    t.ok("nothing is posted, and the window says why", /Not posted: the panic button is on/.test((await t.text("bob", "#dlgNewPost")).join()) && !(await posts("alice")), [await t.text("bob", "#dlgNewPost"), await posts("alice")]);
+    await t.ev("alice", 'await sendGov(s, { k: "server-setting", key: "panic", value: "off" }); return 0'); await t.until("bob", "return !s.g.panic");
+    await t.click("bob", "#dlgNewPostOk");
+    t.ok("lifted: it goes out whole", (await t.until("alice", "return !!(s.thr && s.thr.byId.size)", 4000)) === true && (await posts("alice")) === "A find: Look: https://example.com/x", await posts("alice"));
+  },
   "a group that an older Hive made announcements only": async (t) => {
     await t.server({ people: ["bob"] });
     t.srv = await t.ev("alice", `const b = uid("Bob"); Object.assign(peerOf(b, true), { st: "friend", ek: new Map(keyMembers(s)).get(b) }); await groupCreate([b], "Weekend trip"); return S.current`);
