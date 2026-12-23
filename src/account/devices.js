@@ -4,7 +4,7 @@ import { unseal } from "../core/crypto.js";
 import { S } from "../core/state.js";
 import { fmBtn, fmField, fmGroup, fmLive, fmNote, fmPoints, fmTick } from "../kit/form.js";
 import { lsEmpty, lsList, lsWait } from "../kit/list.js";
-import { whenText } from "../kit/when.js";
+import { dayText, dayValue, whenText } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { account, accountRpc } from "./accounts.js";
 import { idVault, pwKeys } from "./vault.js";
@@ -80,6 +80,7 @@ async function devicesAsk() {
   devicesBar();
 }
 const devWhat = (d) => d.name || "A device without a name";
+const dayOf = (ms) => dayText(dayValue(new Date(ms))).replace(/^(To|Yester)day$/, (x) => x.toLowerCase());
 const devIcon = (d) => (/iPhone|iPad|Android/.test(d.name) ? "mobile" : "monitor");
 function devicesPing() {
   if (!document.hidden || !("Notification" in window) || Notification.permission !== "granted") return;
@@ -145,7 +146,7 @@ export function devicesPart() {
   const row = (d) => {
     const isNew = DEV.fresh.some((x) => x.id === d.id), what = devWhat(d);
     return { icon: devIcon(d), title: what, badges: [d.me && { text: "This device", tone: "ok" }, isNew && { text: "New", tone: "warn" }],
-      sub: `Signed in ${whenText(d.at)}` + (d.me || !d.seen ? "" : ` · last here ${whenText(d.seen)}`),
+      sub: d.me || isNew || !d.seen ? `Signed in ${whenText(d.at)}` + (d.me || !d.seen ? "" : ` · last here ${whenText(d.seen)}`) : `Last here ${whenText(d.seen)} · signed in ${dayOf(d.at)}`, // (a new one: to the minute)
       acts: d.me ? [] : isNew ? [{ words: true, label: "It was me", aria: `It was me: ${what}`, run: () => { devKnow(d); draw(); } }, { words: true, label: "Not me", aria: `It was not me: sign out ${what}`, danger: true, fb: NOT_ME_FB, run: () => notMe(d) }]
         : [{ words: true, label: "Sign out", aria: `Sign out ${what}`, run: () => { outFlow(d); } }] };
   };
@@ -197,7 +198,7 @@ export function deleteAccountFlow() {
     own.length > 0 && fmNote({ tone: "bad", title: `You own ${names}`, text: `Nobody else can become the owner once you're gone. Hand ${them} over or delete ${them} first.` }),
     fmPoints([
       { icon: "trash", tone: "bad", title: "Gone for good", text: `Your username ${account.user}, your identity, server list, friends, settings and Notes to self. The recovery code stops working, and this device is erased too.` },
-      { icon: "chat", title: "What you wrote stays", text: "Your messages stay in their servers and chats, where the people in them can read them. Delete the ones you don't want there first." },
+      { icon: "chat", title: "What you wrote stays", text: "Your messages stay in their servers and chats, where the people in them can read them. First delete the ones you don't want to leave there." },
       { icon: "monitor", title: "Your other devices are signed out", text: "What Hive keeps on them stays until you clear it there." },
       { icon: "user", title: "Your username becomes free", text: "Someone else can take it later." }]),
     leave,

@@ -62,6 +62,7 @@ dialog .bk-msg p { margin: 1px 0 0; white-space: pre-wrap; overflow-wrap: anywhe
 .qh-day { position: relative; height: 10px; border-radius: 999px; background: color-mix(in srgb, var(--text) 10%, transparent); } .qh-day > i { position: absolute; inset-block: 0; border-radius: 999px; background: var(--accent); } .qh-day > b { position: absolute; top: -4px; width: 2px; height: 18px; margin-left: -1px; border-radius: 2px; background: var(--text); }
 .qh-h { display: flex; justify-content: space-between; margin: 5px 0 8px; font-size: var(--fs-cap); color: var(--muted); font-variant-numeric: tabular-nums; } .qh > .fm-say { margin: 0; }
 .ls-row.lv-in { padding-left: 34px; } :is(dialog, .home-page) button.lv-b { display: flex; align-items: center; gap: 7px; min-width: 166px; } .lv-b > span:not(.ui-ico) { flex: 1 1 0; text-align: left; white-space: nowrap; } .lv-b > .ui-ico:last-child { color: var(--muted); } .lv-b.quiet { color: var(--muted); }
+@container (max-width: 460px) { :is(dialog, .home-page) button.lv-b { min-width: 0; padding-inline: 10px 8px; } .ls-row:has(.lv-b) .ls-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } } /* (a very long name: three lines of it beside the button) */
 
 /* the clock's three styles, each as it writes 14:05 (settings/tab-more.js) */
 .clk-c > .clk { order: -1; font-size: 26px; font-weight: 700; letter-spacing: -.5px; font-variant-numeric: tabular-nums; line-height: 1.2; }
