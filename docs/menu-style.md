@@ -223,3 +223,9 @@ edges of what can be used 3:1. `tools/bench/flows.mjs` plays what people do step
 parts); a fault that someone could meet becomes a case there.
 
 Then look at it: a computer and a phone (390 px), a light and a dark theme, with nothing in it and with a lot in it.
+
+What an opening costs: `showModal()` makes everything behind the window inert, so the browser works out the look of the whole
+page again, once when a window or a sheet opens and once when it closes (8 ms on a computer, some 30 ms on a phone four times
+slower). Don't cause a second one: don't change `<html>` or `<body>` on the way, and measure sizes after the last change, not in
+between. With less motion on, the same takes three times as long (the rule for `*` in `src/css/comfort.css`), so compare like
+with like: `reducedMotion` is "reduce" in several benches.
