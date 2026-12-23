@@ -151,7 +151,7 @@ button.mn-hd-main { cursor: pointer; }
 }
 /* a phone: a sheet at the bottom, each part a card of its own */
 dialog.mn-sheet {
-  inset: auto 0 var(--kb, 0px); z-index: 100; width: 100%; min-width: 0; max-width: 100%; max-height: min(86dvh, calc(var(--vh, 100dvh) - 48px)); margin: 0; padding: 0 0 env(safe-area-inset-bottom);
+  --line: color-mix(in srgb, var(--text) 11%, transparent); inset: auto 0 var(--kb, 0px); z-index: 100; width: 100%; min-width: 0; max-width: 100%; max-height: min(86dvh, calc(var(--vh, 100dvh) - 48px)); margin: 0; padding: 0 0 env(safe-area-inset-bottom);
   border: 0; border-top: 1px solid var(--btn-line); border-radius: 20px 20px 0 0; overflow: hidden;
 }
 dialog.mn-sheet:not([open]) { display: none; }

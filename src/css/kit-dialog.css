@@ -1,6 +1,6 @@
 /* ===== windows (kit/dialog.js): every question, form, list to pick from and card; a sheet along the bottom on a phone ===== */
 dialog.dlg {
-  --card: var(--tile); width: min(420px, calc(100vw - 32px)); max-height: min(calc(100dvh - 48px), 880px); padding: 0; flex-direction: column; overflow: hidden;
+  --card: var(--tile); --line: color-mix(in srgb, var(--text) 11%, transparent); /* (on a card in a window the page's hairline would be gone in a dark theme) */ width: min(420px, calc(100vw - 32px)); max-height: min(calc(100dvh - 48px), 880px); padding: 0; flex-direction: column; overflow: hidden;
   border: 1px solid var(--btn-line); border-radius: 16px; background: var(--panel); outline: none;
 }
 dialog.dlg[open] { display: flex; }
