@@ -323,6 +323,7 @@ async function submitSplit(text) {
   if (why) throw quietError(why);
   if (c && c.mode === "edit") {
     const m = box.byId.get(c.id);
+    if (m && m.deleted) throw quietError("That message was deleted"); // (what was written stays in the box)
     if (m && text !== m.t) {
       const ev = gtMark({ k: "edit", ref: c.id, t: text });
       await sendCheck(s, "split", { payload: ev, box, chId, edit: m });

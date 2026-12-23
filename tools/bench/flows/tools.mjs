@@ -32,6 +32,25 @@ export const cases = {
     t.ok("its words don't go out any more", !(await t.ev("bob", `${IN} return got("design")`)).length);
     t.ok("the window says why", /was deleted/.test((await t.text("bob", "#dlgForward")).join()), await t.text("bob", "#dlgForward .dlg-foot"));
   },
+  "a message is deleted while I set a reminder on it, make a task of it, or edit it": async (t) => {
+    await t.server({ people: ["bob"] });
+    const id = await post(t, "alice", "gone soon");
+    await t.until("bob", `return boxFor(s, s.current).byId.has("${id}")`);
+    await t.ev("bob", `const m = boxFor(s, s.current).byId.get("${id}"); remindDialog(s, m); taskDialog(s, { m, key: null, text: m.t, task: null })`);
+    await t.ev("alice", `startEdit(boxFor(s, s.current).byId.get("${id}"))`);
+    const page = await t.page("alice"); await page.locator("#text").fill("written with care");
+    await t.ev("alice", `await sendEvent(s, s.current, { k: "del", ref: "${id}" })`);
+    await t.until("bob", `return boxFor(s, s.current).byId.get("${id}").deleted`);
+    for (const d of ["dlgTask", "dlgRemind"]) {
+      if (d === "dlgTask") await t.click("bob", '#dlgTask [title="Give it to yourself"]');
+      await t.click("bob", `#${d} .dlg-foot .primary`); await t.wait(150);
+      t.ok(d + " says it's gone", /was deleted/.test((await t.text("bob", `#${d}`)).join()), await t.text("bob", `#${d}`));
+      await t.ev("bob", `const d = document.getElementById("${d}"); if (d) d.close()`);
+    }
+    t.ok("nothing is kept of it", !(await t.ev("bob", `await savedMsgs.load(); return savedMsgs.items.length`)));
+    await page.locator("#composer .send").click(); await t.wait(200);
+    t.ok("what I wrote for the edit is still in the box", (await page.locator("#text").inputValue()) === "written with care" && /was deleted/.test((await t.text("alice", "#toast")).join()), await t.text("alice", "#toast"));
+  },
   "the + of the calendar is there where I can write, and only there": async (t) => {
     await t.server({ people: ["bob"] });
     await t.ev("alice", `for (const x of [{ name: "news", ann: true }, { name: "ideas", type: "forum" }]) await sendGov(s, { k: "channel", id: rand(12), ...x })`);

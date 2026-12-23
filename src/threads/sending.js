@@ -32,6 +32,7 @@ import { laterBase, laterCheck, laterCmd } from "../features/send-later.js";
 import { vofOut } from "../features/view-once-files.js";
 import { postTarget } from "../chat/extras.js";
 import { mfxCmd, mfxSet } from "../features/message-effects.js";
+import { msgGone } from "../chat/message-links.js";
 
 // ---- sending
 export async function sendThreadEvent(s, t, payload) {
@@ -58,6 +59,7 @@ export async function submitThread(text) {
   const st = T.compose;
   if (st && st.mode === "edit") {
     const m = t.box.byId.get(st.id);
+    if (m && m.deleted) throw quietError("That message was deleted"); // (what was written stays in the box)
     if (m && text !== m.t) {
       const ev = gtMark({ k: "edit", ref: st.id, t: text });
       await sendCheck(s, "thread", { payload: ev, box: t.box, chId: t.chId, t, edit: m }); // (chat box settings)
@@ -124,6 +126,8 @@ export async function startThreadFlow(s, m) {
   const name = await ask({ title: "Start a thread", hint: `On ${m.n}'s message. Its replies go in a side panel.`, value: def, placeholder: "Thread name", ok: "Start thread", max: THREAD_NAME_MAX,
     run: async (n) => {
       if (threadOf(s, m.id)) return; // someone was quicker: open theirs
+      const gone = msgGone(s, m);
+      if (gone) throw quietError(gone);
       await sendEvent(s, chId, { k: "thread", id: rand(12), ref: m.id, name: clean(n, THREAD_NAME_MAX) || def });
       if (!threadOf(s, m.id)) throw quietError("you can't start threads here");
     }, fb: { busy: "Starting…", done: "Started", fail: "Thread not started" } });

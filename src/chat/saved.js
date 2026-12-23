@@ -12,13 +12,14 @@ import { fmWhen, whenText } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { panelOf, pnItem, sidePanel } from "../kit/panel.js";
 import { account, accountRpc } from "../account/accounts.js";
+import { quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { dispName } from "../people/profiles.js";
 import { snippet } from "./files.js";
 import { ding } from "../settings/sound-theme.js";
 import { fmtWhen } from "../render/message.js";
 import { expTrack, savedExpire } from "../features/disappearing.js";
-import { ID_RE, jumpToMessage, whereOf } from "./message-links.js";
+import { ID_RE, jumpToMessage, msgGone, whereOf } from "./message-links.js";
 import { dmTitle } from "../dm/names.js";
 
 // ---- 8. saved messages: per account (hive_set 'saved'), or this browser while signed out.
@@ -73,7 +74,8 @@ async function toggleSaved(s, m, say = true) { // say: false: nothing on screen 
   const i = savedMsgs.items.findIndex((x) => x.sv === s.id && x.id === m.id);
   if (i >= 0) { savedMsgs.items.splice(i, 1); toast("Removed from saved"); }
   else {
-    const w = whereOf(s, m), c = s.channels.get(w.ch);
+    const gone = msgGone(s, m), w = whereOf(s, m), c = s.channels.get(w.ch);
+    if (gone) { toast(gone); return false; } // (deleted while its menu or the reminder's window was open: its words aren't kept)
     const sealed = await seal(s.key, "hive/saved/" + s.id, { n: m.n, t: snippet(m, 200), cn: c ? c.name : "", tn: w.tn || "" });
     // x: a disappearing message's expiry, so the entry goes when the message does (even unloaded)
     savedMsgs.items.unshift({ sv: s.id, ch: w.ch, id: m.id, th: w.th || undefined, at: m.at, ts: Date.now(), ...(m.exp ? { x: m.exp } : {}), ...sealed });
@@ -104,7 +106,7 @@ async function drawSaved(p) {
     const c = s.channels.get(x.ch), who = clean(d.n, 30), m = s.msgs.has(x.ch) && s.msgs.get(x.ch).byId.get(x.id); // (their picture only while the message itself is here)
     out.push(pnItem({ pic: memberAvatar(who, m ? m.s : "", "avatar", s), who, where: `${s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : clean(d.cn, 40) || "?"}`}${d.tn ? " › " + clean(d.tn, 100) : ""}`, text: clean(d.t, 200), when: fmtWhen(x.at),
       badges: remOk(x.rem) ? [mkEl("span", { class: "fm-pill" + (x.remFired ? "" : " accent") }, icon("alarm"), x.remFired ? " Reminded" : " " + whenText(x.rem))] : [],
-      run: () => jumpToMessage(x.sv, x.ch, x.id, x.th), acts: [{ icon: "alarm", label: remOn(x) ? "Change the reminder" : "Remind me", run: () => remindDialog(s, m && !m.deleted ? m : { id: x.id, n: who, t: clean(d.t, 200), at: x.at }) }, remove] }));
+      run: () => jumpToMessage(x.sv, x.ch, x.id, x.th), acts: [{ icon: "alarm", label: remOn(x) ? "Change the reminder" : "Remind me", run: () => remindDialog(s, m && !m.deleted ? m : { id: x.id, n: who, t: clean(d.t, 200), at: x.at, vch: x.ch, th: x.th }) }, remove] }));
   }
   if (gen !== p._gen || !p.isConnected) return;
   p._rows = !savedMsgs.src ? null : out.length ? out : { icon: "bookmark", title: "Nothing saved yet", text: "Right-click a message and pick Save message, or Remind me to get it back at a time you choose." };
@@ -136,7 +138,7 @@ menuAdd("message", "notify", { id: "remind", name: "Remind me", icon: "alarm", a
     x && "-", x && { label: "Remove reminder", icon: "x", run: () => remClear(x) },
   ] };
 } });
-// m: the message, or what its saved entry knows about it ({id, n, t, at})
+// m: the message, or what its saved entry knows about it ({id, n, t, at, vch, th})
 function remindDialog(s, m) {
   const old = remOf(s.id, m.id), hour = new Date(Date.now() + 2 * 36e5);
   hour.setMinutes(0, 0, 0);
@@ -145,11 +147,17 @@ function remindDialog(s, m) {
   dialogBox({ id: "dlgRemind", title: old ? "Change the reminder" : "Remind me", sub: "It pops up on whichever device has Hive open then.", icon: "alarm", size: "md",
     body: [msgQuote(s, m), when, mkEl("span", { class: "fm-hint" }, "The message is kept in Saved messages, with its reminder.")],
     acts: [old && { label: "Remove reminder", danger: true, left: true, run: () => remClear(old) }, { label: "Cancel", close: true },
-      { label: old ? "Save" : "Remind me", primary: true, run: () => when.ok() && remindAt(s, m, when.value).then(() => true) }] });
+      { label: old ? "Save" : "Remind me", primary: true, fb: { fail: "No reminder set" }, run: async () => {
+        if (!when.ok()) return false;
+        const gone = !savedMsgs.has(s.id, m.id) && msgGone(s, m); // (one that is saved already keeps its words)
+        if (gone) throw quietError(gone);
+        await remindAt(s, m, when.value);
+        return true;
+      } }] });
 }
 export async function remindAt(s, m, ms, say = true) {
   if (!savedMsgs.src) await savedMsgs.load();
-  if (!savedMsgs.has(s.id, m.id)) await toggleSaved(s, m, say);
+  if (!savedMsgs.has(s.id, m.id) && (await toggleSaved(s, m, say)) === false) return;
   const x = savedMsgs.items.find((y) => y.sv === s.id && y.id === m.id);
   if (!x) return toast("Couldn't set the reminder");
   x.rem = Math.round(ms); delete x.remFired;

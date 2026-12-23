@@ -13,6 +13,7 @@ import { fmChoose } from "../kit/choose.js";
 import { dayStr, dayText, fmDate } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { panelOf, pnHead, pnItem, sidePanel } from "../kit/panel.js";
+import { quietError } from "../server/role-picker.js";
 import { canSee } from "../channels/private.js";
 import { dispName } from "../people/profiles.js";
 import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
@@ -24,7 +25,7 @@ import { sendFor } from "../threads/sending.js";
 import { inDnd } from "../settings/status.js";
 import { notifLevel } from "../settings/notify-levels.js";
 import { personItems } from "../ui/choosers.js";
-import { jumpToMessage } from "../chat/message-links.js";
+import { jumpToMessage, msgGone } from "../chat/message-links.js";
 import { clCanPost } from "./checklists.js";
 import { isBlocked } from "../dm/friends.js";
 import { dmTitle } from "../dm/names.js";
@@ -77,6 +78,8 @@ export function taskDialog(s, { m, key, text, task }) {
   };
   const save = async (as) => {
     if (same(as)) return true;
+    const gone = msgGone(s, m);
+    if (gone) throw quietError(gone);
     await taskSend(s, m, key === null ? { k: "issue", ref: m.id, as } : { k: "check", ref: m.id, i: key, as });
     const nm = as.u && (as.u === s.me ? "you" : taskWho(s, as.u));
     return nm ? `Given to ${nm.length > 20 ? nm.slice(0, 19) + "…" : nm}` : as.d ? "Day set" : "No longer a task";
