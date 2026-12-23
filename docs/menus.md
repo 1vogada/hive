@@ -18,7 +18,8 @@ Hive's own order.
   settings, Copy & share, Plugins, Moderation, Danger zone) under headers that fold. Which ones are open is remembered
   per kind of menu. Off by default.
 
-A new feature's entry shows up at its usual place, also in a menu you changed. Entries that plugins add are in Plugins.
+A new feature's entry shows up at its usual place, also in a menu you changed. Entries that plugins add always stand
+together under the heading Plugins, each with the plugin's own icon and its name, and can't be quick buttons.
 
 Stored in `hive-prefs` → `menus`: `{grouped, small, open, kinds: {channel: {hide: [ids], quick: [ids], order: [ids]}}}`,
 synced with your account like the other settings. Menus that aren't about a thing (sounds, sort, the threads list, a

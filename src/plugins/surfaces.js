@@ -12,12 +12,13 @@ import { openUserSettings } from "../settings/page.js";
 import { cbAnchor } from "../composer/drawer.js";
 import { draftHere } from "../composer/drafts.js";
 import { PL, plGranted, PLUGIN_SCRIPTS } from "./plugins.js";
+import { plRegEntry } from "./pictures.js";
 import { plDropFrame, plEmit, plFrame, plPost } from "./runtime.js";
 import { plCurrent, plViewNow } from "./rpc.js";
 import { mkElIn } from "./commands.js";
 import { plOvOff, plOvSetOff } from "./overlay.js";
 import { plComposerMenu } from "./activity.js";
-import { plCalm, plFace } from "./parts.js";
+import { plCalm, plEntry, plFaceOf } from "./parts.js";
 import { plPermsChanged, plPrivacySoon } from "./permissions.js";
 import { splDialog } from "./server-page.js";
 import { plGallery, plgOpenUser } from "./gallery.js";
@@ -153,7 +154,7 @@ export function plToolbar() {
 // a row for each place a plugin has here (its window, its panel, what it draws on the chat): whose it is, where, on or off
 function plToolbarMenu(at) {
   const items = () => [...[...PL.run.values()].flatMap((r) => {
-    const name = r.man.name + (r.sid ? " (server)" : ""), pic = () => plFace(r.man.id, !r.sid && r.rec.src !== "builtin");
+    const name = r.man.name + (r.sid ? " (server)" : ""), pic = () => plFaceOf(r);
     const sw = (hint, on, set) => ({ label: name, hint, pic, on, set });
     return [plGranted(r, "ui:pip") && sw("Floating window", !!r.pip, (on) => (on ? plOpenPip(r) : plCloseSurface(r, "pip"))),
       plGranted(r, "ui:panel") && sw("Panel beside the chat", !!r.panel, (on) => (on ? plOpenPanel(r, "panel") : plCloseSurface(r, "panel"))),
@@ -175,7 +176,7 @@ export function plComposerBtn() {
   if (b) b.hidden = !any;
   // pinned entries (ui.addAction pin: true, one per plugin): their own button, a slot of the composer drawer
   // ("pl:<plugin id>", "pl:s.<plugin id>" for a server plugin; in the drawer until moved). The label and the plugin's
-  // name are in its tooltip and accessible name; the icon is one of Hive's (an unknown glyph shows as text).
+  // name are in its tooltip and accessible name, and it has the plugin's own icon: it must not look like one of Hive's buttons.
   const want = [];
   for (const r of PL.run.values()) {
     if (!plGranted(r, "ui:composer")) continue;
@@ -186,12 +187,13 @@ export function plComposerBtn() {
     let p = $(w.id);
     const t = `${w.a.label} (${w.r.man.name}${w.r.sid ? ", server plugin" : ", plugin"})`;
     if (!p) {
-      p = mkEl("button", { type: "button", class: "icon-btn pl-pin", id: w.id, "data-slot": "pl:" + (w.r.sid ? "s." : "") + String(w.r.rec.id).replace(/[^\w.-]/g, "_").slice(0, 64) });
+      p = mkEl("button", { type: "button", class: "icon-btn pl-pin", id: w.id, "data-ico": "puzzle", "data-slot": "pl:" + (w.r.sid ? "s." : "") + String(w.r.rec.id).replace(/[^\w.-]/g, "_").slice(0, 64) });
       p.onclick = () => { const x = p._pl; if (x && PL.run.get(x.r.key) === x.r) plComposerPick(x.r, x.a); };
       box.append(p); // cbFit places it (composer drawer)
     }
-    p._pl = { r: w.r, a: w.a };
-    if (p.dataset.ico !== w.a.icon) { p.replaceChildren(icon(w.a.icon)); p.dataset.ico = w.a.icon; }
+    const e = plRegEntry(w.r.man.id);
+    if (!p._pl || p._e !== e) p.replaceChildren(plFaceOf(w.r)); // (the plugin list came, or is new)
+    p._pl = { r: w.r, a: w.a }; p._e = e;
     p.title = t; p.setAttribute("aria-label", t);
   }
 }
@@ -215,7 +217,7 @@ export function plComposerWin(r, fr) {
   return null;
 }
 // a channel's menu: the plugins' entries (ui:banner); picking one opens that channel first
-menuAdd("channel", "plugin", { id: "plugins", name: "Plugin entries", short: "Plugins", icon: "puzzle", at: 10, make: ({ s, chId }) => pluginChanItems(s, chId) });
+menuAdd("channel", "plugin", { id: "plugins", name: "Plugin entries", icon: "puzzle", at: 10, make: ({ s, chId }) => pluginChanItems(s, chId) });
 function pluginChanItems(s, chId) {
   if (!PL.run.size) return [];
   const out = [];
@@ -224,7 +226,7 @@ function pluginChanItems(s, chId) {
     if (!plGranted(r, "ui:banner")) continue;
     for (const a of r.actions.values()) {
       if (a.where !== "channel") continue;
-      out.push({ label: a.label, hint: r.man.name + (r.sid ? " (server)" : ""), icon: a.icon || "puzzle", run: async () => {
+      out.push(plEntry(r, a, { run: async () => {
         if (S.current !== s.id || S.home) await openServer(s.id, chId);
         else if (s.current !== chId) await openChannel(s, chId);
         if (S.current !== s.id || s.current !== chId || PL.run.get(r.key) !== r || !plGranted(r, "ui:banner")) return;
@@ -232,7 +234,7 @@ function pluginChanItems(s, chId) {
         r.clickUntil = Date.now() + 30000;
         plComposerOpen(r, "main");
         plEmit("action", (x) => (x === r ? { id: a.id, where: "channel" } : undefined), { bgOnly: true });
-      } });
+      } }));
     }
   }
   return out;
@@ -249,7 +251,7 @@ export function plBannersDraw() {
   if (!box) { if (!list.length) return; box = mkEl("div", { id: "plBanners", class: "pl-banners" }); wrap.before(box); }
   box.hidden = !list.length;
   box.replaceChildren(...list.map((r) => {
-    const b = r.banner, kids = [plFace(r.man.id, !r.sid && r.rec.src !== "builtin"),
+    const b = r.banner, kids = [plFaceOf(r),
       mkEl("span", { class: "pl-banner-say" }, mkEl("span", { class: "pl-banner-who", text: r.man.name + (r.sid ? " (server plugin)" : "") + ":" }), " ",
         b.icon && mkEl("span", { class: "pl-banner-ico", "aria-hidden": "true" }, icon(b.icon)), mkEl("span", { class: "pl-banner-text", text: b.text }))];
     if (b.button) kids.push(mkEl("button", { type: "button", class: "pl-banner-btn", text: b.button, onclick: () => {

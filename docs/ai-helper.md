@@ -36,7 +36,7 @@ button is there only in channels and conversations that allow the AI helper (bel
   (the unread ones), `/catchup 50` (the last 50, 1–200) and **Catch up…** in the channel menu: 3–8 bullets in the panel,
   each with jump links, plus Mark as read and Stop. Not in threads any more (the old thread bar went with the core code).
   The panel's footer turns the bar off.
-- **Translate** (1.2.0): right-click a message (or its ⋯ menu) → **Translate · AI helper**. Only that message's text goes to
+- **Translate** (1.2.0): right-click a message (or its ⋯ menu) → **Translate**, under Plugins. Only that message's text goes to
   your provider; the translation appears under the message, small, marked "Translated from <language> · AI helper · Hide
   translation", only for you, on this device: never posted, never saved, gone on reload (cached for the session, so a
   second Translate is instant). Where the AI helper is off, or in a user-only channel, the entry is greyed out with the

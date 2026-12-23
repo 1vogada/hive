@@ -37,7 +37,8 @@ menuAdd(["channel", "dm"], "share", { id: "export", name: "Export messages…", 
 - The entry lives in the feature's own module. `make` gives back what differs from the name and icon, or nothing when it
   doesn't belong in the menu right now. Kinds: message, channel, category, server, member, me, thread, dm, group, friend.
 - Sections (in this order): `main`, `notify`, `org`, `edit`, `share`, `plugin`, `mod`, `danger`. Red entries go in
-  `danger`. `at` is the place in the section, in steps of ten.
+  `danger`. `at` is the place in the section, in steps of ten. `plugin` is only for what plugins add (`plEntry` in
+  plugins/parts.js): it always has its heading, and each entry says whose it is (`by`).
 - `short` is the name on a tile: one word, for the quick buttons on top.
 - It then shows up in Settings → Menus by itself, where people hide it, move it or make it a quick button
   ([menus.md](menus.md)).

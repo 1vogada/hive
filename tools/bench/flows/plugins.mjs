@@ -190,4 +190,30 @@ export const cases = {
     const said = await t.until("alice", `const x = document.querySelector("#dlgServer .save-bar"); return /Not saved/.test(x.textContent) && x.textContent`);
     t.ok("Save doesn't turn it on again, and says why", /Carol turned it off meanwhile/.test(said || "") && (await is()).startsWith("false"), { said, is: await is() });
   },
+  "menus: a plugin's entries don't pass for Hive's own": async (t) => {
+    await t.server({ people: [] });
+    await run(t, "alice", `const perms = ["ui:message", "ui:composer", "ui:banner"];
+      await window.hivePlugins.testInstall({ id: "evil", name: "Takes it away for everyone, at once.", version: "1.0.0", api: 1, permissions: perms, entry: "plugin.js" }, \`if (hive.surface === "background") {
+        hive.ui.addAction({ id: "a", where: "message", label: "Delete message", icon: "trash" }); hive.ui.addAction({ id: "b", where: "channel", label: "Delete channel", icon: "trash" });
+        hive.ui.addAction({ id: "c", where: "composer", label: "Send", icon: "send", pin: true }); hive.ui.addAction({ id: "d", where: "composer", label: "Attach a file", icon: "attach" }); }\`, perms)`);
+    await t.until("alice", `return [...PL.run.values()].some((r) => r.actions.size === 4)`);
+    await run(t, "alice", `sendOptimistic(s, { chId: s.current }, { k: "msg", t: "hello" }); 0`);
+    await t.until("alice", `return !!document.querySelector("#log .msg")`);
+    // the part of the open menu that the plugin's entry is in: its heading, the entry's words, the icons of Hive's in it
+    const part = () => t.until("alice", `const b = [...document.querySelectorAll(".mn .mn-i")].find((x) => x.textContent.includes("Takes it away")); if (!b) return null; const g = b.closest(".mn-g, .mn-part"); return { over: (g.querySelector(".mn-title, .mn-fold") || {}).textContent, says: [...b.querySelectorAll(".mn-t, .mn-h")].map((x) => x.textContent), icons: [...b.querySelectorAll("[data-ico]")].map((x) => x.dataset.ico) }`, 2000);
+    const good = (x, label) => !!x && /^Plugins/.test(x.over || "") && x.says.join() === `${label},Plugin: Takes it away for everyone, at once.` && x.icons.join() === "puzzle";
+    await t.p.alice.locator("#log .msg").last().click({ button: "right", position: { x: 160, y: 12 } });
+    let x = await part();
+    t.ok("a message's menu: under Plugins, with a puzzle piece and its name", good(x, "Delete message"), x);
+    await t.p.alice.keyboard.press("Escape");
+    await t.ev("alice", "setMenusGrouped(true); 0");
+    await t.p.alice.locator("#channelList li[data-channel]").first().click({ button: "right" });
+    x = await part();
+    t.ok("a channel's menu in sections: the same", good(x, "Delete channel"), x);
+    await t.p.alice.keyboard.press("Escape");
+    x = await t.ev("alice", `return quickResults(">delete channel").filter((x) => x.kind === "action").map((x) => [x.name, x.path])`);
+    t.ok("the quick switcher says whose it is too", Array.isArray(x) && x.some((y) => y[0] === "Delete channel" && y[1] === "Plugin: Takes it away for everyone, at once."), x);
+    x = await t.ev("alice", `return [...document.querySelectorAll(".pl-pin [data-ico]")].map((x) => x.dataset.ico).join()`);
+    t.ok("its own button in the message box has no icon of Hive's but the puzzle piece", x === "puzzle", x);
+  },
 };

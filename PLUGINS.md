@@ -59,8 +59,11 @@ in Hive's CSP); styles in `src/css/plugins.css`, `plugin-gallery.css` and `plugi
   that draw on the chat, each with a switch, then **Your plugins** and **Browse plugins**. **Open** under "Where to find it"
   on a plugin's page and in Browse plugins does the same: the settings close, its window opens. For its first half second a
   window takes no clicks (nor for half a second after Hive's question in it is gone), so the second half of a double click
-  never lands in the plugin. The puzzle button in the message
-  box lists the message box entries; plugin entries in a message's menu say which plugin they belong to.
+  never lands in the plugin. The puzzle button in the message box lists the message box entries, by plugin.
+- **Its entries in Hive's menus** (a message's, a channel's) stand together under the heading **Plugins**, each with the plugin's
+  own icon (Hive's puzzle piece for one from outside) and "Plugin: *name*" under it; the quick switcher shows the same. So a
+  plugin that calls its entry "Delete message" can't pass for Hive's. The icon a plugin gives for an entry isn't shown. Its own
+  button in the message box (`pin`) has the plugin's icon too.
 - Every plugin window has Hive's own title bar: a puzzle piece, "Plugin" (or "Server plugin") and its name, a gear that opens
   its page, and ✕. So plugin content can't pass for Hive's. The bar above the messages begins with the plugin's icon and
   name (Hive's own puzzle piece for one from outside), then the emoji and the text it chose, on a phone too. Its notices
@@ -128,7 +131,7 @@ in Hive's CSP); styles in `src/css/plugins.css`, `plugin-gallery.css` and `plugi
   are in `hive-plugin-srv`, per server, deleted the same way.
 - **Salted ids per plugin and server** (a random salt per server and plugin on this device): the same channel or
   person has different ids for the user and server instance, and in every server.
-- Windows are titled "Server plugin · name"; menu entries say "(server)".
+- Windows are titled "Server plugin · name"; menu entries say "Plugin: name (server)".
 
 ### Next step: custom server plugins (not built)
 
@@ -642,7 +645,7 @@ is off here) the Error's `message` is that sentence; otherwise it is the code, a
 | `hive.channel.markRead()` (`channel.markRead`, only right after a click: its panel, bar, entries) | read:current | `true`; `needs_click` |
 | `hive.messages.send({text, replyTo?})` (`messages.send`) | send | `{ok: true}` once Hive has queued it |
 | `hive.presence.online()` (`presence.online`) | presence:read | names |
-| `hive.ui.addAction({id, where, label, icon?, pin?, ai?})` (`ui.addAction`, `where`: `"message"`, `"composer"` or `"channel"` (the channel menu; picking it opens that channel first), at most 8; `pin: true` (composer only, one per plugin): its own button in the message box instead of an entry in the 🧩 menu; `ai: true` (message only, since 16 Nov 2026): an entry that sends the message to the AI, offered only where the plugin may use the AI for it, see "Translate and notes under messages") | ui:message / ui:composer / ui:banner | `true` |
+| `hive.ui.addAction({id, where, label, icon?, pin?, ai?})` (`ui.addAction`, `where`: `"message"`, `"composer"` or `"channel"` (the channel menu; picking it opens that channel first), at most 8; `pin: true` (composer only, one per plugin): its own button in the message box instead of an entry in the 🧩 menu; `icon` is taken but not shown any more (23 Dec 2026): everything a plugin adds has the plugin's own icon; `ai: true` (message only, since 16 Nov 2026): an entry that sends the message to the AI, offered only where the plugin may use the AI for it, see "Translate and notes under messages") | ui:message / ui:composer / ui:banner | `true` |
 | `hive.ui.removeAction(id)` (`ui.removeAction`) | | `true` |
 | `hive.composer.insert(text)` (`composer.insert`, up to 10,000 characters; within 30 s of a click on its entry or pinned button, of sending one of its /commands (into that box: the thread's too), of a click on its bar's button, or right after a click in its own panel / window; refused (`no_channel`) once that box writes to another conversation. An `ai.generate` started in such a window keeps it open until 30 s after its answer) | ui:composer | `true` |
 | `hive.commands.register({name, description?, args?})` (`commands.register`, background only, at most 5, 20 calls a minute; again with the same name replaces it) | ui:command | `true` |

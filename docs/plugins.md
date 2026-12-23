@@ -49,7 +49,7 @@ Permissions work like an Android phone's (since 16 Nov 2026). **Required** ones 
 
 **A small light at the top of the channel** shows the name of a plugin while it reads messages, uses your AI key or has a floating window open. Click it to see what it does and to stop it.
 
-Everything a plugin shows says whose it is: its window has Hive's own title bar with "Plugin" and its name, the bar it can put above the messages begins with its icon and name, and its notices begin with its name. A plugin from outside Hive always has Hive's puzzle piece as its icon, and what it says about itself or why it wants a permission stands in quotes ("It says: …").
+Everything a plugin shows says whose it is: its window has Hive's own title bar with "Plugin" and its name, the bar it can put above the messages begins with its icon and name, and its notices begin with its name. Its entries in the menus of messages and channels stand together under **Plugins**, each with the plugin's own icon and "Plugin:" and its name under it. A plugin from outside Hive always has Hive's puzzle piece as its icon, and what it says about itself or why it wants a permission stands in quotes ("It says: …").
 
 ## Updates
 

@@ -125,7 +125,8 @@ export const PLUGIN_RPC = {
   "presence.online": { perm: "presence:read", run(r) { return plOnline(r); } },
   "ui.addAction": {
     // where "channel" (10 Nov 2026): an entry in the channel menu (ui:banner). pin (composer only, one per plugin): its
-    // own button in the message box instead of an entry in the 🧩 menu
+    // own button in the message box instead of an entry in the 🧩 menu. icon: taken, but no longer shown (23 Dec 2026): what a
+    // plugin adds has the plugin's own icon, so that it can't look like one of Hive's entries
     perm: (a) => (a.where === "message" ? "ui:message" : a.where === "channel" ? "ui:banner" : "ui:composer"),
     // ai (message only, 16 Nov 2026, ui:note): an entry that sends the message to the person's AI provider (Translate).
     // Hive offers it only where the plugin may use the AI for that message (it holds ai:generate, the channel's AI
@@ -138,7 +139,7 @@ export const PLUGIN_RPC = {
       const label = plLine(a.label, 40);
       if (!label || (a.pin && a.where !== "composer") || (a.ai && a.where !== "message")) throw plErr("bad_args");
       if (a.pin && [...r.actions.values()].some((x) => x.pin && x.id !== a.id)) throw plErr("too_many");
-      r.actions.set(a.id, { id: a.id, where: a.where, label, icon: plLine(a.icon, 8) || "puzzle", pin: !!a.pin, ai: !!a.ai });
+      r.actions.set(a.id, { id: a.id, where: a.where, label, pin: !!a.pin, ai: !!a.ai });
       plComposerBtn();
       return true;
     },

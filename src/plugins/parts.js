@@ -13,7 +13,8 @@ import { splDescOf } from "./server-plugins.js";
 // A plugin, a permission and where the code comes from look the same everywhere: Settings → Plugins, a server's plugins,
 // Browse plugins, the review before one is added, the permission manager, Hive's questions.
 //   plWords(text)         a plugin's own text (its name, its reason...)
-//   plFace(id)            its icon                          plCareful()   the mark of a permission to think about
+//   plFace(id)            its icon (plFaceOf(r): of a running one)    plCareful()   the mark of a permission to think about
+//   plEntry(r, a, {...})  what it added to one of Hive's menus
 //   plPermRow({p, man})   one permission: what it is, why the plugin wants it, what it means, its control
 //   plFrom({...})         where its code comes from, to read
 //   plWays(man, list)     where in Hive it shows up once it is on
@@ -23,6 +24,11 @@ import { splDescOf } from "./server-plugins.js";
 // its start into Hive's own icon), its icon is a checked picture, and its reasons stand in quotes, as its words.
 export const plWords = (text, cls = "pl-w") => mkEl("span", { class: cls, text });
 export const plFace = (id, own = false) => plIconEl(own ? null : plRegEntry(id)); // (own: from a link or a file, never another one's icon)
+export const plFaceOf = (r) => plFace(r.man.id, !r.sid && r.rec.src !== "builtin");
+// Nobody may take it for one of Hive's own entries, whatever words the plugin gave it: it has the plugin's icon, and whose it
+// is stands under it (kit/menu-parts.js puts them all under the heading Plugins)
+export const plWhose = (r) => `Plugin: ${r.man.name}${r.sid ? " (server)" : ""}`;
+export const plEntry = (r, a, more) => ({ label: a.label, by: plWhose(r), pic: () => plFaceOf(r), ...more });
 export const plCareful = () => mkEl("span", { class: "fm-pill bad pl-risk r2", ico: "warn", text: "careful" });
 export const plSays = (text) => mkEl("span", { class: "pl-says" }, "It says: “", text, "”");
 // what it says about itself, in full, in "About it": the line under a page's title is cut on a phone (only shown there)
@@ -130,7 +136,7 @@ export function plQuestion(r, fr, { head, sub, body, acts, cls, ends }) {
   let done = false, tidy = () => {}, answer = null;
   const q = { done: new Promise((res) => { answer = res; }), close: (v = null) => { if (done) return; done = true; if (ends) ends(); tidy(); answer(v); } };
   const btns = acts.map((a) => mkEl("button", { type: "button", "data-pl-ask": a.v, disabled: !!a.wait, text: a.label, onclick: () => q.close(a.v) }));
-  const first = btns[acts.findIndex((a) => a.focus)], face = () => plFace(r.man.id, !r.sid && r.rec.src !== "builtin");
+  const first = btns[acts.findIndex((a) => a.focus)], face = () => plFaceOf(r);
   q.say = (v, label) => { const b = btns[acts.findIndex((a) => a.v === v)]; if (b) b.textContent = label; };
   setTimeout(() => { for (const b of btns) b.disabled = false; }, PL_ASK_WAIT);
   if (at) {
