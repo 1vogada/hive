@@ -20,7 +20,7 @@ export const cases = {
     await t.click("alice", `${page} label.fm-row`, "Kick members");
     await t.until("carol", `return (s.g.memberRoles.get(s.me) || []).length > 0`);
     await t.ev("carol", `await sendGov(s, { k: "role", rid: rid("Artist"), name: "Painter", color: "#00aa55", perms: P.TIMEOUT, pv: 1, pn: 1, hoist: true, mentionable: false })`);
-    await t.until("alice", `return !!rid("Painter")`);
+    await t.until("alice", `return !!rid("Painter") && [...document.querySelectorAll(${JSON.stringify(bar)})].some((e) => e.innerText.trim())`, 2000); // (the page draws itself again with it)
     t.ok("Alice's change still waits", (await t.text("alice", bar)).join() === "Unsaved changes", await t.text("alice", "#dlgServer .save-bar"));
     await t.click("alice", save);
     await t.until("alice", `return !SD.draft || !document.querySelector("#dlgServer .save-bar.dirty")`);
