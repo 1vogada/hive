@@ -5,6 +5,12 @@
 const IN = `const got = (n) => boxFor(s, chan(n).id).rows.filter((m) => !m.local && !m.deleted).map((m) => m.t);`;
 const channels = (t, ...names) => t.ev("alice", `for (const n of ${JSON.stringify(names)}) await sendGov(s, { k: "channel", id: rand(12), name: n })`);
 const post = async (t, who, text, extra = "") => { await t.ev(who, `sendOptimistic(s, { chId: s.current }, { k: "msg", t: ${JSON.stringify(text)}${extra} })`); return t.until(who, `const m = boxFor(s, s.current).rows.at(-1); return m && !m.local && m.t === ${JSON.stringify(text)} && m.id`); };
+// a picture, made there and sent; once: as view once
+const photo = async (t, who, once) => {
+  await t.ev(who, `const c = Object.assign(document.createElement("canvas"), { width: 300, height: 200 }); c.getContext("2d").fillRect(0, 0, 300, 200); await addFiles([new File([await new Promise((r) => c.toBlob(r))], "holiday.png", { type: "image/png" })])`);
+  if (once) await t.click(who, "#tray .vof-tog");
+  await t.click(who, "#composer .send");
+};
 
 export const cases = {
   "forwarding to three places while one of them is deleted": async (t) => {
@@ -346,5 +352,24 @@ export const cases = {
     await p.locator("#log .reply-line").last().click(); t.ok("a click on the words that were answered goes there", await t.until("alice", there), await t.text("alice", "#toast"));
     await forget(); await t.ev("alice", "pinsMenu()"); const said = await t.text("alice", "#mfPanel .pn-body"); t.ok("the list of pins doesn't say that there are none", !/Nothing pinned yet/.test(said) && /Look further back/.test(said), said);
     await t.click("alice", "#mfPanel .srch-more button").catch(() => {}); t.ok("further back it is in the list", await t.until("alice", `return /under the pot/.test($("mfPanel").innerText)`), await t.text("alice", "#mfPanel .pn-body"));
+  },
+  "a view-once picture isn't lost by a double click, a click on it or a key that is held": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice");
+    const card = async () => { await photo(t, "bob", true); const c = p.locator("#log .vof-card:not(.opened)"); await c.waitFor(); await t.wait(350); return c; };
+    const middle = async (l) => { const r = await l.boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; }, there = () => t.ev("alice", `return !!document.querySelector("#viewer img")`);
+    const at = await middle(await card()); await p.mouse.click(...at); await t.wait(550); await p.mouse.click(...at); await t.wait(150);
+    t.ok("a slow double click on the card", await there());
+    await t.wait(500); await p.mouse.click(...(await middle(p.locator("#viewer img")))); await t.wait(150); t.ok("a click on the picture", await there());
+    await p.mouse.click(20, 20); t.ok("a click beside it closes it", await t.until("alice", `return !$("viewer")`, 1500));
+    await (await card()).focus(); await p.keyboard.down("Enter"); await t.wait(350); await p.keyboard.down("Enter"); await p.keyboard.up("Enter"); await t.wait(150);
+    t.ok("Enter, held on the card", await there());
+  },
+  "a picture over the whole screen has the keys, and gives them back": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), at = () => t.ev("alice", `const a = document.activeElement; return a.getAttribute("aria-label") || a.title || a.innerText.trim() || a.id || a.tagName`);
+    await photo(t, "alice"); const small = p.locator("#log .files .img"); await small.waitFor(); await t.wait(200);
+    await small.focus(); await p.keyboard.press("Enter"); await t.until("alice", `return $("viewer")`);
+    t.ok("it says what it is", await t.ev("alice", `const v = $("viewer"); return v.getAttribute("role") === "dialog" && v.getAttribute("aria-label") === "holiday.png" && v.contains(document.activeElement)`));
+    const went = []; for (let i = 0; i < 3; i++) { await p.keyboard.press("Tab"); went.push(await at()); } t.ok("Tab goes round in it", went.join() === "Save,Close,Save", went);
+    await p.keyboard.press("Escape"); t.ok("the keys are where they were", (await t.ev("alice", `return !$("viewer")`)) && (await at()) === "holiday.png", await at());
   },
 };

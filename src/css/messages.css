@@ -146,12 +146,13 @@
 .file-txt small { color: var(--muted); font-size: 12px; }
 .file-dl { font-size: 18px; color: var(--muted); flex: none; }
 
-/* image viewer */
-.viewer { position: fixed; inset: 0; z-index: 120; background: rgba(0,0,0,.85); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; }
+/* what fills the screen: a picture, a view-once attachment (chat/files.js viewerUp) */
+.viewer { position: fixed; inset: 0; z-index: 120; background: rgba(0,0,0,.85); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; outline: none; }
 .viewer img { max-width: 100%; max-height: calc(100% - 56px); object-fit: contain; border-radius: 6px; }
 .viewer-bar { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: #ddd; font-size: 13px; max-width: 100%; }
 .viewer-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .viewer-bar button { background: rgba(255,255,255,.12); border-color: transparent; color: #fff; padding: 6px 12px; flex: none; }
+@media (hover: none) { .viewer-bar button { min-width: 44px; min-height: 44px; } }
 
 /* text bits */
 .spoiler { background: var(--text); color: transparent; border-radius: 4px; padding: 0 2px; cursor: pointer; transition: color .1s; }

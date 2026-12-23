@@ -4,11 +4,10 @@ import { CLOCK } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
-import { backCloses } from "../kit/float.js";
 import { fileCap } from "../account/trusted.js";
 import { nameOf } from "../server/rekey.js";
 import { quietError } from "../server/role-picker.js";
-import { closeViewer, isImage } from "../chat/files.js";
+import { closeViewer, isImage, viewerUp } from "../chat/files.js";
 import { renderTray } from "../composer/attachments.js";
 import { cur } from "../render/render.js";
 import { fmtTime } from "../render/message.js";
@@ -175,17 +174,24 @@ function vofOpen(s, box, m) {
   if (m.s === s.me || m.local || vofOpened(s, box, m)) return;
   closeViewer();
   const files = m.vf.slice(), got = [], t = m.th && s.thr ? s.thr.byId.get(m.th) || null : null;
-  let i = 0, marked = false;
+  let i = 0, marked = 0; // marked: since when it is on the screen, and so counts as opened
   const stage = mkEl("div", { class: "vof-stage" });
   const what = mkEl("span", { class: "vof-what" });
   const step = (d) => mkEl("button", { type: "button", "aria-label": d < 0 ? "Previous" : "Next", text: d < 0 ? "‹" : "›", onclick: (e) => { e.stopPropagation(); show(i + d); } });
   const x = mkEl("button", { type: "button", "aria-label": "Close", ico: "x", onclick: (e) => { e.stopPropagation(); closeViewer(); } });
   const bar = mkEl("div", { class: "viewer-bar" }, what, files.length > 1 && step(-1), files.length > 1 && step(1), x);
-  const note = mkEl("div", { class: "vof-note", text: "View once: gone for you when you close this. " + VOF_LIMITS });
-  const v = mkEl("div", { class: "viewer vof-viewer", id: "viewer", role: "dialog", "aria-modal": "true", "aria-label": vofLabel(files) + ", view once" }, stage, bar, note);
+  const note = mkEl("div", { class: "vof-note", id: "vofNote", text: "View once: gone for you when you close this. " + VOF_LIMITS });
+  const v = mkEl("div", { class: "viewer vof-viewer", "aria-describedby": "vofNote" }, stage, bar, note);
   const no = (e) => e.preventDefault(); // no context menu (Save image as…), dragging out, copying or selecting
   for (const ev of ["contextmenu", "dragstart", "copy", "cut", "selectstart"]) v.addEventListener(ev, no);
-  v.onclick = (e) => { if (e.target === v || e.target === stage) closeViewer(); };
+  // a click beside it closes it. Not one on it (a picture takes no clicks itself: css/view-once.css), nor in the first second: that one
+  // was still for the card, and what is closed is gone
+  v.onclick = (e) => {
+    if (e.target !== v && e.target !== stage) return;
+    const r = marked && stage.firstChild && stage.firstChild.getBoundingClientRect();
+    if (r && (performance.now() - marked < 1000 || (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom))) return;
+    closeViewer();
+  };
   const keys = (e) => { if (files.length > 1 && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); show(i + (e.key === "ArrowLeft" ? -1 : 1)); } };
   document.addEventListener("keydown", keys);
   v.vofDone = () => { // closeViewer: forget the file, then the card says "Opened"
@@ -195,7 +201,7 @@ function vofOpen(s, box, m) {
     stage.textContent = "";
     if (marked) voRedraw(s, box, t);
   };
-  const wait = (text) => { stage.textContent = ""; stage.append(mkEl("div", { class: "vof-wait", text })); };
+  const wait = (text, bad) => { stage.textContent = ""; stage.append(mkEl("div", { class: "vof-wait", role: bad ? "alert" : null, text })); };
   async function show(k) {
     const me = (i = (k + files.length) % files.length);
     what.textContent = vofLabel(files) + " · view once" + (files.length > 1 ? ` · ${me + 1} / ${files.length}` : "");
@@ -203,21 +209,19 @@ function vofOpen(s, box, m) {
     if (!g) {
       wait("Opening…");
       try { g = await vofLoad(s, files[me]); }
-      catch (e) { console.warn("view-once attachment:", (e && e.message) || e); if (v.vofDone && i === me) wait("Couldn't open it. Close this and try again."); return; }
+      catch (e) { console.warn("view-once attachment:", (e && e.message) || e); if (v.vofDone && i === me) wait("Couldn't open it. Close this and try again.", true); return; }
       if (!v.vofDone) { if (g.url) URL.revokeObjectURL(g.url); return; } // closed meanwhile
       got[me] = g;
     }
     if (i !== me) return;
-    if (!marked) { marked = true; vofMarkOpened(s, box, m, t); }
+    if (!marked) { marked = performance.now(); vofMarkOpened(s, box, m, t); }
     stage.textContent = "";
     if (g.video) stage.append(mkEl("video", { src: g.url, controls: true, playsInline: true, disablePictureInPicture: true, controlsList: "nodownload noplaybackrate noremoteplayback", preload: "metadata" }));
     else if (g.url) { const img = mkEl("img", { src: g.url, alt: "View-once photo" }); img.draggable = false; stage.append(img); }
-    else if (g.text != null) stage.append(mkEl("pre", { class: "vof-text", text: g.text + (g.cut ? "\n…" : "") }));
+    else if (g.text != null) stage.append(mkEl("pre", { class: "vof-text", tabindex: "0", text: g.text + (g.cut ? "\n…" : "") })); // (the keys scroll it)
     else wait(g.none);
   }
-  document.body.append(v);
-  v.back = backCloses(closeViewer);
-  x.focus();
+  viewerUp(v, vofLabel(files) + ", view once");
   show(0);
 }
 if (DEMO) window.hiveVof = { vofKind, vofMax, vofOpened, VOF_KEY };

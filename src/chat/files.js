@@ -1,10 +1,13 @@
 import { clean, enc, MAX_FILES } from "../shared/basics.js";
 import { layerOf } from "../shared/keys.js";
 import { $ } from "../core/constants.js";
-import { b64u, toast, unb64u } from "../core/helpers.js";
+import { b64u, isTouch, toast, unb64u } from "../core/helpers.js";
 import { aesKey } from "../core/crypto.js";
 import { icon, setIconText } from "../ui/icons.js";
-import { backCloses } from "../kit/float.js";
+import { mkEl } from "../kit/el.js";
+import { backCloses, cameUp } from "../kit/float.js";
+import { tabRound } from "../kit/menu.js";
+import { msgSpot } from "../kit/form.js";
 import { curEpoch, epochKey, gated, noChanKey } from "../protected/keys.js";
 import { chanLayer, ckKey, ckVerKey } from "../channels/keys.js";
 import { prefs } from "../settings/prefs.js";
@@ -163,20 +166,30 @@ function fileCard(s, f) {
   return b;
 }
 
-// full-screen image viewer
+// ---- what fills the screen over the chat: a picture, a view-once attachment
+// No <dialog>, it grows out of the small picture and back into it (ui/motion.js). So it sees to all this itself: the keys stay in it, and
+// go back to what opened it; a phone's back closes it. It has the focus, not its ✕, and the second half of a double click isn't for it: that,
+// or Enter still held, would close it at once, and a view-once picture is gone then
+export function viewerUp(box, says) {
+  const from = document.activeElement, log = from && from.closest(".log"), inLog = log && msgSpot(log);
+  for (const [k, v] of Object.entries({ id: "viewer", role: "dialog", "aria-modal": "true", "aria-label": says, tabindex: "-1" })) box.setAttribute(k, v);
+  box.addEventListener("keydown", (e) => { if (e.key === "Tab" && !e.ctrlKey && !e.altKey) tabRound(e, box); });
+  document.body.append(box); cameUp();
+  const back = backCloses(closeViewer);
+  box.back = () => {
+    back();
+    if (inLog) inLog(); // (its message was drawn again meanwhile)
+    if (from && from.isConnected && !(isTouch && from.matches("textarea, input"))) from.focus({ preventScroll: true });
+  };
+  box.focus({ preventScroll: true });
+}
 function openViewer(s, f) {
   closeViewer();
-  const box = document.createElement("div"); box.className = "viewer"; box.id = "viewer";
-  const img = document.createElement("img"); img.alt = f.name;
-  const bar = document.createElement("div"); bar.className = "viewer-bar";
-  const name = document.createElement("span"); name.textContent = `${f.name} · ${fmtSize(f.size)}`;
-  const dl = document.createElement("button"); dl.textContent = "⤓ Save"; dl.onclick = (e) => { e.stopPropagation(); downloadFile(s, f); };
-  const x = document.createElement("button"); x.append(icon("x")); x.setAttribute("aria-label", "Close"); x.onclick = closeViewer;
-  bar.append(name, dl, x);
-  box.append(img, bar);
+  const name = mkEl("span", { role: "status", text: `${f.name} · ${fmtSize(f.size)}` }), img = mkEl("img", { alt: f.name });
+  const save = mkEl("button", { type: "button", ico: "download", text: "Save", onclick: () => downloadFile(s, f) });
+  const box = mkEl("div", { class: "viewer" }, img, mkEl("div", { class: "viewer-bar" }, name, save, mkEl("button", { type: "button", ico: "x", "aria-label": "Close", onclick: closeViewer })));
   box.onclick = (e) => { if (e.target === box) closeViewer(); };
-  document.body.append(box);
-  box.back = backCloses(closeViewer);
+  viewerUp(box, f.name);
   fileUrl(s, f).then((u) => { img.src = u; }).catch(() => { name.textContent = "Couldn't load image"; });
 }
 export function closeViewer() { const v = $("viewer"); if (!v) return; if (v.vofDone) { const d = v.vofDone; v.vofDone = null; d(); } if (v.back) v.back(); motion.out(v); } // vofDone: view-once attachments

@@ -286,8 +286,8 @@ function nextStop(lv, from, key) {
   return down ? all[0] : all[all.length - 1]; // round again
 }
 // Tab goes round in a pop-up (what is behind it is not what comes next)
-function tabRound(e, el) {
-  const all = [...el.querySelectorAll("button, input, select, textarea, a[href], [tabindex]")].filter((b) => !b.disabled && b.tabIndex >= 0 && b.offsetParent !== null), a = document.activeElement;
+export function tabRound(e, el) {
+  const all = [...el.querySelectorAll("button, input, select, textarea, a[href], video, [tabindex]")].filter((b) => !b.disabled && b.tabIndex >= 0 && b.offsetParent !== null), a = document.activeElement;
   const to = e.shiftKey ? (a === all[0] || !all.includes(a)) && all[all.length - 1] : a === all[all.length - 1] && all[0];
   if (to) { e.preventDefault(); to.focus({ preventScroll: true }); }
 }
