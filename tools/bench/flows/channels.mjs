@@ -10,6 +10,7 @@ const boss = (t, who = "Bob", what = "P.MANAGE_CHANNELS") => t.ev("alice", `awai
 const tri = (t, who, line, v) => t.p[who].locator(`${PAGE} .fm-row.tri`).filter({ hasText: line }).locator(`label[data-v="${v}"]`).click();
 const flip = (t, who, row) => t.p[who].locator(`${PAGE} .fm-row.sw`).filter({ hasText: row }).locator(".sw-box, .switch, input").first().click({ force: true });
 const pick = async (t, who, row, words) => { await t.p[who].locator(`${PAGE} .fm-row`).filter({ hasText: row }).locator(".fm-chip-add").last().click(); await t.p[who].locator(".mn-pick [role=option]").filter({ hasText: words }).first().click(); await t.p[who].keyboard.press("Escape"); await t.wait(80); };
+const meant = (t, re) => { for (let i = t.errors.length; i--;) if (re.test(t.errors[i])) t.errors.splice(i, 1); }; // (an error the case itself made)
 const asked = async (t, who) => (await t.text(who, "#dlgConfirm[open]")).join(" ");
 
 export const cases = {
@@ -311,5 +312,20 @@ export const cases = {
     for (let i = 0; i < 6 && (await rows()).length < 42; i++) { await t.ev("alice", '[...document.querySelectorAll("#dlgEditHist .eh-ver")].pop().scrollIntoView()'); await t.wait(120); }
     const all = await rows();
     t.ok("scrolling down brings all 42 versions, down to how it was sent", all.length === 42 && all[41] === "plain", [all.length, all[41]]);
+  },
+  "View-once: a time that couldn't be saved": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", 'await sendGov(s, { k: "server-setting", key: "viewonce", value: "on", grace: 30, max: 86400 }); openServerSettings(s, "viewonce")');
+    const at = (row, words) => t.p.alice.locator("#dlgServer .fm-row", { hasText: row }).locator("label", { hasText: words }).first(), sample = () => t.text("alice", "#dlgServer .fm-preview .vostat");
+    await t.ev("alice", 'store.set("hive-demo-fail-meta-once", "1")');
+    await at("Goes away", "5 min").click();
+    await t.until("alice", 'return !store.get("hive-demo-fail-meta-once") && !document.querySelector("#dlgServer .busy")');
+    meant(t, /Simulated network failure/);
+    t.ok("the page shows the time that holds", await at("Goes away", "30 s").locator("input").isChecked() && /disappears in 30 seconds/.test(await sample()), await sample());
+    await at("At the latest", "7 days").click();
+    t.ok("and the next change doesn't bring the other one along", await t.until("alice", "return s.vo.max === 604800") && (await t.ev("alice", "return s.vo.grace")) === 30, await t.ev("alice", "return s.vo"));
+    await t.wait(200);
+    await at("Goes away", "5 min").click(); await at("At the latest", "1 day").click();
+    t.ok("two quick ones are both saved", await t.until("alice", "return s.vo.grace === 300 && s.vo.max === 86400"), await t.ev("alice", "return s.vo"));
   },
 };

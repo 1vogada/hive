@@ -66,7 +66,7 @@ export const voNorm = (m) => ({ grace: VO_GRACE.includes(m.grace) ? m.grace : VO
 // sql: null not known yet, true there, false missing. asked: "server|message id" (or "server|r<seen row id>")
 // already handed to hive_expire_early; due: their time. q: server id -> Map(until -> Set(row ids)).
 // seenSent: "server|message id" I queued a seen row for; sq: box -> the batch being collected
-const VO = { sql: null, noted: false, asked: new Set(), due: new Map(), q: new Map(), timer: 0, seenSent: new Set(), sq: new Map() };
+const VO = { sql: null, noted: false, asked: new Set(), due: new Map(), q: new Map(), timer: 0, seenSent: new Set(), sq: new Map(), last: Promise.resolve() };
 
 // --- the setting
 export function voSet(s, value, m) {
@@ -284,18 +284,26 @@ setInterval(() => { const now = nowSrv(); for (const el of document.querySelecto
 // --- the page View-once mode (Server settings → Privacy; docs/view-once.md): the switch with its two times, what it means for
 // everyone here, and how it works in a fold. Everyone may read it, Manage server changes it
 export function srvViewOnce(s, el) {
-  const vo = s.vo, may = canManageServer(s, s.me), cfg = vo ? { ...vo } : (s.voPick ||= { ...VO_DEF }); // (voPick: chosen before it is turned on)
-  const send = (on) => sendGov(s, { k: "server-setting", key: "viewonce", value: on ? "on" : "off", ...(on ? { grace: cfg.grace, max: cfg.max } : {}) });
+  const vo = s.vo, may = canManageServer(s, s.me), mine = s.voPick ||= { ...VO_DEF }, sending = {}; // (voPick: chosen before it is turned on)
+  const cfg = () => ({ ...(s.vo || mine), ...sending });
+  // one change after the other, each with the other time as it is by then: a time that was refused doesn't go along with the
+  // next one, and what someone else chose meanwhile stays
+  const send = (what) => (VO.last = VO.last.catch(() => {}).then(() => { const t = what(); return t && sendGov(s, { k: "server-setting", key: "viewonce", ...t }); }));
+  const choose = (key, v) => {
+    if (!s.vo) { mine[key] = v; draw(); return; }
+    sending[key] = v; draw();
+    return send(() => { if (s.vo) return { value: "on", ...s.vo, [key]: v }; mine[key] = v; }).finally(() => { if (sending[key] === v) delete sending[key]; draw(); });
+  };
   const short = (v) => (v < 60 ? v + " s" : v < 3600 ? v / 60 + " min" : fmtTtl(v)); // (four of them stand in one line on a phone too)
-  const some = (title, desc, key, list) => fmRow({ title, desc, cls: "wide", ctl: fmPick({ look: "seg", label: title, options: list.map((v) => [v, short(v)]), value: cfg[key], set: (v) => { cfg[key] = v; for (const again of live) again(); if (vo) return send(true); } }) });
-  const live = new Set(), says = (make) => fmLive((again) => { live.add(again); return make(); }); // (what names the times: drawn again when another is picked)
+  const some = (icon, title, desc, key, list) => fmRow({ icon, title, desc, cls: "wide", ctl: fmPick({ look: "seg", label: title, options: list.map((v) => [v, short(v)]), value: cfg()[key], set: (v) => choose(key, v) }) });
+  const live = new Set(), draw = () => { for (const again of live) again(); }, says = (make) => fmLive((again) => { live.add(again); return make(); }); // (what names the times: drawn again when another is picked)
   // what a sender sees under a message
-  const sample = says(() => fmPreview(msgSample(s, { uid: s.me, name: S.name || "You" }, "The spare key is under the blue pot", { under: mkEl("span", { class: "vostat due" }, icon("eye"), ` Seen by everyone · disappears in ${fmtTtl(cfg.grace)}`) })));
+  const sample = says(() => fmPreview(msgSample(s, { uid: s.me, name: S.name || "You" }, "The spare key is under the blue pot", { under: mkEl("span", { class: "vostat due" }, icon("eye"), ` Seen by everyone · disappears in ${fmtTtl(cfg().grace)}`) })));
   const after = "After everyone has seen it", last = "After it was sent, seen or not";
-  el.append(may ? fmGroup({}, fmSwitch({ icon: "hourglass", title: "View-once mode", desc: vo ? "New messages go away once everyone has seen them" : "Messages stay", on: !!vo, set: send }),
-      some("Goes away", after, "grace", VO_GRACE), some("At the latest", last, "max", [...(DEMO ? [VO_MAX_DEMO] : []), ...VO_MAX]), sample)
+  el.append(may ? fmGroup({}, fmSwitch({ icon: "hourglass", title: "View-once mode", desc: vo ? "New messages go away once everyone has seen them" : "Messages stay", on: !!vo, set: (on) => send(() => (on ? { value: "on", ...mine } : { value: "off" })) }),
+      some("eye", "Goes away", after, "grace", VO_GRACE), some("timer", "At the latest", last, "max", [...(DEMO ? [VO_MAX_DEMO] : []), ...VO_MAX]), sample)
     : fmGroup({ foot: "Only people who can manage the server can change this." }, fmRow({ icon: "hourglass", title: "View-once mode", desc: vo ? "New messages go away once everyone has seen them" : "Messages stay", value: vo ? "On" : "Off" }),
-      vo && fmRow({ title: "Goes away", desc: after, value: fmtTtl(cfg.grace) }), vo && fmRow({ title: "At the latest", desc: last, value: fmtTtl(cfg.max) }), vo && sample));
+      vo && fmRow({ icon: "eye", title: "Goes away", desc: after, value: fmtTtl(vo.grace) }), vo && fmRow({ icon: "timer", title: "At the latest", desc: last, value: fmtTtl(vo.max) }), vo && sample));
   if (may && VO.sql === false) el.append(fmNote({ tone: "warn", text: "setup-viewonce.sql isn't run in this Hive's database yet: messages that were seen are hidden on time, but only deleted at their last time." }));
   el.append(fmGroup({ title: "What it means" }, fmPoints([
     { icon: "checks", title: "Everyone sees who has seen what", text: "Read receipts are on for the whole server while this is on, and can't be turned off." },
@@ -303,9 +311,9 @@ export function srvViewOnce(s, el) {
     { icon: "monitor", tone: "warn", title: "It can't stop a screenshot", text: "Nor a photo of the screen, or words someone copied." }])));
   el.append(fmMore({ label: "How it works", icon: "info" }, says(() => fmPoints([
     { icon: "users", title: "Who has to see it", text: "Everyone who can see the channel, except the sender. Not who left, was removed, or joined after it was sent. In a private channel: the people with access." },
-    { icon: "user", title: "Your own copy goes first", text: `${fmtTtl(cfg.grace)} after you saw someone's message it goes from your screens, on all your devices, even while others haven't seen it. With only two people both happen at the same moment.` },
+    { icon: "user", title: "Your own copy goes first", text: `${fmtTtl(cfg().grace)} after you saw someone's message it goes from your screens, on all your devices, even while others haven't seen it. With only two people both happen at the same moment.` },
     { icon: "eye", title: "What counts as seen", text: "It was on the screen of a Hive window someone was looking at, or Claude read it through the Hive MCP server." },
-    { icon: "timer", title: "When someone is away", text: `Someone who isn't there or uses an older Hive holds it up. It still goes ${fmtTtl(cfg.max)} after it was sent. A channel's timer and the stopwatch at the message box count too: the earliest wins.` },
+    { icon: "timer", title: "When someone is away", text: `Someone who isn't there or uses an older Hive holds it up. It still goes ${fmtTtl(cfg().max)} after it was sent. A channel's timer and the stopwatch at the message box count too: the earliest wins.` },
     { icon: "history", title: "Turning it off", text: "Changes new messages only. What was sent while it was on still goes once it's seen, and nothing comes back." },
     { icon: "database", title: "In the database", text: "A message that went away is deleted soon after, or at its last time (this needs setup-viewonce.sql and setup-disappearing.sql)." }]))));
 }
