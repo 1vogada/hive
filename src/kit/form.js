@@ -151,6 +151,7 @@ export function fmMore(o, ...rows) {
 
 // ---- one of a few, any of a few. options: [[value, label, desc, icon]] or [{value, label, desc, icon, pic, extra, off}]
 const optOf = (x) => (Array.isArray(x) ? { value: x[0], label: x[1], desc: x[2], icon: x[3] } : x);
+const optName = (x) => (x.badge ? [mkEl("span", {}, x.label), pillOf(x.badge)] : x.label);   // (the room between the two belongs to the words: a mark on the next line starts where they do)
 export function fmPick({ title, desc, more, options, value, set, look = "rows", cls, id, label, off }) {
   const name = kitId(), did = desc && kitId(), [q, help] = more ? helpOf(more) : [];
   const fs = mkEl("fieldset", { class: named("fm-pick", look, cls), id, "aria-describedby": did, "aria-label": title ? null : label, disabled: !!off },
@@ -163,7 +164,7 @@ export function fmPick({ title, desc, more, options, value, set, look = "rows", 
     r.checked = x.value === value;
     if (r.checked) was = r;
     r.onchange = () => { if (!r.checked) return; const from = was; was = r; paint(); waits(r, box, set && set(x.value, r), () => { if (was !== r) return; was = from; if (from) from.checked = true; else r.checked = false; paint(); }); };
-    const words = mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, look === "seg" && x.icon ? [icon(x.icon), " "] : null, x.label, pillOf(x.badge)), (x.off || x.desc) && mkEl("span", { class: "fm-d" }, x.off || x.desc));
+    const words = mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, look === "seg" && x.icon ? [icon(x.icon), " "] : null, optName(x)), (x.off || x.desc) && mkEl("span", { class: "fm-d" }, x.off || x.desc));
     box.append(mkEl("label", { class: named("fm-opt", x.off && "off", x.cls), title: x.tip }, r, look === "seg" ? null : faceOf(x), words, x.extra));
   }
   paint();
@@ -177,7 +178,7 @@ export function fmTicks({ title, desc, options, on, set, look = "rows", cls, id,
   for (const x of options.map(optOf)) {
     const c = mkEl("input", { type: "checkbox", value: String(x.value), disabled: !!x.off });
     c.checked = has(x.value);
-    const l = mkEl("label", { class: named("fm-opt", x.off && "off", c.checked && "on", x.cls), title: x.tip }, c, faceOf(x), mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, x.label, pillOf(x.badge)), (x.off || x.desc) && mkEl("span", { class: "fm-d" }, x.off || x.desc)), x.extra);
+    const l = mkEl("label", { class: named("fm-opt", x.off && "off", c.checked && "on", x.cls), title: x.tip }, c, faceOf(x), mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, optName(x)), (x.off || x.desc) && mkEl("span", { class: "fm-d" }, x.off || x.desc)), x.extra);
     c.onchange = () => { const v = c.checked; l.classList.toggle("on", v); waits(c, l, set && set(x.value, v, c), () => { c.checked = !v; l.classList.toggle("on", !v); }); };
     box.append(l);
   }

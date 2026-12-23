@@ -27,8 +27,8 @@ label.fm-row:has(> .fm-ctl > input:focus-visible) { background: color-mix(in srg
 .fm-ico.pic { width: auto; min-width: 22px; }
 .fm-ico.pic > * { width: 32px; height: 32px; }
 .fm-text { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
-.fm-th { min-width: 0; } .fm-th > .fm-t { display: inline; } .fm-th > .fm-pill { margin-inline-start: 8px; vertical-align: 1px; }
-.fm-th:has(> .fm-q) { padding-inline-end: 26px; } :is(dialog, .home-page, .mf-panel) .fm-th > button.fm-q { display: inline-grid; margin: -2px -26px -2px 8px; vertical-align: middle; } /* (takes no room of its own: always behind the title's last word, never alone on a line) */
+.fm-th { min-width: 0; } .fm-th > .fm-t { display: inline; } .fm-th > :is(.fm-t, .fm-pill):not(:last-child) { margin-inline-end: 8px; } :is(.fm-th, .fm-t) > .fm-pill { vertical-align: 1px; } .fm-t > span:has(+ .fm-pill) { margin-inline-end: 8px; } /* (the room is behind each one: a mark on the next line starts where the title does) */
+.fm-th:has(> .fm-q) { padding-inline-end: 26px; } :is(dialog, .home-page, .mf-panel) .fm-th > button.fm-q { display: inline-grid; margin: -2px -18px -2px 0; vertical-align: middle; } /* (takes no room of its own: always behind the title's last word, never alone on a line) */
 .fm-t { min-width: 0; font-size: var(--fs-body); font-weight: 500; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
 label.fm-t { cursor: pointer; }
 .dlg .fm-t { font-size: var(--fs-row); }
@@ -148,7 +148,7 @@ dialog button.fm-pic { position: relative; flex: none; width: 76px; height: 76px
 /* what few people need */
 .fm-fold { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--card, var(--panel)); overflow: clip; } .fm-fold > summary { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 10px var(--sp-4); cursor: pointer; list-style: none; } .fm-fold > summary::-webkit-details-marker { display: none; }
 .fm-fold > summary::after { content: ""; flex: none; width: 8px; height: 8px; margin: 0 3px; border: solid var(--muted); border-width: 0 1.75px 1.75px 0; transform: rotate(45deg) translate(-2px, -2px); transition: transform .15s; } .fm-fold[open] > summary::after { transform: rotate(-135deg) translate(-2px, -2px); }
-.fm-fold > summary:hover { background: color-mix(in srgb, var(--text) 4%, transparent); } .fm-fold > summary:focus-visible { outline-offset: -3px; border-radius: var(--r-lg); } .fm-fold-in > * { border-top: 1px solid var(--line); } .fm-fold-in > :not(.fm-row, .fm-item, .fm-pick, .fm-sub) { margin: 0; padding: var(--sp-3) var(--sp-4); }
+.fm-fold > summary:hover { background: color-mix(in srgb, var(--text) 4%, transparent); } .fm-fold > summary:focus-visible { outline-offset: -3px; border-radius: var(--r-lg); } .fm-fold-in { container-type: inline-size; } .fm-fold-in > * { border-top: 1px solid var(--line); } .fm-fold-in > :not(.fm-row, .fm-item, .fm-pick, .fm-sub) { margin: 0; padding: var(--sp-3) var(--sp-4); }
 .fm-card > .fm-fold { border: 0; border-radius: 0; background: none; } .fm-card > * + .fm-fold { border-top: 1px solid var(--line); }
 .us-content > :is(.fm-fold, .fm-card, .fm-btns, .ls-bar) { margin-bottom: var(--sp-4); } .us-content > .fm-fold + .fm-group { margin-top: var(--sp-8); }
 
