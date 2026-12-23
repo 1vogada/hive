@@ -55,7 +55,9 @@ export async function accountRpc(fn, args) {
     try { ({ data, error } = await getSb().rpc(fn, args)); } catch (e) { error = { message: String(e && e.message || e) }; }
   }
   if (error) {
-    if (error.code === "28000") sessionEnded(); // session ended on the server (or the Hive was reset)
+    // the session ended on the server: signed out from another device (that has its own window), the password changed or the
+    // account deleted there, or the Hive was reset. An answer to a session from before this one says nothing about this one
+    if (error.code === "28000" && (!args || !args.p_token || args.p_token === account.token)) sessionEnded("You were signed out of your Hive account");
     const offline = !error.code && /fetch|network/i.test(error.message || "");
     const e = new Error(offline ? "Couldn't reach the server. Check your connection and try again." : error.message || "Something went wrong.");
     e.code = error.code;

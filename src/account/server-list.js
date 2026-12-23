@@ -264,7 +264,7 @@ export function accountDialog(mode = "signin", { reason = "" } = {}) {
     if (wrong.length) { wrong[0].input.focus(); return false; }
     w.say("Securing your password on this device…", "note");
     return WORK[m](u).finally(() => w.say("")).catch((e) => {
-      if (!account.token && m === "change") { w.close(); toast(e.message); return false; } // (the session ended meanwhile)
+      if (!account.token && m === "change") { w.close(); return false; } // (the session ended meanwhile: accountRpc says so)
       const b = /username is taken|^usernames are/i.test(e.message) ? f.user : /recovery code/i.test(e.message) ? f.code : /password is wrong|username or password|wrong tries/i.test(e.message) ? f.pw || f.code : /password (needs|is too long)/i.test(e.message) ? f.next : null;
       if (!b) throw e;
       b.err(e.message); setTimeout(() => b.input.focus(), 0); // (once the button is back)

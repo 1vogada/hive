@@ -164,4 +164,32 @@ export const cases = {
     await t.ev("alice", `$("dlgProfileEdit")._w.close(); openServer("${srv}"); editProfileDialog();`); const c = (await one())[0] || "";
     t.ok("in a server only the servers", /^Only in Bench/.test(c) && /For this server only/.test(c), [c, await live()]);
   },
+
+  "signed out: the password was changed on another device": async (t) => {
+    await kim(t, ["alice", "bob"]); await hear(t, "bob");
+    await t.ev("alice", `await accountRpc("hive_change_auth", { p_token: account.token, p_old_auth: "${AUTH}", p_new_auth: "${"cd".repeat(32)}", p_vault: null });`);
+    await t.ev("bob", `await devicesCheck(true).catch(() => {});`); await t.wait(250);
+    const a = await said(t, "bob");
+    t.ok("it says so, once", a.length === 1 && a[0] === "You were signed out of your Hive account" && !(await t.ev("bob", `return account.token`)), a);
+    await t.ev("bob", `await accountRpc("hive_get", { p_token: "ef".repeat(32), p_key: "settings" }).catch(() => {});`); await t.wait(150);
+    const b = await said(t, "bob"); t.ok("and not again", b.length === 0, b);
+    calm(t, /signed out/i);
+  },
+  "signed out: while the window for a new password is open": async (t) => {
+    await kim(t, ["alice", "bob"]); await hear(t, "bob");
+    await t.ev("bob", `accountDialog("change");`);
+    const p = await t.page("bob"), boxes = p.locator("#dlgAccount input[type=password]"); await boxes.nth(0).fill("purple monkey dishwasher"); for (const i of [1, 2]) await boxes.nth(i).fill("yellow tiger teapot");
+    await t.ev("alice", `await accountRpc("hive_change_auth", { p_token: account.token, p_old_auth: "${AUTH}", p_new_auth: "${"cd".repeat(32)}", p_vault: null });`);
+    await t.click("bob", "#dlgAccountOk"); await t.until("bob", `return !document.querySelector("dialog[open]") && !account.token`); await t.wait(300);
+    const v = await said(t, "bob");
+    t.ok("the window goes, and it says why, once", v.length === 1 && v[0] === "You were signed out of your Hive account" && !(await t.ev("bob", `return !!document.querySelector("dialog[open]")`)), v);
+    calm(t, /signed out/i);
+  },
+  "signed out: from another device": async (t) => {
+    await kim(t, ["alice", "bob"]); await t.ev("bob", `await devicesCheck(true);`); await hear(t, "bob");
+    await t.ev("alice", `await accountRpc("hive_device_out", { p_token: account.token });`); await t.ev("bob", `await devicesCheck(true).catch(() => {});`);
+    const words = await t.until("bob", `const d = $("dlgConfirm"); return d && d.innerText`), v = await said(t, "bob");
+    t.ok("its window says so, no second message", /This device was signed out/.test(words) && v.length === 0, [words, v]);
+    calm(t, /signed out/i);
+  },
 };
