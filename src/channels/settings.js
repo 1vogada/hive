@@ -4,7 +4,7 @@ import { chanOf } from "../shared/gov-rules.js";
 import { $ } from "../core/constants.js";
 import { channelSlug, toast } from "../core/helpers.js";
 import { fbReset } from "../ui/feedback.js";
-import { saveBar, sendGov, unsaved } from "../ui/save-bar.js";
+import { saveBar, saveHolds, sendGov, unsaved } from "../ui/save-bar.js";
 import { oneEmoji } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
@@ -15,7 +15,7 @@ import { fmChoose, fmEmoji } from "../kit/choose.js";
 import { catOf } from "../server/lifecycle.js";
 import { iCan } from "../server/governance.js";
 import { openServerSettings, rosterAll, stickyWatch } from "../server/settings-dialog.js";
-import { addCategoryFlow } from "./new-channel.js";
+import { addCategoryFlow, chanNameSays, chanNameWhy } from "./new-channel.js";
 import { canSee, chanPrivate } from "./private.js";
 import { chTtlRow, typeInfo } from "./options-tab.js";
 import { CH_TYPES, isPostChan } from "./forums.js";
@@ -60,8 +60,10 @@ export function openChannelSettings(s, chId, tab = "", sub = "") {
 }
 // (a group's are in its menu; everything a direct message has to set is a line of that menu already)
 menuAdd("dm", "edit", { id: "settings", name: "Chat settings", short: "Settings", icon: "gear", at: 5, make: ({ s, ch, one }) => ch && !one && { hint: "What it is about, who may do what", run: () => openChannelSettings(s, ch) } });
-// another page of the open Channel settings, or a page inside one
+// another page of the open Channel settings, or a page inside one. Not while something on this one isn't saved: asked for once
+// more, it goes (a row of the page, a button in a note; the nav and the way back ask by themselves, kit: saveHolds)
 export function chGo(id, sub = "") {
+  if (saveHolds($("dlgChannel"))) return;
   Object.assign(CS, { tab: id, sub, inSection: true, drafts: {} });
   renderChannelSettings();
   if (phoneLayout()) frameFocus($("dlgChannel"));
@@ -95,7 +97,7 @@ export function refreshChannelSettings() {
   closeChannelSettings();
 }
 // what was changed on the open page and waits for its save bar: {what: value}. It outlives a redraw (a Save that was
-// refused); going to another page asks first (kit: saveHolds) and starts over
+// refused); going to another page asks first (chGo) and starts over
 export const chDraft = (page) => (CS.drafts[page] ||= {});
 export function chDrop(page, key = "") { delete CS.drafts[page]; if (key) fbReset(key); }
 // a setting that works at once: sent, and the page drawn again when it counts (what hangs on it comes or goes)
@@ -121,15 +123,14 @@ function chOverview(s, el, c) {
   if (own && !dm) el.append(chGlance(s, c, x));
   if (!own) el.append(fmGroup({ title: "Messages" }, chTtlRow(s, c))); // (elsewhere it is on Type & options)
   const all = [
-    manage && !dm && fmRow({ icon: "copy", title: "Make a copy", desc: "A new channel with the same settings and permissions, without the messages.", ctl: fmBtn({ label: "Clone…", small: true, run: () => { cloneChannelFlow(s, c.id).then((id) => { if (id && CS.s === s) closeChannelSettings(); }); } }) }),
-    !isPostChan(s, c.id) && fmRow({ icon: "download", title: "Export the messages", desc: "The whole history as a file on this device. Whoever has the file can read it.", ctl: fmBtn({ label: "Export…", small: true, run: () => { exportChannelFlow(s, c.id); } }) }),
+    manage && !dm && fmRow({ icon: "copy", title: "Make a copy", desc: "A new channel with the same settings and permissions, without the messages.", ctl: fmBtn({ label: "Clone…", run: () => { if (!saveHolds($("dlgChannel"))) cloneChannelFlow(s, c.id).then((id) => { if (id && CS.s === s) closeChannelSettings(); }); } }) }), // (the copy opens, and this page goes)
+    !isPostChan(s, c.id) && fmRow({ icon: "download", title: "Export the messages", desc: "The whole history as a file on this device. Whoever has the file can read it.", ctl: fmBtn({ label: "Export…", run: () => { exportChannelFlow(s, c.id); } }) }),
   ].filter(Boolean);
   if (all.length) el.append(fmGroup({ title: dm ? "Keep it" : "Copy and keep" }, all));
-  const gone = [
-    mayClear(s, c.id) && fmRow({ icon: "broom", title: "Clear channel", desc: "Every message goes, for everyone, with its threads, pins, reactions and files. New ones show as usual.", ctl: fmBtn({ label: "Clear…", danger: true, small: true, run: () => { clearChannelFlow(s, c.id); } }) }), // (clearing a channel)
-    manage && !dm && fmRow({ icon: "trash", title: "Delete channel", desc: "The channel itself goes too, for everyone in the server.", ctl: fmBtn({ label: "Delete…", danger: true, small: true, run: () => { deleteChannel(s, c.id); } }) }),
-  ].filter(Boolean);
-  if (gone.length) el.append(fmGroup({ title: "Clear or delete", desc: "Neither can be undone." }, gone));
+  const clear = mayClear(s, c.id), drop = manage && !dm;
+  if (clear || drop) el.append(fmGroup({ title: !drop ? "Clear" : clear ? "Clear or delete" : "Delete", desc: clear && drop ? "Neither can be undone." : "This can't be undone." },
+    clear && fmRow({ icon: "broom", tone: "danger", title: "Clear channel…", desc: "Every message goes, for everyone, with its threads, pins, reactions and files. New ones show as usual.", go: () => { clearChannelFlow(s, c.id); } }), // (clearing a channel)
+    drop && fmRow({ icon: "trash", tone: "danger", title: "Delete channel…", desc: clear ? "The channel itself goes too, for everyone in the server." : "It goes for everyone in the server, with everything in it.", go: () => { deleteChannel(s, c.id); } })));
   if (bar) el.append(bar);
 }
 // name, topic, icon, description and guidelines: typed, then saved together
@@ -138,36 +139,40 @@ const ABOUT = { name: channelSlug, topic: (v) => clean(v, 200), icon: (v) => v, 
 function chAbout(s, el, c, x) {
   const own = s.g.secured, d = chDraft("about"), key = "ch-about:" + c.id;
   const is = (k) => (k === "name" ? c.name : k === "topic" ? c.topic || "" : (chanOf(s.g, c.id) || {})[k] || ""), other = (k) => k in d && ABOUT[k](d[k]) !== is(k);
-  const box = (k, o) => fmField({ value: k in d ? d[k] : is(k), input: (v) => { d[k] = v; }, ...o });
-  if (!s.dm) el.append(fmGroup({ title: "Name and topic" },
-    box("name", { label: "Name", max: 40, hint: "Small letters and numbers. A space becomes a dash.",
-      front: own && fmEmoji({ label: "Icon", title: "Channel icon", value: "icon" in d ? d.icon : is("icon"), hold: kindIcon(x), none: "Take the icon away", off: c.plain && "A channel that isn't encrypted always shows an open lock", set: (e) => { d.icon = oneEmoji(e) || ""; } }) }),
-    box("topic", { label: "Topic", optional: true, max: 200, hint: "Beside the name, at the top of the channel.", placeholder: "What is this channel for?" })));
+  const put = (k, v) => { d[k] = v; if (!other(k)) delete d[k]; }; // (typed back to what it is: not mine to save, should someone else change it meanwhile)
+  const box = (k, o) => fmField({ value: k in d ? d[k] : is(k), input: (v) => put(k, v), ...o });
+  const name = !s.dm && box("name", { label: "Name", max: 40, hint: "Small letters and numbers. A space becomes a dash.", check: chanNameWhy, live: (v) => chanNameSays(s, v, c.id),
+    front: own && fmEmoji({ label: "Icon", title: "Channel icon", value: "icon" in d ? d.icon : is("icon"), hold: kindIcon(x), none: "Take the icon away", off: c.plain && "A channel that isn't encrypted always shows an open lock", set: (e) => put("icon", oneEmoji(e) || "") }) });
+  const topic = box("topic", { label: "Topic", optional: true, max: 200, hint: s.dm ? "Beside the group's name, at the top." : "Beside the name, at the top of the channel.", placeholder: `What is this ${s.dm ? "group" : "channel"} for?` });
+  if (name) el.append(fmGroup({ title: "Name and topic" }, name, topic));
   if (own) el.append(fmGroup({ title: s.dm ? "About this group" : "More to read" },
+    s.dm && (c.topic || "topic" in d) && topic, // (a group's comes from an older Hive: only there to be changed or taken away)
     box("desc", { label: "Description", optional: true, max: 1000, rows: 2, emoji: true, hint: s.dm ? "In the panel that opens when someone clicks the group's name." : "In Channel info, which opens when someone clicks the channel's name.", placeholder: s.dm ? "What this group is for, links" : "What goes here, links, who to ask" }),
     box("guide", { label: "Guidelines", optional: true, max: 2000, rows: 2, emoji: true, hint: isPostChan(s, c.id) ? "Above the posts, and in the window for a new one. Formatting works." : "Above the messages until someone folds them away. Formatting works.", placeholder: "How to write here" })));
   const save = fmBtn({ label: "Save", primary: true, fbKey: key, fb: { fail: "Not saved" }, run: async () => {
+    if (name && !name.ok()) return false;
     if (other("name")) await sendGov(s, { k: "rename-channel", id: c.id, name: channelSlug(d.name) });
     if (other("topic")) await sendGov(s, { k: "topic", id: c.id, topic: ABOUT.topic(d.topic) });
     const patch = {};
     for (const k of ["icon", "desc", "guide"]) if (other(k)) patch[k] = k === "icon" ? d.icon || null : tidy(d[k]);
     if (Object.keys(patch).length) await sendGov(s, { k: "channel-settings", id: c.id, ...patch });
     chDrop("about"); renderChannelSettings();
+    return true;
   } });
   return saveBar(save, { dirty: () => Object.keys(ABOUT).some(other), discard: () => { chDrop("about", key); renderChannelSettings(); } });
 }
 // the same for someone who can't change it: to read
 function chRead(s, el, c, x) {
-  if (s.dm && !x.desc && !x.guide) return;
+  if (s.dm && !x.desc && !x.guide && !c.topic) return;
   el.append(fmGroup({ title: s.dm ? "About this group" : "About this channel", foot: s.dm ? "Only the group's owner can change this." : "You need Manage channels to change this." },
-    !s.dm && fmRow({ title: "Name", value: c.name }), !s.dm && fmRow({ title: "Topic", desc: c.topic || "None yet" }),
+    !s.dm && fmRow({ title: "Name", value: c.name }), (!s.dm || c.topic) && fmRow({ title: "Topic", desc: c.topic || "None yet" }),
     x.desc && fmRow({ title: "Description", desc: chSaid(x.desc) }), x.guide && fmRow({ title: "Guidelines", desc: chSaid(x.guide) })));
 }
 // its category: moved at once, to the end of it (dragging it in the list puts it in between)
 function chPlace(s, c) {
   return fmLive((again) => fmGroup({ title: "In the channel list" }, fmRow({ icon: "folder", title: "Category", desc: "Or drag the channel in the list.", ctl: [
     fmChoose({ value: catOf(s, c.id) || "", none: "No category", items: () => s.catOrder.map((id) => ({ value: id, label: s.cats.get(id).name, icon: "folder" })), set: async (v) => { await placeChannel(s, c.id, { cat: v || null, end: true }); return (catOf(s, c.id) || "") === v; } }),
-    fmBtn({ icon: "plus", small: true, tip: "New category", aria: "New category", run: () => { addCategoryFlow(s, c.id).then(again); } })] })));
+    fmBtn({ icon: "plus", tip: "New category", aria: "New category", run: () => { addCategoryFlow(s, c.id).then(again); } })] })));
 }
 // the rest of its settings in a word each
 function chGlance(s, c, x) {

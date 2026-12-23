@@ -89,6 +89,20 @@ export const cases = {
     t.ok("Dave, whom Bob let in meanwhile, is still in", await still(t, "dave", true));
     t.ok("Carol, whom he took out, is still out", await still(t, "carol", false));
   },
+  "words typed on Overview, and a click on a row under them": async (t) => {
+    await t.server({ people: [] });
+    await page(t, "alice", "overview");
+    await t.p.alice.locator(`${PAGE} .fm-field, ${PAGE} label`).filter({ hasText: "Topic" }).locator("input").first().fill("Sketches of the week");
+    await t.click("alice", `${PAGE} .fm-row`, "Who can open it");
+    await t.wait(150);
+    const at = await t.ev("alice", `return { tab: CS.tab, there: [...document.querySelectorAll("#dlgChannel input")].some((i) => i.value === "Sketches of the week") }`);
+    t.ok("the page stays, with what was typed", at.tab === "overview" && at.there, at);
+    await t.click("alice", SAVE);
+    t.ok("and it can still be saved", await t.until("alice", `return s.channels.get(${D}).topic === "Sketches of the week"`, 2500));
+    await t.wait(150);
+    await t.click("alice", `${PAGE} .fm-row`, "Who can open it");
+    t.ok("then the row goes where it says", (await t.until("alice", 'return CS.tab === "access"', 1500)) === true);
+  },
   "a manager who takes View channel away from everyone": async (t) => {
     await t.server({ people: ["bob", "carol"] });
     await boss(t);
