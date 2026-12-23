@@ -272,12 +272,14 @@ export function issueHead(s, c) {
     if (strip.scrollWidth <= strip.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
     e.preventDefault(); strip.scrollLeft += e.deltaY;
   }, { passive: false });
-  bar.textContent = "";
-  bar.append(issueViewToggle(s, c), strip,
-    mkEl("button", { type: "button", id: "issueArchBtn", class: "iss-chip iss-arch-btn", title: "Archived issues of this channel", "aria-label": `View archived (${n.arch})`, onclick: () => openIssueArchive() },
-      mkEl("span", { ico: "archive" }), mkEl("span", { class: "hide-sm", text: "View archived" }), mkEl("span", { class: "n", text: String(n.arch) })));
+  // (the same button every time: the list that is open belongs to it)
+  const arch = bar.querySelector("#issueArchBtn") || mkEl("button", { type: "button", id: "issueArchBtn", class: "iss-chip iss-arch-btn", title: "Archived issues of this channel", onclick: () => openIssueArchive() }), onArch = document.activeElement === arch;
+  arch.setAttribute("aria-label", `View archived (${n.arch})`);
+  arch.replaceChildren(mkEl("span", { ico: "archive" }), mkEl("span", { class: "hide-sm", text: "View archived" }), mkEl("span", { class: "n", text: String(n.arch) }));
+  bar.replaceChildren(issueViewToggle(s, c), strip, arch);
   emojify(bar);
   strip.scrollLeft = left;
+  if (onArch) arch.focus({ preventScroll: true });
   if (had) { const b = strip.querySelector(`[data-k="${had}"]`); if (b) b.focus({ preventScroll: true }); }
   issFade(strip);
 }

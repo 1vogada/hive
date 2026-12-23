@@ -152,6 +152,9 @@ export const cases = {
     await t.click("alice", "#mfPanel .ls-empty button"); await t.click("alice", "dialog[open] .primary");
     await t.until("alice", `return document.querySelector("#mfPanel .pn-item")`);
     t.ok("its button moves what is finished there", /The door squeaks/.test((await t.text("alice", "#mfPanel .pn-item")).join()), await t.text("alice", "#mfPanel .pn-item"));
+    // (the bar with "View archived" was drawn again meanwhile, with another number)
+    await t.click("alice", "#issueArchBtn"); await t.wait(150);
+    t.ok("which still closes the list", !(await t.ev("alice", `return !!panelOf("issues")`)));
   },
   "exporting the last 7 days when older messages aren't loaded yet": async (t) => {
     await t.server({ people: [] });
