@@ -40,6 +40,7 @@ import { expTag, nowSrv, replyGone } from "../features/disappearing.js";
 import { voLine } from "../features/view-once.js";
 import { ehTag } from "../features/edit-history.js";
 import { vofCard } from "../features/view-once-files.js";
+import { jumpToAnswered } from "../chat/message-links.js";
 import { renderMsgExtras } from "../chat/extras-wiring.js";
 import { isBlocked } from "../dm/friends.js";
 import { crCard, crOf } from "../calls/record.js";
@@ -165,7 +166,7 @@ export function appendMessage(s, box, m, logEl) {
     sp.textContent = !orig ? (replyGone(s, { id: m.re, x: m.rex }) ? "⏱ message disappeared" : clearedId(s, m.vch, m.re) ? "cleared message" : "an older message") : orig.deleted ? "deleted message" : snippet(orig, 120);
     if (orig && !orig.deleted) { sp.dataset.es = msgPack(orig); emojify(sp, sp.dataset.es); }
     rl.append(b, sp);
-    rl.onclick = () => jumpTo(m.re, log.isConnected ? log : rl.closest(".log") || log); // (drawn aside, then moved into the log: patchMessage)
+    rl.onclick = () => jumpToAnswered(s, m, log.isConnected ? log : rl.closest(".log") || log); // (drawn aside, then moved into the log: patchMessage)
     body.append(rl);
   }
   if (!cont) {

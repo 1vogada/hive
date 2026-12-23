@@ -327,11 +327,24 @@ export const cases = {
   "a message tapped in a panel is in sight, not under the panel (phone)": async (t) => {
     await t.server({ people: [] }); const p = await t.page("alice");
     await t.ev("alice", `await sendEvent(s, s.current, { k: "msg", t: "Bring the blue tent" }); for (let i = 0; i < 30; i++) await sendEvent(s, s.current, { k: "msg", t: "word " + i })`);
-    await t.until("alice", `return boxFor(s, s.current).rows.length > 30`); await t.ev("alice", `await toggleSaved(s, boxFor(s, s.current).rows.find((m) => /tent/.test(m.t)))`);
-    for (const [what, open] of [["found", `openSearchPanel("tent")`], ["saved", `openSaved()`], ["from the list of channels", `toggleSide(); openSearchPanel("tent")`]]) {
+    await t.until("alice", `return boxFor(s, s.current).rows.length > 30`); await t.ev("alice", `const m = boxFor(s, s.current).rows.find((m) => /tent/.test(m.t)); await toggleSaved(s, m); await togglePin(s, m)`);
+    for (const [what, open] of [["found", `openSearchPanel("tent")`], ["saved", `openSaved()`], ["pinned", `pinsMenu()`], ["from the list of channels", `toggleSide(); openSearchPanel("tent")`]]) {
       await t.ev("alice", `$("log").scrollTop = 1e6; ${open}`); await t.wait(300); await p.locator("#mfPanel .pn-item").filter({ hasText: "tent" }).first().tap(); await t.wait(450);
       const got = await t.ev("alice", `const m = [...document.querySelectorAll("#log .msg")].find((x) => /tent/.test(x.innerText)), r = m && m.getBoundingClientRect(), on = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return on ? m.contains(on) || on.id || on.className : "not there"`);
       t.ok(what, got === true, got);
     }
+  },
+  // only the newest rows of a channel are loaded at first: here the last eight of them, given as a full page
+  "a pin and an answered message that are further back can be reached": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    await t.ev("alice", `await sendEvent(s, s.current, { k: "msg", t: "The key is under the pot" })`); await t.until("alice", `return boxFor(s, s.current).rows.length > 0`);
+    await t.ev("alice", `const c = s.current, m = boxFor(s, c).rows.at(-1); await togglePin(s, m); for (let i = 0; i < 30; i++) await sendEvent(s, c, { k: "msg", t: "word " + i }); await sendEvent(s, c, { k: "msg", t: "Thanks, found it", re: m.id });
+      const all = s.conn.history.bind(s.conn); s.conn.history = async (room, q = {}) => { const r = await all(room, q), l = r.slice(-8); return q.beforeId ? r : Array.from({ length: 200 }, (_, i) => l[i % l.length]); };`);
+    const forget = () => t.ev("alice", `s.msgs.delete(s.current); await loadChannel(s, s.current); renderLog(); $("log").scrollTop = 1e6; return boxFor(s, s.current).rows.length`);
+    const there = `const m = [...document.querySelectorAll("#log .msg")].find((x) => /under the pot/.test(x.innerText) && !/Thanks/.test(x.innerText)), r = m && m.getBoundingClientRect(), l = $("log").getBoundingClientRect(); return !!r && r.top >= l.top && r.bottom <= l.bottom`;
+    t.ok("only the newest are loaded", (await forget()) === 8 && !(await t.ev("alice", there)));
+    await p.locator("#log .reply-line").last().click(); t.ok("a click on the words that were answered goes there", await t.until("alice", there), await t.text("alice", "#toast"));
+    await forget(); await t.ev("alice", "pinsMenu()"); const said = await t.text("alice", "#mfPanel .pn-body"); t.ok("the list of pins doesn't say that there are none", !/Nothing pinned yet/.test(said) && /Look further back/.test(said), said);
+    await t.click("alice", "#mfPanel .srch-more button").catch(() => {}); t.ok("further back it is in the list", await t.until("alice", `return /under the pot/.test($("mfPanel").innerText)`), await t.text("alice", "#mfPanel .pn-body"));
   },
 };
