@@ -685,7 +685,7 @@ or the DM's name; `plain`: a not-encrypted Claude channel).
 | `banner` | ui:banner | `{action: "button" \| "close"}`: the person clicked its bar's button or ✕ (background only) |
 | `note` | ui:note | `{id, action: "close"}`: the person clicked the link of its note under message `id` (background only) |
 | `ai.chunk` | ai:generate | `{job, text}`: the answer so far (to the frame that asked; at most every 80 ms, the last one is the whole text) |
-| `ai` | ai:generate | `ai.status()`'s result: the key or model changed in Settings → AI keys |
+| `ai` | ai:generate | `ai.status()`'s result: the key or model changed in Settings → AI keys, or the AI may now be used in the open channel, or no longer (`allowed`; only once the plugin has asked `ai.status()`) |
 | `overlay` | ui:overlay | `{shown, why, w, h, dpr, floor, dark, theme, reducedMotion}`: its layer changed |
 | `overlay.tick` | ui:overlay | `{t, n}`: Hive wants a frame (answer with `ui.overlay.draw`) |
 | `overlay.input` | ui:overlay | `{type, target, x, y, button, buttons, shift, pointer, id?, key?}`: on one of its hit areas |

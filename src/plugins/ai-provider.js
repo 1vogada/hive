@@ -194,10 +194,15 @@ function plAiHere(job) {
 // what a plugin may know: is there a key, which provider and model, may it be used here (and why not). Never the key.
 export function plAiStatus(r) {
   const c = aiConf(), p = plAiPlace(r), why = p ? aiHelperWhyAt(p.s, p.chId, false) : "Open a channel first.";
+  r.aiSaid = !why; // (plAiNews: what it knows)
   return { key: !!(c.key && c.model), provider: AI_PROVIDERS[c.p].label, model: c.model, allowed: !why, why: why || null, busy: !!r.ai };
 }
 // plViewNow's hook (the open channel changed): requests for another place stop
 export function plAiMoved() { for (const r of PL.run.values()) if (r.ai && !plAiHere(r.ai)) r.ai.ctl.abort(); }
+// plViewNow's other hook: the AI may be used in the open place now, or no longer (another channel, or its setting changed). A
+// plugin that isn't told where I am (plCanRead) had no way to notice, and its button stayed as it was when Hive started. Only
+// for one that has asked before, and only when the answer changed: it may ask ai.status at any time
+export function plAiNews() { plEmit("ai", (r) => { const was = r.aiSaid; if (was === undefined || !plGranted(r, "ai:generate")) return undefined; const st = plAiStatus(r); return st.allowed === was ? undefined : st; }); }
 // aiSave's hook: the key or model changed
 function plAiChanged() { plEmit("ai", (r) => (plGranted(r, "ai:generate") ? plAiStatus(r) : undefined)); }
 let aiNoKeyAt = 0;

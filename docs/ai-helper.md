@@ -19,7 +19,8 @@ Hive itself keeps only **Settings → AI keys**:
 **Plugins that may use it** lists every plugin of yours that asks for the key, whether you allow it and when it last did; a
 click opens that plugin's page. **What leaves this device, and where it works** says the rest in short.
 
-With a key and the plugin, press ✨ in the message box, or type `/ai give me a funny greentext` (also in threads).
+With a key and the plugin, press ✨ in the message box, or type `/ai give me a funny greentext` (also in threads). The ✨
+button is there only in channels and conversations that allow the AI helper (below), and comes the moment one does.
 
 ## What it does, and its limits
 

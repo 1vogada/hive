@@ -17,7 +17,7 @@ import { plOvSoon, plOvTicket } from "./overlay.js";
 import { plActChan, plActMsg } from "./activity.js";
 import { plAskText, plQuery, plUse } from "./permissions.js";
 import { splHere, splSync } from "./server-plugins.js";
-import { plAiMoved } from "./ai-provider.js";
+import { plAiMoved, plAiNews } from "./ai-provider.js";
 
 // ---- the RPC: checks, then the method
 // plain JSON data only (no Blobs, ports, Dates, Maps...), bounded in depth and size
@@ -156,6 +156,7 @@ export function plViewNow() {
     plEmit("channel", (r) => { if (!plCanRead(r)) return undefined; const y = plCurrent(r); return y ? plChanInfo(r, y.s, y.c) : null; });
     plPresence();
   }
+  plAiNews(); // (ai:generate) it may be used here now, or no longer
   plEmit("messages", (r) => (plGranted(r, "messages:read:current") ? {} : undefined));
 }
 export function plOnline(r) {

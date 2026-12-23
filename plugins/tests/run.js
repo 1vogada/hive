@@ -610,6 +610,14 @@ export async function runAi({ check = null, until = null, log = true } = {}) {
     const n1 = reqs.length;
     x = await ask("ai-probe", "gen", { prompt: "hello" });
     ck("ai.generate is refused where the channel's AI helper switch is off (ai_off, with the reason)", x && !x.ok && x.code === "ai_off" && /off in this channel/.test(x.msg), JSON.stringify(x));
+    const news = () => reps.get("ai-probe|ai-ev") || {};
+    ck("the plugin hears that the AI can't be used here (event ai), without the key and without the channel's name", await until(() => news().allowed === false, 3000) && !JSON.stringify(news()).includes(KEY) && !JSON.stringify(news()).includes("ai-test"), JSON.stringify(news()));
+    reps.delete("ai-probe|ai-ev");
+    await open(UO); await wait(800);
+    ck("... nothing when the next channel has the same answer", !reps.has("ai-probe|ai-ev"), JSON.stringify(news()));
+    await open(ON);
+    ck("... and that it can be again", await until(() => news().allowed === true, 3000), JSON.stringify(news()));
+    await open(OFF);
     await open(UO);
     x = await ask("ai-probe", "gen", { prompt: "hello" });
     const st = await call("ai-probe", "ai.status", {});
