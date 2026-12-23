@@ -8,7 +8,7 @@ import { iCan } from "../server/governance.js";
 import { refreshServerSettings, SD } from "../server/settings-dialog.js";
 import { cur } from "../render/render.js";
 import {
-  PL, plDeclared, plIsOpt, plStateOk, PLUGIN_BUILTIN_REG, PLUGIN_PERMS, PLUGIN_SDATA, PLUGIN_SRV,
+  PL, plDeclared, plIsOpt, plRead, plStateOk, PLUGIN_BUILTIN_REG, PLUGIN_PERMS, PLUGIN_SDATA, PLUGIN_SRV, plWrite,
 } from "./plugins.js";
 import { hasOwn, plRefreshRegistry } from "./source.js";
 import { plForgetBuilt, plLoadMissing, plName, plSandbox } from "./pictures.js";
@@ -97,10 +97,10 @@ export function splEntry(s, id) {
 export const splList = (s) => (s && !s.dm && s.g && s.g.secured && !s.g.deleted ? [...s.g.plugins.values()].filter((e) => e.on) : []);
 // my choices, per server and plugin: {off, ok: [careful permissions I allowed], salt (its ids)}
 function splPrefs() {
-  if (!PL.srv) { const o = store.json(PLUGIN_SRV, null); PL.srv = o && typeof o === "object" && !Array.isArray(o) ? o : {}; }
+  if (!PL.srv) { const o = store.json(PLUGIN_SRV, null); PL.srv = plRead(PLUGIN_SRV, o && typeof o === "object" && !Array.isArray(o) ? o : {}); }
   return PL.srv;
 }
-export const splSavePrefs = () => store.set(PLUGIN_SRV, JSON.stringify(splPrefs()));
+export const splSavePrefs = () => plWrite(PLUGIN_SRV, splPrefs());
 export function splMine(sid, id, make = false) {
   const all = splPrefs(), x = Object.prototype.hasOwnProperty.call(all, sid) && all[sid] && Object.prototype.hasOwnProperty.call(all[sid], id) ? all[sid][id] : null;
   if (x && typeof x === "object") { if (make && !x.salt) { x.salt = plSalt(); splSavePrefs(); } return x; }

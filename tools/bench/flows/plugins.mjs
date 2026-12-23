@@ -57,6 +57,18 @@ export const cases = {
     await t.click("alice", "dialog[open] .dlg-foot button", "Remove");
     t.ok("and it can be removed", await t.until("alice", "return !plReg().list.dice"));
   },
+  "plugins of mine in two tabs of one browser": async (t) => {
+    const p = await t.page("alice"), use = "messages:read:current", ready = () => window.hiveGov && window.__e;
+    for (const id of ["dice", "ai-helper", "pip-companion"]) await run(t, "alice", mine(id));
+    await run(t, "alice", `plReg().list["ai-helper"].states = { "${use}": "allow" }; plReg().list["ai-helper"].granted.push("${use}"); plSave();`);
+    const q = await p.context().newPage(); await q.goto(p.url()); await q.waitForFunction(ready); await q.evaluate(() => __e("plReg(), 0"));
+    // here one goes and one may do less; in the other tab, which doesn't know, one is turned off
+    await run(t, "alice", `plRemove("dice"); await sleep(50);`); await t.click("alice", "dialog[open] .dlg-foot button", "Remove"); await t.until("alice", "return !plReg().list.dice");
+    await run(t, "alice", `plSetPerm({ id: "ai-helper", man: plReg().list["ai-helper"].manifest, key: "ai-helper" }, "${use}", "deny");`);
+    await q.evaluate(() => __e(`plSetOn("pip-companion", false)`)); await q.close(); await p.reload(); await p.waitForFunction(ready);
+    const got = await run(t, "alice", `const l = plReg().list; return [Object.keys(l).sort().join(), l["ai-helper"].states["${use}"], l["ai-helper"].granted.includes("${use}"), l["pip-companion"].on]`);
+    t.ok("what was changed in either one counts after a restart", JSON.stringify(got) === JSON.stringify(["ai-helper,pip-companion", "deny", false, false]), got);
+  },
   "browse plugins: a review that comes late leaves the page alone": async (t) => {
     const p = await t.page("alice");
     await slow(p, "pip-companion", 500);

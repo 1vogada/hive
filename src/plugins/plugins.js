@@ -1,5 +1,6 @@
 import { store } from "../core/helpers.js";
 import { S } from "../core/state.js";
+import { mergeSettings } from "../settings/merge.js";
 import { hasOwn } from "./source.js";
 import { splCfg, splHere } from "./server-plugins.js";
 
@@ -148,10 +149,20 @@ export const PL = {
   seq: 0,
   notes: new Map(),       // (ui:note) "<server id>|<message id>" → the plugins' notes under that message (memory only)
 };
+// Every tab of this browser has the whole list in its memory. Only what was changed in this tab since it last read or saved it goes
+// into what is kept now, or a plugin that was removed, turned off or denied something in another tab would be as it was before
+const plHad = new Map(); // key: the list as this tab had it then
+export const plRead = (key, v) => { plHad.set(key, JSON.stringify(v)); return v; };
+export function plWrite(key, v) {
+  const had = plHad.get(key), kept = store.get(key), mine = JSON.stringify(v);
+  const text = had && kept && kept !== had ? JSON.stringify(mergeSettings(JSON.parse(had), JSON.parse(mine), store.json(key, {}))) : mine;
+  store.set(key, text);
+  if (store.get(key) === text) plHad.set(key, mine); // (not while the storage is full: it goes in with the next one)
+}
 export const plReg = () => {
   if (PL.reg) return PL.reg;
   const r = store.json(PLUGIN_KEY, null);
-  PL.reg = r && typeof r === "object" && r.list && typeof r.list === "object" ? { v: Number(r.v) || 1, dev: r.dev === true, auto: r.auto !== false, list: r.list } : { v: 2, dev: false, auto: true, list: {} };
+  PL.reg = plRead(PLUGIN_KEY, r && typeof r === "object" && r.list && typeof r.list === "object" ? { v: Number(r.v) || 1, dev: r.dev === true, auto: r.auto !== false, list: r.list } : { v: 2, dev: false, auto: true, list: {} });
   // v2 (the plugin store): Settings → Plugins lists only what I installed; plugins hosted with Hive are found in Browse
   // plugins. A record of one of them that was never turned on (no code pinned, nothing allowed, off) goes; anything I
   // turned on at some point stays, on or off, with what I allowed.
@@ -164,7 +175,7 @@ export const plReg = () => {
   }
   return PL.reg;
 };
-export function plSave() { store.set(PLUGIN_KEY, JSON.stringify(plReg())); }
+export function plSave() { plWrite(PLUGIN_KEY, plReg()); }
 // a refusal for a plugin: code (PLUGINS.md's list) and, optionally, a plain sentence it may show (msg, the Error's message)
 export const plErr = (code, msg = "") => Object.assign(new Error(code), { plCode: code, plMsg: msg ? plLine(msg, 300) : "" });
 // what a running instance may do right now: a user plugin what the person ticked; a server plugin what the server
