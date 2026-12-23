@@ -68,7 +68,6 @@ export function trustDialog() {
         rows.length >= MANY && fmNote({ icon: "search", text: `These are the first ${MANY}. Type more of the name to find the others.` })].filter(Boolean));
     } catch (e) {
       if (g !== gen) return;
-      console.error(e);
       box.replaceChildren(fmNote({ tone: "bad", icon: "alert", title: "The accounts couldn't be loaded", text: e.message, act: { label: "Try again", icon: "refresh", run: load } }));
     }
   };

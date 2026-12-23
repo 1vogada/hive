@@ -16,7 +16,7 @@ export const WINDOWS = {
   "forward": "forwardFlow(s, m)", "jump to a date": "jumpDateDialog()", "remind me": "remindDialog(s, m)", "quick switcher": "quickSwitcher()",
   "folder": "folderDialog({ id: 'x', name: 'Work', color: '', ids: [s.id] })", "what's new": "openNews()", "install": "installHelp()", "shortcuts": "shortcutSheet()",
   "new category": "addCategoryFlow(s)", "channel topic": "setTopic(s, c)", "rename server": "renameServer(s)", "new folder": "folderDialog(null, [s.id])",
-  "block someone": "friendBlock(bob, 'Bob')", "remove a friend": "(Object.assign(peerOf(bob, true), { st: 'friend' }), friendDrop(bob))",
+  "block someone": "friendBlock('b0b'.padEnd(22, '0'), 'Bob')", "remove a friend": "(Object.assign(peerOf('b0b'.padEnd(22, '0'), true), { st: 'friend' }), friendDrop('b0b'.padEnd(22, '0')))",
   // the message box
   "poll": "openPollDialog('main')", "checklist": "openChecklistDialog('main')", "event": "openEventDialog('main')", "time": "timeDialog('main')", "table": "tableDialog('main')", "maths": "mathsDialog('main')",
   "send later": "laterCustom('Send later')", "scheduled messages": "laterList('main')", "check before sending": "sendCheckDialog(s, 'main', { chId: c, box: boxFor(s, c), payload: { k: 'msg', t: 'Hello everyone' } }, true)",
