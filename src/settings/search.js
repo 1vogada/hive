@@ -298,14 +298,17 @@ export function setSearchBox({ entries, onQuery = () => {}, q = "", label = "Sea
 const FLASH_SEL = ".fm-h, .fm-t, .fm-lab, .us-h, legend, .us-row-title, .cb-lay-title, .us-card b, .us-btns > button, .srv-sec > h3, .srv-content h4, .srv-field > span, .check b, .check > span";
 // title: "Dim|Background" tries Dim, then its section (a row that only shows sometimes)
 export function setFlash(root, title) {
-  const all = [...root.querySelectorAll(FLASH_SEL)].filter((n) => n.getClientRects().length);
+  // (one that is folded away counts too: its fold is opened)
+  const folds = (n) => { const out = [], own = n.closest("summary"); for (let d = n.closest("details"); d; d = d.parentElement.closest("details")) if (!d.open && !(own && own.parentElement === d)) out.push(d); return out; };
+  const all = [...root.querySelectorAll(FLASH_SEL)], open = all.filter((n) => n.getClientRects().length && !folds(n).length), shut = all.filter((n) => folds(n).length);
   let hit = null;
   for (const t of String(title || "").split("|")) {
-    const want = setNorm(t);
-    hit = want && (all.find((n) => setNorm(n.textContent) === want) || all.find((n) => setNorm(n.textContent).startsWith(want)));
+    const want = setNorm(t), find = (l) => l.find((n) => setNorm(n.textContent) === want) || l.find((n) => setNorm(n.textContent).startsWith(want));
+    hit = want && (find(open) || find(shut));
     if (hit) break;
   }
   if (!hit) return false;
+  for (const d of folds(hit)) d.open = true;
   // (a heading over one thing alone is the name of that)
   const under = hit.matches("h3.fm-h") && hit.closest(".fm-group"), alone = under && under.querySelectorAll(".fm-field, .fm-row, .fm-pick, .fm-note, .ls-row, .ls-empty").length === 1 ? under.querySelector(".fm-field, .fm-row, .fm-pick") : null;
   const box = alone || (hit.matches("h3.fm-h, h2.us-h, h3.us-h, button") ? hit : hit.closest(".fm-item, .fm-row, .fm-opt, .fm-field, .fm-tick, .fm-picture, .us-row, fieldset, .us-form, .srv-field, label.check, .srv-sec, .srv-card, .us-card") || hit);
