@@ -10,7 +10,7 @@ import { canSee } from "../channels/private.js";
 import { ALERT_COOLDOWN, askNotify, renderBell, updateTitle } from "../chat/notifications.js";
 import { pushRow } from "../chat/push.js";
 import {
-  ding, dropSound, setSoundName, setSoundOn, setSoundVol, soundPref, SOUNDS, uploadSound,
+  ding, dropSound, previewSound, setSoundName, setSoundOn, setSoundVol, soundPref, SOUNDS, uploadSound,
 } from "./sound-theme.js";
 import { serverPic } from "../render/render.js";
 import { clockText } from "./quiet-hours.js";
@@ -65,11 +65,16 @@ function watchAllowed() {
 // --- sounds: on or off, which one, how loud, one of your own
 function soundPart(again) {
   const own = !!store.get("hive-sound-custom");
-  const list = Object.entries(SOUNDS).filter(([k]) => k !== "custom" || own).map(([k, d]) => ({ value: k, label: k === "custom" ? "My own" : d.label, icon: "play" }));
+  const list = Object.entries(SOUNDS).filter(([k]) => k !== "custom" || own).map(([value, d]) => {
+    const label = value === "custom" ? "My own" : d.label;
+    return { value, label, extra: mkEl("button", { type: "button", class: "icon-btn snd-play", ico: "play", title: "Only listen", "aria-label": `Listen to ${label}`, onclick: (e) => { e.preventDefault(); e.stopPropagation(); previewSound(value); } }) };
+  });
+  const which = fmPick({ label: "Which sound", look: "chips", cls: "snd", value: soundPref.name, options: list, set: (k) => { setSoundName(k); } });
+  which.addEventListener("click", (e) => { if (e.target.value === soundPref.name) previewSound(e.target.value); }); // (the one that is on plays again; another one does when it is chosen)
   return fmGroup({ title: "Sounds", foot: "On or off follows your Hive account. Which sound and how loud stay in this browser." },
     fmSwitch({ title: "Play a sound with a notification", icon: S.sound ? "volume" : "volume-off", desc: "Hive's own, never the system's. Do not disturb silences it.", on: S.sound, set: (on) => { setSoundOn(on); again(); },
       sub: S.sound && [
-        fmLabel({ label: "Which one", hint: "A click plays it." }, fmPick({ label: "Which sound", look: "chips", value: soundPref.name, options: list, set: (k) => { setSoundName(k); } })),
+        fmLabel({ label: "Which one", hint: "Press play to hear one before you choose it." }, which),
         fmSlider({ title: "Volume", desc: "Plays when you let go.", min: 0, max: 100, step: 5, unit: "%", def: 60, value: Math.round(soundPref.vol * 100), set: (v) => setSoundVol(v / 100) }),
         fmRow({ title: "A sound of your own", desc: "A short mp3, ogg or wav, up to 400 KB. It stays in this browser.",
           ctl: [own && fmBtn({ label: "Remove", ghost: true, run: () => { dropSound(); again(); } }), fmBtn({ label: own ? "Replace…" : "Choose a file…", run: () => { uploadSound(again); } })] })] }));

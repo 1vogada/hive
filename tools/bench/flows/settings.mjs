@@ -78,4 +78,14 @@ export const cases = {
     await read(); await t.ev("alice", `setTheme("dark"); savePrefs(); usGo("status"); usGo("data")`);
     t.ok("with the next change of a setting the note goes: Undo would take that back too", !(await note.count()));
   },
+  "notifications: listening to a sound": async (t) => {
+    const p = await t.page("alice"), state = () => t.ev("alice", `return [window.__heard, soundPref.name]`), card = (k) => p.locator(`${dlg} .fm-opt`).filter({ has: p.locator(`input[value="${k}"]`) });
+    await t.ev("alice", `window.__heard = []; previewSound = (k) => { window.__heard.push(k || soundPref.name); }; store.del("hive-sound-name"); openUserSettings("notifications")`);
+    await card("chime").click({ position: { x: 60, y: 14 } });
+    t.ok("a click on the one that is on plays it", same(await state(), [["chime"], "chime"]), await state());
+    await card("pop").click({ position: { x: 50, y: 14 } });
+    t.ok("another one plays once, and is on", same(await state(), [["chime", "pop"], "pop"]), await state());
+    await card("bell").getByRole("button").click();
+    t.ok("its play button only plays it", same(await state(), [["chime", "pop", "bell"], "pop"]), await state());
+  },
 };
