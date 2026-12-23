@@ -219,6 +219,10 @@ export const cases = {
     t.ok("Enter opens it, the first entry has the focus", (await run(t, "alice", `return !!document.activeElement.closest(".mn-i")`)) === true, await at());
     await size(t, 1280);
     t.ok("wide again: the menu of a ⋯ that is gone closes, the focus is on the bar", (await t.until("alice", `return !document.querySelector(".ctx.mn") && !!document.activeElement.closest("#topBtns")`)) === true, await at());
+    await run(t, "alice", `s.eh = true; renderHead(); $("chanEh").focus(); return 0`); await p.keyboard.press("Tab");
+    t.ok("a mark beside the name is a stop before the buttons", (await run(t, "alice", `return !!document.activeElement.closest("#topBtns")`)) === true, await at());
+    await p.keyboard.press("Shift+Tab"); await p.keyboard.press("Space");
+    t.ok("Space opens what it is about, like Enter", (await t.until("alice", `const d = document.querySelector("dialog[open] .us-head h2"); return d && d.textContent`)) === "Edit history", await run(t, "alice", `return [...document.querySelectorAll("dialog[open]")].map((d) => d.id + " " + d.innerText.slice(0, 60))`));
   },
 
   "the light of a plugin that uses something of mine always stays, also when the plugins' button is put away": async (t) => {

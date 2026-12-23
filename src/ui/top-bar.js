@@ -232,6 +232,7 @@ const barSizes = new ResizeObserver((list) => {
 export function wireTopBar() {
   topBar = barMake($("topBar"));
   topBar.keys = lsKeys(topBar.acts, "button:not(.tb-in)"); // one stop of Tab, the arrows move
+  topBar.name.addEventListener("keydown", (e) => { if (e.key === " " && e.target.matches("[role=button]")) { e.preventDefault(); e.target.click(); } }); // (a mark beside the name: it does Enter itself)
   // whatever changes in it (a name, a mark beside it, the plugins' light), and a panel that opened or closed
   new MutationObserver(() => barFitSoon(topBar)).observe(topBar.head, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
   new MutationObserver(() => topBarDraw()).observe($("app"), { attributes: true, attributeFilter: ["class"] });
