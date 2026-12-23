@@ -18,7 +18,8 @@ same in a channel, in a thread, in the [second chat](split-view.md) and while yo
   right for it. Someone who calls themselves "everyone" or "here" can't be mentioned alone by you then: their row says that it
   rings the whole channel.
 - **`#`** finds the channels of this server that you can see, by the start of any word in their name. What goes out is the name as
-  you read it (`#general`), and everyone who can see that channel can click it. See
+  you read it (`#general`), and everyone who can see that channel can click it. A lock and "Private" beside one: not everyone
+  who reads this chat can open it, and for them it is only a word. Of two channels with one name the older one is listed. See
   [Making servers and channels](servers-and-channels.md#a-new-channel). "we're #1" is left alone: there Enter sends.
 - **`:sm`** finds emoji by their name, this server's own first, then the ones you use. `:name:` typed out becomes its emoji by itself.
   A time such as "see you at :30" goes out with **Enter** as it is; there **Tab** takes an emoji, or Enter after an arrow key. A face

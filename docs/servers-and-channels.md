@@ -40,7 +40,7 @@ The **+** next to "Channels", or right-click a category → **New channel here**
 
 **Clone channel** in a channel's menu (or **Make a copy** on its Overview) makes another one with the same settings and permissions, without the messages. When the copy lets someone in whom the original keeps out, because you may not set that for them, it says who.
 
-**`#name` in a message** is a link to that channel, also in a poll, a checklist, an event and a channel's description and guidelines. Type `#` and pick one from [the list](emoji-and-gifs.md#the-list-above-the-message-box), or write it yourself. It is only a link for people who can see the channel; to everyone else it is a word like any other. After a channel is renamed, the old name in older messages is no link any more.
+**`#name` in a message** is a link to that channel, also in a poll, a checklist, an event and a channel's description and guidelines. Type `#` and pick one from [the list](emoji-and-gifs.md#the-list-above-the-message-box), or write it yourself. It is only a link for people who can see the channel; to everyone else it is a word like any other. When two channels have one name, it leads to the older one (of those that you can see), wherever they are in the list. After a channel is renamed, the old name in older messages is no link any more.
 
 **Category** in the menu of the **+** makes a heading in the channel list, with the channels you pick. Right-click a channel → **Move** puts it into another one, or drag it there.
 
