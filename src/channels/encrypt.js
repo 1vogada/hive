@@ -145,7 +145,7 @@ async function encryptChannelFlow(s, chId) {
   let ai = "members", del = null, result = null;
   await confirmBox({
     title: `Encrypt #${c.name}?`, size: "md",
-    text: "Everything new in it is end-to-end encrypted, files, reactions and threads too: the app's public key can't read it any more. This can't be undone.",
+    text: "What is written from now on is end-to-end encrypted. This can't be undone.",
     ok: "Encrypt channel",
     extra: () => {
       del = fmTick({ title: "Delete the old messages that aren't encrypted", on: !delWhy, off: delWhy && delWhy + " So they stay: readable here, marked as sent before encryption, and in the database for anyone with the app's public key.",
@@ -154,7 +154,7 @@ async function encryptChannelFlow(s, chId) {
         fmPick({ title: "Who can read it then", look: "cards", value: ai, set: (v) => { ai = v; }, options: [
           { value: "members", label: "AI + users", icon: "bot", badge: "Recommended", desc: "Claude and the server's other AI members go on reading and writing here. Everyone sees that they can." },
           { value: "none", label: "User only", icon: "shield", desc: "No AI can read it any more, Claude included." }] }), del,
-        fmPoints([anyFiles && { icon: "file", title: "Files from before stay", text: "They are plain files in the file storage, and Hive can't delete those. You get a list of them afterwards." },
+        fmPoints([{ icon: "lock", title: "Everything new", text: "Files, reactions and threads too: the app's public key can't read any of it." }, anyFiles && { icon: "file", title: "Files from before stay", text: "They are plain files in the file storage, and Hive can't delete those. You get a list of them afterwards." },
           { icon: "refresh", title: "Everyone needs this version of Hive", text: "A reload is enough. An older one can't read the new messages, and what it posts here is hidden." }]),
         fmBtns(fmBtn({ label: "Export the messages first…", icon: "download", run: () => { $("dlgConfirmCancel").click(); exportChannelFlow(s, chId); } }))];
     },
