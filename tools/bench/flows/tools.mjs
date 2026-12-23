@@ -176,6 +176,26 @@ export const cases = {
     }
     t.ok("nothing hangs in the channel", !(await t.ev("bob", `return boxFor(s, chan("design").id).rows.length`)));
   },
+  "a poll, a checklist and an event for a thread when another one was opened meanwhile": async (t) => {
+    await t.server({ people: [] });
+    for (const n of ["one", "two"]) { await post(t, "alice", "about " + n); await t.ev("alice", `await sendEvent(s, s.current, { k: "thread", id: rand(12), ref: boxFor(s, s.current).rows.at(-1).id, name: "${n}" })`); }
+    const page = await t.page("alice"), thread = `const th = (n) => [...s.thr.byId.values()].find((x) => x.name === n);`;
+    for (const [id, open] of Object.entries({ dlgPoll: `openPollDialog("thread", "Tea or coffee")`, dlgChecklist: `openChecklistDialog("thread", "For the trip")`, dlgEvent: `openEventDialog("thread", "Picnic", "")` })) {
+      await t.ev("alice", `${thread} await openThread(s, th("one").id); ${open}`);
+      if (id !== "dlgEvent") for (const i of [0, 1]) await page.locator(`#${id} .ls-lines input`).nth(i).fill("Tea " + i);
+      await t.ev("alice", `${thread} await openThread(s, th("two").id)`);
+      await page.locator(`#${id}Ok`).click(); await t.wait(120);
+      const say = (await t.text("alice", `#${id} .dlg-foot`)).join();
+      t.ok(id + " says that it is another thread", /^Not posted: another thread is open now/.test(say), say);
+      if (id === "dlgPoll") {
+        await t.ev("alice", `closeThread()`); await page.locator(`#${id}Ok`).click(); await t.wait(120);
+        const shut = (await t.text("alice", `#${id} .dlg-foot`)).join();
+        t.ok("or that none is open", /^Not posted: the thread isn't open any more/.test(shut), shut);
+      }
+      await t.ev("alice", `document.getElementById("${id}").close()`);
+    }
+    t.ok("nothing went into either", !(await t.ev("alice", `${thread} return th("one").box.rows.length + th("two").box.rows.length`)));
+  },
   "a draft and a GIF where I may not write any more": async (t) => {
     await t.server({ people: ["bob"] });
     const page = await t.page("bob");
