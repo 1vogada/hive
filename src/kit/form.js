@@ -370,7 +370,7 @@ export const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter
 // keys to press together, as key caps
 const fmKeys = (keys) => mkEl("span", { class: "fm-keys" }, keys.map((k) => mkEl("kbd", {}, k)));
 // how far something is: .set(part, text), part 0 to 1, or null while nobody knows how much there is
-function fmProgress({ label, text = "" } = {}) {
+export function fmProgress({ label, text = "" } = {}) {
   const fill = mkEl("i", {}), bar = mkEl("div", { class: "fm-bar", role: "progressbar", "aria-label": label, "aria-valuemin": "0", "aria-valuemax": "100" }, fill), out = mkEl("span", { class: "fm-hint", role: "status" }, text);
   const el = mkEl("div", { class: "fm-progress" }, bar, out);
   el.set = (part, say) => {

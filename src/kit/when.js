@@ -143,7 +143,7 @@ function fmWhen({ title, desc, label, options = [], none, own = "Pick a day and 
 }
 // ---- a length or a number: a few to click, and your own (own: {label, unit: "days", min, max, each: what one of them is
 // in value's unit, start}). value and .value are in the options' unit; say(value) → a line under it
-function fmAmount({ title, desc, label, options, value, own = null, set, say, cls }) {
+export function fmAmount({ title, desc, label, options, value, own = null, set, say, cls }) {
   const each = own ? own.each || 1 : 1, has = options.some(([v]) => v === value);
   let on = has || !own ? value : "own";
   const out = mkEl("p", { class: "fm-say", role: "status" });

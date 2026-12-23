@@ -1,16 +1,20 @@
 import { P } from "../shared/governance.js";
-import { copy, toast } from "../core/helpers.js";
-import { withFeedback } from "../ui/feedback.js";
+import { copy, isTouch, toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
 import { mkEl } from "../kit/el.js";
+import { menuAdd } from "../kit/menu-parts.js";
+import { fmBtn, fmGroup, fmMore, fmNote, fmPick, fmRow } from "../kit/form.js";
+import { lsEmpty, lsList } from "../kit/list.js";
+import { whenText } from "../kit/when.js";
 import { iCan, isOwner } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { locked, PROT, protAvailable, serverRpc, withWrite } from "./keys.js";
 import { keyless, keyMembers, protectServer, rotateKey } from "./wraps.js";
-import { copyInvite, inviteLink, invQrNote, invTerms, qrDialog, revokeInvite, showInviteQr } from "./invites.js";
+import { copyInvite, inviteLink, invQrNote, qrDialog, revokeInvite, showInviteQr } from "./invites.js";
 import { grantJoin, joinWhy, openInviteDialog, openJoins } from "./invite-dialog.js";
 import {
-  fmtDate, memberAvatar, refreshServerSettings, renderServerSettings, roleChip, SD, srvCard, srvSection, uidTag,
+  memberAvatar, openServerSettings, refreshServerSettings, renderServerSettings, roleChip, SD, srvGo, srvSection,
+  uidTag,
 } from "../server/settings-dialog.js";
 import { confirmBox } from "../ui/dialogs.js";
 
@@ -58,57 +62,33 @@ export function protCard(s) {
   return section;
 }
 
-// the Invites tab: a legacy server's one link; a protected server's new invites, join requests and invites so far
+// ---- the page Invites (docs/invites.md): who asks to join, the links that work, who answers a request, and in a fold the
+// links that don't work any more. A server without protection has one link, which can't end
+const inviteMod = (s) => isOwner(s) || iCan(s, P.KICK) || iCan(s, P.BAN) || iCan(s, P.MANAGE_SERVER); // who may answer a request
+const mayInvite = (s) => iCan(s, P.CREATE_INVITE) && !locked(s);
+export const inviteTools = (s) => (s.g.prot && mayInvite(s) ? [fmBtn({ label: "New invite", icon: "plus", primary: true, run: () => openInviteDialog(s) })] : []);
+// requests that wait for me: a moderator has to answer them by hand
+export const joinsWaiting = (s) => (s && !s.dm && s.g && s.g.prot && s.joinReqs && s.g.approval === "manual" && !locked(s) && inviteMod(s) ? openJoins(s).filter((r) => !joinWhy(s, r)).length : 0);
+menuAdd("server", "main", { id: "joins", name: "Asking to join", short: "Joins", icon: "users", at: 25, make: ({ s }) => joinsWaiting(s) > 0 && { hint: "Waiting for a moderator", badge: joinsWaiting(s), run: () => openServerSettings(s, "invites") } });
+
 export function srvInvites(s, el) {
-  const g = s.g;
-  if (!g.prot) {
-    el.append(srvCard("Invite link",
-      mkEl("p", { text: "This server has one invite link. Anyone who has it can read everything and join, and that can't be taken back: there's no way to revoke it or to remove someone for real." }),
-      mkEl("p", { class: "muted", text: isOwner(s) ? "Protect the server (Overview) to get invites that expire or can be revoked, and kicks and bans that lock people out for real." : "Once the server is protected (by its owner, in Overview) there are invites that expire, and kicks and bans that lock people out for real. Until then, only share the link with people you trust." }),
-      iCan(s, P.CREATE_INVITE) ? mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "primary", text: "Invite people…", onclick: () => openInviteDialog(s) }),
-        mkEl("button", { type: "button", text: "Copy invite link", onclick: () => copyInvite(s) }),
-        mkEl("button", { type: "button", text: "Show QR code", onclick: () => showInviteQr(s) }))
-        : mkEl("p", { class: "muted", text: "You don't have Create invite." })));
-    return;
-  }
-  if (locked(s)) { el.append(srvCard("Invites", mkEl("p", { class: "muted", itext: "🔒 This device doesn't have the server's current key." }))); return; }
-  const mod = isOwner(s) || iCan(s, P.KICK) || iCan(s, P.BAN) || iCan(s, P.MANAGE_SERVER);
-  // a new invite
-  if (iCan(s, P.CREATE_INVITE)) {
-    // the invite dialog (how long, how many people, which channel; then the link, QR code, Share)
-    el.append(srvCard("Create an invite", mkEl("p", { class: "muted", text: "Whoever opens the link asks to join; a member's Hive lets them in (or a moderator, with manual approval). The link only works until it expires, is used up or revoked." }),
-      mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "primary", ico: "link", text: "Create invite…", onclick: () => openInviteDialog(s) }))));
-  }
-  // join requests
-  const manual = g.approval === "manual", reqs = openJoins(s);
-  const appr = mkEl("div", { class: "inv-appr" });
-  for (const [v, l] of [["auto", "Let people in automatically: any member's Hive checks the invite"], ["manual", "A moderator approves every join request"]]) {
-    appr.append(mkEl("label", { class: "check" }, mkEl("input", { type: "radio", name: "invAppr", value: v, checked: g.approval === v, disabled: !iCan(s, P.MANAGE_SERVER),
-      onchange: async () => {
-        await withFeedback(null, () => sendGov(s, { k: "server-setting", key: "approval", value: v }), { done: v === "manual" ? "Join requests now wait for a moderator" : "People with a valid invite get in automatically", fail: "Not changed" });
-        if (SD.s === s) renderServerSettings(); // a refused one goes back to what it is
-      } }), mkEl("span", { text: l })));
-  }
-  const list = mkEl("div", { class: "mem-table" });
-  for (const r of reqs) {
-    const why = joinWhy(s, r), inv = g.invites.get(r.inv);
-    list.append(mkEl("div", { class: "mem-row inv-req" }, memberAvatar(r.n, r.uid, "avatar sm", s),
-      mkEl("div", { class: "who-col" }, mkEl("div", {}, mkEl("span", { class: "nm", text: r.n }), " ", mkEl("span", { class: "uid", text: uidTag(r.uid) })),
-        mkEl("div", { class: "muted small", text: `asked ${fmtDate(r.at)} ${new Date(r.at).toLocaleTimeString([], { timeStyle: "short" })}` + (inv ? ` · invite by ${nameOf(s, inv.by)}` + (inv.label ? ` (${inv.label})` : "") + (inv.role && g.roles.has(inv.role) ? `, gives ${g.roles.get(inv.role).name}` : "") : "") + (why ? ` · can't get in: ${why}` : manual ? " · waiting for a moderator" : " · being let in…") })),
-      mkEl("div", {}),
-      mod ? mkEl("div", { class: "row" },
-        !why && mkEl("button", { type: "button", class: "primary", text: "Let in", "data-fb": "join-in:" + r.req, onclick: async (e) => {
-          if (await withFeedback(e.currentTarget, () => grantJoin(s, r), { busy: "Letting in…", done: "Let in", fail: "Not let in" })) toast(`${r.n} is in`);
-          renderServerSettings();
-        } }),
-        mkEl("button", { type: "button", text: "Turn down", "data-fb": "join-deny:" + r.req, onclick: async (e) => {
-          await withFeedback(e.currentTarget, () => sendGov(s, { k: "join-deny", req: r.req, u: r.uid }), { busy: "Turning down…", done: "Turned down", fail: "Not turned down" });
-          renderServerSettings();
-        } })) : mkEl("div", {})));
-  }
-  if (!reqs.length) list.append(mkEl("p", { class: "muted", text: "No join requests waiting." }));
-  el.append(srvCard("Join requests", appr, list));
-  // the invites
+  const g = s.g, again = () => { if (SD.s === s) renderServerSettings(); };
+  if (!g.prot) return el.append(...oneLink(s));
+  if (locked(s)) return el.append(lsEmpty({ icon: "lock", title: "No key on this device yet", text: "This device doesn't have the server's current key, so it can't show or make invites. Someone in the server gives it to you as soon as they are online." }));
+  const manual = g.approval === "manual", mod = inviteMod(s), reqs = openJoins(s).sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
+
+  // who asks to join: the oldest first
+  const reqRow = (r) => {
+    const why = joinWhy(s, r), inv = g.invites.get(r.inv), role = inv && inv.role && g.roles.get(inv.role);
+    return { id: r.req, pic: memberAvatar(r.n, r.uid, "avatar sm", s), title: r.n, tone: why ? "warn" : "", badges: [why ? { text: "Can't get in", tone: "warn" } : null, role && roleChip(role)].filter(Boolean),
+      sub: [why && `Because ${why}`, `Asked ${whenText(Date.parse(r.at))}`, inv && (inv.label ? `with "${inv.label}"` : `with ${inv.by === s.me ? "your" : nameOf(s, inv.by) + "'s"} invite`), uidTag(r.uid)].filter(Boolean).join(" · "),
+      value: mod || why ? undefined : manual ? "Waiting for a moderator" : "Being let in…",
+      acts: mod ? [!why && { words: true, label: "Let in", primary: true, aria: "Let in " + r.n, fbKey: "join-in:" + r.req, fb: { busy: "Letting in…", done: "Let in", fail: "Not let in" }, run: async () => { await grantJoin(s, r); toast(`${r.n} is in`); setTimeout(again, 900); } },
+        { words: true, label: "Turn down", aria: "Turn down " + r.n, fbKey: "join-deny:" + r.req, fb: { busy: "Turning down…", done: "Turned down", fail: "Not turned down" }, run: async () => { await sendGov(s, { k: "join-deny", req: r.req, u: r.uid }); setTimeout(again, 900); } }] : [] };
+  };
+  if (reqs.length || manual) el.append(fmGroup({ title: "Asking to join", bare: true }, lsList({ label: "Asking to join", few: 8, rows: reqs.map(reqRow), empty: { small: true, text: "Nobody is waiting." } })));
+
+  // the links: how often each was opened comes from the database, at most every 15 seconds
   const st = SD.invStats && SD.invStats.s === s ? SD.invStats : null;
   if (!st || Date.now() - st.at > 15000) {
     SD.invStats = { s, at: Date.now(), map: st ? st.map : new Map() };
@@ -116,32 +96,43 @@ export function srvInvites(s, el) {
       .then((rows) => { SD.invStats = { s, at: Date.now(), map: new Map(rows.map((x) => [x.id, x])) }; if (SD.s === s && SD.tab === "invites") refreshServerSettings(); })
       .catch((e) => console.error(e));
   }
-  const stats = (SD.invStats && SD.invStats.map) || new Map();
-  const tbl = mkEl("div", { class: "mem-table" });
-  for (const inv of [...g.invites.values()].reverse()) {
-    const db = stats.get(inv.id), joined = (g.admits.get(inv.id) || new Set()).size;
-    const expired = (inv.exp && inv.exp <= Date.now()) || (db && db.expires_at && Date.parse(db.expires_at) <= Date.now()), usedUp = inv.max && joined >= inv.max;
-    const state = inv.revoked || (db && db.revoked) ? "revoked" : expired ? "expired" : usedUp ? "used up" : "";
-    // the invite dialog's wording ("Expires 16 Nov, 14:30 · 3 of 10 joined · 7 left"), plus how often it was opened
-    const head = state && state !== "expired" ? state[0].toUpperCase() + state.slice(1) : ""; // "Revoked", "Used up" ("Expired …" is in the terms)
-    const dbExp = db && db.expires_at ? Date.parse(db.expires_at) : null, until = inv.exp && dbExp ? Math.min(inv.exp, dbExp) : inv.exp || dbExp;
-    const uses = invTerms({ exp: until, max: inv.max }, joined, !!state) + (db ? ` · opened ${db.uses}×` : "");
-    const mayRevoke = !state && (inv.by === s.me || iCan(s, P.MANAGE_SERVER));
-    tbl.append(mkEl("div", { class: "mem-row inv-row" + (state ? " dead" : "") }, memberAvatar(nameOf(s, inv.by), inv.by, "avatar sm", s),
-      mkEl("div", { class: "who-col" }, mkEl("div", {}, inv.label ? mkEl("span", { class: "nm", text: inv.label }) : mkEl("span", { class: "nm", text: nameOf(s, inv.by) }), " · ", mkEl("span", { class: "muted", text: (inv.label ? nameOf(s, inv.by) + " · " : "") + fmtDate(inv.at) }),
-        inv.role && g.roles.has(inv.role) ? [" ", roleChip(g.roles.get(inv.role))] : null),
-        mkEl("div", { class: "muted small", text: [head, uses].filter(Boolean).join(" · ") })),
-      mkEl("div", {}),
-      mkEl("div", { class: "row" },
-        !state && mkEl("button", { type: "button", text: "Copy", onclick: () => copy(inviteLink(inv.i), "Invite link copied") }),
-        !state && mkEl("button", { type: "button", text: "QR", title: "Show a QR code of this invite", "aria-label": "Show a QR code of this invite", onclick: () => qrDialog(s, inviteLink(inv.i), invQrNote(inv)) }),
-        mayRevoke && mkEl("button", { type: "button", class: "danger", text: "Revoke", onclick: async () => {
-          if (!(await confirmBox({ title: "Revoke this invite?", text: "The link stops working right away. People it already let in stay.", ok: "Revoke",
-            run: () => revokeInvite(s, inv), fb: { busy: "Revoking…", done: "Revoked", fail: "Not revoked" } }))) return;
-          SD.invStats = null; toast("Invite revoked");
-          renderServerSettings();
-        } }))));
-  }
-  if (!g.invites.size) tbl.append(mkEl("p", { class: "muted", text: "No invites yet." }));
-  el.append(srvCard("Invites", tbl));
+  const stats = (SD.invStats && SD.invStats.map) || new Map(), mine = (inv) => inv.by === s.me || iCan(s, P.MANAGE_SERVER);
+  const all = [...g.invites.values()].reverse().map((inv) => {
+    const db = stats.get(inv.id), joined = (g.admits.get(inv.id) || new Set()).size, dbExp = db && db.expires_at ? Date.parse(db.expires_at) : null, until = inv.exp && dbExp ? Math.min(inv.exp, dbExp) : inv.exp || dbExp;
+    return { inv, joined, until, opened: db ? db.uses : null, dead: inv.revoked || (db && db.revoked) ? "Revoked" : until && until <= Date.now() ? "Expired" : inv.max && joined >= inv.max ? "Used up" : "" };
+  });
+  const revoke = async (list, title) => {
+    if (!(await confirmBox({ title, text: `${list.length === 1 ? "The link stops" : "The links stop"} working right away. People already let in stay.`, ok: list.length === 1 ? "Revoke" : "Revoke all", fb: { busy: "Revoking…", done: "Revoked", fail: "Not revoked" },
+      run: async () => { for (const x of list) await revokeInvite(s, x.inv); } }))) return SD.s === s && list.length > 1 && again(); // (some may be done)
+    SD.invStats = null; toast(list.length === 1 ? "Invite revoked" : `${list.length} invites revoked`);
+    again();
+  };
+  const linkRow = ({ inv, joined, until, opened, dead }) => {
+    const me = inv.by === s.me, by = me ? "you" : nameOf(s, inv.by), role = inv.role && g.roles.get(inv.role), show = () => openInviteDialog(s, { inv: { ...inv, exp: until }, joined });
+    return { id: inv.id, pic: memberAvatar(nameOf(s, inv.by), inv.by, "avatar sm", s), title: inv.label || (me ? "Your invite" : `${by}'s invite`), off: !!dead && dead, badges: [role && roleChip(role), dead && { text: dead }].filter(Boolean),
+      sub: [inv.max ? `${joined} of ${inv.max} joined` : joined ? `${joined} joined` : opened ? "Nobody joined" : "Not used yet", opened > joined && `opened ${opened === 1 ? "once" : `${opened} times`}`, dead === "Expired" ? `ended ${whenText(until)}` : !dead && (until ? `works until ${whenText(until)}` : "never expires"), `made ${whenText(Date.parse(inv.at) || inv.at).split(" at ")[0]}${inv.label ? " by " + by : ""}`].filter(Boolean).join(" · "),
+      run: dead ? null : show, acts: dead || isTouch ? [] : [{ icon: "copy", label: "Copy link", run: () => copy(inviteLink(inv.i), "Invite link copied") }],
+      menu: dead ? null : () => [{ label: "Copy link", icon: "copy", run: () => copy(inviteLink(inv.i), "Invite link copied") }, { label: "Show it as a QR code", icon: "qr", run: () => qrDialog(s, inviteLink(inv.i), invQrNote({ max: inv.max, exp: until })) }, { label: "Send it to a friend", icon: "send", run: show },
+        mine(inv) && "-", mine(inv) && { label: "Revoke…", icon: "x", danger: true, run: () => revoke([{ inv }], "Revoke this invite?") }] };
+  };
+  const live = all.filter((x) => !x.dead), dead = all.filter((x) => x.dead), may = live.filter((x) => mine(x.inv));
+  el.append(fmGroup({ title: "Links that work", bare: true, more: "Whoever opens one asks to join with it. It works until it expires, is used up or someone revokes it. Everyone in the server can see these links and pass them on.",
+    act: may.length > 1 && fmBtn({ label: "Revoke all…", ghost: true, small: true, run: () => revoke(may, `Revoke ${may.length} invites?`) }) },
+  lsList({ label: "Links that work", few: 12, rows: live.map(linkRow), empty: { icon: "link", title: all.length ? "No link works right now" : "No invites yet", text: mayInvite(s) ? "Make a link and give it to whoever you want in here. You decide how long it works and for how many people." : "You need the permission Create invite to make one.", act: mayInvite(s) && { label: "New invite", icon: "plus", run: () => openInviteDialog(s) } } })));
+  if (dead.length) el.append(fmMore({ label: "Links that stopped working", icon: "history", value: String(dead.length) }, lsList({ label: "Links that stopped working", plain: true, few: 12, rows: dead.map(linkRow) })));
+
+  // who answers
+  const say = { auto: ["Any member's Hive", "It checks the invite and lets people in by itself, as soon as one member is online"], manual: ["A moderator", "Every request waits here until someone who may kick, ban or manage the server answers it"] };
+  el.append(iCan(s, P.MANAGE_SERVER)
+    ? fmPick({ title: "Who lets people in", options: Object.entries(say).map(([value, [label, desc]]) => ({ value, label, desc, icon: value === "auto" ? "users" : "shield" })), value: g.approval === "manual" ? "manual" : "auto", set: (v) => sendGov(s, { k: "server-setting", key: "approval", value: v }).then(again) })
+    : fmGroup({}, fmRow({ icon: manual ? "shield" : "users", title: `${say[g.approval === "manual" ? "manual" : "auto"][0]} lets people in`, desc: say[g.approval === "manual" ? "manual" : "auto"][1] + "." })));
+}
+// a server without protection: the one link, and what that means
+function oneLink(s) {
+  const may = iCan(s, P.CREATE_INVITE);
+  return [lsEmpty({ icon: "link", title: "One link for everyone", text: "Whoever has this server's link can join and read everything. It never expires, it can't be taken back, and nobody can be removed for real.",
+    act: may ? [{ label: "Invite people…", icon: "user-plus", primary: true, run: () => openInviteDialog(s) }, { label: "Copy link", icon: "copy", run: () => copyInvite(s) }, { label: "QR code", icon: "qr", run: () => showInviteQr(s) }] : null }),
+  !may && fmNote({ icon: "lock", text: "You need the permission Create invite to see the link here." }),
+  isOwner(s) ? fmNote({ icon: "shield", title: "Protect the server", text: "Then there are invites that expire and can be revoked, and kicks and bans that lock people out for real.", act: { label: "To Overview", run: () => srvGo("overview") } })
+    : fmNote({ icon: "shield", text: "Once its owner protects the server there are invites that expire, and kicks and bans that lock people out for real. Until then, only share the link with people you trust." })].filter(Boolean);
 }

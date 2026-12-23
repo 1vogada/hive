@@ -6,13 +6,14 @@ import { deriveServer, seal, unseal } from "../core/crypto.js";
 import { ID, signEvent } from "../core/identity.js";
 import { demoConn, supabaseConn } from "../core/transport.js";
 import { S } from "../core/state.js";
-import { mkEl } from "../kit/el.js";
+import { fmNote, fmPoints, fmProgress } from "../kit/form.js";
+import { whenText } from "../kit/when.js";
+import { dialogBox } from "../kit/dialog.js";
 import { locked, serverRpc } from "./keys.js";
 import { unwrapFrom } from "./wraps.js";
 import { inviteFrom, inviteKeys, lobbyKeys } from "./invites.js";
-import { renderRail } from "../render/render.js";
+import { renderRail, serverPic } from "../render/render.js";
 import { openServer } from "../ui/navigation.js";
-import { confirmBox } from "../ui/dialogs.js";
 import { ensureName, joinSecret } from "../chat/flows.js";
 import { MSG_HASH } from "../chat/message-links.js";
 
@@ -26,7 +27,7 @@ export async function joinInvite(I) {
   const ik = await inviteKeys(unb64u(I));
   let res, b;
   try { res = await serverRpc("hive_invite_open", { p_token: ik.open }); }
-  catch (e) { return confirmBox({ title: "Can't join", text: e.code === "setup" ? "This Hive isn't set up for invites yet (setup-servers.sql)." : e.message, ok: "OK" }); }
+  catch (e) { return cantJoin(e, () => joinInvite(I)); }
   try { b = await unseal(ik.key, "hive/invite/" + ik.id, res.iv, res.ct); } catch { return toast("This invite is damaged"); }
   if (!b || b.pid !== res.server || !B64K.test(b.g || "")) return toast("This invite is damaged");
   const known = [...S.servers.values()].find((x) => x.pid === b.pid);
@@ -46,14 +47,18 @@ export async function startJoin(j, show = false) {
   renderRail();
   if (show) joinDialog(j);
   await joinPoll(st);
-  if (!st.sent && !st.done) {
-    try {
-      const body = await signEvent({ id: j.pid, lme: null }, lob.room, { k: "join", inv: j.inv, ek: ID.ek, name: S.name });
-      const { iv, ct } = await seal(lob.key, lob.room, body);
-      await serverRpc("hive_post", { p_server: j.pid, p_room: lob.room, p_iv: iv, p_ct: ct, p_token: lob.token });
-      st.sent = true;
-    } catch (e) { console.error(e); toast("Couldn't ask to join: " + e.message); }
-  }
+  if (!st.sent && !st.done) await joinSend(st);
+}
+// ask in the invite's lobby. It didn't go out: the window says why and can try again, without the window a short note does
+async function joinSend(st) {
+  const { j, lob } = st, open = () => { const el = $("dlgJoinWait"); return !!el && el.dataset.pid === j.pid; };
+  try {
+    const body = await signEvent({ id: j.pid, lme: null }, lob.room, { k: "join", inv: j.inv, ek: ID.ek, name: S.name });
+    const { iv, ct } = await seal(lob.key, lob.room, body);
+    await serverRpc("hive_post", { p_server: j.pid, p_room: lob.room, p_iv: iv, p_ct: ct, p_token: lob.token });
+    st.sent = true; st.why = "";
+  } catch (e) { console.error(e); st.why = e.message || "Something went wrong."; if (!open()) toast("Couldn't ask to join: " + st.why); }
+  if (open() && !st.done) joinDialog(j);
 }
 // The lobby's rows: the newest HISTORY the first time, then only rows above the highest id seen (st.lastId).
 // The realtime channel brings the grant as it comes; this is the fallback. tick (the 15 s timer): skipped while the
@@ -98,24 +103,36 @@ async function finishJoin(st, secret) {
     const sv = [...S.servers.values()].find((x) => x.secret === secret);
     if (sv && sv.channels.has(st.j.ch)) { openServer(sv.id, st.j.ch); where = ", in #" + sv.channels.get(st.j.ch).name; }
   }
-  toast(`You're in ${st.j.n}${where}!`);
+  toast(`You're in ${st.j.n}${where}`);
 }
 function stopJoin(pid) {
   const st = JOINS.get(pid);
   if (st) { st.done = true; clearInterval(st.timer); try { st.conn.close(); } catch {} JOINS.delete(pid); }
   savePendingJoins(pendingJoins().filter((x) => x.pid !== pid));
 }
+// the window while I wait. Closing it changes nothing: Hive keeps asking, and the server's place in the rail opens it again
 export function joinDialog(j) {
-  let dlg = $("dlgJoinWait");
-  if (!dlg) { dlg = mkEl("dialog", { id: "dlgJoinWait", class: "join-wait" }); document.body.append(dlg); }
-  dlg.textContent = "";
-  dlg.append(mkEl("h3", { text: `Joining ${j.n}` }),
-    mkEl("p", { class: "join-spin", itext: "⏳ Waiting for someone in the server to let you in." }),
-    mkEl("p", { class: "muted", text: "Any member's Hive does it automatically while it's open (unless the server approves joins by hand). You can close this: Hive keeps asking in the background, and the server shows up as soon as you're in." }),
-    mkEl("div", { class: "row end" },
-      mkEl("button", { type: "button", class: "ghost", text: "Cancel request", onclick: () => { stopJoin(j.pid); dlg.close(); toast("Join request cancelled"); } }),
-      mkEl("button", { type: "button", class: "primary", text: "OK", onclick: () => dlg.close() })));
-  if (!dlg.open) dlg.showModal();
+  const st = JOINS.get(j.pid), why = st && st.why, old = $("dlgJoinWait");
+  const o = {
+    title: `Joining ${j.n}`, sub: why ? "Your request didn't go out" : `You asked ${whenText(j.at)}`, pic: serverPic({ name: j.n }, "avatar sm"), focus: "ok",
+    body: why ? fmNote({ tone: "warn", text: why + " Hive also tries again by itself the next time you open it." })
+      : [fmProgress({ label: "Waiting to be let in", text: "Waiting for someone in the server to let you in" }), fmPoints([
+        { icon: "users", title: "Any member's Hive can do it", text: "By itself, as soon as one of them is online. Some servers have a moderator look at every request, that can take longer." },
+        { icon: "check", title: "You can close this", text: "Hive keeps asking in the background. The server shows up on the left as soon as you're in." }])],
+    acts: [{ label: "Cancel request", left: true, keep: true, run: (w) => { stopJoin(j.pid); w.close(); toast("Join request cancelled"); } },
+      why ? { label: "Try again", primary: true, keep: true, fb: { busy: "Asking…" }, run: () => { st.why = ""; return joinSend(st).then(() => false); } } : { label: "Keep waiting", primary: true, value: null }],
+  };
+  if (old && old._w && old.dataset.pid === j.pid) return old._w.set(o); // (it is open: what changed)
+  const w = dialogBox({ id: "dlgJoinWait", ...o });
+  w.el.dataset.pid = j.pid;
+  return w;
+}
+// the invite didn't open: why, and what to do about it
+function cantJoin(e, again) {
+  const net = /^Couldn't reach/.test(e.message), old = /revoked|expired|used up|doesn't work/.test(e.message);
+  dialogBox({ id: "dlgJoinWait", title: "Can't join", icon: "link", tone: "warn", focus: "ok",
+    body: fmNote({ tone: "warn", text: e.code === "setup" ? "This Hive isn't set up for invites yet (setup-servers.sql)." : e.message + (old ? " Ask whoever sent it to you for a new one." : "") }),
+    acts: net ? [{ label: "Cancel", close: true }, { label: "Try again", primary: true, run: () => { again(); } }] : [] });
 }
 
 // --- an invite link from outside asks first ("Join a server?")
@@ -129,7 +146,7 @@ export function joinDialog(j) {
 // answer already and joins straight away. What shows before joining: nothing from the server (a secret link
 // can't be read without joining, and opening a protected invite uses it up once), so "a server you're not in".
 const INV_ASK_KEY = "hive-invite-ask" + (DEMO_USER ? "-as-" + DEMO_USER : "");
-const INV_ASK = { asking: "", close: null };
+const INV_ASK = { asking: "" };
 // "#i.<invite>" | "#<secret>" | "" (also takes a whole link)
 export function inviteNorm(text) {
   const I = inviteFrom(text);
@@ -180,25 +197,12 @@ export async function inviteAsk(text) {
 }
 // resolves true for Join; a newer link's question replaces an open one (that one resolves false)
 function inviteConfirm(prot) {
-  return new Promise((resolve) => {
-    if (INV_ASK.close) INV_ASK.close(false);
-    let dlg = $("dlgInviteAsk");
-    if (!dlg) { dlg = mkEl("dialog", { id: "dlgInviteAsk", class: "join-wait inv-ask", "aria-labelledby": "invAskTitle", "aria-describedby": "invAskWarn" }); document.body.append(dlg); }
-    let done = false;
-    const close = (v) => { if (done) return; done = true; if (INV_ASK.close === close) INV_ASK.close = null; if (dlg.open) dlg.close(); resolve(v); };
-    INV_ASK.close = close;
-    dlg.oncancel = (e) => { e.preventDefault(); close(false); };
-    const no = mkEl("button", { type: "button", class: "ghost", text: "Not now", onclick: () => close(false) });
-    dlg.textContent = "";
-    dlg.append(mkEl("h3", { id: "invAskTitle", text: "Join a server?" }),
-      mkEl("span", { class: "inv-row inv-ask-srv" }, mkEl("div", { class: "inv-icon", ...(prot ? { ico: "shield" } : { text: "🐝" }) }),
-        mkEl("span", { class: "inv-text" },
-          mkEl("b", { text: prot ? "A protected server you're not in" : "A server you're not in" }),
-          mkEl("small", { class: "muted", text: prot ? "Its name shows once you ask to join. Someone in it then lets you in." : "Its name, channels and members show only after you join." }))),
-      mkEl("p", { id: "invAskWarn", text: `You opened an invite link. Joining shares your name${S.name ? ` (${S.name})` : ""}, your profile and your public keys with everyone in that server.` }),
-      mkEl("p", { class: "muted", text: "Only join if you know who sent you the link. Not now forgets it: open the link again to join later." }),
-      mkEl("div", { class: "row end" }, no, mkEl("button", { type: "button", class: "primary", text: "Join", onclick: () => close(true) })));
-    dlg.showModal();
-    no.focus(); // Enter on a link someone slipped me doesn't join
-  });
+  return dialogBox({ id: "dlgInviteAsk", title: "Join this server?", sub: prot ? "A protected server you're not in" : "A server you're not in", icon: prot ? "shield" : "user-plus",
+    focus: (w) => w.el.querySelector("#dlgInviteAskCancel"), // Enter on a link someone slipped me doesn't join
+    body: fmPoints([
+      { icon: "eye", title: "They see who you are", text: `Your name${S.name ? ` (${S.name})` : ""}, your profile and your public keys go to everyone in that server.` },
+      prot ? { icon: "users", title: "Someone lets you in", text: "You ask to join, and a member's Hive or a moderator answers. The server's name shows once you ask." }
+        : { icon: "info", title: "You can't look first", text: "Its name, channels and members show only after you join." },
+      { icon: "warn", tone: "warn", title: "Only join if you know who sent the link", text: "Not now forgets it. To join later, open the link again." }]),
+    acts: [{ label: "Not now", close: true }, { label: "Join", primary: true }] }).done.then((v) => v === true);
 }

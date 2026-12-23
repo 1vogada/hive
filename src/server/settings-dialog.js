@@ -14,7 +14,7 @@ import { nameOf } from "./rekey.js";
 import { claimable, claimFlow, claimOpensAt, isCreator, mayClaim } from "./legacy-claim.js";
 import { inviteFrom } from "../protected/invites.js";
 import { inviteAsk } from "../protected/joins.js";
-import { protCard, srvInvites } from "../protected/server-settings.js";
+import { inviteTools, joinsWaiting, protCard, srvInvites } from "../protected/server-settings.js";
 import { srvWelcome } from "./welcome.js";
 import { srvRoles } from "./roles.js";
 import { deleteServerFlow, srvAudit, srvBans, srvMembers, transferFlow } from "./members.js";
@@ -62,7 +62,7 @@ export const SRV_TABS = [
   { id: "stats", label: "Statistics", icon: "poll", lead: "Counted on your device, from the messages you can read. Nobody else gets these numbers.", render: (s, el) => srvStats(s, el), show: (s) => !s.dm, grp: "Server" }, // (server statistics)
   { id: "roles", label: "Roles", icon: "tag", lead: "What people may do here, and the colors of their names.", render: srvRoles, grp: "People" },
   { id: "members", label: "Members", icon: "users", lead: "Everyone who joined this server.", render: srvMembers, grp: "People" },
-  { id: "invites", label: "Invites", icon: "link", lead: "The links that let people in.", render: srvInvites, grp: "People" },
+  { id: "invites", label: "Invites", icon: "link", lead: "The links that let people in.", render: srvInvites, tools: (s) => inviteTools(s), badge: (s) => joinsWaiting(s), grp: "People" },
   { id: "panic", label: "Panic button", icon: "alert", lead: "For when the server is raided or spammed. It holds until someone lifts it.", render: (s, el) => srvPanic(s, el), show: (s) => mayPanic(s), badge: (s) => (s.g.panic ? 1 : 0), grp: "Moderation" },
   { id: "bans", label: "Bans", icon: "hammer", lead: "People who can't come back.", render: srvBans, show: (s) => s.g.secured && iCan(s, P.BAN), grp: "Moderation" },
   { id: "audit", label: "Audit log", icon: "history", lead: "Who changed what in this server.", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG), grp: "Moderation" },
