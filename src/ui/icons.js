@@ -177,6 +177,7 @@ export const ICON_SVG = {
   bulb: '<path d="M9.2 17.2c0-2.3-3.4-3.4-3.4-7.7a6.2 6.2 0 0 1 12.4 0c0 4.3-3.4 5.4-3.4 7.7z"/><path d="M9.8 20.5h4.4"/>',
   heart: '<path d="M12 20S3.5 15.2 3.5 9A4.6 4.6 0 0 1 12 6.5 4.6 4.6 0 0 1 20.5 9C20.5 15.2 12 20 12 20z"/>',
   flag: '<path d="M5.5 21V3.5M5.5 4.8c4.2-2.4 7.6 1.8 13 0v8.6c-5.4 1.8-8.8-2.4-13 0"/>',
+  backspace: '<path d="M9 5.5h10.5a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9L3 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/>', // takes the last thing typed away
 };
 // the "Emoji" look: what each icon was before (typographic ones stay text, as they were)
 export const ICON_EMOJI = {
@@ -193,7 +194,7 @@ export const ICON_EMOJI = {
   age: "🔞", ruler: "📏", star: "☆", "star-fill": "★", dot: "●", "st-online": "🟢", "st-idle": "🌙", "st-dnd": "⛔",
   "st-off": "⚪", sparkle: "✨", stop: "■", issue: "◉", "file-text": "📄", "file-audio": "🎵", "file-pdf": "📕",
   "iss-open": "🟢", "iss-doing": "🟡", "iss-done": "🟣", "iss-wontfix": "⚪", puzzle: "🧩", pip: "🗗", dice: "🎲", board: "📋", calendar: "📅", checklist: "☑️",
-  leaf: "🌿", food: "🍔", car: "🚗", ball: "⚽", bulb: "💡", heart: "💛", flag: "🚩",
+  leaf: "🌿", food: "🍔", car: "🚗", ball: "⚽", bulb: "💡", heart: "💛", flag: "🚩", backspace: "⌫",
 };
 // other glyphs the code used for the same things
 const ICON_ALIAS = {

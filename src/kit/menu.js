@@ -16,6 +16,7 @@ import { motion } from "../ui/motion.js";
 //          owner   the row it is about: marked (.menu-open) while the menu is open
 //          side, align, gap   where it goes (placeFloat); wide: more room for long lines
 //          search  true or a placeholder: a box on top that narrows the list
+//          back    the element that has the focus once it closes (else what had it before): the text box an emoji went into
 //          onclose()   it closed, whatever way
 // openPop(at, make, o) is the same for anything that isn't a list of entries
 // On a phone the same menu is a sheet at the bottom of the screen: bigger rows, a submenu slides over it with a way
@@ -86,7 +87,7 @@ export function openMenu(at, items, o = {}) {
     sheet._off = aboveKeys(sheet); cameUp();
     levels = [lv];
     opened(sheet, at, o);
-    backTo = back;
+    backTo = o.back || back;
     if (o.pop) land(lv); else lv.el.focus({ preventScroll: true });
   } else {
     floatHost().append(lv.el);
@@ -94,7 +95,7 @@ export function openMenu(at, items, o = {}) {
     placeFloat(lv.el, at, o);
     levels = [lv];
     opened(lv.el, at, o);
-    backTo = back;
+    backTo = o.back || back;
     land(lv, keys);
   }
   showPicked(lv); fade(lv);
