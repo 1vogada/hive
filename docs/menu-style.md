@@ -221,7 +221,9 @@ The parts do this by themselves; a hand-built control has to do all of it, which
   Windows and sheets have that by themselves; what else covers the chat there asks for it with `backCloses(close)`
   (`kit/float.js`). On a computer the browser's back and a mouse's side button close a window the same way.
 - Every menu, list, tab bar and grid moves with the arrow keys, and so do the lists in a side panel; Esc closes the topmost
-  thing and the focus goes back to where it was.
+  thing and the focus goes back to where it was. Windows, menus and panels do that by themselves; something of your own that
+  closes puts it back inside `goBack(() => el.focus())` (`kit/float.js`), so that a message box whose chat went away meanwhile
+  doesn't take it.
 - A bar or a grid of buttons (tools, symbols) is one stop of Tab, and the arrows move in it: `lsKeys(el)`.
 - A chat is one stop too ([its keys](shortcuts.md#the-messages)). What draws a chat again asks for the place of the focus before
   and puts it back after: `const back = msgSpot(log)`, then `back()` (`kit/form.js`). Whatever a message can hold needs nothing
@@ -230,8 +232,9 @@ The parts do this by themselves; a hand-built control has to do all of it, which
   (`kit/float.js`). After a click they scroll the chat or go into its message box, as always. `walkTo(el)` puts the focus
   somewhere as the keys would.
 - The focus goes into a message box through `chat/type-on.js`, never by `ta.focus()` after a wait, when they may be writing
-  somewhere else already: `useBox(ta)` when a chat was opened by hand, `boxAgain(ta)` after a message was sent, `boxLost(ta)`
-  when the chat went away by itself, so that the rest of what is typed doesn't land in the next one.
+  somewhere else already: `useBox(ta)` when a chat was opened by hand, `boxAgain(ta)` after a message was sent, `boxLeft(ta)`
+  when its ✕ was pressed, `boxLost(ta)` when it went away by itself and `boxNone()` while one that was asked for isn't there yet,
+  so that what is typed doesn't land in another one.
 - What happens without the focus moving there is said with `heard("...")` (`kit/float.js`): "picked", "Loading older messages".
 - A line at the bottom whose button takes something back: `toast("...", { action: "Undo", undo: true, run })`
   (`core/helpers.js`). Ctrl+Z does it too, and the button says so.

@@ -75,7 +75,7 @@ export const cases = {
     const waits = () => t.text("bob", "#threadLog .local-status"), here = (list) => t.until("alice", `const l = s.thr.byId.get("thr111111111").box.rows.filter((m) => m.n === "Bob").map((m) => m.t).join(); return l === ${JSON.stringify(list)}`, 4000);
     await off(true); await write("one", "two");
     await run(t, "alice", 'await sendGov(s, { k: "channel-settings", id: s.current, tslow: 5 }); return 0'); await t.until("bob", "return chanOf(s.g, s.current).tslow === 5"); await off(false);
-    t.ok("a slowmode for threads: the second one waits its turn", (await here("one")) === true && /^Waiting its turn/.test((await waits()).join(" | ")), await waits());
+    t.ok("a slowmode for threads: the second one waits its turn", (await here("one")) === true && (await t.until("bob", 'return /^Waiting its turn/.test((document.querySelector("#threadLog .local-status") || {}).innerText || "")', 3000)) === true, await waits());
     await run(t, "alice", 'setThreadClosed(s, s.thr.byId.get("thr111111111"), true); return 0'); await t.until("bob", 'return !!s.thr.byId.get("thr111111111").closed'); await off(false);
     const no = await t.until("bob", 'const x = document.querySelector("#threadLog .local-status"); return !!x && /^Couldn.t send: this thread is closed/i.test(x.innerText) && x.innerText', 4000);
     t.ok("closed: nothing goes in after that, and it says why", !!no && (await here("one")) === true, [no, await waits()]);
