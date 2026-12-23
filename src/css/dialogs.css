@@ -122,7 +122,7 @@ dialog.welcome-dlg .save-bar { bottom: -18px; margin: 0 -18px -18px; padding: 12
 /* member list tabs: "In #channel" / "Others" (renderMembers) */
 /* the tabs (In #channel / Others / All): 32 px targets, a little room between them, the open one in the text colour
    with the accent underline (the only accent here: what is selected) */
-.mem-tabs { display: flex; gap: 2px; margin: 2px 8px 4px; border-bottom: 1px solid var(--line); flex: none; min-width: 0; }
+.mem-tabs { container-type: inline-size; display: flex; gap: 2px; margin: 2px 8px 4px; border-bottom: 1px solid var(--line); flex: none; min-width: 0; }
 .mem-tab { display: flex; align-items: center; gap: 5px; min-width: 0; min-height: 32px; padding: 6px 7px 5px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; border-radius: var(--r-sm) 6px 0 0; background: none; color: var(--muted); font-size: var(--fs-help); font-weight: 600; }
 .mem-tab:first-child { flex: 0 1 auto; } /* the channel name gives way first */
 .mem-tab:not(:first-child) { flex: none; }
@@ -132,6 +132,7 @@ dialog.welcome-dlg .save-bar { bottom: -18px; margin: 0 -18px -18px; padding: 12
 .mem-tab .mt-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .mem-tab .mt-n { flex: none; min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--active); font-size: 11px; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
 .mem-tab.on .mt-n { background: var(--accent-soft); }
+@container (max-width: 238px) { .mem-tab:not(.on) > .mt-n { display: none; } } @media (hover: none) { .mem-tab { min-height: 44px; } }
 .member-list li.mempty { justify-content: center; text-align: center; color: var(--muted); font-size: var(--fs-help); padding: 18px 8px; cursor: default; }
 .member-list li.mempty:hover { background: none; }
 @media (forced-colors: active) { .mem-tab.on { border-bottom-color: Highlight; } .mem-tab .mt-n { border: 1px solid CanvasText; } }
@@ -231,7 +232,7 @@ html.m-ready button.fb-done { transition: background-color var(--m-in) var(--m-e
 @media (max-width: 1000px) {
   .app, .app.no-members { grid-template-columns: 72px var(--side-w) minmax(0,1fr); }
   .members {
-    position: fixed; right: 0; top: 0; bottom: 0; width: min(240px, 85vw); z-index: 30;
+    position: fixed; right: 0; top: 0; bottom: 0; width: min(300px, 85vw); z-index: 30;
     transform: translateX(100%); transition: transform .2s; display: flex; border-left: 1px solid var(--line);
   }
   .app.show-members .members { transform: none; }

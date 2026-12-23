@@ -77,10 +77,12 @@ function memTabsDraw(c, tab, nIn, nOut, nAll) {
   const a = document.activeElement, keep = bar.contains(a) ? a.dataset.tab : null; // redraws (presence) keep the focus
   bar.textContent = "";
   if (!c) return;
-  for (const [id, label, n, tip] of [["in", "#" + c.name, nIn, `Members who can see #${c.name}`], ["out", "Others", nOut, `Members who can't see #${c.name}`], ["all", "All", nAll, "Every member of this server"]]) {
+  // (in a narrow list only the chosen one shows its number, so that the channel's name has room: all say it in their tooltip)
+  const some = (n, what) => `${n} member${n === 1 ? "" : "s"} ${what}`;
+  for (const [id, label, n, tip] of [["in", "#" + c.name, nIn, some(nIn, `who can see #${c.name}`)], ["out", "Others", nOut, some(nOut, `who can't see #${c.name}`)], ["all", "All", nAll, some(nAll, "in this server")]]) {
     const on = id === tab;
     const b = mkEl("button", { type: "button", id: "memTab-" + id, class: "mem-tab" + (on ? " on" : ""), role: "tab", "aria-selected": String(on), "aria-controls": "memberList", tabindex: on ? "0" : "-1", title: tip, onclick: () => memTabSet(id) },
-      mkEl("span", { class: "mt-label", text: label }), mkEl("span", { class: "mt-n", text: String(n), "aria-label": `${n} member${n === 1 ? "" : "s"}` }));
+      mkEl("span", { class: "mt-label", text: label }), mkEl("span", { class: "mt-n", text: String(n), "aria-hidden": "true" }));
     b.dataset.tab = id;
     bar.append(b);
   }
