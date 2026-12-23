@@ -122,7 +122,7 @@ function segRow(it, lv) {
 }
 function swatchRow(it, lv) {
   return labelled(it, choices(it, lv, it.swatches.map(([v, color, name]) => [v, (on) => mkEl("button", { class: "mn-sws" + (on ? " on" : ""), title: name, "aria-label": name, style: `--c:${color}` })]),
-    mkEl("div", { class: "mn-swatches", role: "group", "aria-label": it.label || "Color" })));
+    mkEl("div", { class: "mn-swatches", role: "group", "aria-label": it.label || "Colour" })));
 }
 // how an emoji is drawn is not the kit's business (a server's own ones are pictures): ui/emoji-picker.js says it, setEmojiDraw
 let emojiDraw = (b, e) => { b.textContent = e; };

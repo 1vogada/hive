@@ -133,7 +133,8 @@ export function fmWhen({ title, desc, label, options = [], none, own = "Pick a d
   const why = () => { const v = get(); return on === "none" ? "" : !Number.isFinite(v) ? "Pick a day and a time" : v < now() + min - 1000 ? soon : max && v > now() + max + 1000 ? late : ""; };
   const show = (bad) => { const v = get(), w = bad ? why() : ""; out.classList.toggle("bad", !!w); out.textContent = w || (on === "none" || why() || (look === "rows" && on !== "own") ? "" : say(v - off())); out.hidden = !out.textContent; };
   const tell = () => { box.hidden = on !== "own"; show(on === "own"); if (set && !why()) set(get()); };
-  const at = (x) => (look === "rows" ? { ...x, extra: mkEl("span", { class: "fm-v", text: capital(whenText(x.at() - off())) }) } : x);
+  // rows: the moment beside its name, without the day when that is today or already in the name ("Tomorrow morning 09:00")
+  const at = (x) => { if (look !== "rows") return x; const ms = x.at() - off(), d = whenText(ms, false); return { ...x, extra: mkEl("span", { class: "fm-v", text: d === "today" || x.label.toLowerCase().includes(d.toLowerCase()) ? fmtTime(new Date(ms)) : capital(whenText(ms)) }) }; };
   const el = mkEl("div", { class: "fm-when" + (cls ? " " + cls : "") },
     (opts.length > 0 || none) && fmPick({ title, desc, label: label || title, look, value: on, options: [none && { value: "none", label: none }, ...opts.map(at), own && { value: "own", label: own, icon: look === "rows" && opts.some((x) => x.icon) ? "calendar" : null }].filter(Boolean), set: (v) => { on = v; tell(); if (v === "own" && !isTouch) day.input.focus(); } }), box, out);
   box.hidden = on !== "own";

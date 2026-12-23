@@ -60,7 +60,7 @@ function meCard() {
       fmBtn({ label: "Edit profile", icon: "edit", run: () => usGo("profile") })));
 }
 const WHY_ACCOUNT = [
-  { icon: "monitor", title: "The same Hive on every device", text: "Your identity, servers, friends, GIF favorites and settings follow you." },
+  { icon: "monitor", title: "The same Hive on every device", text: "Your identity, servers, friends, GIF favourites and settings follow you." },
   { icon: "shield", title: "Nothing lost with this browser", text: "Without one, clearing the browser's data takes your identity and servers with it." },
   { icon: "lock", title: "A username and a password, no email", text: "Your password never leaves this device." },
 ];

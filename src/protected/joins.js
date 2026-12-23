@@ -132,7 +132,7 @@ function cantJoin(e, again) {
   const net = /^Couldn't reach/.test(e.message), old = /revoked|expired|used up|doesn't work/.test(e.message);
   dialogBox({ id: "dlgJoinWait", title: "Can't join", icon: "link", tone: "warn", focus: "ok",
     body: fmNote({ tone: "warn", text: e.code === "setup" ? "This Hive isn't set up for invites yet (setup-servers.sql)." : e.message + (old ? " Ask whoever sent it to you for a new one." : "") }),
-    acts: net ? [{ label: "Cancel", close: true }, { label: "Try again", primary: true, run: () => { again(); } }] : [] });
+    acts: net ? [{ label: "Cancel", close: true }, { label: "Try again", primary: true, run: () => { again(); } }] : [{ label: "Close", close: true }] });
 }
 
 // --- an invite link from outside asks first ("Join a server?")

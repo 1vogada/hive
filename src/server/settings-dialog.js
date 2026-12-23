@@ -85,7 +85,7 @@ export function safetyNumber(uid) {
 }
 // initials on the uid's color, then the member's picture in that server once it's decrypted
 export function memberAvatar(name, uid, cls = "avatar sm", s = SD.s || cur()) {
-  const av = mkEl("div", { class: cls, text: initials(name) });
+  const av = mkEl("div", { class: cls, "aria-hidden": "true", text: initials(name) }); // (the name stands beside it)
   av.style.background = colorFor(uid);
   if (s && UID_RE.test(uid || "")) paintImg(av, s, avatarRef(s, uid));
   return av;

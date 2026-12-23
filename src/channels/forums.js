@@ -274,7 +274,7 @@ function newPostDialog(s, c) {
       return post(name);
     } }];
   const see = (on) => { look = on; w.set({ body: on ? npLook(s, c, now()) : form, acts: acts() }); (w.el.querySelector(on ? "#npLook" : "textarea") || w.el).focus({ preventScroll: true }); };
-  const w = dialogBox({ id: "dlgNewPost", title: media ? "New media post" : "New post", sub: "In " + c.name, icon: media ? "image" : "edit", size: "lg", body: form, acts: acts(), focus: had ? "none" : title.input,
+  const w = dialogBox({ id: "dlgNewPost", title: media ? "New media post" : "New post", sub: "In #" + c.name, icon: media ? "image" : "edit", size: "lg", body: form, acts: acts(), focus: had ? "none" : title.input,
     guard: () => (prefs.chat.drafts || sending || !npAny(d) ? "" : "What you wrote isn't posted."), // (unsent text is kept: nothing to ask)
     onclose: (v) => {
       gone = true; clearInterval(clock); clearTimeout(saveT);

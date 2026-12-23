@@ -43,7 +43,7 @@ export const NEWS = [
   { id: "games", at: "2026-12-22", title: "Chess, four in a row and quizzes",
     text: "Turn on the Games plugin (Settings → Plugins → Browse plugins, or for a whole server in Server settings → Plugins), then type /chess, /fourinarow or /quiz in a channel.", go: ["user", "plugins"] },
   { id: "namestyle", at: "2026-12-22", title: "Name styles",
-    text: "Give your name its own color, a gradient, a glow or a shimmer: Edit profile → Name style. Not your thing? Settings → Messages → Name styles turns them off for you.", go: ["user", "messages", "Name styles"] },
+    text: "Give your name its own colour, a gradient, a glow or a shimmer: Edit profile → Name style. Not your thing? Settings → Messages → Name styles turns them off for you.", go: ["user", "messages", "Name styles"] },
   { id: "badges", at: "2026-12-22", title: "Badges",
     text: "Servers can give people badges, such as 🏆 for a winner. They show after the name. Make and give them in Server settings → Badges.", go: ["server", "badges"] },
   { id: "stats", at: "2026-12-22", title: "Server statistics",

@@ -40,6 +40,7 @@ import { applyChat } from "./chatbox.js";
 // ones (or uploads the local ones when the account has none yet). Changes save 1.5 s later.
 const SETTINGS_KEY = "settings";
 const SETTINGS_OF = "hive-settings-of"; // the account whose settings this browser holds (kept after a sign-out)
+const SETTINGS_WAIT = "hive-settings-wait"; // {u, at}: a change made here that this account doesn't have yet. A reload right after it, or while offline, doesn't lose it
 const freshSettings = () => ({ v: 1, theme: "system", emoji: "native", emojiMine: false, sound: true, prefs: normPrefs({}) });
 // the settings here are another account's (until load() has put this account's in their place): nothing is saved meanwhile
 function othersSettings() {
@@ -53,10 +54,13 @@ export const settingsSync = {
   touch() {
     if (this.quiet || !account.token || othersSettings()) return;
     this.dirty = true;
+    store.set(SETTINGS_WAIT, JSON.stringify({ u: account.user, at: Date.now() }));
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.flush(), 1500);
   },
   reset() { clearTimeout(this.timer); this.timer = 0; this.dirty = false; this.loading = null; this.gen++; },
+  // did this browser change something after the account's settings (saved at `at`) were?
+  ahead(at) { const w = store.json(SETTINGS_WAIT, null); return !!w && w.u === account.user && !othersSettings() && Number(w.at) > (Number(at) || 0); },
   snapshot() {
     this.quiet++;
     try { collectMutes(); } finally { this.quiet--; }
@@ -68,7 +72,7 @@ export const settingsSync = {
     this.dirty = false;
     const g = this.gen, token = account.token, value = this.snapshot();
     this.saving = this.saving.then(async () => {
-      try { await accountRpc("hive_set", { p_token: token, p_key: SETTINGS_KEY, p_value: value }); this.failed = false; }
+      try { await accountRpc("hive_set", { p_token: token, p_key: SETTINGS_KEY, p_value: value }); this.failed = false; if (!this.dirty && g === this.gen) store.del(SETTINGS_WAIT); }
       catch (e) {
         console.error(e);
         if (g === this.gen && account.token) this.dirty = true;
@@ -91,10 +95,10 @@ export const settingsSync = {
         if (g !== this.gen || this.dirty) return;
         // another account's settings are still on this device (they signed out, someone else signed in): they stay theirs.
         // This account's come in over a clean slate, never mixed with the ones here and never saved into it
-        if (othersSettings()) applySynced(freshSettings());
+        if (othersSettings()) { store.del(SETTINGS_WAIT); applySynced(freshSettings()); }
         store.set(SETTINGS_OF, account.user);
-        if (v && typeof v === "object" && v.v === 1) applySynced(v);
-        else { this.dirty = true; await this.flush(); } // nothing saved yet: this device's settings become the account's
+        if (v && typeof v === "object" && v.v === 1 && !this.ahead(v.at)) { store.del(SETTINGS_WAIT); applySynced(v); }
+        else { this.dirty = true; await this.flush(); } // nothing saved yet, or older than here: this device's settings become the account's
       } catch (e) { console.error(e); }
       finally { if (this.loading === p) this.loading = null; }
     })();

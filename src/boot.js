@@ -284,7 +284,7 @@ export async function main() {
     else inviteAsk(t).catch((e) => console.error(e));
   });
 
-  account.booted = accountBoot(); // checks the saved sign-in and loads GIF favorites, in the background
+  account.booted = accountBoot(); // checks the saved sign-in and loads GIF favourites, in the background
   account.booted.then(() => { myNickSync.sync(); pnoteSync.sync(); }); // private nicknames and notes from my other devices
   // the account's read markers right after that, while the servers load (socialBoot waits for them, and reports a failure)
   const readFirst = account.booted.then(() => readSync.pull());

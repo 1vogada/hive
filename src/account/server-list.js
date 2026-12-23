@@ -243,7 +243,7 @@ export function accountDialog(mode = "signin", { reason = "" } = {}) {
     const t = ACC_WORDS[m];
     return {
       title: again() && m === "signin" ? "Enter your password" : t.title, pic: hiveMark(),
-      sub: m === "signin" ? reason || "Your identity, servers, GIF favorites and settings on all your devices." : m === "change" ? `Signed in as ${account.user}. Your other devices will be signed out.` : t.sub,
+      sub: m === "signin" ? reason || "Your identity, servers, GIF favourites and settings on all your devices." : m === "change" ? `Signed in as ${account.user}. Your other devices will be signed out.` : t.sub,
       back: m === "recover" && (from || !account.token) ? () => show(from || "signin", -1) : null, body: boxes(),
       acts: [{ label: "Cancel", close: true }, { label: t.ok, primary: true, fb: { busy: t.busy, done: t.done, doneToast: t.toast, fail: "" }, run: go }],
     };

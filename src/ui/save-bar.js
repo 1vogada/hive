@@ -100,6 +100,7 @@ document.addEventListener("scroll", (e) => {
   saveScrolled.add(t);
 }, { capture: true, passive: true });
 // a readable reason: governance refusals (sendGov), rate limits, being signed out, the network
+const FB_START = /^(The|A|An|This|That|That's|These|It|You|Your|You're|Too|Only|Not|No|Nobody|Someone|Something|There|Couldn't|Could|Can't|Send|Sent|Wrong|View|Usernames|Unknown|Simulated|Join|Invites|Hidden|Files|Bad|Slowmode|Usage|Stopped|Server|Links|Enter|Big|At|Another|Adding|Pick|Write|Give|Check|Wait|Ask|Try)\b/;
 export function fbText(e, fail = "Not saved") {
   if (e && e.pending) return e.message;
   let why;
@@ -114,7 +115,7 @@ export function fbText(e, fail = "Not saved") {
     else if (/row-level security|permission denied|42501/i.test(m)) why = "the server refused it (no permission).";
     else why = m ? m.replace(/^Error:\s*/, "") : "something went wrong.";
   }
-  why = why.charAt(0).toLowerCase() + why.slice(1);
+  if (FB_START.test(why)) why = why.charAt(0).toLowerCase() + why.slice(1); // (not a name: "Not sent: Bob needs a newer Hive first")
   return fail ? `${fail}: ${why}` : why.charAt(0).toUpperCase() + why.slice(1);
 }
 // authorize()'s reasons (about "them", the actor) said to me

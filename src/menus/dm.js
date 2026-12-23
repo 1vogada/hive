@@ -45,7 +45,7 @@ export function friendMenu(uid, at) {
 const mayRun = ({ s, ch, one }) => !!ch && (one || iCan(s, P.MANAGE_CHANNELS, ch)); // (between two people either may, in a group its owner)
 const inCall = (s, ch) => !!CALL.me && CALL.me.s === s && CALL.me.ch === ch;
 export const mayRing = (s, ch) => !!s && !!s.dm && !!ch && !!callsUrl() && canCall() && callAllowed(s, s.me, ch) && dmShown(s) && !inCall(s, ch);
-const open = async ({ s, ch }, run) => { if (cur() !== s || s.current !== ch) await openServer(s.id, ch); if (cur() === s) run(); };
+const inThatChat = async ({ s, ch }, run) => { if (cur() !== s || s.current !== ch) await openServer(s.id, ch); if (cur() === s) run(); };
 
 menuKind("dm", { at: 70, name: "Direct message", icon: "send", where: "Right-click a conversation, or its ⋯", quick: ["read", "call", "mute", "profile"], open: ["main"],
   head: ({ s, one, uid }) => ({ title: dmTitle(s), sub: one ? ST_LABEL[peerStatus(uid)] : groupSize(s), pic: () => (one ? peerAvatarEl(uid, "avatar") : groupAvatarEl(s, "avatar")) }),
@@ -61,9 +61,9 @@ menuAdd("dm", "main", [
   { id: "people", name: "Members", icon: "users", at: 25, make: ({ s, one }) => !one && { value: String(groupMembers(s).length), search: groupMembers(s).length > 9 && "Search members",
     sub: () => groupMembers(s).map((r) => ({ label: r.uid === s.me ? r.name + " (you)" : peerName(r.uid), pic: () => memberAvatar(r.name, r.uid, "avatar", s), value: r.uid === s.g.owner ? "Owner" : "", run: () => openProfile(s, r.uid, r.name) })) } },
   { id: "add", name: "Add people", short: "Add", icon: "user-plus", at: 26, make: ({ s, one }) => !one && isOwner(s) && { run: () => groupAddFlow(s) } },
-  { id: "search", name: "Search in here", short: "Search", icon: "search", at: 30, make: (c) => c.ch && { run: () => open(c, () => openSearchPanel("")) } },
-  { id: "pins", name: "Pinned messages", short: "Pins", icon: "pin", at: 40, make: (c) => { const n = c.ch ? boxFor(c.s, c.ch).pins.size : 0; return n > 0 && { value: String(n), run: () => open(c, pinsMenu) }; } },
-  { id: "date", name: "Jump to a date", short: "Date", icon: "calendar", at: 50, make: (c) => c.ch && canJumpDate(c.s, c.ch) && { run: () => open(c, () => jumpDateDialog()) } },
+  { id: "search", name: "Search in here", short: "Search", icon: "search", at: 30, make: (c) => c.ch && { run: () => inThatChat(c, () => openSearchPanel("")) } },
+  { id: "pins", name: "Pinned messages", short: "Pins", icon: "pin", at: 40, make: (c) => { const n = c.ch ? boxFor(c.s, c.ch).pins.size : 0; return n > 0 && { value: String(n), run: () => inThatChat(c, pinsMenu) }; } },
+  { id: "date", name: "Jump to a date", short: "Date", icon: "calendar", at: 50, make: (c) => c.ch && canJumpDate(c.s, c.ch) && { run: () => inThatChat(c, () => jumpDateDialog()) } },
 ]);
 menuAdd("friend", "main", [
   { id: "profile", name: "View profile", short: "Profile", icon: "user", at: 10, make: ({ s, uid, shown }) => s && { run: () => openProfile(s, uid, shown) } },
@@ -85,7 +85,7 @@ menuAdd("dm", "edit", [
     return { value: k.on ? "Changed " + fmtDate(k.at) : "First key", run: () => toast(k.on ? "This conversation gets a new key every day you both use it. A stolen key can't open what was sent under the others." : "Both of you need to open the newest Hive once. Until then this conversation keeps its first key.", { ms: 9000 }) };
   } },
 ]);
-menuAdd("dm", "share", { id: "export", name: "Export messages", short: "Export", icon: "download", at: 30, make: ({ s, ch }) => ch && { run: () => exportChannelFlow(s, ch) } });
+menuAdd("dm", "share", { id: "export", name: "Export messages…", short: "Export", icon: "download", at: 30, make: ({ s, ch }) => ch && { run: () => exportChannelFlow(s, ch) } });
 menuAdd(["dm", "friend"], "share", { id: "copy-id", name: "Copy user id", short: "Copy id", icon: "key", at: 20, make: ({ uid }) => uid && { value: uidTag(uid), run: () => copy(uid, "User id copied") } });
 menuAdd("dm", "danger", [
   { id: "remove", name: "Remove someone", short: "Remove", icon: "user-x", at: 80, make: ({ s, one }) => {

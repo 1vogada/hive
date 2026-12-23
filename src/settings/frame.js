@@ -129,7 +129,8 @@ export function drawFrame(dlg, o) {
   const tools = show.tools ? show.tools() : null;
   const scroller = mkEl("div", { class: "us-scroll" },
     mkEl("div", { class: "us-col" + (show.wide ? " wide" : "") }, mkEl("header", { class: "us-head" }, back, face && mkEl("span", { class: show.pic ? "us-head-i us-head-p" : "dlg-ico us-head-i" }, face),
-      mkEl("div", { class: "us-head-t" }, mkEl("h2", { id: dlg.id + "Title", text: show.label }), show.lead && mkEl("p", { class: "us-desc us-lead", text: show.lead })), tools && mkEl("div", { class: "us-head-b" }, tools)), content),
+      mkEl("div", { class: "us-head-t" }, mkEl("h2", { id: dlg.id + "Title", text: show.label }), show.lead && mkEl("p", { class: "us-lead", text: show.lead })), tools && mkEl("div", { class: "us-head-b" }, tools)),
+      show.lead && mkEl("p", { class: "us-lead us-lead-in", text: show.lead }), content), // (a phone's bar has room for the name alone: the line comes under it, in the page)
     mkEl("div", { class: "us-tools" }, frameClose(() => { if (!saveHolds(dlg)) o.close(); })));
   if (o.emoji) emojify(content);
   f.body.replaceChildren(scroller);

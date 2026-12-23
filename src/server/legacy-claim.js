@@ -12,6 +12,7 @@ import { inRoster } from "../protected/wraps.js";
 import { needsWelcome, openWelcome } from "./welcome.js";
 import { fmtLeft, rpOfferStep } from "./role-picker.js";
 import { slowExemptAt, slowFor } from "../channels/slowmode.js";
+import { isPostChan } from "../channels/forums.js";
 import { panicLine } from "./panic.js";
 import { cur, curChannel } from "../render/render.js";
 import { renderHead } from "../render/log.js";
@@ -111,7 +112,7 @@ export function composerExtras(s, c) {
     return;
   }
   const ch = c && s && s.g ? chanOf(s.g, c.id) : null;
-  if (!ch || !ch.slow || !s.g.secured) { el.hidden = true; return; }
+  if (!ch || !ch.slow || !s.g.secured || isPostChan(s, c.id)) { el.hidden = true; return; } // (a forum has no message box here: its New post button counts down)
   const draw = () => {
     if (cur() !== s || !curChannel() || curChannel().id !== c.id) { clearInterval(composerExtras.timer); return; }
     const left = slowLeft(s, c.id);

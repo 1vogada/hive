@@ -57,10 +57,10 @@ async function gifSearch(provider, q, page = 0) {
 // GIF links in a message text (the ones that show as inline GIFs)
 export const gifUrlsIn = (t) => (String(t || "").match(/https:\/\/\S+/g) || []).filter((u) => GIF_HOST.test(u)).slice(0, 4);
 const gifProviderOf = (url) => { const m = /(klipy|giphy|tenor)\.com\//i.exec(url); return m ? m[1].toLowerCase() : ""; };
-// Favorite GIFs are saved in your Hive account (key gif_favs), so they show on every device you
+// Favourite GIFs are saved in your Hive account (key gif_favs), so they show on every device you
 // sign in on. This is the in-memory copy: loaded at start, on sign-in and whenever the picker
 // opens; changes are saved a moment later (one save at a time, in order). The server takes
-// 256 KB per key, so the oldest favorites are dropped when the list gets bigger than that.
+// 256 KB per key, so the oldest favourites are dropped when the list gets bigger than that.
 const GIF_FAVS_KEY = "gif_favs", GIF_FAVS_BYTES = 250000;
 export const gifFavs = {
   items: [], loaded: false, failed: false, dirty: false, gen: 0, timer: 0, loading: null, saving: Promise.resolve(),
@@ -71,7 +71,7 @@ export const gifFavs = {
   },
   list() { return this.items.slice(); },
   has(url) { return this.items.some((f) => f.url === url); },
-  // after a load or sign-out: an open picker redraws its stars (and the favorites view)
+  // after a load or sign-out: an open picker redraws its stars (and the favourites view)
   changed() { const p = $("gifPanel"); if (p && p.favsChanged) p.favsChanged(); },
   reset() {
     clearTimeout(this.timer); this.timer = 0;
@@ -98,8 +98,8 @@ export const gifFavs = {
     })();
     return p;
   },
-  // only after the list is loaded (else a save would wipe the favorites on the server);
-  // returns true when the GIF is now a favorite
+  // only after the list is loaded (else a save would wipe the favourites on the server);
+  // returns true when the GIF is now a favourite
   toggle(g) {
     const i = this.items.findIndex((f) => f.url === g.url);
     if (i >= 0) this.items.splice(i, 1);
@@ -121,7 +121,7 @@ export const gifFavs = {
     while (l.length && enc.encode(JSON.stringify(l)).length > GIF_FAVS_BYTES) l.pop();
     if (l.length < this.items.length) {
       this.items = this.items.filter((f) => l.includes(f));
-      toast("Your GIF favorites were full, so the oldest ones were removed");
+      toast("Your GIF favourites were full, so the oldest ones were removed");
     }
     this.saving = this.saving.then(async () => {
       try { await accountRpc("hive_set", { p_token: token, p_key: GIF_FAVS_KEY, p_value: l }); }
@@ -129,26 +129,26 @@ export const gifFavs = {
         console.error(e);
         if (g !== this.gen || !account.token) return;
         this.dirty = true;
-        toast("Couldn't save your GIF favorites: " + e.message);
+        toast("Couldn't save your GIF favourites: " + e.message);
       }
     });
     return this.saving;
   },
 };
 // Star / menu action. Signed out: asks to sign in first, then adds the GIF (if it isn't already a
-// favorite on the account). Returns the new state, or null when nothing changed.
+// favourite on the account). Returns the new state, or null when nothing changed.
 export async function toggleGifFav(g) {
   let addOnly = false;
   if (!account.token) {
-    if (!(await accountDialog("signin", { reason: "Sign in to save favorites on all your devices." }))) return null;
+    if (!(await accountDialog("signin", { reason: "Sign in to save favourites on all your devices." }))) return null;
     addOnly = true;
   }
   if (!gifFavs.loaded) await gifFavs.load();
-  if (!gifFavs.loaded) { toast("Couldn't load your GIF favorites. Try again in a moment."); return null; }
+  if (!gifFavs.loaded) { toast("Couldn't load your GIF favourites. Try again in a moment."); return null; }
   if (addOnly && gifFavs.has(g.url)) return true;
   return gifFavs.toggle(g);
 }
-// favorites stay in sync when the tab is closed or hidden soon after a change
+// favourites stay in sync when the tab is closed or hidden soon after a change
 addEventListener("pagehide", () => gifFavs.flush());
 document.addEventListener("visibilitychange", () => { if (document.hidden) gifFavs.flush(); });
 export function closeGifs() { const p = $("gifPanel"); if (p) motion.out(p); }
@@ -183,12 +183,12 @@ export function openGifs() {
       tabs.append(b);
     }
     const fb = document.createElement("button"); fb.type = "button"; fb.className = "gif-fav-tab" + (fav ? " on" : "");
-    fb.textContent = (fav ? "★" : "☆") + " Favorites"; fb.setAttribute("aria-pressed", String(fav));
-    fb.title = fav ? "Back to all GIFs" : "Show your favorite GIFs";
-    fb.onclick = () => { fav = !fav; input.placeholder = fav ? "Search favorites" : "Search GIFs"; drawTabs(); run(); input.focus(); };
+    fb.textContent = (fav ? "★" : "☆") + " Favourites"; fb.setAttribute("aria-pressed", String(fav));
+    fb.title = fav ? "Back to all GIFs" : "Show your favourite GIFs";
+    fb.onclick = () => { fav = !fav; input.placeholder = fav ? "Search favourites" : "Search GIFs"; drawTabs(); run(); input.focus(); };
     tabs.append(fb);
   };
-  let fav = false; // showing favorites instead of search results
+  let fav = false; // showing favourites instead of search results
   const chickens = () => {
     grid.textContent = "";
     const box = document.createElement("div"); box.className = "chickens";
@@ -234,7 +234,7 @@ export function openGifs() {
     const drawStar = (isFav) => {
       star.textContent = isFav ? "★" : "☆"; star.classList.toggle("on", isFav);
       star.setAttribute("aria-pressed", String(isFav));
-      star.title = isFav ? "Remove from favorites" : "Add to favorites"; star.setAttribute("aria-label", star.title);
+      star.title = isFav ? "Remove from favourites" : "Add to favourites"; star.setAttribute("aria-label", star.title);
     };
     drawStar(gifFavs.has(g.url));
     star.onclick = async (e) => {
@@ -249,32 +249,32 @@ export function openGifs() {
     st.items.push(it);
     place(it);
   };
-  // favorites view: newest first, filtered by title; an unstarred tile stays until the view is redrawn
+  // favourites view: newest first, filtered by title; an unstarred tile stays until the view is redrawn
   const showFavs = () => {
     if (!account.token) {
-      st.status.textContent = "Sign in to keep favorite GIFs on all your devices. ";
+      st.status.textContent = "Sign in to keep favourite GIFs on all your devices. ";
       const b = document.createElement("button"); b.type = "button"; b.className = "link-btn"; b.textContent = "Sign in or create an account";
       b.onclick = () => accountDialog("signin");
       st.status.append(b);
       return;
     }
     if (!gifFavs.loaded && gifFavs.failed) {
-      st.status.textContent = "Couldn't load your favorites. ";
+      st.status.textContent = "Couldn't load your favourites. ";
       const b = document.createElement("button"); b.type = "button"; b.className = "link-btn"; b.textContent = "Try again";
       b.onclick = () => { gifFavs.failed = false; run(); };
       st.status.append(b);
       return;
     }
-    if (!gifFavs.loaded) { st.status.textContent = "Loading your favorites…"; gifFavs.load(); return; }
+    if (!gifFavs.loaded) { st.status.textContent = "Loading your favourites…"; gifFavs.load(); return; }
     const q = st.q.toLowerCase();
     const list = gifFavs.list().sort((a, c) => (c.at || 0) - (a.at || 0)).filter((f) => !q || String(f.title || "").toLowerCase().includes(q));
     for (const f of list) addGif(f);
     st.count = list.length;
-    st.status.textContent = list.length ? "" : q ? `No favorites match “${st.q}”.` : "No favorites yet. Hover a GIF (or tap it on a phone) and press ☆ to keep it here. You can also right-click a GIF in the chat.";
+    st.status.textContent = list.length ? "" : q ? `No favourites match “${st.q}”.` : "No favourites yet. Hover a GIF (or tap it on a phone) and press ☆ to keep it here. You can also right-click a GIF in the chat.";
     st.status.classList.toggle("msg", !list.length);
   };
-  // the account's favorites were (re)loaded or you signed in/out: redraw the stars, and the
-  // favorites view itself (an unstarred tile still stays until then)
+  // the account's favourites were (re)loaded or you signed in/out: redraw the stars, and the
+  // favourites view itself (an unstarred tile still stays until then)
   panel.favsChanged = () => {
     if (fav) { const top = grid.scrollTop; run(); grid.scrollTop = top; return; }
     if (st) for (const it of st.items) it.el.redrawStar();
@@ -309,7 +309,7 @@ export function openGifs() {
     st = null;
     grid.textContent = ""; grid.scrollTop = 0;
     const active = providers.filter((p) => on.has(p));
-    // favorites show whatever the provider switches say
+    // favourites show whatever the provider switches say
     if (!fav && !active.length) return chickens();
     const wrap = document.createElement("div"); wrap.className = "gif-cols";
     const status = document.createElement("div"); status.className = "gif-status msg";
@@ -375,7 +375,7 @@ export function openGifs() {
   (S.gifThread && curThread() ? $("tComposer") : $("composer")).append(panel);
   applySize();
   if (providers.length && on.size) input.focus();
-  gifFavs.load(); // pick up favorites added on another device
+  gifFavs.load(); // pick up favourites added on another device
 }
 async function sendGif(url) {
   if (S.gifThread && curThread()) return sendThreadGif(url);

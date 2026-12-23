@@ -265,7 +265,7 @@ function background(redraw, taken) {
 
 // --- the page. What is behind the cards goes with the theme: the dim it needs, which one can be edited
 export function usAppearanceTools() {
-  const b = fmBtn({ label: "New theme", icon: "plus", tip: "Starts as the theme you use now", run: () => openThemeEditor() });
+  const b = fmBtn({ label: "New theme", icon: "plus", primary: true, tip: "Starts as the theme you use now", run: () => openThemeEditor() });
   b.dataset.sub = "new";
   return [b];
 }

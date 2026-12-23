@@ -25,7 +25,7 @@ import { tedMessages } from "./message-style.js";
 //   ed.sec(key, label, make)   a part that folds away (editor-parts.js); ed.redo(key) draws its rows again
 //   ed.again()    draws the open tab again       ed.follow(row, paint)   paint() (row.sync) when the base colours changed
 let ED = null, from = ""; // the open editor; what a new theme starts as (a theme's id, "" the one in use)
-const TABS = [{ id: "colours", label: "Colours", icon: "droplet" }, { id: "effects", label: "Effects", icon: "sparkle" }, { id: "messages", label: "Messages", icon: "chat" }];
+const TED_TABS = [{ id: "colours", label: "Colours", icon: "droplet" }, { id: "effects", label: "Effects", icon: "sparkle" }, { id: "messages", label: "Messages", icon: "chat" }];
 let tedTab = "colours"; // the open one, while Hive is open
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
@@ -35,10 +35,10 @@ export function openThemeEditor(id = "", as = "") {
   ED = null; from = as;
   usGo("appearance", "", id || "new");
 }
-const own = (id) => prefs.themes.find((x) => x.id === id);
+const ownTheme = (id) => prefs.themes.find((x) => x.id === id);
 // what the page is called, and the buttons beside its name; nothing when that theme is gone (deleted on another device)
 export function usThemeSub(id) {
-  if (id !== "new" && !own(id)) return null;
+  if (id !== "new" && !ownTheme(id)) return null;
   return { label: id === "new" ? "New theme" : "Edit theme", icon: "palette", wide: true, lead: "Pick a few colours, the rest follows. The preview shows it at once, Hive once you save.", tools: () => ED.tools() };
 }
 // a theme's code for a friend, with what has to be said about it: an older Hive can't read all of them
@@ -48,7 +48,7 @@ export function copyThemeCode(th) {
     : !fx ? "Theme code copied: paste it to a friend" : HiveTheme.isV1(fx) ? "Theme code copied, with its effects (a Hive from before effects can't add it)" : "Theme code copied, with its effects (an older Hive can't add it: it needs this version)");
 }
 export async function deleteTheme(id) {
-  const th = own(id);
+  const th = ownTheme(id);
   if (!th || !(await confirmBox({ title: `Delete "${th.name}"?`, text: (account.token ? "It goes on all your devices. " : "") + "Anyone you shared its code with keeps their copy.", ok: "Delete" }))) return false;
   deleteCustomTheme(id);
   toast("Theme deleted");
@@ -65,9 +65,9 @@ function draftOf(th) {
 // what Save would store of it
 function snap(st) { const f = HiveTheme.normFx(st.fx); return JSON.stringify([HiveTheme.cleanName(st.name), HiveTheme.normColors(st.c), HiveTheme.normScroll(st.scroll), f, HiveTheme.normKeep(st.keep, f), HiveTheme.normMs(st.ms)]); }
 
-function start(id) {
+function tedStart(id) {
   const copied = id === "new" && !!from.c; // (a copy of a draft: what was changed in it is saved nowhere, so leaving asks)
-  const st = copied ? { ...clone(from), name: usThemeName(from.name) } : draftOf(id === "new" ? themeNew(from || S.theme) : own(id)), first = JSON.stringify(st);
+  const st = copied ? { ...clone(from), name: usThemeName(from.name) } : draftOf(id === "new" ? themeNew(from || S.theme) : ownTheme(id)), first = JSON.stringify(st);
   const ed = { id, st, el: null, saved: copied ? "" : snap(st), kept: first, past: [first], at: 0, secs: {}, follows: [], undoBtn: null, redoBtn: null };
   let wait = 0, frame = 0;
   // ---- undo: the draft after each change; changes that follow each other quickly (a slider on its way) are one
@@ -112,7 +112,7 @@ export function usThemeEditor(el, id) {
   const dlg = $("dlgUser");
   if (!dlg.dataset.tedKeys) { dlg.dataset.tedKeys = "1"; dlg.addEventListener("keydown", tedKeys); }
   // the same page drawn again: what isn't saved yet stays
-  if (!(ED && ED.id === id && ED.el && ED.el.isConnected && usIsOpen() && ED.dirty())) ED = start(id);
+  if (!(ED && ED.id === id && ED.el && ED.el.isConnected && usIsOpen() && ED.dirty())) ED = tedStart(id);
   const ed = ED, st = ed.st, isNew = id === "new";
   ed.el = el;
   const page = mkEl("div", { class: "te-page" });
@@ -125,32 +125,32 @@ export function usThemeEditor(el, id) {
   };
   const sums = () => { for (const [k, d] of Object.entries(ed.secs)) if (FX_SUMS[k] && st.fx) d.say(FX_SUMS[k](st.fx)); };
   ed.name = fmField({ label: "Name", value: st.name, max: 30, input: (v) => { st.name = v; ed.changed(); } });
-  const pane = preview();
+  const pane = tedPreview();
   const bar = isNew
-    ? saveBar(fmBtn({ label: "Create and use", primary: true, fb: { busy: "Saving…" }, run: () => save(ed) }), { before: [fmBtn({ label: "Cancel", ghost: true, run: () => usGo("appearance") })], dirty: () => "Not saved yet", holds: ed.dirty })
-    : saveBar(fmBtn({ label: S.theme === "c:" + id ? "Save" : "Save and use", primary: true, fb: { busy: "Saving…", done: "Saved" }, run: () => save(ed) }), { dirty: () => ed.dirty() && "Not saved yet", discard: () => ed.put(ed.kept) }); // (short: one line on a phone)
+    ? saveBar(fmBtn({ label: "Create and use", primary: true, fb: { busy: "Saving…" }, run: () => tedSave(ed) }), { before: [fmBtn({ label: "Cancel", ghost: true, run: () => usGo("appearance") })], dirty: () => "Not saved yet", holds: ed.dirty })
+    : saveBar(fmBtn({ label: S.theme === "c:" + id ? "Save" : "Save and use", primary: true, fb: { busy: "Saving…", done: "Saved" }, run: () => tedSave(ed) }), { dirty: () => ed.dirty() && "Not saved yet", discard: () => ed.put(ed.kept) }); // (short: one line on a phone)
   ed.draw = () => {
     const t = HiveTheme.derive(st.c, null, st.scroll), fx = HiveTheme.normFx(st.fx);
     pane.show(usMini(t, null, fx, HiveTheme.normMs(st.ms)), HiveTheme.checks(t, fx, st.ms)); // (the theme's own look: no choice of mine over it)
     ed.coloured(); sums(); bar.saveCheck();
   };
   const grid = mkEl("div", { class: "te" });
-  grid.append(mkEl("div", { class: "te-main" }, ed.name, lsTabs({ tabs: TABS, on: tedTab, label: "Parts of the theme", set: (x) => { tedTab = x; ed.again(); } }), page), divider(grid), mkEl("div", { class: "te-side" }, pane));
+  grid.append(mkEl("div", { class: "te-main" }, ed.name, lsTabs({ tabs: TED_TABS, on: tedTab, label: "Parts of the theme", set: (x) => { tedTab = x; ed.again(); } }), page), divider(grid), mkEl("div", { class: "te-side" }, pane));
   el.append(grid, bar);
   ed.again(); ed.draw();
   pane.place();
 }
-async function save(ed) {
+async function tedSave(ed) {
   const st = ed.st, isNew = ed.id === "new", id = saveCustomTheme({ id: isNew ? "" : ed.id, name: st.name, c: st.c, scroll: st.scroll, fx: st.fx, keep: st.keep, ms: st.ms });
   if (!id) throw Object.assign(new Error(`You have ${HiveTheme.MAX_THEMES} themes: delete one first`), { plain: true, quiet: true });
   // kept only if the browser really stored it
   const full = store.get(PREFS_KEY) !== JSON.stringify(prefs), why = "This browser's storage is full. The theme is in use until you reload";
   if (!isNew) {
     if (full) throw Object.assign(new Error(why), { plain: true, quiet: true });
-    st.name = own(id).name; ed.name.value = st.name; ed.saved = snap(st); ed.kept = JSON.stringify(st); // (another of your themes may have had that name)
+    st.name = ownTheme(id).name; ed.name.value = st.name; ed.saved = snap(st); ed.kept = JSON.stringify(st); // (another of your themes may have had that name)
     return true;
   }
-  toast(full ? "Not saved: " + why.charAt(0).toLowerCase() + why.slice(1) : `Theme "${own(id).name}" saved and in use`);
+  toast(full ? "Not saved: " + why.charAt(0).toLowerCase() + why.slice(1) : `Theme "${ownTheme(id).name}" saved and in use`);
   if (US.tab === "appearance") usGo("appearance");
   return false;
 }
@@ -170,7 +170,7 @@ function tedColours(ed) {
 
 // ---- the preview: a small Hive, its size yours (the buttons, or its corner), beside the settings or floating over them, and
 // under it how readable the theme is. Its size and place are this device's (tedLay)
-function preview() {
+function tedPreview() {
   const lay = tedLay(), wide = () => !matchMedia("(max-width: 860px)").matches;
   const box = mkEl("div", { class: "te-mini" }), warn = mkEl("div", { class: "te-warn" });
   const el = mkEl("section", { class: "te-pv", "aria-label": "Preview" });

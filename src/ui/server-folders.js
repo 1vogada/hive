@@ -87,7 +87,7 @@ export function dropServer(id, tg) {
     else model.splice(i + (tg.zone === "after" ? 1 : 0), 0, { id });
   }
   commitLayout(model);
-  if (made) toast("Folder made. Right-click it to give it a name and a color");
+  if (made) toast("Folder made. Right-click it to give it a name and a colour");
 }
 export function folderEl(f, ids, button) {
   const servers = ids.map((id) => S.servers.get(id)), unread = servers.reduce((n, s) => n + unreadOf(s), 0);
@@ -111,8 +111,8 @@ export function folderMenu(fid, at) {
     n > 0 && { label: "Mark all as read", icon: "check", value: `${n} new`, run: () => servers.forEach((s) => markRead(s)) },
     { label: f.open ? "Collapse folder" : "Expand folder", icon: f.open ? "chevup" : "chevdown", run: () => { f.open = !f.open; savePrefs(); renderRail(); } },
     "-",
-    { label: "Color", icon: "palette", swatches: FOLDER_COLORS.map((c, i) => [c, c, COLOR_NAMES[i]]), value: f.color, pick: color },
-    { label: "Edit folder…", icon: "edit", hint: "Name, color, servers", run: () => folderDialog(f) },
+    { label: "Colour", icon: "palette", swatches: FOLDER_COLORS.map((c, i) => [c, c, COLOR_NAMES[i]]), value: f.color, pick: color },
+    { label: "Edit folder…", icon: "edit", hint: "Name, colour, servers", run: () => folderDialog(f) },
     "-",
     { label: "Take the folder apart", icon: "folder-out", hint: "The folder goes, the servers stay", run: () => folderApart(f) },
   ], { kind: "folder", label: "Folder", owner: $("serverList").querySelector(`.folder-btn[data-folder="${CSS.escape(fid)}"]`),
@@ -147,7 +147,7 @@ function folderDialog(f, ids = []) {
     if (more) { list = [...list, ...known(more)]; draw(); }
   };
   draw();
-  dialogBox({ id: "dlgFolder", size: "md", title: f ? "Folder" : "New folder", pic, guard: true, body: [name, fmGroup({}, fmColor({ title: "Color", value: color, palette: FOLDER_COLORS.map((c, i) => [c, COLOR_NAMES[i]]), live: (c) => { color = c; pic.replaceChildren(folderTile(color, list)); } })), box],
+  dialogBox({ id: "dlgFolder", size: "md", title: f ? "Folder" : "New folder", pic, guard: true, body: [name, fmGroup({}, fmColor({ title: "Colour", value: color, palette: FOLDER_COLORS.map((c, i) => [c, COLOR_NAMES[i]]), live: (c) => { color = c; pic.replaceChildren(folderTile(color, list)); } })), box],
     acts: [f && { label: "Take the folder apart", icon: "folder-out", left: true, cls: "ghost", tip: "The folder goes, the servers stay", run: () => { folderApart(f); } }, { label: "Cancel", close: true }, { label: f ? "Save" : "Make folder", primary: true, run: () => {
       list = known(list); // (one may have gone meanwhile)
       const to = (f && folderById(f.id)) || f || newFolder([]);

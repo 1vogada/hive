@@ -80,7 +80,8 @@ export async function withFeedback(btn, fn, o = {}) {
     if (sb && sb.saveClean) sb.saveClean();
     if (key && fbVisible(fbFind(key, btn))) {
       set({ st: "done", done });
-      setTimeout(() => { const st = FB.get(key); if (st && st.st === "done") set(null); }, FB_DONE_MS);
+      const end = () => { const st = FB.get(key), b = fbFind(key, btn); if (!st || st.st !== "done") return; if (b && b.matches(":active")) setTimeout(end, 150); else set(null); }; // (not under a finger: new words in a pressed button swallow the click)
+      setTimeout(end, FB_DONE_MS);
     } else { set(null); toast(o.doneToast || done); }
     return true;
   } catch (e) {

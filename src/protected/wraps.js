@@ -8,7 +8,7 @@ import { enqueue, sendMeta } from "../server/lifecycle.js";
 import { handleRow, isOwner, rebuildMeta } from "../server/governance.js";
 import { govChanged } from "../server/rekey.js";
 import {
-  candAdd, candKeys, epochKey, hasKey, learnKey, protAvailable, saveKeys, serverRpc, skidOf, sleep, WRAPS_PER_ROW,
+  candAdd, candKeys, epochKey, hasKey, learnKey, PROT, protAvailable, saveKeys, serverRpc, skidOf, sleep, WRAPS_PER_ROW,
   writeToken,
 } from "./keys.js";
 import { quietError } from "../server/role-picker.js";
@@ -230,7 +230,7 @@ async function keyCounterOff(s) {
 export async function protectServer(s) {
   const g = s.g;
   if (!isOwner(s) || g.prot) return;
-  if (!(await protAvailable())) return toast("Server setup needed: run setup-servers.sql in Supabase first");
+  if (!(await protAvailable())) return toast(PROT.sql === false ? "Server setup needed: run setup-servers.sql in Supabase first" : "Couldn't reach the server. Check your connection and try again.");
   const without = keyless(s);
   const ok = await confirmBox({
     title: `Protect ${s.name}?`,

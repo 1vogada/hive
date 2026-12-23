@@ -14,7 +14,7 @@ import { sessionEnded } from "./devices.js";
 
 // ---------- accounts ----------
 // Username + password + one recovery code, for things that follow you to other devices (GIF
-// favorites, settings, and your identity and server list). Nothing to do with your chat name.
+// favourites, settings, and your identity and server list). Nothing to do with your chat name.
 // The database side is setup-accounts.sql + setup-accounts-v2.sql: plain Postgres functions
 // called with rpc. In demo mode a fake backend in localStorage stands in for it.
 //

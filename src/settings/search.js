@@ -283,7 +283,7 @@ export function setFlash(root, title) {
   void box.offsetWidth; // restart the flash on a second jump
   box.classList.add("set-flash");
   setTimeout(() => box.classList.remove("set-flash"), 2200);
-  const ctl = hit.matches("button") ? hit : box.querySelector("input[type=checkbox]:not(:disabled), input[type=radio]:checked:not(:disabled), input[type=range], select:not(:disabled), button:not(:disabled)");
+  const ctl = hit.matches("button") ? hit : box.matches("button:not(:disabled)") ? box : box.querySelector("input[type=checkbox]:not(:disabled), input[type=radio]:checked:not(:disabled), input[type=range], select:not(:disabled), button:not(:disabled)");
   if (ctl) ctl.focus({ preventScroll: true });
   else { if (!hit.hasAttribute("tabindex")) hit.tabIndex = -1; hit.focus({ preventScroll: true }); }
   return true;

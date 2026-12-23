@@ -84,10 +84,10 @@ menuAdd("message", "main", [
 menuAdd("message", "notify", { id: "unread", name: "Mark unread from here", short: "Unread", icon: "unread", at: 10, make: ({ s, m }) => !m.th && { run: () => markUnreadFrom(s, m) } });
 menuAdd("message", "org", [
   { id: "pin", name: "Pin message", short: "Pin", icon: "pin", at: 10, make: ({ s, m, mod, ch }) => !m.th && (mod || !s.g.secured) && { label: boxFor(s, ch).pins.has(m.id) ? "Unpin message" : "Pin message", run: () => togglePin(s, m) } },
-  // GIF favorites: the GIF that was right-clicked, else every GIF in the message
-  { id: "gif", name: "Add GIF to favorites", short: "Save GIF", icon: "star", at: 40, make: ({ m, gif, row }) => {
+  // GIF favourites: the GIF that was right-clicked, else every GIF in the message
+  { id: "gif", name: "Add GIF to favourites", short: "Save GIF", icon: "star", at: 40, make: ({ m, gif, row }) => {
     const all = gifUrlsIn(m.t), list = gif && all.includes(gif) ? [gif] : all;
-    return list.map((u, i) => ({ label: (gifFavs.has(u) ? "Remove GIF from favorites" : "Add GIF to favorites") + (list.length > 1 ? ` (${i + 1})` : ""), icon: gifFavs.has(u) ? "star-fill" : "star", run: () => gifFav(u, row) }));
+    return list.map((u, i) => ({ label: (gifFavs.has(u) ? "Remove GIF from favourites" : "Add GIF to favourites") + (list.length > 1 ? ` (${i + 1})` : ""), icon: gifFavs.has(u) ? "star-fill" : "star", run: () => gifFav(u, row) }));
   } },
 ]);
 menuAdd("message", "edit", [
@@ -113,7 +113,7 @@ function shortUrl(u) { try { const x = new URL(u), t = x.host + (x.pathname === 
 async function gifFav(u, row) {
   const im = row && [...row.querySelectorAll(".files .gif img")].find((el) => el.getAttribute("src") === u);
   const now = await toggleGifFav({ url: u, preview: u, w: im ? im.naturalWidth : 0, h: im ? im.naturalHeight : 0, title: "" });
-  if (now != null) toast(now ? "Added to your GIF favorites" : "Removed from your GIF favorites");
+  if (now != null) toast(now ? "Added to your GIF favourites" : "Removed from your GIF favourites");
 }
 // what was marked, as "> " lines in the message box it would be answered in
 function quoteIn({ s, m }, text) {

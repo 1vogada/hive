@@ -28,7 +28,7 @@ calendar, the board of a game).
 ## Menus
 
 ```js
-menuAdd(["channel", "dm"], "share", { id: "export", name: "Export messages", short: "Export", icon: "download", at: 30,
+menuAdd(["channel", "dm"], "share", { id: "export", name: "Export messages…", short: "Export", icon: "download", at: 30,
   make: ({ s, chId }) => mayExport(s, chId) && { run: () => exportFlow(s, chId) } });
 ```
 

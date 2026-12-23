@@ -28,7 +28,7 @@ export let menuOwner = null; // the row it is about
 export let menuShift = false; // the last entry was Shift+clicked (Delete message: no "are you sure?")
 let levels = []; // the open menu and its submenus: {el, list, items, o, up, row, ...}
 let sheet = null; // the <dialog> of a phone's sheet
-let opener = null, shutBy = null, clickBtn = null; // the button that opened it; that closed it just now; whose click is being handled
+let openBtn = null, shutBy = null, clickBtn = null; // the button that opened it; that closed it just now; whose click is being handled
 let backTo = null, onclose = null, openedAt = 0;
 export const menuJustOpened = () => !!menuEl && Date.now() - openedAt < 600; // (a long press already opened one: its contextmenu event is late)
 // a menu becomes a sheet on a phone: a touch screen that is narrow
@@ -36,8 +36,8 @@ export const menuAsSheet = () => isTouch && innerWidth <= 680;
 
 function opened(el, at, o) {
   menuEl = el; openedAt = Date.now(); onclose = o.onclose || null;
-  opener = at && at.nodeType === 1 ? at : clickBtn;
-  if (opener) opener.setAttribute("aria-expanded", "true");
+  openBtn = at && at.nodeType === 1 ? at : clickBtn;
+  if (openBtn) openBtn.setAttribute("aria-expanded", "true");
   if (o.owner) { menuOwner = o.owner; menuOwner.classList.add("menu-open"); }
 }
 // something else that floats like a menu: it closes the same way (a click beside it, Esc, another menu)
@@ -47,8 +47,8 @@ export function closeMenu() {
   if (!menuEl) return;
   const el = menuEl, all = levels, dlg = sheet, to = backTo, cb = onclose, a = document.activeElement;
   if (menuOwner) menuOwner.classList.remove("menu-open");
-  if (opener) opener.setAttribute("aria-expanded", "false");
-  menuEl = null; menuOwner = null; opener = null; onclose = null; backTo = null; levels = []; sheet = null;
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  menuEl = null; menuOwner = null; openBtn = null; onclose = null; backTo = null; levels = []; sheet = null;
   clearTimeout(hoverT);
   const inside = dlg ? !a || a === document.body || dlg.contains(a) : all.length ? all.some((lv) => lv.el.contains(a)) : el.contains(a);
   if (dlg) { dlg._off(); if (dlg.open) dlg.close(); dlg.remove(); } else for (const x of all.length ? all.map((lv) => lv.el).reverse() : [el]) motion.out(x);
@@ -338,11 +338,11 @@ export function wireMenuEngine() {
   document.addEventListener("pointerdown", (e) => {
     shutBy = null;
     if (!menuEl || inMenu(e.target)) return;
-    if (opener && opener.contains(e.target)) shutBy = opener;
+    if (openBtn && openBtn.contains(e.target)) shutBy = openBtn;
     closeMenu();
   }, true);
   document.addEventListener("click", (e) => {
-    const b = e.target.closest ? e.target.closest("button, [role=button]") : null, shut = b && (b === shutBy || (menuEl && b === opener));
+    const b = e.target.closest ? e.target.closest("button, [role=button]") : null, shut = b && (b === shutBy || (menuEl && b === openBtn));
     shutBy = null;
     if (shut) { e.preventDefault(); e.stopPropagation(); closeMenu(); return; }
     clickBtn = b;

@@ -70,7 +70,7 @@ menuAdd("channel", "edit", [
 menuAdd("channel", "share", [
   { id: "copy", name: "Copy name", short: "Copy", icon: "copy", at: 10, make: ({ c }) => ({ run: () => copy("#" + c.name, "Copied") }) },
   { id: "invite", name: "Invite to this channel", short: "Invite", icon: "user-plus", at: 20, make: ({ s, chId }) => s.g && s.g.prot && !locked(s) && (!s.g.secured || iCan(s, P.CREATE_INVITE)) && { run: () => channelInvite(s, chId) } },
-  { id: "export", name: "Export messages", short: "Export", icon: "download", at: 30, make: ({ s, chId }) => !isPostChan(s, chId) && { run: () => exportChannelFlow(s, chId) } },
+  { id: "export", name: "Export messages…", short: "Export", icon: "download", at: 30, make: ({ s, chId }) => !isPostChan(s, chId) && { run: () => exportChannelFlow(s, chId) } },
 ]);
 menuAdd("channel", "danger", { id: "delete", name: "Delete channel", short: "Delete", icon: "trash", at: 90, make: ({ s, chId, mc }) => mc && { danger: true, run: () => deleteChannel(s, chId) } });
 // Move ▸: a step up or down, or into a category

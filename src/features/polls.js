@@ -154,6 +154,7 @@ export function openPollDialog(k, question) {
   const t = thread ? curThread() : null;
   if (!s || (thread ? !t : !s.current)) return;
   if (thread && !canPostInThread(s, t, s.me)) return toast("This thread is closed");
+  const chId = s.current;
   const q = fmField({ label: "Question", placeholder: "Ask a question", value: question || "", max: 300, rows: 1 });
   const answers = lsLines({ label: "Answers", min: 2, max: POLL_MAX, letters: 100, placeholder: "Answer", add: "Add an answer", hint: `2 to ${POLL_MAX}` });
   const opt = { hours: 24, multi: false, anon: false };
@@ -170,8 +171,8 @@ export function openPollDialog(k, question) {
       if (new Set(a.map((x) => x.toLowerCase())).size !== a.length) { w.say("Two answers are the same."); return false; }
       if (!(await ensureName())) return false;
       const poll = { q: ask, a, multi: opt.multi, end: opt.hours ? Date.now() + opt.hours * 3600e3 : null, ...(opt.anon ? { anon: true } : {}) };
-      if (thread ? curThread() !== t : cur() !== s || !s.current) { toast("The channel changed, poll not sent"); return true; }
-      sendOptimistic(s, thread ? { t } : { chId: s.current }, { k: "msg", t: "📊 " + ask, poll });
+      if (thread ? curThread() !== t : cur() !== s || s.current !== chId) { w.say("Not posted: another channel is open now"); return false; }
+      sendOptimistic(s, thread ? { t } : { chId }, { k: "msg", t: "📊 " + ask, poll });
       return true;
     } }] });
 }
