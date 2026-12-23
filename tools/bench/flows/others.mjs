@@ -34,6 +34,15 @@ export const cases = {
     const seen = (await t.text("alice", "#log")).join();
     t.ok("the messages before 200 reactions to something older are there", /still here/.test(seen), seen.slice(0, 200));
   },
+  "an emoji whose picture is gone": async (t) => {
+    await t.server({ people: [] });
+    await run(t, "alice", `for (const n of ["quite_a_long_name", "quite_another_name"]) await sendGov(s, { k: "emoji", id: rand(9), name: n, img: { p: s.id + "/" + rand(12), iv: rand(12) } }); openServerSettings(s, "emoji")`);
+    const wide = (sel) => t.until("alice", `const l = [...document.querySelectorAll("${sel}")]; return l.length > 1 && l.every((x) => x.querySelector(".cemo-gone") && x.scrollWidth <= x.clientWidth + 1)`, 2000);
+    t.ok("has a symbol for it on the Emoji page, not its name across its name", await wide("#dlgServer .us-content .ls-pic"), await t.text("alice", "#dlgServer .us-content .ls-pic"));
+    await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close()`);
+    await (await t.page("alice")).click("#text"); await (await t.page("alice")).keyboard.type("a :quit");
+    t.ok("and in the list while you type", await wide(".sg-o .sg-e"), await t.text("alice", ".sg-o"));
+  },
   "a formula with a word that every object has": async (t) => {
     const says = await run(t, "alice", `const d = mkEl("div"); fillText(d, String.raw\`$\\constructor$ and $\\toString^2$ and $\\alpha$\`); return d.textContent`);
     t.ok("shows it as typed, like any other sign Hive doesn't know", says.startsWith("\\constructor and \\toString") && says.endsWith("α"), says);

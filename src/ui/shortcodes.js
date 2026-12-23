@@ -105,6 +105,6 @@ export function emojiView(c, again) {
   if (!list.length) return null;
   const time = /^\d+$/.test(q) && (q.length < 3 || list[0].name !== q); // ("see you at :30" and Enter: it goes out like that. ":100" is a name)
   return { key: ":|" + start, q, label: "Emoji", many: (n) => `${n} emoji`, slim: true, enter: time ? "moved" : true,
-    rows: list.map((h) => ({ id: h.name, put: h.c ? h.it.u : withTone(h.it), title: [":", ...hitText(h.name, q, true), ":"], side: h.c ? h.cs.name : "", name: h.name.replace(/_/g, " "), pic: () => mkEl("span", { class: "sg-e" }, h.c ? cemoImg(h.cs, h.c, false) : emojiGlyph(withTone(h.it), S.emoji)) })),
+    rows: list.map((h) => ({ id: h.name, put: h.c ? h.it.u : withTone(h.it), title: [":", ...hitText(h.name, q, true), ":"], side: h.c ? h.cs.name : "", name: h.name.replace(/_/g, " "), pic: () => mkEl("span", { class: "sg-e" }, h.c ? cemoImg(h.cs, h.c, false, true) : emojiGlyph(withTone(h.it), S.emoji)) })),
     pick: (r, b) => putText(b.ta, r.put + " ", start, c.caret + (/^\s/.test(c.text.slice(c.caret)) ? 1 : 0)) };
 }
