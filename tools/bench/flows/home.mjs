@@ -204,6 +204,16 @@ export const cases = {
     const e = await add(); t.ok("without a server the button to add one stands where they would be, once", e.length === 1 && !e[0][0] && e[0][2], e);
   },
 
+  "folder: its menu and its window, while settings come in from another device": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), folder = `prefs.folders = [{ id: "work", name: "Work", color: "#5865f2", open: false, ids: [s.id] }]; savePrefs(); renderRail();`, has = `return prefs.folders.map((f) => f.name + " " + f.color).join()`;
+    const comes = (change) => t.ev("alice", `const v = settingsSync.snapshot(); v.prefs.keywords = ["pizza"]; ${change} applySynced(v);`);
+    await t.ev("alice", folder); await p.locator("#rail .folder-btn").click({ button: "right" }); await comes(""); await p.locator(".ctx .mn-sws[title=Orange]").click();
+    t.ok("a colour picked in the menu that was open is on the folder", (await t.ev("alice", has)) === "Work #faa61a", await t.ev("alice", has));
+    await t.ev("alice", `${folder} folderDialog(folderById("work"));`); await p.fill("#dlgFolder input:not([type=hidden])", "Office"); await comes(`v.prefs.folders = [];`);
+    await t.click("alice", "#dlgFolder .dlg-foot button", "Save"); await t.until("alice", `return !$("dlgFolder")`);
+    t.ok("Save makes it again when it was taken apart there", (await t.ev("alice", has)) === "Office #5865f2", await t.ev("alice", has));
+  },
+
   "nothing to save: no buttons at the bottom": async (t) => {
     await t.server({ people: [] });
     const v = await t.ev("alice", `const foot = (id) => { const d = $(id), v = [...d.querySelectorAll(".dlg-foot button")].map((b) => b.innerText); d._w.close(); return v; }; installHere = () => "other"; installHelp(); const dot = getComputedStyle(document.querySelector("#dlgInstall ul.in-steps li"), "::before").width, a = foot("dlgInstall"); backupInside({ name: "Alice", at: Date.now(), chats: [], notes: [], keys: {} }); return { install: a, backup: foot("dlgBackup"), dot };`);

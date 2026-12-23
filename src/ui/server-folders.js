@@ -106,12 +106,12 @@ export function folderMenu(fid, at) {
   const f = folderById(fid);
   if (!f) return null;
   const servers = f.ids.map((id) => S.servers.get(id)).filter(Boolean), n = servers.reduce((k, s) => k + unreadOf(s), 0);
-  const color = (c) => { f.color = c; savePrefs(); renderRail(); };
+  const set = (o) => { Object.assign(folderById(fid) || f, o); savePrefs(); renderRail(); }; // (settings from another device may have come in while the menu is open)
   return openMenu(at, [
     n > 0 && { label: "Mark all as read", icon: "check", value: `${n} new`, run: () => servers.forEach((s) => markRead(s)) },
-    { label: f.open ? "Collapse folder" : "Expand folder", icon: f.open ? "chevup" : "chevdown", run: () => { f.open = !f.open; savePrefs(); renderRail(); } },
+    { label: f.open ? "Collapse folder" : "Expand folder", icon: f.open ? "chevup" : "chevdown", run: () => set({ open: !f.open }) },
     "-",
-    { label: "Colour", icon: "palette", swatches: FOLDER_COLORS.map((c, i) => [c, c, COLOR_NAMES[i]]), value: f.color, pick: color },
+    { label: "Colour", icon: "palette", swatches: FOLDER_COLORS.map((c, i) => [c, c, COLOR_NAMES[i]]), value: f.color, pick: (c) => set({ color: c }) },
     { label: "Edit folder…", icon: "edit", hint: "Name, colour, servers", run: () => folderDialog(f) },
     "-",
     { label: "Take the folder apart", icon: "folder-out", hint: "The folder goes, the servers stay", run: () => folderApart(f) },
@@ -152,7 +152,7 @@ function folderDialog(f, ids = []) {
   dialogBox({ id: "dlgFolder", size: "md", title: f ? "Folder" : "New folder", pic, guard: true, body: [name, fmGroup({}, fmColor({ title: "Colour", value: color, palette: FOLDER_COLORS.map((c, i) => [c, COLOR_NAMES[i]]), live: (c) => { color = c; pic.replaceChildren(folderTile(color, list)); } })), box],
     acts: [f && { label: "Take the folder apart", icon: "folder-out", left: true, cls: "ghost", tip: "The folder goes, the servers stay", run: () => { folderApart(f); } }, { label: "Cancel", close: true }, { label: f ? "Save" : "Create folder", primary: true, run: () => {
       list = known(list); // (one may have gone meanwhile)
-      const to = (f && folderById(f.id)) || f || newFolder([]);
+      const to = (f && folderById(f.id)) || newFolder([]); // (taken apart on another device meanwhile: it is made again)
       to.name = clean(name.value, 40);
       if (/^#[0-9a-f]{6}$/i.test(color)) to.color = color;
       folderSet(to, list);
