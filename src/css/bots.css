@@ -15,6 +15,7 @@
 .ba-why { margin: 4px 0 2px; color: var(--text); font-size: var(--fs-row); line-height: 1.5; overflow-wrap: anywhere; }
 .ba-step .fm-t { font-weight: 500; overflow-wrap: anywhere; }
 .ba-says { display: block; margin: 4px 0 6px; padding-left: 10px; border-left: 3px solid var(--ctl-line); color: var(--text); white-space: pre-line; overflow-wrap: anywhere; } /* (words that would stand in the server) */
+.ba-twin { color: var(--warn); }
 .ba-card .ls-row { align-items: flex-start; } .ba-card .ls-pic { margin-right: -6px; } /* (its words stand above the steps') */
 .ba-end { background: color-mix(in srgb, var(--text) 2.5%, transparent); } div.ba-end:not(.fm-row) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: var(--sp-3) var(--sp-4); }
 .ba-wait { opacity: .5; cursor: default; } /* (the list just moved: baYes) */

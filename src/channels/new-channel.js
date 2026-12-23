@@ -38,11 +38,21 @@ export function chanKinds(s) {
     allowPlain() && { id: "open", label: "Open to Claude", icon: "unlock", hint: "Not encrypted", says: "Anyone with the app's public key can read and post in it." },
   ].filter(Boolean);
 }
+// Cyrillic and Greek letters that nobody can tell from a Latin one: "аnnоuncеments" with а, о and е of the first looks like #announcements
+// and isn't. Only for a warning, a name stays as it was written. One Latin letter for each, so that two names in one alphabet
+// (#новини, #общи) are never taken for the same; not in here: what is only alike at a glance (l, 1 and i, o and 0)
+const TWINS = new Map([..."асԁеһіјӏорԛѕуѵԝхαγινορυχ"].map((c, i) => [c, "acdehijlopqsyvwxayivopux"[i]]));
+const nameLook = (n) => [...n.normalize("NFD")].map((c) => TWINS.get(c) || c).join("");
+// what is wrong with a channel's name beside the others ({id, name}): one has it already, or one that looks the same ("" when it's fine)
+export function chanTwin(chans, n, id = null) {
+  const all = [...chans].filter((c) => c.id !== id), look = nameLook(n), like = all.find((c) => nameLook(c.name) === look);
+  return all.some((c) => c.name === n) ? `There is a #${n} already. Two with one name are easy to mix up.` : like ? `It looks the same as #${like.name}, which is there already.` : "";
+}
 // what a channel will be called: everyone's Hive writes names in small letters, without spaces and signs
 export const chanNameSays = (s, v, id = null) => {
   if (!clean(v, 40)) return "";
-  const n = channelSlug(v), same = [...s.channels.values()].some((c) => c.id !== id && c.name === n);
-  return same ? `There is a #${n} already. Two with one name are easy to mix up.` : n === v.trim() ? "" : `It will be #${n}`;
+  const n = channelSlug(v);
+  return chanTwin(s.channels.values(), n, id) || (n === v.trim() ? "" : `It will be #${n}`);
 };
 export const chanNameWhy = (v) => (clean(v, 40) ? "" : "Give it a name");
 

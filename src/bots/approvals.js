@@ -12,6 +12,7 @@ import { withFeedback } from "../ui/feedback.js";
 import { refusalText, sendGov } from "../ui/save-bar.js";
 import { CLOCK } from "../core/identity.js";
 import { S } from "../core/state.js";
+import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmBtn, fmBtns, fmGroup, fmMore, fmNote, fmPoints, fmRow } from "../kit/form.js";
@@ -26,6 +27,7 @@ import { rotateKey } from "../protected/wraps.js";
 import { banInvNote, banRevokeInvites, createInvite, revokeInvite } from "../protected/invites.js";
 import { quietError } from "../server/role-picker.js";
 import { fmtDate, openServerSettings, renderServerSettings, SD, srvGo, uidTag } from "../server/settings-dialog.js";
+import { chanTwin } from "../channels/new-channel.js";
 import { canSee } from "../channels/private.js";
 import { ckSoon } from "../channels/keys.js";
 import { openProfile } from "../people/profile-card.js";
@@ -285,9 +287,21 @@ const baMyTime = (ms) => ms - CLOCK.off; // (a request's times are the database'
 const baName = (s, uid) => dispName(s, uid, nameOf(s, uid));
 const baFace = (s, uid) => faceBy(s, uid, baName(s, uid));
 const baAgain = (s) => { if (SD.s === s && SD.tab === "approvals") renderServerSettings(); };
-// the steps as rows, in the order they run. now: what each one would replace
-const baRows = (s, acts, { now = false, steps = baSteps(s, acts) } = {}) => steps.map((x, i, all) => {
-  const is = now && !x.odd && baIsNow(s, acts[i]), more = [x.says && mkEl("span", { class: "ba-says", text: x.says }), is && mkEl("span", { text: "Now: " + is })].filter(Boolean);
+// for each step the other channel that one would take for the one it makes or renames, in words ("" when there is none), as the steps before it leave the names
+function baTwins(s, acts, steps) {
+  const names = new Map([...s.channels.values()].map((c) => [c.id, { id: c.id, name: c.name }]));
+  return steps.map((x, i) => {
+    const a = acts[i];
+    if (a.k === "delete-channel") names.delete(a.id);
+    if (x.odd || a.k !== (names.has(a.id) ? "rename-channel" : "channel")) return "";
+    const name = channelSlug(a.name);
+    names.set(a.id, { id: a.id, name });
+    return chanTwin(names.values(), name, a.id);
+  });
+}
+// the steps as rows, in the order they run. now: what each one would replace, and names that are easy to mix up
+const baRows = (s, acts, { now = false, steps = baSteps(s, acts), twins = now ? baTwins(s, acts, steps) : [] } = {}) => steps.map((x, i, all) => {
+  const is = now && !x.odd && baIsNow(s, acts[i]), more = [x.says && mkEl("span", { class: "ba-says", text: x.says }), twins[i] && mkEl("span", { class: "ba-twin" }, icon("warn"), " " + twins[i]), is && mkEl("span", { text: "Now: " + is })].filter(Boolean);
   return fmRow({ icon: BA_ICON[acts[i].k] || "edit", title: mkEl("span", { text: (all.length > 1 ? `${i + 1}. ` : "") + x.text }), badge: x.danger && plCareful(), desc: more.length > 0 && more, cls: "ba-step" });
 });
 async function baYes(s, p, btn) {

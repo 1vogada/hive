@@ -15,7 +15,8 @@ nicknames, Kick, Ban or Timeout members, or when requests are waiting; otherwise
   category Dev · AI + users (bots can read it)", "In #jira-updates, @everyone: deny View channel", "Kick Bob (reason: spam)
   · the server key changes"). A channel, category or role that is there already is called by its own name, whatever the
   request calls it, and the rules or a server description it would set stand there in full. Under a step that replaces
-  something stands what is there now ("Now: slowmode off"). "Careful" marks the dangerous ones: delete, kick, ban, a role
+  something stands what is there now ("Now: slowmode off"), and under a channel's new name that there is one with that name
+  already, or one that looks the same. "Careful" marks the dangerous ones: delete, kick, ban, a role
   with admin rights (making one, or giving it to someone), changing who can read a channel.
   - **Approve** does it as you: your app posts each step itself, signed by you, so the normal permission checks apply to
     you, and protected-server work (a new server key after a kick or ban, a new channel key after an AI mode change)
