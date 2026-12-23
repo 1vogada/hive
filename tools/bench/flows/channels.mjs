@@ -35,6 +35,7 @@ export const cases = {
     await t.server({ people: ["bob"] });
     await page(t, "alice", "perms", '"r:everyone"');
     await tri(t, "alice", "View channel", -1);
+    await t.p.alice.locator(SAVE).waitFor(); // (it comes with the first change, and can't have the focus in its very first moment)
     await t.p.alice.locator(SAVE).focus();
     await t.p.alice.keyboard.press("Enter");
     t.ok("Saved: Bob can't open it any more", await sees(t, "bob", false));
