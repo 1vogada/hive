@@ -23,7 +23,7 @@ How to build with it: [menu-style.md](../menu-style.md). What people see: [What'
   messages, message tools, settings, keyboard and screen reader, look, security. About 130 findings, each with a script or a
   picture that shows it.
 - **Then the fixes**, nine branches at once. A fault that people could meet became a case that fails before its fix and
-  passes after it (`tools/bench/flows/`, about 200 now).
+  passes after it (`tools/bench/flows/`, over 200).
 
 ## What is new, and where
 
