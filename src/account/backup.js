@@ -127,7 +127,7 @@ export function backupFlow() {
   const pw2 = fmField({ id: "bkPw2", label: "The same password again", type: "password", max: 200, autocomplete: "new-password", check: (v) => (v === pw.value ? "" : "The two passwords don't match.") });
   const bar = fmProgress({ label: "Making your backup" }), cancel = { label: "Cancel", close: true };
   const what = fmPick({ title: "What goes in it", more: "Never in it: pictures and other files (their names are), view-once and disappearing messages, hidden notes, your account's sign-in, AI keys and plugins.", value: "all",
-    options: [["all", "Keys and chats", "Also the text of every chat you can read, so you can read them from the file.", "chat"], ["keys", "Only the keys", "They open your chats again as long as this Hive's database is there.", "key"]], set: (v) => { chats = v === "all"; } });
+    options: [["all", "Keys and chats", "Also the text of all your chats, to read from the file itself.", "chat"], ["keys", "Only the keys", "They open your chats again, as long as this Hive exists.", "key"]], set: (v) => { chats = v === "all"; } });
   const first = (dir = 0) => ({ title: "Back up your keys and chats", sub: "One file with your whole Hive, locked with a password.", icon: "download", tone: "danger", step: [1, 3], back: null, dir,
     body: [fmNote({ tone: "bad", icon: "warn", title: "This takes your whole Hive out of Hive", text: "Whoever has the file and its password can read everything in it and write as you, and that can't be taken back." + (account.token ? " All your devices will show that you exported it." : "") }), what],
     acts: [cancel, { label: "Next", primary: true, danger: false, keep: true, run: () => { w.set(second(1)); } }] });
