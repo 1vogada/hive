@@ -46,7 +46,7 @@ function menuEditor(el, kind) {
   const secs = menuSections(kind), parts = new Map(secs.flatMap((g) => g.parts.map((p) => [p.id, p]))), hidden = new Set(menuHidden(kind));
   const quick = menuQuick(kind).filter((id) => parts.has(id)), full = quick.length >= QUICK_MAX;
   const add = (id) => { menuSetQuick(kind, [...quick, id]); again(); }, drop = (id) => { menuSetQuick(kind, quick.filter((x) => x !== id)); again(); };
-  const free = secs.map((g) => ({ ...g, parts: g.parts.filter((p) => !quick.includes(p.id) && !hidden.has(p.id)) })).filter((g) => g.parts.length);
+  const free = secs.filter((g) => g.sec !== "plugin").map((g) => ({ ...g, parts: g.parts.filter((p) => !quick.includes(p.id) && !hidden.has(p.id)) })).filter((g) => g.parts.length);
   const plus = fmBtn({ label: "Add", icon: "plus", small: true, off: full && `${QUICK_MAX} is all that fits: take one out first`, run: (e, b) => openMenu(b, () => free.flatMap((g) => [free.length > 1 && { title: g.title }, ...g.parts.map((p) => ({ label: p.name, icon: p.icon, run: () => add(p.id) }))]), { label: Q.add, search: Q.find, align: "end" }) && undefined });
   const row = fmGroup({ title: Q.title, desc: Q.desc, act: plus, bare: true },
     lsList({ label: Q.title, sort: (ids) => { menuSetQuick(kind, ids); again(); },
@@ -56,7 +56,7 @@ function menuEditor(el, kind) {
     rows: g.parts.map((p) => {
       const gone = hidden.has(p.id), star = quick.includes(p.id);
       return { id: p.id, grip: g.parts.length > 1, icon: p.icon, title: p.name, cls: gone ? (H.mark ? "away" : "gone") : "", badges: gone && H.mark, acts: [
-        !gone && { icon: star ? "star-fill" : "star", name: Q.name, on: star, label: star ? Q.out : Q.put, off: !star && full && Q.full, run: () => (star ? drop(p.id) : add(p.id)) },
+        !gone && g.sec !== "plugin" && { icon: star ? "star-fill" : "star", name: Q.name, on: star, label: star ? Q.out : Q.put, off: !star && full && Q.full, run: () => (star ? drop(p.id) : add(p.id)) },
         { icon: gone ? "eye-off" : "eye", name: H.name, on: gone, label: gone ? H.put : H.out, run: () => { menuHide(kind, p.id, !gone); again(); } }] };
     }) })));
   const rows = mkEl("div", { class: "mnu-rows" }, edit.last ? [...all, row] : [row, ...all],

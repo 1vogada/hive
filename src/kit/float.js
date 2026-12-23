@@ -46,6 +46,8 @@ export function placeFloat(el, at, { side = "bottom", align = "start", gap = nul
   el.style.top = Math.round(top) + "px";
   return side;
 }
+// what stands on the screen for a button: itself, or the ⋯ of its bar while there is no room for it there (el._at: ui/top-bar.js)
+export const spotOf = (el) => (el && el._at && el._at()) || el;
 // where something new has to go to be seen and used: inside the open dialog on top (what is behind it takes no input), else the page
 export const floatHost = () => topDialog() || document.body;
 // the open windows in the order they were opened (settings/shortcuts.js keeps it), whatever their place in the page
@@ -61,8 +63,6 @@ export function topDialog() {
   const a = document.activeElement;
   return (a && a.closest && a.closest("dialog[open]:not([data-m-ghost])")) || null;
 }
-// what stands on the screen for a button: itself, or the ⋯ of its bar while there is no room for it there (el._at: ui/top-bar.js)
-export const spotOf = (el) => (el && el._at && el._at()) || el;
 // is a mouse on its way from a to box r? (p inside the triangle from a to r's near side: a submenu stays open meanwhile)
 export function headingTo(p, a, r) {
   const x = r.left >= a.x ? r.left : r.right <= a.x ? r.right : null;
