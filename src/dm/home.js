@@ -39,8 +39,7 @@ import {
 } from "./direct.js";
 import { dmkState, dmkSync, dmkTest } from "./turns.js";
 import {
-  dmLast, dmList, dmShown, dmTitle, groupAvatarEl, groupMembers, peerAvatarEl, peerName, peerStatus, serverWith,
-  ST_LABEL,
+  dmLast, dmList, dmShown, dmTitle, groupAvatarEl, groupSize, peerAvatarEl, peerName, peerStatus, serverWith, ST_LABEL,
 } from "./names.js";
 import { inboxSend, inboxStart } from "./inbox.js";
 import {
@@ -226,7 +225,7 @@ function homeKeys(rows, was, key) {
 function dmRow(s) {
   const unread = unreadOf(s), last = dmLast(s);
   const li = mkEl("li", { class: ["dm-row", S.current === s.id ? "active" : "", unread ? "unread" : "", muted.server(s.id) ? "muted-ch" : ""].join(" ").trim(), "data-dm": s.id });
-  const prev = last ? (last.s === s.me ? "You: " : s.dm.kind === "group" ? dispName(s, last.s, last.n) + ": " : "") + snippet(last, 60) : s.dm.kind === "group" ? `${groupMembers(s).length} members` : "";
+  const prev = last ? (last.s === s.me ? "You: " : s.dm.kind === "group" ? dispName(s, last.s, last.n) + ": " : "") + snippet(last, 60) : s.dm.kind === "group" ? groupSize(s) : "";
   li.append(s.dm.kind === "dm" ? peerAvatarEl(s.dm.uid) : groupAvatarEl(s),
     mkEl("div", { class: "dm-text" }, mkEl("div", { class: "dm-name", text: dmTitle(s) }), prev ? mkEl("div", { class: "dm-prev", text: prev }) : null));
   if (unread) li.append(mkEl("span", { class: "badge", text: unread > 99 ? "99+" : String(unread) }));
@@ -277,7 +276,7 @@ function dmHeadText(s) {
   setIcon($("chanIcon"), s.dm.kind === "dm" ? "at" : "users");
   $("chanName").textContent = dmTitle(s);
   const st = s.dm.kind === "dm" ? peerStatus(s.dm.uid) : null;
-  $("chanTopic").textContent = st ? ST_LABEL[st] : `${groupMembers(s).length} members`;
+  $("chanTopic").textContent = st ? ST_LABEL[st] : groupSize(s);
   $("chanTopic").title = "";
 }
 // the quick switcher's Friends, conversations, and friends without one yet

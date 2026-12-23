@@ -23,7 +23,7 @@ import { DM, peerOf } from "../dm/friends.js";
 import { dmChan, dmClose, dmOpenWith, dmServerOf } from "../dm/direct.js";
 import { dmkState } from "../dm/turns.js";
 import {
-  dmShown, dmTitle, groupAvatarEl, groupMembers, peerAvatarEl, peerName, peerStatus, serverWith, ST_LABEL,
+  dmShown, dmTitle, groupAvatarEl, groupMembers, groupSize, peerAvatarEl, peerName, peerStatus, serverWith, ST_LABEL,
 } from "../dm/names.js";
 import { groupAddFlow, groupCreateFlow, groupLeave, groupRemove, groupRename } from "../dm/groups.js";
 import { dmMarkRead, openHome } from "../dm/home.js";
@@ -48,7 +48,7 @@ export const mayRing = (s, ch) => !!s && !!s.dm && !!ch && !!callsUrl() && canCa
 const open = async ({ s, ch }, run) => { if (cur() !== s || s.current !== ch) await openServer(s.id, ch); if (cur() === s) run(); };
 
 menuKind("dm", { at: 70, name: "Direct message", icon: "send", where: "Right-click a conversation, or its ⋯", quick: ["read", "call", "mute", "profile"], open: ["main"],
-  head: ({ s, one, uid }) => ({ title: dmTitle(s), sub: one ? ST_LABEL[peerStatus(uid)] : `${groupMembers(s).length} members`, pic: () => (one ? peerAvatarEl(uid, "avatar") : groupAvatarEl(s, "avatar")) }),
+  head: ({ s, one, uid }) => ({ title: dmTitle(s), sub: one ? ST_LABEL[peerStatus(uid)] : groupSize(s), pic: () => (one ? peerAvatarEl(uid, "avatar") : groupAvatarEl(s, "avatar")) }),
   owner: ({ s }) => document.querySelector(`#channelList [data-dm="${CSS.escape(s.id)}"]`) });
 menuKind("friend", { at: 80, name: "Friend", icon: "users", where: "Right-click someone in your friends list, or their ⋯", quick: ["message", "call", "profile"], open: ["main"],
   head: ({ uid, shown }) => ({ title: shown, sub: [ST_LABEL[peerStatus(uid)], uidTag(uid)].join(" · "), pic: () => peerAvatarEl(uid, "avatar") }),
