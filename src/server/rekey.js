@@ -323,7 +323,6 @@ function rosterNext(s) {
   const g = s.g, me = myCopy();
   if (!s.ready || !s.metaRead || s.catching || s.gone || s.leaving || !S.servers.has(s.id) || !g.seen || g.deleted || s.rekeyBusy) return null; // (s.metaRead: the log couldn't be read yet)
   if (selfRemoved(s) || g.moved.has(s.me)) return null; // kicked or banned: leaves instead; an old key of mine: it counts for nothing any more
-  if (locked(s)) return null; // protected, and I don't have its key (yet): nothing I post would count
   const r = g.roster.get(s.me);
   if (r) rosterLearn(s, r);
   if (r && !r.left) s.wasIn = true;
@@ -334,6 +333,7 @@ function rosterNext(s) {
     toast(`You left "${s.name}"`);
     return null;
   }
+  if (locked(s)) return null; // protected, and I don't have its key (yet): nothing I post would count. (After rosterLeft: a key from after I left is one that nobody gave me)
   const name = clean(S.name, 30), mine = myProfile(s), heard = (x) => x.at || x.own;
   if (!name) return null;
   if (!r || r.left) {

@@ -225,9 +225,10 @@ export const cases = {
     const uid = await t.ev("alice", "return ID.uid"); for (const w of ["alice", "bob"]) await t.ev(w, `window.__kim = "${uid}"`);
     await first(t, "alice"); const was = await seen(t, "bob"), n = await posts(t, "bob");
     const p = await empty(t, "dave"); await later(p, "__late"); await signIn(t, "dave"); await t.ev("dave", `window.__kim = "${uid}"`);
-    t.ok("until then she has her username", same(await t.ev("dave", "return [S.name, locked(s)]"), ["kim", true]), await t.ev("dave", "return [S.name, locked(s)]"));
+    const now = await t.ev("dave", "return [S.name, profileLocal().about, locked(s)]");
+    t.ok("she is who she was in what can be read already", same(now, ["Kim the Great", "I grow beans", true]) && (await posts(t, "bob")) === n, now);
     await t.ev("dave", `window.__late = false; protRescan(s); await rosterSync(s); await sleep(300);`);
-    t.ok("then her name and profile come in, and nothing is posted over them", was.about === "I grow beans" && same(await seen(t, "bob"), was) && (await posts(t, "bob")) === n && same(await has(t, "dave"), was), [was, await seen(t, "bob"), await has(t, "dave"), n, await posts(t, "bob")]);
+    t.ok("and with the key, nothing is posted over it", was.about === "I grow beans" && same(await seen(t, "bob"), was) && (await posts(t, "bob")) === n && same(await has(t, "dave"), was), [was, await seen(t, "bob"), await has(t, "dave"), n, await posts(t, "bob")]);
   },
   "profile: a name typed on a new device before it knows anything": async (t) => {
     await t.server({ protect: true, people: ["bob"] });
@@ -319,6 +320,22 @@ export const cases = {
     t.ok("the other device says why", (await t.text("dave", "#toast"))[0] === 'You left "Bench"', await t.text("dave", "#toast"));
     await t.ev("bob", `await serverSync.sync(); await joinSecret("${secret}"); await sleep(200); await serverSync.sync();`); await t.ev("dave", "await serverSync.sync(); await sleep(300);");
     t.ok("coming back on one brings it back on both", !(await seen(t, "alice")).left && (await posts(t, "alice")) === n + 2 && (await t.ev("dave", `return S.servers.has("${t.srv}")`)) && (await t.ev("bob", `return S.servers.has("${t.srv}")`)), [await seen(t, "alice"), n, await posts(t, "alice")]);
+  },
+  "leaving: a protected server that has a new key by the time your other device is open": async (t) => {
+    await t.server({ protect: true, people: ["bob"] }); await first(t, "bob"); await empty(t, "dave"); await signIn(t, "dave"); await mark(t, "bob", "alice", "dave");
+    const p = await t.page("dave"), at = p.url(), n = await posts(t, "alice"); await p.goto("about:blank");
+    await quit(t, "bob"); await gone(t, "bob"); await t.ev("alice", "await rotateKey(s, true); await sleep(100);");
+    await p.goto(at); await p.waitForFunction(READY); await t.ev("dave", SETTLED);
+    t.ok("the other device leaves it too", !(await t.ev("dave", `return S.servers.has("${t.srv}")`)) && (await posts(t, "alice")) === n + 1, [await t.ev("dave", `const v = S.servers.get("${t.srv}"); return v && { locked: locked(v), epoch: v.g.epoch, left: (v.g.roster.get(v.me) || {}).left }`), n, await posts(t, "alice")]);
+  },
+  "leaving: a protected server, and let back in while your other device is closed": async (t) => {
+    await t.server({ protect: true, people: ["bob"] }); await first(t, "bob"); await empty(t, "dave"); await signIn(t, "dave"); await mark(t, "bob", "alice", "dave");
+    const p = await t.page("dave"), at = p.url(); await p.goto("about:blank");
+    await quit(t, "bob"); await gone(t, "bob"); const link = await t.ev("alice", "await rotateKey(s, true); return createInvite(s, 3600, 20);");
+    await t.ev("bob", `joinInvite(inviteFrom(${JSON.stringify(link)})).catch(console.error); 0`); await t.until("bob", `const v = S.servers.get("${t.srv}"); return !!v && v.ready && !locked(v) && inRoster(v)`, 20000); await t.ev("bob", "await serverSync.sync();");
+    const n = await posts(t, "alice"); await p.goto(at); await p.waitForFunction(READY); await t.ev("dave", SETTLED);
+    const v = await t.ev("dave", `const v = S.servers.get("${t.srv}"); return v && { locked: locked(v), left: v.g.roster.get(v.me).left }`);
+    t.ok("both are in it", same(v, { locked: false, left: false }) && !(await seen(t, "alice")).left && (await posts(t, "alice")) === n, [v, await seen(t, "alice"), n, await posts(t, "alice")]);
   },
   "leaving: with Hive open in two tabs": async (t) => {
     await t.server({ people: ["bob"] }); await mark(t, "bob", "alice");
