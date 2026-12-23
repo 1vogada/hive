@@ -61,6 +61,18 @@ export const cases = {
     const after = await run(t, "bob", `return { menu: !!document.querySelector(".mn"), thread: !!curThread(), focus: document.activeElement.id }`);
     t.ok("Escape: the menu is gone, the thread stays, the button has the focus", !after.menu && after.thread && after.focus === "threadMore", after);
   },
+  "what waits for a thread that has a slowmode, or is closed meanwhile": async (t) => {
+    await t.server({ people: ["bob"] }); await thread(t, "bob");
+    const off = (on) => run(t, "bob", on ? 'store.set("hive-offline-demo", "1"); return 0' : 'store.del("hive-offline-demo"); obFlush(s); return 0'), write = async (...l) => { for (const w of l) await run(t, "bob", `await submitThread(${JSON.stringify(w)}); return 0`); };
+    const waits = () => t.text("bob", "#threadLog .local-status"), here = (list) => t.until("alice", `const l = s.thr.byId.get("thr111111111").box.rows.filter((m) => m.n === "Bob").map((m) => m.t).join(); return l === ${JSON.stringify(list)}`, 4000);
+    await off(true); await write("one", "two");
+    await run(t, "alice", 'await sendGov(s, { k: "channel-settings", id: s.current, tslow: 5 }); return 0'); await t.until("bob", "return chanOf(s.g, s.current).tslow === 5"); await off(false);
+    t.ok("a slowmode for threads: the second one waits its turn", (await here("one")) === true && /^Waiting its turn/.test((await waits()).join(" | ")), await waits());
+    await run(t, "alice", 'setThreadClosed(s, s.thr.byId.get("thr111111111"), true); return 0'); await t.until("bob", 'return !!s.thr.byId.get("thr111111111").closed'); await off(false);
+    const no = await t.until("bob", 'const x = document.querySelector("#threadLog .local-status"); return !!x && /^Couldn.t send: this thread is closed/i.test(x.innerText) && x.innerText', 4000);
+    t.ok("closed: nothing goes in after that, and it says why", !!no && (await here("one")) === true, [no, await waits()]);
+    for (let i = t.errors.length; i--;) if (/Failed to fetch/.test(t.errors[i])) t.errors.splice(i, 1); // (no internet: the case's own doing)
+  },
   "a message in one line: a spoiler stays hidden, code comes without its fences": async (t) => {
     await t.server({ people: [] });
     const spoiler = await says(t, "alice", "In the end ||he dies||, sadly"), code = await says(t, "alice", "Look:\n```js\nconst x = 1;\n```");

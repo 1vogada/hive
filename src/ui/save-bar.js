@@ -107,7 +107,7 @@ const FB_START = /^(The|A|An|This|That|That's|These|It|You|Your|You're|Too|Only|
 export function fbText(e, fail = "Not saved") {
   if (e && e.pending) return e.message;
   let why;
-  if (e && e.plain) why = e.message; // already written for people (warnings: "you need … Timeout members" isn't a network timeout)
+  if (e && (e.plain || e.quiet)) why = e.message; // already written for people ("You're timed out until 9:41" isn't a network timeout)
   else if (e && e.refusal) why = refusalText(e.refusal);
   else {
     const m = String((e && e.message) || e || "");

@@ -25,7 +25,7 @@ import { setChannelMode } from "../channels/notify-types.js";
 import { rememberKey, T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
 import { applyServerSetting } from "../chat/delivery.js";
-import { obFlush } from "../chat/outbox.js";
+import { obFlush, obLeft } from "../chat/outbox.js";
 import { connStatus, onAck } from "../chat/acks.js";
 import { SEEN, seenKey } from "../chat/seen-heads.js";
 import { dmChannel, dmInit, dmLeft } from "../dm/direct.js";
@@ -153,6 +153,7 @@ export function leaveServer(s, at) { // at: when I left it (another device of mi
   if (s.dm) dmLeft(s, at); else noteLeft(s.id, at); // off my account's server list too (DMs: off the DM list)
   saveServers();
   store.del("hive-chan-" + s.id);
+  obLeft(s); // what waited to be sent there
   store.del(closedKey(s));
   pluginsServerLeft(s.id); // its server plugins stop, their data on this device goes (plugins)
   if (S.current === s.id) {

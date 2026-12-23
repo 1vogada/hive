@@ -12,6 +12,11 @@ const flip = (t, who, row) => t.p[who].locator(`${PAGE} .fm-row.sw`).filter({ ha
 const pick = async (t, who, row, words) => { await t.p[who].locator(`${PAGE} .fm-row`).filter({ hasText: row }).locator(".fm-chip-add").last().click(); await t.p[who].locator(".mn-pick [role=option]").filter({ hasText: words }).first().click(); await t.p[who].keyboard.press("Escape"); await t.wait(80); };
 const meant = (t, re) => { for (let i = t.errors.length; i--;) if (re.test(t.errors[i])) t.errors.splice(i, 1); }; // (an error the case itself made)
 const asked = async (t, who) => (await t.text(who, "#dlgConfirm[open]")).join(" ");
+// someone without internet for a while: off(true / false), write into the box, what stands under the messages that wait or failed, and what the others have
+const away = (t, who) => ({ off: (on) => t.ev(who, on ? 'store.set("hive-offline-demo", "1"); return 0' : 'store.del("hive-offline-demo"); obFlush(s); return 0'),
+  write: async (words) => { await t.p[who].locator("#text").fill(words); await t.p[who].keyboard.press("Enter"); await t.wait(150); },
+  waits: (re) => t.until(who, `const l = [...document.querySelectorAll("#log .local-status")].map((e) => e.innerText.replace(/\\s+/g, " ").trim()).join(" | "); return ${re}.test(l) && l`, 4000),
+  here: () => t.ev("alice", 'return boxFor(s, chan("general").id).rows.filter((m) => m.n === "Bob" && m.v).map((m) => m.t).join()') });
 // asking to join a protected server of Alice's: a link, somebody who opens it, how many requests wait, who is in, and her page Invites
 const joins = (t) => ({ link: () => t.ev("alice", "return createInvite(s, 3600, 5)"), ask: (who, l) => t.ev(who, `for (const d of document.querySelectorAll("dialog[open]")) d.close(); joinInvite(inviteFrom(${JSON.stringify(l)})).catch(console.error)`),
   waiting: (n) => t.until("alice", `return openJoins(s).length === ${n}`, 6000), isIn: (who) => t.ev(who, `return S.servers.has(${JSON.stringify(t.srv)})`), invites: () => t.ev("alice", 'openServerSettings(s, "invites")') });
@@ -503,6 +508,52 @@ export const cases = {
     await t.ev("alice", 'store.del("hive-offline-demo"); obFlush(s); return 0');
     t.ok("and go out in order, once each", await t.until("bob", 'return boxFor(s, chan("general").id).rows.filter((m) => m.n === "Alice" && m.v).map((m) => m.t).join() === "first,second"', 9000));
     t.ok("nothing is left waiting", await t.until("alice", 'return !document.querySelector("#log .local-status") && !store.get("hive-outbox")')); meant(t, /Failed to fetch/);
+  },
+  "what I wrote without internet, when I may not send it any more": async (t) => {
+    await t.server({ people: ["bob"] });
+    const { off, write, waits, here } = away(t, "bob");
+    await off(true); await write("hello");
+    await t.ev("alice", 'await sendGov(s, { k: "timeout", uid: uid("Bob"), until: Date.now() + 6e5 }); return 0'); await off(false);
+    const no = await waits("/^Couldn't send: you're timed out until \\S+ .*Retry/i");
+    t.ok("timed out meanwhile: it says so, and keeps it", !!no, await waits("/./"));
+    await t.click("bob", "#log .local-status button", "Retry"); await t.wait(500);
+    t.ok("Retry says it again", !!(await waits("/^Couldn't send: you're timed out/i")) && (await here()) === "", [await waits("/./"), await here()]);
+    await t.ev("alice", 'await sendGov(s, { k: "timeout", uid: uid("Bob"), until: 0 }); return 0'); await t.until("bob", "return !myTimeout(s)");
+    await t.click("bob", "#log .local-status button", "Retry");
+    t.ok("and sends it once he may", await t.until("alice", 'return boxFor(s, chan("general").id).rows.some((m) => m.n === "Bob" && m.t === "hello")', 4000));
+    await off(true); await t.ev("bob", 'await addFiles([new File(["hello"], "a.txt", { type: "text/plain" })]); return 0'); await write("with a file");
+    await t.ev("alice", 'const e = s.g.roles.get("everyone"); await sendGov(s, { ...e, k: "role", rid: "everyone", perms: e.perms & ~P.ATTACH, pv: 1, pn: 1 }); return 0'); await off(false);
+    t.ok("the same for a file, when files aren't allowed any more", !!(await waits("/^Couldn't send: you don't have permission to attach files/i")) && (await here()) === "hello", [await waits("/./"), await here()]);
+    meant(t, /Failed to fetch/);
+  },
+  "what waits while slowmode or the panic button is on": async (t) => {
+    await t.server({ people: ["bob"] });
+    const { off, write, waits, here } = away(t, "bob");
+    const slow = async (n) => { await t.ev("alice", `await sendGov(s, { k: "channel-settings", id: chan("general").id, slow: ${n} }); return 0`); await t.until("bob", `return chanOf(s.g, chan("general").id).slow === ${n}`); };
+    await slow(5); await off(true); for (const w of ["one", "two"]) await t.ev("bob", `await sendOptimistic(s, { chId: chan("general").id }, { k: "msg", t: "${w}" }); return 0`);
+    await off(false);
+    t.ok("the second one says that it waits its turn", !!(await waits("/^Waiting its turn \\(slowmode\\), then it sends itself . Delete$/")) && (await here()) === "one", await waits("/./"));
+    await slow(0); await off(false);
+    t.ok("and goes once it may", await t.until("alice", 'return boxFor(s, chan("general").id).rows.filter((m) => m.n === "Bob").map((m) => m.t).join() === "one,two"', 4000), await here());
+    await off(true); await write("look: https://example.com/x"); await write("no link");
+    await t.ev("alice", 'await sendGov(s, { k: "server-setting", key: "panic", value: "on" }); return 0'); await off(false);
+    const l = await waits("/panic button is on.*Waiting its turn/");
+    t.ok("the panic button: the link isn't sent and says why, the other one waits its turn", !!l && (await here()) === "one,two", [await waits("/./"), await here()]);
+    meant(t, /Failed to fetch/);
+  },
+  "what waits for a channel that is deleted, or a server I am kicked from": async (t) => {
+    await t.server({ people: ["bob"] });
+    const { off } = away(t, "bob"), kept = () => t.ev("bob", 'return store.get("hive-outbox")');
+    await t.ev("bob", `await openChannel(s, ${D}); return 0`); await off(true);
+    await t.ev("bob", `await sendOptimistic(s, { chId: ${D} }, { k: "msg", t: "for #design" }); return 0`);
+    await t.ev("alice", `await sendGov(s, { k: "delete-channel", id: ${D} }); return 0`); await t.until("bob", `return !(${D.replace(".id", "")})`); await off(false);
+    const said = await t.until("bob", 'const x = $("toast"); return /^Not sent: that channel is gone/i.test(x.innerText) && x.innerText.replace(/\\s+/g, " ")', 4000);
+    t.ok("the channel is gone: said, with the text to copy, and it isn't tried for ever", /Copy the text/.test(said || "") && !(await kept()), [said, await t.text("bob", "#toast"), await kept()]);
+    await off(true); await t.ev("bob", 'await sendOptimistic(s, { chId: chan("general").id }, { k: "msg", t: "before the kick" }); return 0');
+    t.ok("(one waits)", !!(await kept()));
+    await t.ev("alice", 'await sendGov(s, { k: "kick", uid: uid("Bob") }); return 0');
+    t.ok("kicked: nothing of it goes out when he is back one day", (await t.until("bob", 'return !S.servers.size')) === true && !(await kept()));
+    await t.ev("bob", 'store.del("hive-offline-demo"); return 0'); meant(t, /Failed to fetch/);
   },
   "a private channel in a protected server: who gets its key": async (t) => {
     await t.server({ protect: true, people: ["bob", "carol"] });

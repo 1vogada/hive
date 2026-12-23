@@ -26,7 +26,7 @@ import { shouldNotify } from "../channels/notify-types.js";
 import {
   refreshThreadBar, renderThread, renderThreadHead, renderThreadMessage, renderThreadsBtn, scheduleThreadRender,
 } from "./panel.js";
-import { adoptLocal, dropLocal } from "../chat/delivery.js";
+import { adoptLocal, refuseLocal } from "../chat/delivery.js";
 import { ackLoaded, fxNote, queueAck } from "../chat/acks.js";
 import { expGoneOnArrival, expTrack, rowExp } from "../features/disappearing.js";
 import { laterHold } from "../features/send-later.js";
@@ -189,7 +189,7 @@ async function handleThreadRow(s, t, row, live) {
     expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
     botMsgMark(s, box, row, msg, gate); // (bot settings)
-    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, t.chId, true) || panicDrop(s, row, msg.s, t.chId, p))) { if (box.local && box.local.has(p.cn)) dropLocal(s, box.local.get(p.cn)); return; } // too soon for the thread slowmode
+    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, t.chId, true) || panicDrop(s, row, msg.s, t.chId, p))) return refuseLocal(s, box, p.cn); // too soon for the thread slowmode
     msgExtras(s, msg, p, live); // poll, forwarded-from
     if (laterHold(s, box, t.chId, t, msg, row, p)) return; // send later (see the channel's)
     if (msg.s === s.me) joinThread(s, t); // posting makes me a participant

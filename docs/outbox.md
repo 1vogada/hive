@@ -8,7 +8,12 @@ under each one.
   out the next time Hive opens with internet. Signing in with another account or a Hive reset removes it.
 - **Files wait only while the tab is open** (they are too big to keep). Hive says so under the message, and the browser asks
   before you leave.
-- What you write after it in the same channel or thread waits behind it. Slowmode is respected.
+- What you write after it in the same channel or thread waits behind it. Slowmode is respected, a thread's and the panic
+  button's too: the next one says "Waiting its turn (slowmode)".
+- **What you may no longer send** when its turn comes isn't sent: you were timed out meanwhile, the thread was closed, files
+  or links aren't allowed any more. It says "Couldn't send", why, and **Retry**. If you're looking at something else, a line at
+  the bottom says so and brings you there. If the channel is gone, that line gives you the text to copy.
+- When you leave a server, or are removed from it, what waited there is removed too.
 - The database takes 15 messages in 10 seconds and 60 a minute from one network. With more than that waiting, the rest
   stays "waiting" and goes on by itself.
 - A disappearing message's time starts when it goes out.
@@ -16,7 +21,7 @@ under each one.
 - **Right after joining** a protected server your Hive may not have a channel's key for some seconds: someone who has it hands
   it over while their Hive is open. What you write until then waits too, with "Waiting for this channel's key, then it sends
   itself", and the channel says so where its messages will be.
-- Nothing else makes a message wait (no permission, too long): that is "Couldn't send" with Retry. Scheduled messages
+- Nothing else makes a message wait (too long, for example): that is "Couldn't send" with Retry. Scheduled messages
   (/later), edits and reactions don't wait: they tell you that they didn't go through.
 
 Code: `src/chat/outbox.js`, called from `deliverLocal` in `src/chat/delivery.js`. In demo mode localStorage
