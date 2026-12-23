@@ -1,3 +1,4 @@
+import { dateMs } from "../shared/messages.js";
 import { isTouch } from "../core/helpers.js";
 import { mkEl } from "./el.js";
 import { heard } from "./float.js";
@@ -24,7 +25,7 @@ export const shortDay = (d) => d.toLocaleDateString([], { weekday: "short", day:
 export function dayText(v, mid = false) { const d = dayDate(v), t = { 0: "Today", 1: "Tomorrow", "-1": "Yesterday" }[daysTo(d)]; return !t ? shortDay(d) : mid ? t.toLowerCase() : t; } // (mid: in the middle of a sentence)
 // "today at 20:00", "tomorrow at 9:00", "Thursday at 20:00" (this week), "Thu, 24 Dec at 20:00"
 export function whenText(ms, time = true) {
-  const d = new Date(ms), n = daysTo(d);
+  const d = new Date(dateMs(ms)), n = daysTo(d);
   return `${n === 0 ? "today" : n === 1 ? "tomorrow" : n === -1 ? "yesterday" : n > 1 && n < 7 ? d.toLocaleDateString([], { weekday: "long" }) : shortDay(d)}${time ? ` at ${fmtTime(d)}` : ""}`;
 }
 export const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);

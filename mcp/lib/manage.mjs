@@ -4,7 +4,7 @@ import {
 } from "../../src/shared/bots.js";
 import { govWhy } from "../../src/shared/gov-check.js";
 import { isBotIn, P } from "../../src/shared/governance.js";
-import { DATE_MAX, EH_WARN } from "../../src/shared/messages.js";
+import { dateMs, EH_WARN } from "../../src/shared/messages.js";
 import { b64u, fail, nameKey, unb64u } from "./core.mjs";
 import { inviteKeys, lobbyKeys, seal, sha256hex } from "./crypto.mjs";
 import { rpc } from "./db.mjs";
@@ -45,7 +45,7 @@ export const MGMT_LABEL = { channels: "Manage channels", roles: "Manage roles", 
 export const roleName = (srv, rid) => (rid === "everyone" ? "@everyone" : (srv.g.roles.get(rid) || {}).name || "a role");
 export const memberName = (srv, uid) => (srv.g.roster.get(uid) || {}).name || "#" + String(uid).slice(0, 6);
 const chName = (srv, id) => (srv.channels.has(id) ? "#" + srv.channels.get(id).name : "a channel");
-export const isoOf = (ms) => (ms ? new Date(Math.min(ms, DATE_MAX)).toISOString() : null);
+export const isoOf = (ms) => (ms ? new Date(dateMs(ms)).toISOString() : null);
 // an owned server, this bot's management ability on, it may post at all
 export async function mgmtServer(ctx, a, abilities, signal) {
   const { srv } = await resolve(ctx, a, signal, { channel: false });

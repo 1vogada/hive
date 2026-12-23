@@ -73,6 +73,7 @@ export function waitIn(list, x, max) {
 export const TTL_STEPS = [0, 300, 3600, 28800, 86400, 604800]; // off, 5 min, 1 h, 8 h, 1 day, 7 days
 export const ttlOnly = (m) => "ttl" in m && !("slow" in m) && !("ann" in m);
 export const DATE_MAX = 864e13; // the last moment that can be written as a date: a time after it (a changed app's) is no time at all
+export const dateMs = (ms) => Math.max(-DATE_MAX, Math.min(ms, DATE_MAX)); // for writing one down: an invite may end anywhere, and new Date() has no words for a moment outside the calendar
 export const expField = (v) => (Number.isFinite(v) && v > 0 && v <= DATE_MAX ? Math.round(v) : 0);
 // a channel's notification type (src/channels/notify-types.js)
 export const CH_MODES = ["normal", "silent", "important"];

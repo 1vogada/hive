@@ -238,7 +238,7 @@ export const MANAGE_TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     async run(ctx, a, { signal }) {
       const srv = await mgmtServer(ctx, a, ["invites"], signal);
-      const want = String(a.invite || "").trim().toLowerCase(), hits = [...srv.g.invites.keys()].filter((id) => want.length >= 8 && id.startsWith(want) && !srv.g.invites.get(id).revoked);
+      const want = String(a.invite || "").trim().toLowerCase(), hits = [...srv.g.invites.keys()].filter((id) => want.length >= 8 && String(id).startsWith(want) && !srv.g.invites.get(id).revoked);
       if (hits.length !== 1) fail(hits.length ? "More than one invite starts like that: give more of its id." : `No open invite "${a.invite}" in "${label(srv)}" (hive_manage_info lists them).`);
       return manage(ctx, srv, [{ k: "invite-revoke", id: hits[0] }], a.why, signal);
     },
