@@ -177,7 +177,7 @@ function barFit(bar) {
     const els = [...(light ? [light] : []), ...seen.map((e) => e.b), more], cs = getComputedStyle(head), short = bar.name.classList;
     const beside = () => marks.reduce((n, el) => n + el.offsetWidth + 6, 0);
     head.classList.add("tb-all"); more.hidden = false;
-    sizes = steps.map((st) => { as(st); return { of: new Map(els.map((el) => [el, el.getBoundingClientRect().width])), rest: bar.title.getBoundingClientRect().left - head.getBoundingClientRect().left - head.clientLeft - parseFloat(cs.paddingLeft) }; });
+    sizes = steps.map((st) => { as(st); return { of: new Map(els.map((el) => [el, el.getBoundingClientRect().width])), rest: bar.name.getBoundingClientRect().left - head.getBoundingClientRect().left - head.clientLeft - parseFloat(cs.paddingLeft) }; });
     sizes.gap = parseFloat(getComputedStyle(acts).columnGap) || 0;
     short.remove("tb-short"); sizes.whole = beside(); short.add("tb-short"); sizes.short = beside();
     head.classList.remove("tb-all");

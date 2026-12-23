@@ -71,6 +71,14 @@ export const cases = {
     t.ok("what matters most is still up there", ["search", "members", "inbox"].every((x) => there.includes(x)), there);
   },
 
+  "a short name is whole at every width: a button goes before its last letters do": async (t) => {
+    await t.server({ people: [] });
+    const cut = await run(t, "alice", `const H = $("topBar"), h = $("chanName"), words = document.createRange(), out = [], next = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); words.selectNodeContents(h);
+      for (let w = 400; w < 760; w += 3) { H.style.width = w + "px"; await next(); const miss = words.getBoundingClientRect().width - (h.getBoundingClientRect().width - 8); if (miss > .02) out.push([w, Math.round(miss * 10) / 10]); }
+      H.style.width = ""; return out`);
+    t.ok("nothing of #general is missing", !cut.length, cut);
+  },
+
   "a long name gives way before the last buttons do, and gets its room before the others": async (t) => {
     await t.server({ people: [] });
     await run(t, "alice", `await sendGov(s, { k: "ch-edit", id: s.current, name: "${LONG}" }).catch(() => {}); const c = curChannel(); c.name = "${LONG}"; c.topic = "What this is about"; renderHead(); return 0`);
