@@ -120,6 +120,15 @@ export const cases = {
     const now = await t.ev("bob", `return [$("composeBar").hidden, $("text").value]`);
     t.ok("the ↩ of its row and the emoji button say so", /can't write here/.test(said.join()) && /can't write here/.test((await t.text("bob", "#toast")).join()) && now[0] && !now[1], [said, now]);
   },
+  "exporting the last 7 days when older messages aren't loaded yet": async (t) => {
+    await t.server({ people: [] });
+    for (const x of ["from last week", "from today"]) await post(t, "alice", x);
+    // the oldest one loaded is ten days old, and there are older rows: one of them may be a scheduled message that shows in these days
+    await t.ev("alice", `const box = boxFor(s, s.current); box.rows[0].at = new Date(Date.now() - 10 * 864e5).toISOString(); box.more = true; window.asked = 0; s.conn.history = async () => { window.asked++; return []; }; exportChannelFlow(s, s.current)`);
+    await t.click("alice", "#dlgExport .fm-pick label, #dlgExport .fm-pick button", "7 days"); await t.click("alice", "#dlgExportOk"); await t.wait(300);
+    t.ok("it reads further back", (await t.ev("alice", `return window.asked`)) === 1);
+    t.ok("and exports what shows in them", /Exported 1 message/.test((await t.text("alice", "#toast")).join()), await t.text("alice", "#toast"));
+  },
   "a time and a face after a colon, and Enter": async (t) => {
     await t.server({ people: [] });
     const page = await t.page("alice"), said = () => t.ev("alice", `return boxFor(s, s.current).rows.map((m) => m.t)`), list = async () => (await t.text("alice", ".sg .sg-o")).length;

@@ -12,6 +12,7 @@ import { quietError } from "../server/role-picker.js";
 import { boxFor, loadChannel } from "./incoming.js";
 import { fmtSize, snippet } from "./files.js";
 import { renderLog } from "../render/log.js";
+import { LATER_MAX } from "../features/send-later.js";
 import { dmTitle } from "../dm/names.js";
 import { clearedId } from "../channels/clear.js";
 
@@ -53,14 +54,15 @@ export async function exportChannelFlow(s, chId) {
   let fmt = "txt", days = 0, stop = false;
   way.hidden = true;
   const run = async () => {
-    const from = days ? Date.now() - days * 864e5 : 0, box = boxFor(s, chId), oldest = () => (box.rows.length ? Date.parse(box.rows[0].at) : Date.now());
-    const say = () => way.set(from ? Math.min(1, (Date.now() - oldest()) / (Date.now() - from)) : box.more ? null : 1, `${box.rows.length.toLocaleString("en")} messages read, back to ${shortDay(new Date(oldest()))}`);
+    // back: a scheduled message is stored where it was written, up to 30 days before the day it shows, so it reads that much further
+    const from = days ? Date.now() - days * 864e5 : 0, back = from && from - LATER_MAX, box = boxFor(s, chId), oldest = () => (box.rows.length ? Date.parse(box.rows[0].at) : Date.now());
+    const say = () => way.set(from ? Math.min(1, (Date.now() - oldest()) / (Date.now() - back)) : box.more ? null : 1, `${box.rows.length.toLocaleString("en")} messages read, back to ${shortDay(new Date(oldest()))}`);
     busy(true);
     try {
       await loadChannel(s, chId); // (never opened: its newest page first)
       if (!box.loaded) throw new Error("couldn't reach the server");
       let pages = 0;
-      for (say(); !stop && box.firstId != null && box.more !== false && oldest() > from && pages < EXPORT_PAGES; say()) {
+      for (say(); !stop && box.firstId != null && box.more !== false && oldest() > back && pages < EXPORT_PAGES; say()) {
         pages++;
         const rows = await s.conn.history(c.room, { beforeId: box.firstId });
         box.more = rows.length >= HISTORY;

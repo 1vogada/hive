@@ -68,7 +68,8 @@ import { splitChat, splitSees } from "./split.js";
 // Only the last 200 rows of a channel load at first: a message scheduled more than 200 rows back shows only once
 // "load older" reaches it (placed at its time).
 // Demo: the shortest is 10 s instead of 1 min, and the ⏰ menu has "In 20 seconds". Handle window.hiveLater.
-const LATER_MIN = 60e3, LATER_MAX = 30 * 86400e3, LATER_DEMO_MIN = 10e3;
+const LATER_MIN = 60e3, LATER_DEMO_MIN = 10e3;
+export const LATER_MAX = 30 * 86400e3;
 const laterMin = () => (DEMO ? LATER_DEMO_MIN : LATER_MIN);
 const LATER = { next: { main: 0, thread: 0 }, timer: 0, at: Infinity };
 // a message row's deliver-at time (0: none, or not a usable one)

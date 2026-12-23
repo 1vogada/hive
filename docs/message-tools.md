@@ -43,7 +43,7 @@ Forwarding, reminders, checklists, times, jumping to a date, exporting, message 
 ## Export messages
 
 - Right-click a channel or a DM → **Export messages…**. As **Text (.txt)**, easy to read, or **Data (.json)**, for programs; everything, or the last 7 days, 30 days or year.
-- Hive reads the history down to there (the bar says how far it is; closing the window stops it) and saves the file on your device, **decrypted**: anyone who gets the file can read it.
+- Hive reads the history down to there, and 30 days further for [scheduled messages](send-later.md) that show in those days (the bar says how far it is; closing the window stops it), and saves the file on your device, **decrypted**: anyone who gets the file can read it.
 - Not in it: threads, and deleted, view-once or disappearing messages. Attachments are only named. A very long channel gives its newest messages, and says so.
 - Code: `src/chat/export.js`.
 
