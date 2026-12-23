@@ -117,6 +117,8 @@ export function socialSave() {
 }
 export const isBlocked = (uid) => !!(DM.social && DM.social.p[uid] && DM.social.p[uid].blk);
 export const dmOpen = (r) => !!r && r.dmo > r.dmc;
+// opened or closed now: later than it was the other, also when that was noted before Hive knew that this clock is ahead
+export function dmNoted(r, open) { if (open) r.dmo = Math.max(nowMs(), r.dmc + 1); else r.dmc = Math.max(nowMs(), r.dmo); socialSave(); }
 export const friendsList = () => (DM.social ? Object.values(DM.social.p).filter((r) => r.st === "friend" && !r.blk) : []);
 export const pendingIn = () => (DM.social ? Object.values(DM.social.p).filter((r) => r.st === "in" && !r.blk) : []);
 export const groupOn = (g) => !!g && g.at > g.gone;

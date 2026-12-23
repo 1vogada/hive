@@ -131,7 +131,21 @@ export const cases = {
     const add = (who, off) => t.ev(who, `const real = Date.now.bind(Date), r = [...s.g.roster.values()].find((x) => x.name === "Alice"); Date.now = () => real() + ${off}; CLOCK.off = 0; const says = await friendAdd(r.uid, r.ek, r.name).catch((e) => fbText(e, "Not sent")); return [says, peerOf(r.uid).st]`);
     const hour = await add("bob", 36e5), month = await add("carol", -30 * 864e5);
     t.ok("an hour ahead: it gets there", (await t.until("alice", `const p = peerOf(uid("Bob")); return !!p && p.st === "in"`, 2500)) === true, hour);
+    await t.ev("alice", 'return friendAccept(uid("Bob"))');
+    t.ok("and he hears the answer", (await t.until("bob", "return friendsList().length", 2500)) === 1);
     t.ok("a month behind: it isn't sent, and says why", /^Not sent: the clock of this device is wrong/.test(month[0]) && month[1] === "none", month);
+  },
+  // what is noted before Hive knows the time is an hour ahead of what comes after it
+  "friends: a conversation and a group on a computer whose clock is an hour ahead": async (t) => {
+    await t.server({ people: ["bob"] }); await friends(t);
+    const open = () => t.ev("alice", "return dmOpen(friendsList()[0])"), group = () => t.ev("alice", 'return groupCreate([friendsList()[0].uid], "Trip").catch((e) => fbText(e, "Not made"))');
+    await t.ev("alice", "const real = Date.now.bind(Date); Date.now = () => real() + 36e5; CLOCK.off = 0; return 0");
+    const says = await group(); await t.ev("alice", "await socialApply(); return 0");
+    t.ok("a group that couldn't be made doesn't come back by itself", (await t.ev("alice", 'return [...S.servers.values()].filter((v) => v.dm && v.dm.kind === "group").length')) === 0, says);
+    await t.ev("alice", "CLOCK.off = 0; await dmOpenWith(friendsList()[0].uid); dmClose(dmServerOf(friendsList()[0].uid)); return 0");
+    t.ok("a conversation can be closed right after it was opened", (await open()) === false);
+    await t.ev("alice", "const u = friendsList()[0].uid; CLOCK.off = 0; dmClose(dmServerOf(u)); CLOCK.off = -36e5; await dmOpenWith(u); return 0"); // (closed as the first thing, and known since)
+    t.ok("and be opened right after it was closed", (await open()) === true);
   },
   "friends: the welcome page of someone without a server, after Notes to self": async (t) => {
     await kim(t); await t.ev("alice", `openNotes(); S.home = false; S.current = null; renderAll();`);

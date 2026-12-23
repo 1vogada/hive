@@ -53,7 +53,11 @@ export async function inboxSend(uid, ek, body) {
   if (epk.length + 1 + sl.ct.length > CT_MAX) sl = await seal(key, ids.room, ev); // (the last padding step leaves no room for epk)
   const t0 = Date.now(), row = await inboxInsert(ids.id, ids.room, sl.iv, epk + "." + sl.ct);
   noteClock(row, t0); // (their Hive takes nothing from a wrong clock: once more, or say so)
-  if (clockMissed(ev, row)) return inboxSend(uid, ek, body);
+  if (clockMissed(ev, row)) {
+    const r = peerOf(uid);
+    if (r && Math.abs(r.at - ev.ts) < 1e4) { r.at = nowMs(); socialSave(); } // (what I noted about us just before: their answer would look older than it)
+    return inboxSend(uid, ek, body);
+  }
   if (clockWrong(ev, row)) throw quietError(CLOCK_WRONG);
 }
 export async function inboxStart() {

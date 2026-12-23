@@ -30,7 +30,7 @@ import { trackMe } from "../chat/live.js";
 import { sendEvent } from "../chat/actions.js";
 import { chanItems, roleItems } from "../ui/choosers.js";
 import { nowSrv } from "../features/disappearing.js";
-import { dmOpen, friendsList, nowMs, peerOf, socialSave } from "../dm/friends.js";
+import { dmNoted, dmOpen, friendsList, peerOf } from "../dm/friends.js";
 import { dmBlockNote, dmChan, dmServerOf } from "../dm/direct.js";
 import { dmList, dmTitle, groupAvatarEl, peerAvatarEl, peerName, peerStatus, ST_LABEL } from "../dm/names.js";
 
@@ -143,7 +143,7 @@ export function openInviteDialog(s, opt = {}) {
 // the link as a message of mine in a conversation (a direct message with a friend, a group)
 async function inviteSend(d, link) {
   const r = d.dm.uid && peerOf(d.dm.uid);
-  if (r && !dmOpen(r)) { r.dmo = nowMs(); socialSave(); } // (one I closed is in my list again)
+  if (r && !dmOpen(r)) dmNoted(r, true); // (one I closed is in my list again)
   if (!inRoster(d)) await sendMeta(d, { k: "member", name: S.name, ...myProfile(d) });
   await sendEvent(d, dmChan(d), { k: "msg", t: link });
 }

@@ -53,7 +53,7 @@ export async function groupCreate(uids, name) {
     await sendMeta(s, { k: "channel", id: rand(12), name: "chat" });
     await rosterSync(s);
   } catch (e) { // half a group, with nobody asked into it yet, is of no use: it goes, and a second try starts from the beginning
-    if (s) leaveServer(s); else if (DM.social.g[d.id]) { DM.social.g[d.id].gone = nowMs(); socialSave(); }
+    if (s) leaveServer(s); else if (DM.social.g[d.id]) { DM.social.g[d.id].gone = Math.max(nowMs(), DM.social.g[d.id].at); socialSave(); }
     store.del("hive-keys-" + d.id);
     throw e;
   }
