@@ -33,8 +33,10 @@ export async function run({ log = true, server = true } = {}) {
   const sentBefore = sentTexts();
 
   // a second, honest plugin and its picture-in-picture panel, to prove they keep working through the spoofing
-  const honest = await H.testInstall({ id: "honest-dice", name: "Honest dice", version: "1.0.0", api: 1, permissions: ["ui:composer", "ui:message"], entry: "plugin.js" },
+  await H.testInstall({ id: "honest-dice", name: "Honest dice", version: "1.0.0", api: 1, permissions: ["ui:composer", "ui:message"], entry: "plugin.js" },
     await (await fetch(new URL("honest.js", import.meta.url))).text(), ["ui:composer", "ui:message"]);
+  await until(() => H.PL.run.has("honest-dice")); // (the first plugin of a tab starts once the sandbox page has loaded)
+  const honest = H.PL.run.get("honest-dice");
 
   // 1. no permissions at all
   await H.testInstall(man("evil-a", []), code, []);
@@ -376,7 +378,8 @@ async function runGallery({ check, until }) {
   ck("No permissions hides plugins that ask for some", cards() === "" && !!g.querySelector(".pl-g-empty"), cards());
   fr.checked = false; fr.dispatchEvent(new Event("change"));
   scope("server");
-  ck("For servers keeps server plugins only", cards() === "dice", cards());
+  const forSrv = Object.values(H.PL.regx.list).filter((e) => e.scopes.includes("server")).map((e) => e.id);
+  ck("For servers keeps server plugins only", cards().split(",").sort().join() === forSrv.sort().join() && forSrv.includes("dice") && !forSrv.includes("pip-companion"), cards());
   scope("all");
   const btn = (root, re) => [...root.querySelectorAll("button")].find((x) => re.test(x.textContent.trim()));
   if (!H.plReg().list["pip-companion"]) { // "Add" goes through the usual review, a step of this window; Cancel adds nothing

@@ -981,7 +981,8 @@ plugin with no permissions can do nothing but draw in its own frame.
   or by the server). 9 Nov 2026, branch `dicecmds` after merging main d849c7a: 274 passed, 0 failed (alice's tab,
   two protected servers).
 - Overlay and activity (`runOverlay` in `plugins/tests/overlay.js`, probe `plugins/tests/ov.js`; any channel open; drives
-  the frames itself, so it also runs in a background tab): nothing without the permissions; the layer sits in `#main`
+  the frames itself, so it also runs in a background tab, and reads the answer to its own drawing, so it is right in one that
+  is drawing too): nothing without the permissions; the layer sits in `#main`
   between the header and the message box, `pointer-events: none`, z-index 4; a draw nobody asked for is refused, one
   answering a tick is drawn; over-budget rectangles, sheets, glows and hit areas, unregistered or out-of-bounds sheets,
   odd colours, unknown ops, SVG / GIF / links as sheets, a 4097 px sheet: all refused; a hit area is cut at the layer's
@@ -1035,3 +1036,6 @@ plugin with no permissions can do nothing but draw in its own frame.
   ones, the server's grant is the ceiling (no question), a careful one asks, the question says "(server plugin)", Always
   allow saved per server without a restart. 16 Nov 2026, branch `plperms`: the whole suite 462 passed, 0 failed (71 of them
   `runPerms`), alice's demo tab with two protected servers.
+- The whole suite after the redesign of the windows and pages (23 Dec 2026, headless Chromium): 496 passed and 2 failed in a
+  server that isn't protected, where `runAi` and `runNote` only say that they need one; those two in a protected server
+  (`await hiveGov.createServer("Attack", true)` makes one): 58 passed, 0 failed.
