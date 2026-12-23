@@ -11,6 +11,7 @@ import { byKeys } from "./float.js";
 //   {label, run}                      an entry. More about it:
 //       icon    a UI icon (ui/icons.js); pic: () => an element instead (someone's picture); dot: a colour instead
 //       hint    a second, quieter line     value  what it is set to now, on the right
+//       by      who added it, when that isn't Hive ("Plugin: Dice"): its second line, in the quick switcher too
 //       kbd     its shortcut               badge  a count
 //       danger  red                        tip    a tooltip
 //       off     why it can't be used now: greyed, the reason is its tooltip and shows on a click
@@ -65,7 +66,7 @@ function wireItem(b, it, lv) {
   return b;
 }
 function itemRow(it, lv) {
-  const more = it.hint && mkEl("span", { class: "mn-h", text: it.hint });
+  const more = (it.by || it.hint) && mkEl("span", { class: "mn-h", text: it.by || it.hint });
   const b = mkEl("button", { type: "button", tabindex: "-1", role: roleOf(it), class: cls("mn-i", it.danger && "danger", it.off && "off", it.busy && "busy", it.picked && "on", it.cls) },
     face(it), mkEl("span", { class: "mn-l" }, mkEl("span", { class: "mn-t", text: it.label }), more),
     it.value && mkEl("span", { class: "mn-v", text: it.value }),

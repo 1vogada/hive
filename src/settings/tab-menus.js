@@ -41,7 +41,7 @@ function menuEditor(el, kind) {
   const secs = menuSections(kind), parts = new Map(secs.flatMap((g) => g.parts.map((p) => [p.id, p]))), hidden = new Set(menuHidden(kind));
   const quick = menuQuick(kind).filter((id) => parts.has(id)), full = quick.length >= QUICK_MAX;
   const add = (id) => { menuSetQuick(kind, [...quick, id]); again(); };
-  const free = secs.map((g) => ({ ...g, parts: g.parts.filter((p) => !quick.includes(p.id) && !hidden.has(p.id)) })).filter((g) => g.parts.length);
+  const free = secs.filter((g) => g.sec !== "plugin").map((g) => ({ ...g, parts: g.parts.filter((p) => !quick.includes(p.id) && !hidden.has(p.id)) })).filter((g) => g.parts.length);
   const plus = fmBtn({ label: "Add", icon: "plus", small: true, off: full && `${QUICK_MAX} is all that fits: take one out first`, run: (e, b) => openMenu(b, () => free.flatMap((g) => [{ title: g.title }, ...g.parts.map((p) => ({ label: p.name, icon: p.icon, run: () => add(p.id) }))]), { label: "Add a quick button", search: "Find an entry", align: "end" }) && undefined });
   const rows = mkEl("div", { class: "mnu-rows" },
     fmGroup({ title: "Quick buttons", desc: `Up to ${QUICK_MAX}, in a row at the top. They show where they make sense: Edit only on your own messages.`, act: plus, bare: true },
@@ -52,7 +52,7 @@ function menuEditor(el, kind) {
       rows: g.parts.map((p) => {
         const gone = hidden.has(p.id), star = quick.includes(p.id);
         return { id: p.id, grip: g.parts.length > 1, icon: p.icon, title: p.name, cls: gone ? "gone" : "", acts: [
-          !gone && { icon: star ? "star-fill" : "star", name: "Quick button", on: star, label: star ? "Take it out of the quick buttons" : "Make it a quick button", off: !star && full && `${QUICK_MAX} quick buttons is all that fits`, run: () => { if (star) { menuSetQuick(kind, quick.filter((x) => x !== p.id)); again(); } else add(p.id); } },
+          !gone && g.sec !== "plugin" && { icon: star ? "star-fill" : "star", name: "Quick button", on: star, label: star ? "Take it out of the quick buttons" : "Make it a quick button", off: !star && full && `${QUICK_MAX} quick buttons is all that fits`, run: () => { if (star) { menuSetQuick(kind, quick.filter((x) => x !== p.id)); again(); } else add(p.id); } },
           { icon: gone ? "eye-off" : "eye", name: "Hidden", on: gone, label: gone ? "Show it again" : "Hide it", run: () => { menuHide(kind, p.id, !gone); again(); } }] };
       }) }))),
     mkEl("p", { class: "fm-foot" }, "Plugins and new features add entries too. What you haven't moved keeps its usual place, and an entry only shows where it can do something."));
