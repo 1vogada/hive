@@ -11,7 +11,8 @@ import { accOwnsDevice, idVault } from "../account/vault.js";
 import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { renderGovHead } from "../server/legacy-claim.js";
-import { memberByName } from "./profiles.js";
+import { memberAvatar } from "../server/settings-dialog.js";
+import { memberByName, srvName } from "./profiles.js";
 import { cur, curChannel, renderSide } from "../render/render.js";
 import { renderHead, scheduleRender } from "../render/log.js";
 import { renderMembers } from "../render/members.js";
@@ -19,7 +20,7 @@ import { ask } from "../ui/dialogs.js";
 import { T } from "../threads/rules.js";
 import { renderThread } from "../threads/panel.js";
 import { nowMs } from "../dm/friends.js";
-import { peerName } from "../dm/names.js";
+import { peerAvatarEl, peerName } from "../dm/names.js";
 import { homeSoon } from "../dm/home.js";
 
 // ---------- private nicknames (only I see them) ----------
@@ -89,8 +90,8 @@ export function atShown(tok) {
 }
 async function myNickFlow(uid, name) {
   const now = myNick(uid), real = name || peerName(uid, true);
-  await ask({ title: now ? `Change your nickname for ${real}` : `Give ${real} a nickname`,
-    hint: "Only you see it, everywhere (servers, DMs, friends), on your devices signed in to your Hive account. They and others don't. Leave it empty to remove it.",
+  await ask({ title: now ? `Change your nickname for ${real}` : `Give ${real} a nickname`, pic: peerAvatarEl(uid, "avatar"),
+    hint: `Only you see it, everywhere in Hive${myNickSync.ok() ? ", on all your devices" : " on this device"}.${now ? " Leave it empty to remove it." : ""}`,
     value: now, placeholder: real, ok: "Save", max: NICK_MAX,
     run: async (n) => { myNickSet(uid, n); }, fb: { done: "Saved", fail: "Not saved" } });
 }
@@ -141,7 +142,7 @@ export const nickWhyMe = (s, uid) => !s || !s.g ? "no server" : nickWhy(s.g, s.m
 export const mayNick = (s, uid) => !nickWhyMe(s, uid);
 async function nickFlow(s, uid) {
   const now = nickOf(s, uid), who = uid === s.me ? "your" : nameOf(s, uid) + "'s";
-  await ask({ title: `Change ${who} nickname`, hint: `Only in ${s.name}. Leave it empty to reset it.`, value: now, placeholder: nameOf(s, uid), ok: "Save", max: NICK_MAX,
+  await ask({ title: `Change ${who} nickname`, hint: `Everyone in ${s.name} sees it in place of ${nameOf(s, uid)}.${now ? " Leave it empty to take it away." : ""}`, value: now, placeholder: nameOf(s, uid), ok: "Save", max: NICK_MAX, pic: memberAvatar(srvName(s, uid), uid, "avatar", s),
     run: async (n) => { if (clean(n, NICK_MAX) !== now) await sendGov(s, { k: "nick", uid, nick: clean(n, NICK_MAX) }); },
     fb: { done: "Saved", fail: "Nickname not changed" } });
 }

@@ -17,14 +17,16 @@ import { banInvNote, banRevokeInvites } from "../protected/invites.js";
 import { fmtDate, memberAvatar, renderServerSettings, SD, uidTag } from "./settings-dialog.js";
 import { END_STEPS } from "./ends.js";
 import { closeProfile } from "../people/profile-card.js";
+import { warnFold } from "./warnings.js";
 import { srvName } from "../people/profiles.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { personItems } from "../ui/choosers.js";
 import { nowSrv } from "../features/disappearing.js";
 
 // ---------- timeout, kick, ban (a member's menu) and Server settings → Bans ----------
-// What is sent and who may: governance.js "Moderation" and checkMod. Here: one window for the three (for how long, why, and
-// what it does for who wants to know), and the list of who is banned. Warnings have a file of their own: warnings.js.
+// What is sent and who may: governance.js "Moderation" and checkMod. Here: the window they ask in (for how long, why, what
+// they were warned for so far, and what it does for who wants to know), and the list of who is banned. A warning asks in the
+// same window; the rest of it is in warnings.js.
 const MOD_REASON = 200;
 const TIMEOUTS = [[6e4, "1 minute"], [3e5, "5 minutes"], [6e5, "10 minutes"], [36e5, "1 hour"], [864e5, "1 day"], [6048e5, "1 week"]];
 const MOD_ASK = {
@@ -62,6 +64,15 @@ const banPoints = (s) => fmPoints([
   s.g.prot ? { icon: "key", title: "The server gets a new key", text: "They can't read or post anything new. Open invites are revoked too: with one of them they could come back as someone new." }
     : { icon: "warn", tone: "warn", title: "They may still be able to read along", text: "This server isn't protected: whoever kept its invite link can read it with a tool of their own. A protected server changes its key." },
 ]);
+// the window all of them ask in. o: {title (the button's word too), icon, sub, ready: [reasons], placeholder, max, rows, when:
+// a fmWhen, more: what comes under it, fb}; run(reason) sends it. → true when it was done
+export async function modAsk(s, uid, name, o, run) {
+  const max = o.max || MOD_REASON, why = fmField({ label: "Reason", optional: true, max, rows: o.rows, placeholder: o.placeholder || "Shows in the audit log", ready: o.ready });
+  return !!(await dialogBox({
+    id: "dlgMod", title: `${o.title} ${name}`, pic: memberAvatar(nameOf(s, uid), uid, "avatar", s), sub: o.sub, focus: isTouch ? "none" : why.input, body: [o.when, why, warnFold(s, uid), o.more],
+    acts: [{ label: "Cancel", close: true }, { label: o.title, icon: o.icon, primary: true, danger: true, fb: o.fb, run: () => (o.when && !o.when.ok() ? false : run(clean(why.value, max)).then(() => true)) }],
+  }).done);
+}
 // kind: "timeout" | "untimeout" (at once) | "kick" | "ban"
 export async function modFlow(s, uid, name, kind) {
   if (kind !== "untimeout") closeProfile();
@@ -70,20 +81,8 @@ export async function modFlow(s, uid, name, kind) {
     const m = MOD_ASK[kind], prot = !!s.g.prot, ends = (ms) => `Ends ${whenText(ms)}`;
     const when = kind === "ban" ? fmWhen({ title: "For how long", none: "For good", options: END_STEPS, now: nowSrv, say: ends })
       : kind === "timeout" ? fmWhen({ title: "For how long", options: TIMEOUTS, start: 2, max: TIMEOUT_MAX, late: "A timeout can last 8 days at most", say: ends }) : null;
-    const why = fmField({ label: "Reason", optional: true, max: MOD_REASON, placeholder: "Shows in the audit log", ready: m.ready });
-    const did = await dialogBox({
-      id: "dlgMod", title: `${m.title} ${name}`, pic: memberAvatar(nameOf(s, uid), uid, "avatar", s), sub: m.sub, focus: isTouch ? "none" : why.input,
-      body: [when, why, kind === "ban" && fmMore({ label: "What a ban does", icon: "info" }, banPoints(s)),
-        kind === "kick" && prot && fmNote({ icon: "key", text: "The server gets a new key, so they can't read anything new until they're back." })],
-      acts: [{ label: "Cancel", close: true }, { label: m.title, icon: m.icon, primary: true, danger: true, fb: m.fb, run: () => {
-        if (when && !when.ok()) return false;
-        const ev = { k: kind, uid }, reason = clean(why.value, MOD_REASON);
-        if (reason) ev.reason = reason;
-        if (when && when.value) ev.until = when.value;
-        return sendGov(s, ev).then(() => true);
-      } }],
-    }).done;
-    if (!did) return;
+    const more = kind === "ban" ? fmMore({ label: "What a ban does", icon: "info" }, banPoints(s)) : kind === "kick" && prot && fmNote({ icon: "key", text: "The server gets a new key, so they can't read anything new until they're back." });
+    if (!(await modAsk(s, uid, name, { ...m, when, more }, (reason) => sendGov(s, { k: kind, uid, ...(reason ? { reason } : {}), ...(when && when.value ? { until: when.value } : {}) })))) return;
     toast(kind === "timeout" ? `${name} is timed out` : kind === "kick" ? `${name} was kicked` : `${name} was banned`);
     // protected: a new server key for everyone else, and the database stops taking their posts
     if (prot && (kind === "kick" || kind === "ban")) {
