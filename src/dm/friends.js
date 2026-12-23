@@ -109,9 +109,23 @@ export function peerOf(uid, make = false) {
   if (!r && make) r = DM.social.p[uid] = normPeer(uid, {});
   return r || null;
 }
+// Another tab of this browser may have saved the list since this one did: what was made there comes in here first, or this save
+// takes it out again (without an account a group's key is nowhere else). In place: whoever has hold of a person goes on with the
+// one that counts
+let socialText = null; // the list as this tab saved it last
+function socialOther() {
+  const text = store.get(SOCIAL_KEY);
+  if (!text || text === socialText) return;
+  const all = mergeSocial(DM.social, normSocial(store.json(SOCIAL_KEY, null)));
+  if (canon(all) === canon(DM.social)) return;
+  for (const part of ["p", "g"]) for (const [id, x] of Object.entries(all[part])) DM.social[part][id] = Object.assign(DM.social[part][id] || {}, x);
+  socialApply();
+}
 export function socialSave() {
   if (!DM.social) return;
+  socialOther();
   store.set(SOCIAL_KEY, JSON.stringify(DM.social));
+  socialText = store.get(SOCIAL_KEY);
   socialSync.touch();
   homeSoon();
 }

@@ -31,7 +31,7 @@ What you change is on your account a moment later. Your other devices take it ov
 - Saved messages with their reminders, and favourite GIFs, go one by one: what one device saves or takes out never takes away
   what another one saved meanwhile.
 - Without an account there is nothing between devices, but two tabs of one browser share their settings: what you change in
-  one is there in the other at once.
+  one is there in the other at once. Servers, friends, groups, private nicknames and notes about people from both are kept, too.
 
 Code: `settingsSync` in `src/settings/sync.js` and the rules in `src/settings/merge.js` (`node tools/settings-merge.test.mjs`);
 `savedMsgs` in `src/chat/saved.js`, `gifFavs` in `src/features/gifs.js`.

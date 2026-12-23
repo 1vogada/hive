@@ -430,6 +430,19 @@ export const cases = {
     const n = await posts(t, "alice"); await quit(t, "bob"); await gone(t, "bob"); await t.wait(600);
     t.ok("the other tab doesn't join again", (await seen(t, "alice")).left && (await posts(t, "alice")) === n + 1 && !(await p.evaluate((id) => __e(`S.servers.has("${id}")`), t.srv)), [await seen(t, "alice"), n, await posts(t, "alice")]);
   },
+  "friends, groups, nicknames and notes in two tabs, without an account": async (t) => {
+    await t.server({ people: ["bob"] }); await befriend(t, "bob"); await t.until("alice", `return pendingIn().length === 1`);
+    const uid = await t.ev("alice", `const [r] = pendingIn(); await friendAccept(r.uid); pnote(r.uid); return r.uid;`); await t.until("alice", `return !!dmServerOf("${uid}")`);
+    const p = await tab(t, "alice"), two = (code) => p.evaluate((c) => __e(`(async () => { ${c} })()`), code), other = "Z".repeat(uid.length); await two(`for (let i = 0; i < 60 && !dmServerOf("${uid}"); i++) await sleep(50);`);
+    // in the second tab: a group, a nickname, a note. Then in the first one something that saves the same lists
+    await two(`await groupCreate(["${uid}"], "Trip"); myNickSet("${uid}", "Bobby"); pnoteSet("${uid}", "likes tea");`);
+    await t.ev("alice", `dmClose(dmServerOf("${uid}")); myNickSet("${other}", "Zed"); pnoteSet("${other}", "from the workshop");`);
+    const groups = `Object.values(DM.social.g).filter(groupOn).map((g) => g.n).join()`;
+    t.ok("the group shows up in the other tab too", await t.until("alice", `return dmList().some((x) => x.name === "Trip")`), await t.ev("alice", `return ${groups}`));
+    await p.close(); await anew(t, "alice"); await t.until("alice", `return !!DM.social`);
+    const got = await t.ev("alice", `return [${groups}, myNick("${uid}"), myNick("${other}"), pnote("${uid}"), pnote("${other}")]`);
+    t.ok("nothing is lost after a restart", same(got, ["Trip", "Bobby", "Zed", "likes tea", "from the workshop"]), got);
+  },
   "servers: one made in each of two tabs, without an account": async (t) => {
     await t.server({ people: [] }); await t.ev("alice", `await hiveGov.createServer("To leave");`); const p = await tab(t, "alice");
     const names = `return S.order.map((id) => S.servers.get(id).name).sort().join()`, all = (await t.ev("alice", names)).split(","), one = all.find((x) => x !== "To leave");

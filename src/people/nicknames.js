@@ -48,6 +48,7 @@ export function myNick(uid) {
   return (e && e.n) || "";
 }
 function myNicksSave() {
+  for (const [uid, e] of Object.entries(normMyNicks(store.json(MYNICK_KEY, null)))) if (!myNicks[uid] || myNicks[uid].at < e.at) myNicks[uid] = e; // (given in another tab of this browser)
   const all = Object.entries(myNicksAll()).sort((a, b) => b[1].at - a[1].at).slice(0, MYNICK_CAP); // the newest
   myNicks = Object.fromEntries(all);
   store.set(MYNICK_KEY, JSON.stringify({ v: 1, n: myNicks }));

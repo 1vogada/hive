@@ -25,7 +25,8 @@ function pnoteSet(uid, text, at = nowMs(), sync = true) {
   if (!UID_RE.test(uid || "")) return false;
   const all = pnotesAll(), was = Object.prototype.hasOwnProperty.call(all, uid) ? all[uid] : null, n = pnoteClean(text);
   if (was ? was.at >= at || (was.n === n && sync) : !n) return false;
-  all[uid] = { n, at };
+  for (const [u, e] of Object.entries(pnotesNorm(store.json(PNOTE_KEY, null)))) if (!all[u] || all[u].at < e.at) all[u] = e; // (written in another tab of this browser)
+  if (!(all[uid] && all[uid].at > at)) all[uid] = { n, at };
   let left = PNOTE_CAP; // the newest that fit
   pnotes = Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).filter(([, e]) => (left -= 60 + utf8Len(e.n)) > 0));
   store.set(PNOTE_KEY, JSON.stringify({ v: 1, n: pnotes }));
