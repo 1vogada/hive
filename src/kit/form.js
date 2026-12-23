@@ -287,7 +287,7 @@ export function fmColor(o) {
 // another; clear(): take it away
 // bare: the picture alone, as one button, where it stands in a card of its own (a banner, an icon): a click picks one, or
 // asks "Change" or "Remove" in a small menu when there is one
-function fmPicture({ label, hint, src, make, on = !!src, shape = "round", pick, clear, bare, off, cls }) {
+export function fmPicture({ label, hint, src, make, on = !!src, shape = "round", pick, clear, bare, off, cls }) {
   const now = src ? mkEl("img", { src, alt: "" }) : make ? make() : mkEl("span", { class: "fm-pic-none" }, icon("image")), asks = bare && on && clear;
   const ask = (b) => openMenu(b, [{ label: "Change picture…", icon: "upload", run: () => { pick(b); } }, { label: "Remove it", icon: "trash", danger: true, run: () => { clear(); } }], { label });
   const b = mkEl("button", { type: "button", class: named("fm-pic", shape, bare && "bare", bare && cls), disabled: !!off, title: on ? "Change picture" : "Choose a picture", "aria-label": `${label}: ${on ? "change" : "choose"} picture`, "aria-haspopup": asks ? "menu" : null, onclick: (e) => { if (asks) ask(e.currentTarget); else pick(e.currentTarget); } }, now, mkEl("span", { class: "fm-pic-o" }, icon("edit")));

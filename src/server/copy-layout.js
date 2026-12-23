@@ -1,6 +1,6 @@
 import { aiModeOf } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
-import { rand, toast } from "../core/helpers.js";
+import { rand } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { catOf, sideGroups } from "./lifecycle.js";
@@ -8,8 +8,8 @@ import { locked, sleep } from "../protected/keys.js";
 import { canSee } from "../channels/private.js";
 
 // ---------- copy a server's layout ----------
-// A new server that starts with the same roles, categories and channels as one I'm in: "Create a server" → Channels and
-// roles, or the server menu → "New server like this one…". (Bots do the same through the MCP server's hive_layout_*:
+// A new server that starts with the same roles, categories and channels as one I'm in: the window New server → The layout of
+// another one, or the server menu → "New server like this one…" (new-server.js). (Bots do the same through the MCP server's hive_layout_*:
 // mcp/lib/layouts.mjs.) Only structure: roles and their permissions, categories, the channels I can see with their
 // topic, settings and role permissions, the role picker, the welcome screen. Never messages, members, who has which role,
 // bans, invites, pictures, emoji, commands, plugins or bots. Everything gets new ids, sent as the owner's ordinary signed events.
@@ -45,14 +45,14 @@ function layoutEvents(s, prot) {
   if (g.welcome && g.welcome.on) out.push({ k: "welcome", on: true, rules: g.welcome.rules, roles: rids(g.welcome.roles) });
   return out;
 }
-// createServer's step instead of making #general; returns how many events were refused
-export async function copyLayout(from, s) {
+// createServer's step instead of making #general; returns how many events were refused. step(done, all): how far it is
+export async function copyLayout(from, s, step = () => {}) {
   const evs = layoutEvents(from, !!s.g.prot);
   if (!evs.some((e) => e.k === "channel")) evs.push({ k: "channel", id: rand(12), name: "general" });
   let skipped = 0;
   for (let i = 0; i < evs.length; i++) {
     if (i >= COPY_FREE) await sleep(COPY_GAP);
-    if (evs.length > 20 && i % 10 === 0) toast(`Copying the layout of ${from.name}: ${i} of ${evs.length}…`);
+    step(i, evs.length);
     try { await sendGov(s, evs[i]); } catch (e) { if (!e.refusal) throw e; skipped++; }
   }
   return skipped;

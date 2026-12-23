@@ -34,7 +34,7 @@ function tries(el, r, back) {
 //   none    the words for "nothing" ("Nobody", "No role"): value ""       empty   lsEmpty's words when there is nothing to pick
 //   hold    what it says while nothing is chosen yet ("Pick a channel")   label   its name for a screen reader (a row gives its own)
 //   many    several: value is a list; each shows as a chip with a ✕. max: at most that many; add: the words of the button
-function fmChoose(o) {
+export function fmChoose(o) {
   const list = () => (typeof o.items === "function" ? o.items() : o.items).filter(Boolean);
   const many = !!o.many, m = memo("");
   let v = many ? [...(o.value || [])] : o.value === undefined || o.value === null ? "" : o.value, name = o.label || "";

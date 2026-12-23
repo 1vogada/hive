@@ -12,15 +12,15 @@ import { afterSignIn, idVault } from "./vault.js";
 import { accountDialog, hiveMark, serverSync } from "./server-list.js";
 import { gifFavs } from "../features/gifs.js";
 import { inviteFrom } from "../protected/invites.js";
-import { inviteAsk, inviteDrop, joinInvite } from "../protected/joins.js";
+import { inviteAsk, inviteDrop } from "../protected/joins.js";
 import { memberAvatar } from "../server/settings-dialog.js";
+import { createFlow, joinLink } from "../server/new-server.js";
 import { editProfileDialog } from "../people/edit-profile.js";
 import { askNotify } from "../chat/notifications.js";
 import { setTheme } from "../settings/sound-theme.js";
 import { fmtTime } from "../render/message.js";
-import { openServer } from "../ui/navigation.js";
 import { confirmBox } from "../ui/dialogs.js";
-import { createFlow, joinSecret, setName } from "../chat/flows.js";
+import { setName } from "../chat/flows.js";
 import { prefs } from "../settings/prefs.js";
 import { settingsSync } from "../settings/sync.js";
 import { FX_LITE_DESC, usFxBadge, usPresetSwatch } from "../settings/tab-appearance.js";
@@ -178,17 +178,9 @@ export function setupWizard({ again = false, step = "how", signin = false, signu
     if (!then) { if (inv) inviteDrop(inv); return; }
     await booted; // the last step's actions need the saved servers loaded
     if (then === "invite") return inviteAsk(inv); // the link that brought them here: "Join a server?" (inviteAsk)
-    if (then === "join") return joinFromText(inv); // a link they pasted in the last step: that was the answer
+    if (then === "join") return joinLink(inv); // a link they pasted in the last step: that was the answer
     if (then === "create") return createFlow();
     if (then === "friend") { openHome(); DM.tab = "add"; homeDraw(); }
-  };
-  const joinFromText = (t) => {
-    const inv = inviteFrom(t);
-    if (inv) return joinInvite(inv);
-    const sec = secretFrom(t);
-    if (!sec) return toast("That doesn't look like a full invite link");
-    const known = [...S.servers.values()].find((x) => x.secret === sec);
-    return known ? openServer(known.id) : joinSecret(sec);
   };
   // Skip setup / Esc: done; an invite link that brought them here still asks
   const skip = () => finish(SETUP.invite ? "invite" : null);

@@ -2,7 +2,7 @@ import { clean } from "../shared/basics.js";
 import { setChan } from "../shared/gov-rules.js";
 import { KEY_KINDS } from "../shared/keys.js";
 import { DEMO } from "../core/constants.js";
-import { channelSlug, clearHash, copy, inviteUrl, rand, store, toast } from "../core/helpers.js";
+import { channelSlug, clearHash, rand, store, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { deriveServer, sha256hex } from "../core/crypto.js";
 import { ID, signEvent } from "../core/identity.js";
@@ -14,7 +14,6 @@ import { govAfterLoad, govInit, handleRow } from "./governance.js";
 import { rosterSync } from "./rekey.js";
 import { postRow, PROT, protInit, sendSealed, serverRpc } from "../protected/keys.js";
 import { postKeyRows } from "../protected/wraps.js";
-import { createInvite } from "../protected/invites.js";
 import { canSee } from "../channels/private.js";
 import { copyLayout } from "./copy-layout.js";
 import { readMeta } from "./settings-logs.js";
@@ -22,7 +21,6 @@ import { onPresence, onTyping, trackMe } from "../chat/live.js";
 import { renderAll, renderRail } from "../render/render.js";
 import { closedKey } from "../render/sidebar.js";
 import { openServer } from "../ui/navigation.js";
-import { confirmBox } from "../ui/dialogs.js";
 import { setChannelMode } from "../channels/notify-types.js";
 import { rememberKey, T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
@@ -93,8 +91,10 @@ export function enqueue(s, fn) {
 }
 
 // prot: a protected server (setup-servers.sql): registered first, its rows only go through the gate
-// from the very first one, and invites instead of the secret link
-export async function createServer(name, prot = false, from = null) { // from: a server whose layout it starts with (copy-layout.js)
+// from the very first one, and invites instead of the secret link. from: a server whose layout it starts with
+// (copy-layout.js); step(done, all): how far that is. Opens it and gives back {s, part}; part: what of the layout is
+// missing, in words. The window for it: new-server.js createFlow
+export async function createServer(name, prot = false, from = null, step = () => {}) {
   const secret = rand(32);
   let keys = null, id = null;
   if (prot) {
@@ -110,23 +110,26 @@ export async function createServer(name, prot = false, from = null) { // from: a
   }
   let s;
   try {
-    s = await addServer(secret, name);
-    await sendMeta(s, { k: "genesis", name }); // the very first row: I own it, unsigned changes never count
-    if (prot) await postKeyRows(s, 0, [{ u: s.me, ek: ID.ek, x: { e: 0, m: keys.m[0], o: keys.o } }], { k: "protect", pid: s.pid });
-  } finally { if (id) { PROT.creating.delete(id); if (s) s.preProt = false; } }
-  await sendMeta(s, { k: "server", name });
-  let part = ""; // said at the end when the copy isn't whole
+    try {
+      s = await addServer(secret, name);
+      await sendMeta(s, { k: "genesis", name }); // the very first row: I own it, unsigned changes never count
+      if (prot) await postKeyRows(s, 0, [{ u: s.me, ek: ID.ek, x: { e: 0, m: keys.m[0], o: keys.o } }], { k: "protect", pid: s.pid });
+    } finally { if (id) { PROT.creating.delete(id); if (s) s.preProt = false; } }
+    await sendMeta(s, { k: "server", name });
+    if (!from) await sendMeta(s, { k: "channel", id: rand(12), name: "general" });
+  } catch (e) { // half a server is of no use to anyone: it goes, and a second try starts from the beginning
+    if (s) leaveServer(s);
+    if (id) store.del("hive-keys-" + id);
+    throw e;
+  }
+  let part = "";
   if (from) {
-    try { const n = await copyLayout(from, s); if (n) part = `${n} setting${n === 1 ? "" : "s"} of ${from.name} couldn't be copied`; }
-    catch (e) { console.error(e); part = `Only a part of ${from.name}'s layout was copied: ${fbText(e, "try again later")}`; }
-  } else await sendMeta(s, { k: "channel", id: rand(12), name: "general" });
+    try { const n = await copyLayout(from, s, step); if (n) part = `${n} setting${n === 1 ? "" : "s"} of ${from.name} couldn't be copied.`; }
+    catch (e) { console.error(e); part = `Only a part of ${from.name}'s layout is copied: ${fbText(e, "").replace(/^./, (x) => x.toLowerCase())}`; }
+  }
   await rosterSync(s);
   await openServer(s.id);
-  if (prot) {
-    try { copy(await createInvite(s, 604800, 0), "Server made. An invite link (7 days) is copied: send it to your friends"); }
-    catch (e) { console.error(e); toast("Server made. Make an invite in Server settings → Invites"); }
-  } else copy(inviteUrl(s.secret), "Server made. Invite link copied, send it to your friends");
-  if (part) await confirmBox({ title: "Server made", text: part + ".", ok: "OK" });
+  return { s, part };
 }
 
 export function leaveServer(s) {

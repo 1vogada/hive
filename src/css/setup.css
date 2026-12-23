@@ -45,3 +45,10 @@ dialog .setup-step > button.setup-quiet { align-self: center; margin: -10px 0; }
 .banner.guest { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; color: var(--text); background: var(--accent-soft); padding: 6px 12px; }
 .banner.guest span { flex: 1 1 180px; min-width: 0; font-weight: 600; }
 .banner.guest button { padding: 3px 10px; font-size: var(--fs-help); }
+/* ===== a new server, joining one, a new channel (server/new-server.js, channels/new-channel.js) ===== */
+.ns-who { display: flex; align-items: flex-start; gap: 16px; } .ns-who > .fm-field { flex: 1 1 auto; min-width: 0; }
+.fm-pic > .ns-l { padding: 0 8px 8px 0; color: var(--on-accent); background: var(--accent); font-size: 23px; font-weight: 650; } /* (its letters beside the pencil) */
+.nc-kinds > .fm-opts { grid-template-columns: repeat(auto-fit, minmax(max(146px, 10em), 1fr)); gap: 8px; }
+.nc-kinds > .fm-opts:has(> :nth-child(4):last-child) { grid-template-columns: 1fr 1fr; }
+.nc-kinds > .fm-opts > .fm-opt { flex-direction: row; align-items: center; gap: 8px; padding: 11px 10px; border-radius: var(--r-md); }
+dialog .nc-says { margin: 8px 2px 0; font-size: var(--fs-help); line-height: 1.45; color: var(--muted); }

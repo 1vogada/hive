@@ -37,12 +37,12 @@ import { isVideo, VIDEO_TYPES } from "../features/embeds.js";
 // post's tags (whoever may rename it). The channel shows a list of posts (media: a gallery) instead of
 // the message log. A media channel's messages need a picture or video: every Hive drops the others
 // (judged by the channel's type as of the row).
-export const CH_TYPES = {
-  text: { icon: "#", label: "Text", hint: "" },
-  forum: { icon: "💬", label: "Forum", hint: "Every post is a thread with a title and tags; the channel shows a list of posts." },
-  media: { icon: "🖼", label: "Media", hint: "Every post needs a picture or video; the channel shows them as a gallery, each with its own thread." },
-  voice: { icon: "🔊", label: "Voice", hint: "Join it to talk, with camera and screen sharing if you like. It has a text chat too." }, // (calls)
-  stage: { icon: "🎤", label: "Stage", hint: "A few people speak and everyone else listens. Listeners can raise a hand to be let up." },
+export const CH_TYPES = { // hint: for the channel itself, line: beside the other types
+  text: { icon: "#", label: "Text", line: "Messages, one below the other.", hint: "" },
+  forum: { icon: "💬", label: "Forum", line: "Posts with a title and tags, each with its own replies.", hint: "Every post is a thread with a title and tags; the channel shows a list of posts." },
+  media: { icon: "🖼", label: "Media", line: "Posts with a picture or a video, shown as a gallery.", hint: "Every post needs a picture or video; the channel shows them as a gallery, each with its own thread." },
+  voice: { icon: "🔊", label: "Voice", line: "People join it to talk, with their camera or screen.", hint: "Join it to talk, with camera and screen sharing if you like. It has a text chat too." }, // (calls)
+  stage: { icon: "🎤", label: "Stage", line: "A few people speak. Everyone else listens and can raise a hand.", hint: "A few people speak and everyone else listens. Listeners can raise a hand to be let up." },
 };
 Object.setPrototypeOf(CH_TYPES, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 const TAG_ID = /^[A-Za-z0-9_-]{1,16}$/;
