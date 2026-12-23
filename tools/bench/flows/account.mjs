@@ -158,6 +158,18 @@ export const cases = {
     const now = await two(`return [S.theme, channelOverride("a"), store.get("hive-settings-wait")];`);
     t.ok("and both show the same", same(now, ["forest", "mentions", null]), now);
   },
+  "settings: two tabs of one browser, without an account": async (t) => {
+    await t.server({ people: [] });
+    const p = await tab(t, "alice"), two = (code) => p.evaluate((c) => __e(`(async () => { ${c} })()`), code), all = `return [S.theme, prefs.dmFrom, prefs.keywords.join(), prefs.themes.map((x) => x.name).join(), S.sound]`;
+    await two(`prefs.dmFrom = "none"; savePrefs(); saveCustomTheme({ ...themeNew("dark"), name: "Mine" });`); await t.wait(150);
+    await t.ev("alice", `setKeywords(["pizza"]); S.sound = false; store.set("hive-sound", "0"); setTheme("forest");`); await t.wait(150);
+    const want = ["forest", "none", "pizza", "Mine", false], got = [await t.ev("alice", all), await two(all)];
+    t.ok("both have what was changed in either", same(got, [want, want]), got);
+    await t.ev("alice", `window.__n = 0; const set = store.set; store.set = function (...a) { window.__n++; return set.apply(this, a); };`); await two(`prefs.dmFrom = "friends"; savePrefs();`); await t.wait(300);
+    t.ok("and taking it over writes nothing", (await t.ev("alice", `return [prefs.dmFrom, window.__n]`)).join() === "friends,0", await t.ev("alice", `return [prefs.dmFrom, window.__n]`));
+    await p.close(); await anew(t, "alice");
+    t.ok("also after a restart", same(await t.ev("alice", all), ["forest", "friends", "pizza", "Mine", false]), await t.ev("alice", all));
+  },
   "settings: a folder and a theme made on each of two open devices": async (t) => {
     await t.server({ people: [] }); await t.page("bob"); await kim(t);
     const mine = (name) => `saveCustomTheme({ ...themeNew("dark"), name: "${name}" });`, sees = `return [prefs.folders.map((f) => f.name + (f.open ? " open" : "")).sort().join(), prefs.themes.map((x) => x.name).sort().join()]`;

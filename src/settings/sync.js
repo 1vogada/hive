@@ -1,6 +1,6 @@
 import { permsIn } from "../shared/governance.js";
 import { DEMO } from "../core/constants.js";
-import { store, toast } from "../core/helpers.js";
+import { GUEST, store, toast, userKey } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
@@ -205,20 +205,21 @@ function filledIn(v) {
 }
 // What's new that was seen here stays seen: an older Hive on another device saves its own list, without what only this one brought
 const seenHere = (v) => (v.prefs && typeof v.prefs === "object" ? { ...v, prefs: { ...v.prefs, news: normNews([...normNews(v.prefs.news), ...prefs.news]) } } : v);
-export function applySynced(v) {
-  const was = settingsNow(), n = asHere(filledIn(v), { theme: S.theme, emoji: S.emoji, emojiMine: S.emojiMine, sound: S.sound, prefs: null });
+// kept: another tab of this browser has saved them already
+export function applySynced(v, kept = false) {
+  const was = settingsNow(), n = asHere(filledIn(v), { theme: S.theme, emoji: S.emoji, emojiMine: S.emojiMine, sound: S.sound, prefs: null }), keep = (k, x) => { if (!kept) store.set(k, x); };
   settingsSync.quiet++;
   try {
-    S.theme = n.theme; store.set("hive-theme", n.theme);
-    S.emoji = n.emoji; store.set("hive-emoji", n.emoji);
-    S.emojiMine = n.emojiMine; store.set("hive-emoji-mode", n.emojiMine ? "mine" : "sender");
-    S.sound = n.sound; store.set("hive-sound", n.sound ? "1" : "0");
-    if (n.prefs) {
-      // in place: a page or a window that has hold of a part (prefs.quiet, prefs.fon) goes on with the one that counts
-      for (const [k, x] of Object.entries(n.prefs)) {
-        const to = prefs[k], group = k !== "custom" && !!x && !!to && typeof x === "object" && !Array.isArray(x);
-        if (group) { for (const y of Object.keys(to)) delete to[y]; Object.assign(to, x); } else prefs[k] = x;
-      }
+    S.theme = n.theme; keep("hive-theme", n.theme);
+    S.emoji = n.emoji; keep("hive-emoji", n.emoji);
+    S.emojiMine = n.emojiMine; keep("hive-emoji-mode", n.emojiMine ? "mine" : "sender");
+    S.sound = n.sound; keep("hive-sound", n.sound ? "1" : "0");
+    // in place: a page or a window that has hold of a part (prefs.quiet, prefs.fon) goes on with the one that counts
+    for (const [k, x] of Object.entries(n.prefs || {})) {
+      const to = prefs[k], group = k !== "custom" && !!x && !!to && typeof x === "object" && !Array.isArray(x);
+      if (group) { for (const y of Object.keys(to)) delete to[y]; Object.assign(to, x); } else prefs[k] = x;
+    }
+    if (n.prefs && !kept) {
       savePrefs();
       for (const k of muteKeys()) store.del("hive-mute-" + k); // the mute flags follow the synced levels
       for (const kind of ["s", "c"]) for (const [id, l] of Object.entries(prefs.notif[kind])) if (l === "none") store.set(`hive-mute-${kind}-${id}`, String((prefs.notif.u[kind + "-" + id] || [])[0] || 1));
@@ -236,6 +237,12 @@ export function applySynced(v) {
   renderRail();
   if (cur()) { renderSide(); renderLog({ keep: true }); }
   usRefresh();
+}
+// Without an account nothing else brings two tabs of one browser together, and each of them saves all of its own settings: what
+// another tab changed comes in here at once, or the next change made here would put the old ones back. Nothing is written here
+function fromOtherTab(e) {
+  if (GUEST || account.token || e.storageArea !== localStorage || e.newValue === null || ![...SYNCED_KEYS].some((k) => userKey(k) === e.key)) return;
+  applySynced({ theme: store.get("hive-theme"), emoji: store.get("hive-emoji"), emojiMine: store.get("hive-emoji-mode") === "mine", sound: store.get("hive-sound") !== "0", prefs: store.json(PREFS_KEY, null) }, true);
 }
 // prefs keys newer than the first synced settings: missing from what an older Hive saves → this device's stay
 const NEWER_PREFS = ["dmFrom", "frFrom", "chat", "icons", "menus", "fx", "qr", "badge", "blur", "quiet", "fon", "news", "keys"];
@@ -262,6 +269,7 @@ export function wireComfort() {
   addEventListener("pagehide", () => settingsSync.flush());
   document.addEventListener("visibilitychange", () => { if (document.hidden) settingsSync.flush(); });
   addEventListener("online", () => settingsSync.flush()); // (what couldn't be saved)
+  addEventListener("storage", fromOtherTab);
   // older mute flags become levels, quietly (not a change to upload over the account's settings)
   settingsSync.quiet++;
   try { collectMutes(); savePrefs(); } finally { settingsSync.quiet--; }
