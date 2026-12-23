@@ -22,6 +22,8 @@ function contextAt(target, at) {
   const s = cur(), near = (q) => target.closest(q);
   const msgEl = near(".msg"), bar = near(".thread-bar");
   if (bar && msgEl) { const { s: ms } = rowMsg(msgEl), open = ms && threadMenu(ms, ms.thr && ms.thr.byId.get(bar.dataset.thread), at); if (open) return open; } // (one that is gone: the message's menu)
+  const cl = near(".chan-link"), cs = cl && (msgEl ? rowMsg(msgEl).s : s); // a #channel in a text: that channel's menu
+  if (cs && cs.channels.has(cl.dataset.channel)) return channelMenu(cs, cl.dataset.channel, at);
   // a name or picture in a message, or an @mention: that member's menu (a signed message only)
   const pm = msgEl && personAt(target, msgEl);
   if (pm) return memberMenu(rowMsg(msgEl).s, pm, at, { into: msgEl.closest("#threadLog") ? true : msgEl.closest("#splitLog") ? "split" : false });

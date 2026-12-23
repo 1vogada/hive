@@ -1,7 +1,7 @@
-import { clean } from "../shared/basics.js";
+import { channelSlug, clean } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
 import { $, DEMO } from "../core/constants.js";
-import { channelSlug, store, toast } from "../core/helpers.js";
+import { store, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { dbRpc, demoRows } from "../core/transport.js";
 import { S } from "../core/state.js";

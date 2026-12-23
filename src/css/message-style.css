@@ -95,7 +95,7 @@ html.mb .log:not(.us-preview) > .msg.flash > .body, html .us-mini.mb .log > .msg
 html:is(.mb, .mc) .log:not(.us-preview) > .msg > .body :is(.meta .time, .edited, .reply-line, .dstat, .text .md-sub, .exp-tag), html .us-mini:is(.mb, .mc) .log > .msg > .body :is(.meta .time, .edited, .reply-line, .dstat, .text .md-sub, .exp-tag) { color: var(--ms-mu); }
 html:is(.mb, .mc) .log:not(.us-preview) > .msg > .body :is(.reply-line b, .text .quote), html .us-mini:is(.mb, .mc) .log > .msg > .body :is(.reply-line b, .text .quote) { color: var(--ms-tx); }
 html:is(.mb, .mc) .log:not(.us-preview) > .msg > .body .text .quote, html .us-mini:is(.mb, .mc) .log > .msg > .body .text .quote { border-left-color: var(--ms-mu); }
-html:is(.mb, .mc) .log:not(.us-preview) > .msg > .body :is(.text a, .text .at, .dstat.read), html .us-mini:is(.mb, .mc) .log > .msg > .body :is(.text a, .text .at, .dstat.read) { color: var(--ms-ln); }
+html:is(.mb, .mc) .log:not(.us-preview) > .msg > .body :is(.text a, .text .at, .text .chan-link, .dstat.read), html .us-mini:is(.mb, .mc) .log > .msg > .body :is(.text a, .text .at, .text .chan-link, .dstat.read) { color: var(--ms-ln); }
 html:is(.mb, .mc) .log:not(.us-preview) > .msg.mine > .body > .meta .who:not([style*="color"]), html .us-mini:is(.mb, .mc) .log > .msg.mine > .body > .meta .who:not([style*="color"]) { color: var(--ms-ln); }
 html:is(.mb, .mc) .log:not(.us-preview) > .msg > .body .text :is(.greentext, .gt-line), html .us-mini:is(.mb, .mc) .log > .msg > .body .text :is(.greentext, .gt-line) { color: var(--ms-gt); }
 html:is(.mb, .mc) .log:not(.us-preview) > .msg > .body .text :is(pre, :not(pre) > code), html .us-mini:is(.mb, .mc) .log > .msg > .body .text :is(pre, :not(pre) > code) { background: var(--ms-code); }
@@ -119,7 +119,7 @@ html:is(.ms-wt, .ms-ls, .ms-it, .ms-up) .log:not(.us-preview) > .msg .text :is(p
 /* colours without bubbles: on the page's background, 4.5:1 there */
 html.ms-cm .log:not(.us-preview) > .msg.mine .text, html .us-mini.ms-cm .log > .msg.mine .text,
 html.ms-co .log:not(.us-preview) > .msg:not(.mine) .text, html .us-mini.ms-co .log > .msg:not(.mine) .text { color: var(--ms-tx); }
-html.ms-ln .log:not(.us-preview) > .msg .text :is(a, .at), html .us-mini.ms-ln .log > .msg .text :is(a, .at) { color: var(--ms-ln); }
+html.ms-ln .log:not(.us-preview) > .msg .text :is(a, .at, .chan-link), html .us-mini.ms-ln .log > .msg .text :is(a, .at, .chan-link) { color: var(--ms-ln); }
 /* a shadow or an outline (with the effects' glow when that is on too); gradient text takes it as a drop shadow */
 html.ms-ts .log:not(.us-preview) > .msg .text, html .us-mini.ms-ts .log > .msg .text { text-shadow: var(--ms-ts); }
 html.ms-ts.fx-glow-text .log:not(.us-preview) > .msg .text, .us-mini.us-mini.ms-ts.fx-glow-text .log > .msg .text { text-shadow: var(--ms-ts), 0 0 var(--fx-glow-rt) var(--fx-glow-t); }

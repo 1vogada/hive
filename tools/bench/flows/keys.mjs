@@ -157,6 +157,45 @@ export const cases = {
     await run(t, "bob", `await sendEvent(s, chan("design").id, { k: "msg", t: "elsewhere" }); return 0`); await t.wait(250); t.ok("nor one in another channel", !(await said()).join().includes("elsewhere"), await said());
     await block(t, "Carol"); await run(t, "carol", `await sendEvent(s, s.current, { k: "msg", t: "from carol" }); return 0`); await t.wait(250); t.ok("nor someone I blocked", !(await said()).join().includes("from carol"), await said());
   },
+  "# in the message box: the channels": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice");
+    await run(t, "alice", `await sendGov(s, { k: "category", id: "cattrips0001", name: "Trips" }); for (const [id, name, cat] of [["chplanning01", "trip-planning", "cattrips0001"], ["chobshta0001", "Общи приказки"], ["chsecret0001", "secret-plans"], ["chhundred001", "100-days"]]) await sendGov(s, { k: "channel", id, name, ...(cat ? { cat } : {}) });
+      await sendGov(s, { k: "channel-perms", id: "chsecret0001", t: "r", tid: "everyone", a: 0, d: P.VIEW_CHANNEL }); await openChannel(s, chan("general").id); return 0`);
+    await t.until("bob", `return !!chan("общи-приказки") && !canSee(s, "chsecret0001")`);
+    const list = (who) => t.text(who, "#sg-main .sg-o .sg-n"), type = async (who, x) => { const q = (await t.page(who)).locator("#text"); await q.fill(""); await q.pressSequentially(x); await t.wait(80); };
+    await type("alice", "see #"); t.ok("all of them, in the order of the list on the left", (await list("alice")).join() === "general,design,общи-приказки,secret-plans,100-days,trip-planning", await list("alice"));
+    await type("bob", "see #"); t.ok("only those that he can see", !(await list("bob")).includes("secret-plans") && (await list("bob")).length === 5, await list("bob"));
+    await type("alice", "see #pl"); t.ok("a word in the name, too", (await list("alice")).join() === "secret-plans,trip-planning", await list("alice"));
+    t.ok("its category is beside it", (await t.text("alice", "#sg-main .sg-o .sg-v")).join() === "Channels,Trips", await t.text("alice", "#sg-main .sg-o .sg-v"));
+    await p.keyboard.press("ArrowDown"); await p.keyboard.press("Enter"); await p.keyboard.type("today"); t.ok("Enter takes it, and one goes on writing", (await boxOf(t, "alice")) === "see #trip-planning today", await boxOf(t, "alice"));
+    await type("alice", "виж #об"); await p.keyboard.press("Tab"); t.ok("another alphabet, with Tab", (await boxOf(t, "alice")) === "виж #общи-приказки ", await boxOf(t, "alice"));
+    for (const [x, why] of [["nr#", "in a word"], ["##", "two of them"], ["# ", "a heading"], ["#nothinglikeit", "no such channel"], ["https://a.example/#gen", "an address"]]) { await type("alice", x); t.ok("no list: " + why, !(await list("alice")).length, await list("alice")); }
+    await type("alice", "we're #1"); t.ok("#1 lists what starts with it", (await list("alice")).join() === "100-days", await list("alice")); await p.keyboard.press("Enter"); await t.until("alice", `return boxFor(s, s.current).rows.at(-1)?.t === "we're #1"`);
+    t.ok("but Enter sends it as it is", await run(t, "alice", `return boxFor(s, s.current).rows.at(-1).t`) === "we're #1" && (await boxOf(t, "alice")) === "", await boxOf(t, "alice"));
+    await type("alice", "go to #general"); await p.keyboard.press("Enter"); await t.until("alice", `return boxFor(s, s.current).rows.at(-1)?.t === "go to #general"`); t.ok("a name that is there in full: Enter sends", (await run(t, "alice", `return boxFor(s, s.current).rows.at(-1).t`)) === "go to #general");
+    await run(t, "alice", `setChat("mention", false); return 0`); await type("alice", "see #"); t.ok("switched off with the names after @", !(await list("alice")).length); await run(t, "alice", `setChat("mention", true); return 0`); await p.locator("#text").fill("");
+  },
+  "#channel in a message opens it": async (t) => {
+    await t.server({ people: ["bob"] });
+    await run(t, "alice", `await sendGov(s, { k: "channel", id: "chobshta0001", name: "Общи приказки" }); await sendGov(s, { k: "channel", id: "chsecret0001", name: "secret" }); await sendGov(s, { k: "channel-perms", id: "chsecret0001", t: "r", tid: "everyone", a: 0, d: P.VIEW_CHANNEL }); await openChannel(s, chan("general").id); return 0`);
+    await t.until("bob", `return !!chan("общи-приказки") && !canSee(s, "chsecret0001")`);
+    await says(t, "alice", "see #design, #Общи-Приказки and #secret. Not #nope, a#design, `#design`, ||#design||, #design2 or https://x.example/#design");
+    const links = (who) => t.text(who, "#log .msg .chan-link"); await t.until("bob", `return document.querySelectorAll("#log .chan-link").length`);
+    t.ok("those that are there, as they were written", (await links("alice")).join() === "#design,#Общи-Приказки,#secret", await links("alice"));
+    t.ok("a channel that Bob can't see stays a word for him", (await links("bob")).join() === "#design,#Общи-Приказки", await links("bob"));
+    t.ok("the rest of the message is as it was", (await t.text("bob", "#log .msg .text"))[0].replace(/\s+/g, " ").startsWith("see #design, #Общи-Приказки and #secret. Not #nope, a#design, #design, #design, #design2 or https://x.example/#design"), await t.text("bob", "#log .msg .text"));
+    await t.p.bob.locator("#log .chan-link").first().click({ button: "right" }); await t.wait(150); t.ok("a right-click: that channel's menu", /design/.test((await t.text("bob", ".mn")).join()), (await t.text("bob", ".mn")).join().slice(0, 80)); await t.p.bob.keyboard.press("Escape"); await t.wait(200);
+    await t.click("bob", "#log .chan-link", "#Общи"); await t.until("bob", `return s.current === "chobshta0001"`); t.ok("a click opens it", await run(t, "bob", `return s.current`) === "chobshta0001");
+    await t.click("alice", "#text"); await press(t, "alice", "Shift+F6"); const h = await press(t, "alice", "Tab"); t.ok("Tab in the message: the link", h.in === "#design", h);
+    await press(t, "alice", "Enter"); await t.until("alice", `return s.channels.get(s.current).name === "design"`); t.ok("Enter opens it, and the message box is ready", (await here(t)).at === "text" && await run(t, "alice", `return s.channels.get(s.current).name`) === "design", await here(t));
+    await run(t, "alice", `await sendGov(s, { k: "delete-channel", id: "chobshta0001" }); await openChannel(s, chan("general").id); return 0`); await t.wait(200);
+    t.ok("a channel that was deleted is a word again", (await links("alice")).join() === "#design,#secret", await links("alice"));
+    await run(t, "alice", `const c = s.current, e = { t: "Game night", at: Date.now() + 9e6, w: "#design", d: "Bring #secret things" }; await sendEvent(s, c, { k: "msg", t: "Poll", poll: { q: "Is #design ok?", a: ["#design", "No"], multi: false, end: null } });
+      await sendEvent(s, c, { k: "msg", t: "List", cl: { t: "For #design", i: ["Look at #design", "Pack"], open: true } }); await sendEvent(s, c, { k: "msg", t: "Game night", evt: e, poll: evtPoll(e) }); return 0`);
+    await t.until("alice", `return document.querySelector("#log .evt .chan-link")`); const inCards = await t.ev("alice", `return [".poll-q", ".poll-opt", ".cl-title", ".cl-item", ".evt-line", ".evt-desc"].map((x) => document.querySelectorAll("#log " + x + " .chan-link").length).join()`);
+    t.ok("in a poll's question, a checklist and an event as well, not on a button", inCards === "1,0,1,1,1,1", inCards);
+    await run(t, "alice", `$("text").value = "**see** #design"; if (!mdPreview.on) togglePreview(); updatePreview("main"); return 0`); t.ok("the preview under the box shows it the same way", (await t.text("alice", ".md-preview .chan-link, #mdPreview .chan-link, .composer .chan-link")).length > 0 || await run(t, "alice", `return !!document.querySelector(".md-preview-label")?.parentElement.querySelector(".chan-link")`));
+  },
   "a chat without messages, posts, an age gate": async (t) => {
     await t.server({ people: [] }); const p = await t.page("alice");
     const tab = async (n) => { const out = []; for (let i = 0; i < n; i++) { const h = await press(t, "alice", "Tab"); out.push(h.at || h.row.slice(0, 20) + "|" + h.in); } return out; };

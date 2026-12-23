@@ -139,7 +139,7 @@ export function usChatbox(el) {
       sw("typing", "Show when you're typing", "Others see “… is typing” while you write.", "Off: you type unseen. You still see when others type.")),
     buttonsCard(),
     fmGroup({ title: "While you type" },
-      sw("mention", "@mention suggestions", "A list of names when you type @."),
+      sw("mention", "@name and #channel suggestions", "A list of people when you type @, of channels when you type #."),
       sw("emojiSug", ":emoji: suggestions", "A list of emoji when you type :name."),
       sw("slash", "Slash command hints", "The list of commands when you type /.", "The commands work either way."),
       sw("emojiType", "Turn :name: into emoji", "Typing or sending :fire: makes it 🔥."),

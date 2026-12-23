@@ -1,8 +1,8 @@
-import { clean } from "../shared/basics.js";
+import { channelSlug, clean } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
 import { $ } from "../core/constants.js";
-import { channelSlug, toast } from "../core/helpers.js";
+import { toast } from "../core/helpers.js";
 import { fbReset } from "../ui/feedback.js";
 import { saveBar, saveHolds, sendGov, unsaved } from "../ui/save-bar.js";
 import { oneEmoji } from "../ui/emoji-packs.js";

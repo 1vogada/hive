@@ -178,7 +178,7 @@ html.fx-move.fx-ac-move.fx-txt :is(.log:not(.us-preview) > .msg:nth-last-child(-
 /* message text in its own gradient (fx.mt): code, spoilers, links, mentions, emoji and greentext keep their look;
    it flows only in the newest 8 messages */
 html.fx-mt .log:not(.us-preview) > .msg .text { --fx-tl: var(--fx-mt); background-image: var(--fx-mt); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
-html.fx-mt .log:not(.us-preview) > .msg .text :is(a, code, pre, .spoiler, .at, .masked, .masked-host, .emo, .greentext) { -webkit-text-fill-color: currentColor; }
+html.fx-mt .log:not(.us-preview) > .msg .text :is(a, code, pre, .spoiler, .at, .chan-link, .masked, .masked-host, .emo, .greentext) { -webkit-text-fill-color: currentColor; }
 html.fx-mt .log:not(.us-preview) > .msg .text::selection, html.fx-mt .log:not(.us-preview) > .msg .text ::selection { -webkit-text-fill-color: var(--text); }
 html.fx-mt.fx-glow-text .log:not(.us-preview) > .msg .text { text-shadow: none; filter: drop-shadow(0 0 var(--fx-glow-rt) var(--fx-glow-t)); }
 html.fx-move.fx-mt-move .log:not(.us-preview) > .msg:nth-last-child(-n+8) .text { animation: hfx-flow-x var(--fx-mt-dur) steps(120) infinite; animation-play-state: var(--fx-play, running); }

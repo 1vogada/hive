@@ -1,4 +1,3 @@
-import { clean } from "../../src/shared/basics.js";
 import { ONE_EMOJI } from "../../src/shared/messages.js";
 
 // ---------- basics: this server's own limits, logging and errors (the app's limits and clean(): src/shared/basics.js) ----------
@@ -24,7 +23,6 @@ export function unb64u(str) {
   return new Uint8Array(Buffer.from(str.replace(/=+$/, ""), "base64url"));
 }
 export const hex = (buf) => Buffer.from(buf instanceof ArrayBuffer ? new Uint8Array(buf) : buf).toString("hex");
-export const channelSlug = (s) => clean(s, 40).toLowerCase().replace(/[^a-z0-9\-_ ]/g, "").replace(/ /g, "-") || "channel";
 
 // "https://…/#secret" or a bare secret -> canonical base64url secret, or null
 export function secretFrom(text) {

@@ -1,7 +1,7 @@
-import { clean } from "../shared/basics.js";
+import { channelSlug, clean } from "../shared/basics.js";
 import { P, permsIn, rolePos, topPos } from "../shared/governance.js";
 import { CH_MODES } from "../shared/messages.js";
-import { channelSlug, isTouch, rand, toast } from "../core/helpers.js";
+import { isTouch, rand, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { icon, iconName } from "../ui/icons.js";

@@ -132,7 +132,7 @@ export const US_FIND = [
   ["chatbox", "Ask before sending long messages", "long message confirm"],
   ["chatbox", "Show when you're typing", "typing indicator is typing"],
   ["chatbox", "Preview before sending", "preview confirm before send"],
-  ["chatbox", "@mention suggestions", "mention autocomplete names while you type"],
+  ["chatbox", "@name and #channel suggestions", "mention autocomplete names people channels hashtag while you type"],
   ["chatbox", ":emoji: suggestions", "emoji autocomplete"],
   ["chatbox", "Turn :name: into emoji", "shortcodes emoji"],
   ["chatbox", "Turn :) into emoji", "emoticons smileys"],

@@ -1,4 +1,4 @@
-import { clean, enc, UID_RE } from "../../src/shared/basics.js";
+import { channelSlug, clean, enc, UID_RE } from "../../src/shared/basics.js";
 import { botCfgNorm, botCfgWhy, botGovWhy, propApply, propDoneWhy, propWhy } from "../../src/shared/bots.js";
 import {
   chanOf, checkNick, checkWelcome, invExtra, invExtraWhy, invRoleGive, normOrder, normRole, normRoleList, panicApply,
@@ -10,7 +10,7 @@ import {
 } from "../../src/shared/governance.js";
 import { B64K, EK_RE, HEX64, KEY_KINDS, MOD_PERMS, PROT_KINDS, protLayerWhy } from "../../src/shared/keys.js";
 import { ttlOnly } from "../../src/shared/messages.js";
-import { channelSlug, subtle, unb64u } from "./core.mjs";
+import { subtle, unb64u } from "./core.mjs";
 import {
   applyChanKeys, authSnap, catName, chanKeyWhy, checkChan, checkMod, checkRoles, clearWhy, encWhy, govDefaults, ttlOk,
 } from "./gov.mjs";

@@ -1,8 +1,8 @@
-import { clean } from "../shared/basics.js";
+import { channelSlug, clean } from "../shared/basics.js";
 import { setChan } from "../shared/gov-rules.js";
 import { KEY_KINDS } from "../shared/keys.js";
 import { DEMO } from "../core/constants.js";
-import { channelSlug, clearHash, rand, store, toast } from "../core/helpers.js";
+import { clearHash, rand, store, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { deriveServer, sha256hex } from "../core/crypto.js";
 import { ID, signEvent } from "../core/identity.js";

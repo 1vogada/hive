@@ -37,7 +37,8 @@ function people(s, rows) {
   for (let i = rows.length - 1, n = 0; i >= 0 && n < LATELY; i--, n++) { const m = rows[i]; add(m.v ? srvName(s, m.s, m.n) : m.n, m.v ? m.s : null, n); }
   return [...names.values()];
 }
-const fits = (text, q) => { const t = text.toLowerCase(), i = t.indexOf(q); return i < 0 ? -1 : i === 0 ? 0 : new RegExp("(^|[^\\p{L}\\p{N}])" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "u").test(t) ? 1 : 2; };
+// where q starts in text: at its start (0), at the start of a word in it (1), in a word (2), nowhere (-1)
+export const fits = (text, q) => { const t = text.toLowerCase(), i = t.indexOf(q); return i < 0 ? -1 : i === 0 ? 0 : new RegExp("(^|[^\\p{L}\\p{N}])" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "u").test(t) ? 1 : 2; };
 const bestOf = (...x) => { const ok = x.filter((y) => y >= 0); return ok.length ? Math.min(...ok) : -1; };
 
 export function mentionView(c) {

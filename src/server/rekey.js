@@ -1,7 +1,7 @@
-import { clean, enc, UID_RE } from "../shared/basics.js";
+import { channelSlug, clean, enc, UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { INV_LABEL, normOrder, normRole, normRoleList, panicJoinNo, selfable, setChan } from "../shared/gov-rules.js";
-import { b64u, channelSlug, store, toast, unb64u } from "../core/helpers.js";
+import { b64u, store, toast, unb64u } from "../core/helpers.js";
 import { canon, ECDSA_SIG, ID, importPk } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { redrawMenu } from "../kit/menu.js";

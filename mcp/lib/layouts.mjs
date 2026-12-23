@@ -1,9 +1,9 @@
-import { clean } from "../../src/shared/basics.js";
+import { channelSlug, clean } from "../../src/shared/basics.js";
 import { propState } from "../../src/shared/bots.js";
 import { chanOf, OW_BITS, RP_GROUPS, rpGroups, SLOW_STEPS } from "../../src/shared/gov-rules.js";
 import { aiModeOf, P } from "../../src/shared/governance.js";
 import { CH_MODES, TTL_STEPS } from "../../src/shared/messages.js";
-import { channelSlug, fail } from "./core.mjs";
+import { fail } from "./core.mjs";
 import { catName } from "./gov.mjs";
 import { nowSrv, rand, VO_GRACE, VO_MAX, voNow } from "./identity.mjs";
 import { actsWhy, permBits, permNames } from "./manage.mjs";

@@ -1,3 +1,4 @@
+import { channelSlug } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
@@ -27,7 +28,7 @@ export function parseSearch(q) {
   for (const m of q.matchAll(/(\w+):(?:"([^"]*)"|(\S+))|"([^"]*)"|(\S+)/g)) {
     const key = (m[1] || "").toLowerCase(), val = (m[2] ?? m[3] ?? "").trim();
     if (key === "from" && val) f.from.push(val.replace(/^@/, "").toLowerCase());
-    else if (key === "in" && val) f.in.push(val.replace(/^#/, "").toLowerCase());
+    else if (key === "in" && val) f.in.push(channelSlug(val.replace(/^#/, "")));
     else if (key === "has" && SEARCH_HAS.includes(val.toLowerCase())) f.has.push(val.toLowerCase());
     else if (key === "mentions" && val) f.mentions.push(val.replace(/^@/, "").toLowerCase());
     else if ((key === "before" || key === "after" || key === "during" || key === "on") && day(val)) {

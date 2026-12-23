@@ -1,4 +1,4 @@
-import { clean } from "../../src/shared/basics.js";
+import { channelSlug, clean } from "../../src/shared/basics.js";
 import { context, readJsonFile, writeConfig } from "./config.mjs";
 import { fail, log } from "./core.mjs";
 import { deriveServer, senderId } from "./crypto.mjs";
@@ -155,6 +155,7 @@ export function findChannel(srv, spec) {
   const want = raw.toLowerCase();
   let hits = chans.filter((c) => c.id === raw);
   if (!hits.length) hits = chans.filter((c) => c.name === want || c.id.toLowerCase() === want);
+  if (!hits.length) hits = chans.filter((c) => c.name === channelSlug(raw)); // ("General chat" for #general-chat)
   if (!hits.length && /^[0-9a-f]{8,64}$/.test(want)) hits = chans.filter((c) => c.room.startsWith(want));
   if (hits.length === 1) return hits[0];
   if (hits.length > 1) fail(`More than one channel is called #${want} in "${label(srv)}": ids ${hits.map((c) => c.id).join(", ")}. Use the id.`);

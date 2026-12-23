@@ -14,9 +14,10 @@ import { dialogBox } from "../kit/dialog.js";
 import { panelOf, pnHead, pnItem, sidePanel } from "../kit/panel.js";
 import { canSee } from "../channels/private.js";
 import { isVoiceChan } from "../channels/forums.js";
+import { chanLinks, fillSaid } from "../channels/names.js";
 import { dispName } from "../people/profiles.js";
 import { cur, curChannel } from "../render/render.js";
-import { fillInline } from "../render/markdown.js";
+import { fillPlain } from "../render/markdown.js";
 import { fmtTime } from "../render/message.js";
 import { ensureName } from "../chat/flows.js";
 import { chanItems } from "../ui/choosers.js";
@@ -75,13 +76,13 @@ export function renderEvent(s, box, m, e, body, text) {
   const over = Date.now() >= evtOver(e), { voters, counts, mine } = pollTally(s, box, m, evtPoll(e));
   const d = new Date(e.at), card = mkEl("div", { class: "evt" + (over ? " over" : "") });
   const names = (i) => (counts[i] ? voters[i].slice(0, 12).join(", ") + (counts[i] > 12 ? ` and ${counts[i] - 12} more` : "") : "");
-  const desc = e.d ? mkEl("div", { class: "evt-desc" }) : null;
-  if (desc) fillInline(desc, e.d);
+  const desc = e.d ? fillSaid(mkEl("div", { class: "evt-desc" }), e.d, s) : null, place = e.w ? mkEl("span") : null;
+  if (place) { fillPlain(place, e.w); chanLinks(place, s); }
   card.append(mkEl("div", { class: "evt-date", "aria-hidden": "true" }, mkEl("span", { text: d.toLocaleDateString([], { month: "short" }) }), mkEl("b", { text: String(d.getDate()) })),
     mkEl("div", { class: "evt-main" },
       mkEl("div", { class: "evt-title", text: e.t }),
       mkEl("div", { class: "evt-line" }, icon("clock"), mkEl("span", { text: evtWhen(e) }), mkEl("span", { class: "muted", text: " · " + evtSoon(e) })),
-      e.w ? mkEl("div", { class: "evt-line" }, icon("pin"), mkEl("span", { text: e.w })) : null, desc,
+      place && mkEl("div", { class: "evt-line" }, icon("pin"), place), desc,
       mkEl("div", { class: "evt-ans", role: "group", "aria-label": "Are you coming?" }, EVT_ANSWERS.map((a, i) => mkEl("button", { type: "button", class: "evt-btn" + (mine.includes(i) ? " mine" : ""), "aria-pressed": String(mine.includes(i)), disabled: over, title: names(i) || "Nobody yet",
         onclick: (ev) => { ev.stopPropagation(); evtAnswer(s, m, e, mine.includes(i) ? null : i); } }, a, mkEl("span", { class: "evt-n", text: String(counts[i]) })))),
       counts[0] ? mkEl("div", { class: "evt-who muted", text: "Coming: " + names(0) }) : null,

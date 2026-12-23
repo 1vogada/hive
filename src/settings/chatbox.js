@@ -62,7 +62,7 @@ import { cancelSplitCompose, clearSplitAttach, inSplit, SP, splitCompose } from 
 const cbErr = () => Object.assign(new Error("not sent"), { quiet: true, keep: true }); // the composers keep the text
 export const gtOf = (m) => prefs.chat.gtView === "green" || (prefs.chat.gtView === "sender" && !!m.gt);
 // fillText's options for message m (box: for ">>id" links and "(You)")
-export function msgFmt(s, box, m) { return { gt: gtOf(m), md: prefs.chat.md, box, me: s.me }; }
+export function msgFmt(s, box, m) { return { gt: gtOf(m), md: prefs.chat.md, box, me: s.me, s }; }
 // payload / edit event: gt when I write greentext and it has a ">" line
 export function gtMark(p) { if (prefs.chat.gt && /^>/m.test(p.t || "")) p.gt = true; return p; }
 export const GT_LINK = /^>>(\d{1,18})(?!\d)/;

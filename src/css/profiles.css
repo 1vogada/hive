@@ -7,9 +7,6 @@
 .msg .who:hover { text-decoration: underline; }
 
 
-/* the profile card popup */
-.text .at { cursor: pointer; }
-
 /* slowmode line over the composer */
 .slow-info { padding: 2px 16px 4px; font-size: var(--fs-cap); color: var(--muted); }
 .slow-info.waiting { color: var(--warn); font-weight: 600; }

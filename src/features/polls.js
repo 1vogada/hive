@@ -13,6 +13,7 @@ import { handleRow } from "../server/governance.js";
 import { sendSealed } from "../protected/keys.js";
 import { quietError } from "../server/role-picker.js";
 import { ckBeforeSend } from "../channels/keys.js";
+import { fillSaid } from "../channels/names.js";
 import { scheduleRender } from "../render/log.js";
 import { fillInline } from "../render/markdown.js";
 import { patchMessage } from "../render/message.js";
@@ -85,7 +86,7 @@ export function renderPoll(s, box, m, poll, body, text, log) {
   const { counts, voters, total, mine } = pollTally(s, box, m, poll, me);
   const card = mkEl("div", { class: "poll" + (ended ? " ended" : "") + (poll.multi ? " multi" : "") + (poll.anon ? " anon" : "") });
   const q = mkEl("div", { class: "poll-q" });
-  fillInline(q, poll.q);
+  fillSaid(q, poll.q, s);
   card.append(poll.anon ? mkEl("div", { class: "poll-tag", title: POLL_ANON_INFO }, icon("lock"), " Anonymous poll") : mkEl("div", { class: "poll-tag" }, icon("poll"), " Poll"), q,
     mkEl("div", { class: "poll-sub", text: ended ? "Final results" : poll.multi ? "Select one or more answers" : "Select one answer" }));
   poll.a.forEach((ans, i) => {

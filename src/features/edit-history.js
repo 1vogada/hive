@@ -91,7 +91,7 @@ export function ehOpen(s, m, box = null) {
   let marks = true, may = { left: 0 };
   const written = (v) => {
     const txt = mkEl("div", { class: "text" });
-    fillText(txt, v.t, { ...msgFmt(s, box, m), gt: gtOf({ gt: v.gt }) });
+    fillText(txt, v.t, { ...msgFmt(s, box, m), gt: gtOf({ gt: v.gt }), s: null }); // (no links to channels: the window would lie over them)
     txt.dataset.es = msgPack(m); emojify(txt, txt.dataset.es, true);
     return txt;
   };

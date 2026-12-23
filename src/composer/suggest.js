@@ -5,6 +5,7 @@ import { mkEl } from "../kit/el.js";
 import { moreMarks } from "../kit/float.js";
 import { fmBtn, fmKeys } from "../kit/form.js";
 import { clsOf } from "../kit/list.js";
+import { channelView } from "../channels/names.js";
 import { mentionView } from "./mentions.js";
 import { emojiView, shortcodeTyped } from "../ui/shortcodes.js";
 import { prefs } from "../settings/prefs.js";
@@ -12,7 +13,7 @@ import { MOD_KEY } from "../settings/shortcuts.js";
 import { slashView } from "./slash-list.js";
 
 // ---------- what comes up while you type ----------
-// One list for all of it: commands after "/" and what can follow them, names after "@", emoji after ":". It sits right
+// One list for all of it: commands after "/" and what can follow them, names after "@", channels after "#", emoji after ":". It sits right
 // above the message box and the text box keeps the focus. Every message box has it: the channel's ("main"), the thread's
 // ("thread") and the second chat's ("split").
 //   sgWire(k, {ta, form, at, edit})   gives box k its list. at() → {s, chId}: where it writes; edit() → a message is being
@@ -20,7 +21,8 @@ import { slashView } from "./slash-list.js";
 //   sgUpdate(k)                       looks again at what is typed (what can be listed has changed)
 //   sgClose(k), sgOpen(k)             k left out: any of them
 //   putText(ta, text, from, to)       text in place of what is there, the way typing does it
-// What is in it comes from three sources: slashView (slash-list.js), mentionView (mentions.js), emojiView (ui/shortcodes.js).
+// What is in it comes from four sources: slashView (slash-list.js), mentionView (mentions.js), channelView (channels/names.js),
+// emojiView (ui/shortcodes.js).
 // Each gets {k, text, caret, s, chId, edit} and gives back null (nothing to say here) or a view:
 //   key     what it is about and where that word starts: another key is another list. Esc closes the list for that key
 //   q       what is typed of it: another q starts at the first row again
@@ -80,7 +82,7 @@ function sgLook(b, open) {
   if (!open && !b.view) return;
   const caret = ta.selectionStart, off = caret !== ta.selectionEnd || ta.disabled || ta.readOnly;
   const c = off ? null : { k: b.k, text: ta.value, caret, edit: b.edit(), ...b.at() };
-  const cmd = c && slashView(c), word = c && !sgSeen(cmd) ? mentionView(c) || emojiView(c, () => { if (document.activeElement === ta) sgLook(b, true); }) : null;
+  const cmd = c && slashView(c), word = c && !sgSeen(cmd) ? mentionView(c) || channelView(c) || emojiView(c, () => { if (document.activeElement === ta) sgLook(b, true); }) : null;
   b.no = b.no.filter((x) => (cmd && cmd.key === x) || (word && word.key === x)); // (another word: Esc counted for the last one)
   const a = cmd && !b.no.includes(cmd.key) ? cmd : null, w = sgSeen(word) && !b.no.includes(word.key) ? word : null;
   if (!a && !w) return sgShut(b);

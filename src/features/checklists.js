@@ -11,9 +11,9 @@ import { dialogBox } from "../kit/dialog.js";
 import { iCan } from "../server/governance.js";
 import { quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
+import { fillSaid } from "../channels/names.js";
 import { dispName } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
-import { fillInline } from "../render/markdown.js";
 import { ensureName } from "../chat/flows.js";
 import { sendFor } from "../threads/sending.js";
 import { seenFmt } from "../chat/seen-heads.js";
@@ -76,7 +76,7 @@ export function renderChecklist(s, box, m, cl, body, text) {
   const done = items.filter((x) => x.done).length;
   const card = mkEl("div", { class: "checklist" + (items.length && done === items.length ? " all-done" : "") });
   const title = mkEl("div", { class: "cl-title" });
-  fillInline(title, cl.t);
+  fillSaid(title, cl.t, s);
   card.append(mkEl("div", { class: "poll-tag" }, icon("checklist"), " Checklist"), title);
   const list = mkEl("div", { class: "cl-items" });
   list.setAttribute("role", "list");
@@ -94,7 +94,7 @@ export function renderChecklist(s, box, m, cl, body, text) {
       clSend(s, m, { i: x.key, on: !x.done }, cb);
     };
     const lab = mkEl("span", { class: "cl-label" });
-    fillInline(lab, x.t);
+    fillSaid(lab, x.t, s);
     if (x.add) lab.title = "Added by " + dispName(s, x.add.s, x.add.n) + " · " + seenFmt(x.add.at);
     row.append(cb, lab);
     if (x.by) {

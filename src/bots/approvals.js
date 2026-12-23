@@ -1,4 +1,4 @@
-import { clean } from "../shared/basics.js";
+import { channelSlug, clean } from "../shared/basics.js";
 import { isBotIn, P, permsIn } from "../shared/governance.js";
 import { chanOf, normRole } from "../shared/gov-rules.js";
 import { EH_WARN } from "../shared/messages.js";
@@ -7,7 +7,7 @@ import {
   propNeed, propSelfWhy, propState,
 } from "../shared/bots.js";
 import { $, DEMO } from "../core/constants.js";
-import { channelSlug, quoted, toast } from "../core/helpers.js";
+import { quoted, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { refusalText, sendGov } from "../ui/save-bar.js";
 import { CLOCK } from "../core/identity.js";

@@ -1,10 +1,10 @@
-import { clean } from "../../src/shared/basics.js";
+import { channelSlug, clean } from "../../src/shared/basics.js";
 import {
   BOT_MGMT_NO, PROP_ACTS, PROP_LEN, PROP_TTL, PROP_WHY, propActWhy, propNeed, propState, selfRaiseWhy,
 } from "../../src/shared/bots.js";
 import { isBotIn, P } from "../../src/shared/governance.js";
 import { EH_WARN } from "../../src/shared/messages.js";
-import { b64u, channelSlug, fail, unb64u } from "./core.mjs";
+import { b64u, fail, unb64u } from "./core.mjs";
 import { inviteKeys, lobbyKeys, seal, sha256hex } from "./crypto.mjs";
 import { rpc } from "./db.mjs";
 import { catName, govDefaults } from "./gov.mjs";

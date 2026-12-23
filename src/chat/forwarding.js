@@ -1,7 +1,7 @@
-import { clean, MAX_FILES, MAX_LEN } from "../shared/basics.js";
+import { channelSlug, clean, MAX_FILES, MAX_LEN } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { clNowText } from "../shared/messages.js";
-import { channelSlug, isTouch, rand, toast } from "../core/helpers.js";
+import { isTouch, rand, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { actsAs, apart, mkEl } from "../kit/el.js";

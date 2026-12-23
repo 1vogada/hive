@@ -1,8 +1,9 @@
+import { channelSlug } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
 import { ckCur } from "../shared/keys.js";
 import { $ } from "../core/constants.js";
-import { channelSlug, isTouch, rand, store, toast } from "../core/helpers.js";
+import { isTouch, rand, store, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { CLOCK } from "../core/identity.js";
 import { S } from "../core/state.js";
@@ -73,13 +74,13 @@ export function chanDefaultLevel(s, chId) {
 const guideKey = (chId) => "hive-guide-closed-" + chId, guideSig = (t) => String(t.length) + t.slice(0, 40);
 export const guideRead = (chId, t) => store.get(guideKey(chId)) === guideSig(t); // this person folded these away: they know them
 // the guidelines, pinned above the channel's messages (folded away per channel until they change)
-// a channel's description or guidelines, formatted as a message is
-export function chSaid(t, cls = "") { const e = mkEl("div", { class: "text ch-says " + cls }); fillText(e, t); return e; }
+// a channel's description or guidelines, formatted as a message is. s: where #channels in it can be opened from it (not in a window)
+export function chSaid(t, cls = "", s = null) { const e = mkEl("div", { class: "text ch-says " + cls }); fillText(e, t, { s }); return e; }
 function chanGuideEl(s, c, banner = false) {
   const t = s && s.g ? (chanOf(s.g, c.id) || {}).guide : "";
   if (!t) return null;
   const k = guideKey(c.id), sig = guideSig(t);
-  const d = fmMore({ label: s.dm ? "Guidelines" : "Channel guidelines", icon: "rules", open: !banner || store.get(k) !== sig, toggle: banner && ((on) => { if (on) store.del(k); else store.set(k, sig); }) }, chSaid(t));
+  const d = fmMore({ label: s.dm ? "Guidelines" : "Channel guidelines", icon: "rules", open: !banner || store.get(k) !== sig, toggle: banner && ((on) => { if (on) store.del(k); else store.set(k, sig); }) }, chSaid(t, "", s));
   d.classList.add("chan-guide"); d.classList.toggle("banner", banner);
   emojify(d);
   return d;
@@ -116,7 +117,7 @@ function drawChanInfo() {
   if (!s || !c) return null;
   const g = s.g, x = chanOf(g, c.id) || {}, made = (s.metaLog || []).find((e) => e.m.k === "channel" && e.m.id === c.id), priv = g.secured && chanPrivate(g, c.id), post = isPostChan(s, c.id), mode = channelMode(s, c.id), ttl = chanTtl(s, c.id);
   const seeing = rosterAll(s).filter((m) => canSee(s, c.id, m.uid)).length, pins = boxFor(s, c.id).pins.size, threads = threadsIn(s, c.id).length;
-  const about = x.desc ? chSaid(x.desc, "info-desc") : null;
+  const about = x.desc ? chSaid(x.desc, "info-desc", s) : null;
   // a fact: its name and what it is; nothing when it isn't set
   const line = (label, value, icon) => (value ? { label, value: mkEl("span", { itext: value }), icon } : null);
   return mkEl("div", { class: "info" },

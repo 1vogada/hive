@@ -41,3 +41,11 @@ export const ZIP_OUT_MAX = 256 * 1024;
 export const UID_RE = /^[A-Za-z0-9_-]{22}$/;
 // (bidi overrides and isolates out: "invoice\u202Efdp.exe" showed as "invoiceexe.pdf", names could run backwards)
 export function clean(s, max) { return String(s ?? "").replace(/[\u202A-\u202E\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim().slice(0, max); }
+// a channel's name as every Hive writes it: small letters of any alphabet, digits, - and _; a space becomes a dash, signs go.
+// Two names that look the same are the same: ＡＢＣ and 𝓪𝓫𝓬 are abc, and what can't be seen goes. At most 5 marks on a letter
+// (Burmese needs them), or a name would reach into the lines around it. On a name that went through it, it changes nothing
+export function channelSlug(s) {
+  const t = clean(s, 400).replace(/\p{DI}/gu, "").normalize("NFKC").toLowerCase().replace(/i\u0307/g, "i").normalize("NFKC")
+    .replace(/[^\p{L}\p{M}\p{N}\-_ ]/gu, "").replace(/(^|[-_ ])\p{M}+/gu, "$1").normalize("NFC").replace(/(\p{M}{5})\p{M}+/gu, "$1");
+  return [...clean(t, 400)].slice(0, 40).join("").trim().replace(/ /g, "-") || "channel";
+}

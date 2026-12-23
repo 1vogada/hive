@@ -60,6 +60,7 @@ import "./channels/access.js";
 import "./channels/options-tab.js";
 import "./channels/forums.js";
 import "./channels/options.js";
+import "./channels/names.js";
 import "./server/roles.js";
 import "./server/role-page.js";
 import "./server/members.js";

@@ -141,7 +141,7 @@ export function updatePreview(k) {
   cbChips();
   if (!(mdPreview.on || gt) || !text || $(c.form).hidden) { box.hidden = true; box.textContent = ""; return; }
   const t = mkEl("div", { class: "text" });
-  fillText(t, cbOut(text), { gt: prefs.chat.gt, md: prefs.chat.md });
+  fillText(t, cbOut(text), { gt: prefs.chat.gt, md: prefs.chat.md, s: k === "thread" ? T.s : cur() });
   t.dataset.es = S.emoji;
   emojify(t);
   box.textContent = "";

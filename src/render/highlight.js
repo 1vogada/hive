@@ -1,3 +1,4 @@
+import { chanLinks } from "../channels/names.js";
 import { texNode } from "./tex.js";
 import { fillLines, fillPlain } from "./markdown.js";
 
@@ -193,9 +194,13 @@ function codeBlock(src) {
   wrap.append(bar, pre);
   return wrap;
 }
-// o: {gt, md: false (as typed: only links and @mentions), box, me} (chat box settings: msgFmt)
+// o: {gt, md: false (as typed: only links and @mentions), box, me, s: the server it was written in, for its #channels} (chat
+// box settings: msgFmt)
 export function fillText(el, text, o = {}) {
-  if (o.md === false) return fillPlain(el, text);
+  if (o.md === false) fillPlain(el, text); else fillParts(el, text, o);
+  if (o.s && text.includes("#")) chanLinks(el, o.s);
+}
+function fillParts(el, text, o) {
   const parts = text.split(/```/);
   parts.forEach((part, idx) => {
     if (idx % 2 === 1 && idx < parts.length - 1) el.append(/^(math|tex)\n/.test(part) ? texNode(part.replace(/^\w+\n/, ""), true) : codeBlock(part)); // ```math: a formula; else highlighted, with a Copy button
