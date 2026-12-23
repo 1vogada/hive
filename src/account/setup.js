@@ -291,7 +291,7 @@ export function setupWizard({ again = false, step = "how", signin = false, signu
   };
   const look = () => {
     focus = null;
-    const p = { how: HOW, name: NAME, look: LOOK, notify: NOTIFY, start: START }[at](), body = setupPage(p, p.body || []), h = body.querySelector("h2");
+    const p = { how: HOW, name: NAME, look: LOOK, notify: NOTIFY, start: START }[at](), body = setupPage(p, ...(p.body || [])), h = body.querySelector("h2");
     // ↑ ↓ move between the choices of a list, from the question too; Enter on a question without choices goes on
     body.onkeydown = (e) => {
       const rows = [...body.querySelectorAll(".ls-main")], a = document.activeElement, j = rows.indexOf(a), down = e.key === "ArrowDown";
