@@ -108,7 +108,7 @@ export function plLoadBuiltin(id) {
     const cached = await plCodeCached(id);
     try {
       const x = await plRegistryReady(), e = x.list && hasOwn(x.list, id) ? x.list[id] : null;
-      if (!e) throw new Error(x.ok ? "it isn't on the plugin site's list" : `the plugin site couldn't be reached (${x.err})`);
+      if (!e) throw new Error(x.ok ? "it isn't on the plugin site's list" : x.err);
       let out = cached && cached.version === e.version && plSameFiles(cached.files, e.files) && cached.src === x.src ? cached : null;
       if (!out) {
         out = await plFetchEntry(e, x.src);
@@ -129,6 +129,9 @@ export function plLoadBuiltin(id) {
 }
 // forget what was loaded for id (a check found a new list): the next use loads it again
 export function plForgetBuilt(id) { PL.built.delete(id); PL.loading.delete(id); }
+// loaded because someone asked for it: what failed before (no connection then) is tried again
+export function plLoadAsked(id) { const b = PL.built.get(id); if (b && !b.man) plForgetBuilt(id); return b && b.man ? Promise.resolve(b) : plLoadBuiltin(id); }
+export const plLoadWhy = (id) => { const b = PL.built.get(id); return `${plName(id)} couldn't be loaded${b && b.err ? ": " + b.err : ""}`; };
 // the sandbox page, fetched once when the first plugin starts
 export function plSandbox() {
   if (!PL.sandboxP) PL.sandboxP = plFetchText(new URL(PLUGIN_SANDBOX, location.href).href, 64 * 1024, true)

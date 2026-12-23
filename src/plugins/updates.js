@@ -11,6 +11,7 @@ import { usIsOpen, usRefresh } from "../settings/page.js";
 import {
   PL, plDeclared, plIsOpt, plOptOf, plRecState, plReg, plSave, PLUGIN_BUILTIN, PLUGIN_BUILTIN_REG,
 } from "./plugins.js";
+import { plFail } from "./manifests.js";
 import { hasOwn, plRefreshRegistry, plSameFiles, plSource, plVerCmp } from "./source.js";
 import { plForgetBuilt, plFromFile, plFromUrl, plLoadBuiltin } from "./pictures.js";
 import { plMayRun, plPermText, plPin, plStart, plStop } from "./runtime.js";
@@ -95,6 +96,13 @@ export function plCheckUpdates({ manual = false } = {}) {
   })().finally(() => { PL.checkP = null; });
   return PL.checkP;
 }
+// the same for a button: what couldn't be reached, or stays at its old version, is a failure there, not a "✓"
+export async function plCheckNow(work = plCheckUpdates({ manual: true })) {
+  const line = await work;
+  if (!PL.regx.ok) throw plFail(PL.regx.err);
+  if ([...PL.built.values()].some((b) => b && b.stale)) throw plFail(line);
+  return line;
+}
 // Update all: every waiting update that isn't a step back (those asking for more open their review one by one)
 export async function plUpdateAll() {
   let n = 0;
@@ -110,19 +118,19 @@ export async function plSyncAll() {
   for (const rec of Object.values(plReg().list)) if (plMayRun(rec)) plStart(rec.id);
   splSync();
   usRefresh();
-  return line === "Up to date" ? "Synced" : line;
+  return line === "Up to date" ? "Restarted" : line;
 }
 // Settings → Plugins and a server's plugins page: where the plugins hosted with Hive come from, looking for new versions now,
 // and starting them all again. where: "user" (with the switch for automatic updates) or "server"
 export function plUpdatesPart(where) {
   const x = PL.regx, src = plSource(), reg = plReg(), stale = x.ok ? [...PL.built.values()].filter((b) => b && b.stale && b.man) : [];
-  const btn = (key, label, busy, run) => fmBtn({ label, small: true, fbKey: `pl-src-${where}-${key}`, fb: { busy, fail: "Didn't work" }, run });
+  const btn = (key, label, busy, run) => fmBtn({ label, small: true, fbKey: `pl-src-${where}-${key}`, fb: { busy, fail: "" }, run });
   return fmGroup({ title: "Updates", foot: src.url ? `Plugins hosted with Hive come from ${src.url}${src.dev ? " (a test source)" : ""}. Hive only runs files that match its list.` : `There is no plugin source: ${src.err}` },
-    !x.ok && x.err && fmNote({ tone: "warn", title: "Couldn't reach the plugin site", text: `${x.err}. Plugins keep running the last version that was checked on this device.` }),
+    !x.ok && x.err && fmNote({ tone: "warn", title: "Couldn't look for updates", text: `${x.err}. Plugins keep running the last version that was checked on this device.` }),
     stale.map((b) => fmNote({ tone: "warn", title: `${b.man.name} stays at ${b.version}`, text: `${b.stale}. That is the last version that matched.` })),
     where === "user" && fmSwitch({ title: "Install updates automatically", id: "plAuto", desc: "Only versions that ask for nothing new. One that asks for more always waits for you.", on: reg.auto !== false, set: (on) => { reg.auto = !!on; plSave(); if (on) plCheckUpdates().then(() => {}, () => {}); } }),
-    fmRow({ title: "Look for updates", desc: x.at ? `Checked ${fmtAgo(x.at)}.` : "Not checked yet.", ctl: btn("check", "Check now", "Checking…", () => plCheckUpdates({ manual: true })) }),
-    fmRow({ title: "Start every plugin again", desc: "For when one hangs. Looks for updates first.", ctl: btn("sync", "Restart all", "Restarting…", plSyncAll) }));
+    fmRow({ title: "Look for updates", desc: x.at ? `${x.ok ? "Checked" : "Tried"} ${fmtAgo(x.at)}.` : "Not checked yet.", ctl: btn("check", "Check now", "Checking…", () => plCheckNow()) }),
+    fmRow({ title: "Start every plugin again", desc: "For when one hangs. Looks for updates first.", ctl: btn("sync", "Restart all", "Restarting…", () => plCheckNow(plSyncAll())) }));
 }
 export async function plDevFlow(on) {
   const reg = plReg();

@@ -24,14 +24,14 @@ import { openHome } from "../dm/home.js";
 import {
   PL, plCfg, plDeclared, plIsOpt, plPermsOf, plRecState, plReg, plSave, PLUGIN_BUILTIN_REG, PLUGIN_DATA, PLUGIN_PERMS,
 } from "./plugins.js";
-import { plHash, plManifest } from "./manifests.js";
+import { plFail, plHash, plManifest } from "./manifests.js";
 import {
   hasOwn, plFetchEntry, plGalleryFields, plRefreshRegistry, plRegistryParse, plRegistryReady, plRegLoad, plSource,
   plSourceCheck, PLUGIN_CHECK_MS, PLUGIN_SOURCE_KEY, plVerCmp,
 } from "./source.js";
 import {
-  plAsset, plAssetCheck, plForgetBuilt, plFromFile, plIconEl, plLoadBuiltin, plName, plRegEntry, plSandbox,
-  PLUGIN_MAX_ICON, PLUGIN_MAX_SHOT,
+  plAsset, plAssetCheck, plForgetBuilt, plFromFile, plIconEl, plLoadAsked, plLoadBuiltin, plLoadWhy, plName, plRegEntry,
+  plSandbox, PLUGIN_MAX_ICON, PLUGIN_MAX_SHOT,
 } from "./pictures.js";
 import { plMayRun, plPin, plSalt, plStart, plStop } from "./runtime.js";
 import { plCurrent, pluginMsgLive, pluginsView, plVisible } from "./rpc.js";
@@ -45,7 +45,7 @@ import { plInstall, plRestart, plSetOn } from "./install.js";
 import {
   plActive, plLastUse, plPermManager, plPrivacyDraw, plQuery, plSetPerm, plTargetOf, plTargets, plUseLog,
 } from "./permissions.js";
-import { plApplyUpdate, plCheckUpdates, plPending, plSyncAll, plUpdateInfo } from "./updates.js";
+import { plApplyUpdate, plCheckNow, plCheckUpdates, plPending, plSyncAll, plUpdateInfo } from "./updates.js";
 import {
   plServerable, pluginsServerLeft, splCfg, splEntry, splHere, splKey, splList, splMarkSeen, splMine, splPerms,
   splSavePrefs, splSetAsked, splSetMine, splSync,
@@ -70,8 +70,8 @@ export function plGallery({ s = null, list = null, id = "" } = {}) {
   const count = mkEl("span", { class: "fm-hint", role: "status" }), grid = mkEl("div", { class: "pl-g-grid" }), src = mkEl("span", { class: "fm-hint" });
   const draw = () => {
     const r = PL.regx;
-    src.textContent = list ? "A test list (demo)" : (r.src ? `From ${r.src}` : "No plugin source") + (r.at ? `, checked ${fmtAgo(r.at)}` : "") + (!r.ok && r.err ? `. Couldn't reach it: ${r.err}` : "");
-    if (!x.entries) { count.textContent = ""; grid.replaceChildren(x.err ? lsEmpty({ icon: "alert", title: "The plugin list didn't load", text: x.err }) : lsWait(4)); return; }
+    src.textContent = list ? "A test list (demo)" : (r.src ? `From ${r.src}` : "No plugin source") + (r.at ? `, ${r.ok ? "checked" : "tried"} ${fmtAgo(r.at)}` : "") + (!r.ok && r.err && x.entries ? `. ${r.err}` : "");
+    if (!x.entries) { count.textContent = ""; grid.replaceChildren(x.err ? lsEmpty({ icon: "alert", title: "The plugin list didn't load", text: x.err, act: { label: "Try again", icon: "refresh", fb: { busy: "Loading…" }, run: async () => { use(await plRefreshRegistry().catch(() => PL.regx)); (grid.querySelector("button") || x.w.el).focus({ preventScroll: true }); return false; } } }) : lsWait(4)); return; }
     const words = PLG.q.toLowerCase().split(/\s+/).filter(Boolean), all = Object.values(x.entries);
     const shown = all.filter((e) => {
       if (PLG.scope !== "all" && !e.scopes.includes(PLG.scope)) return false;
@@ -91,7 +91,7 @@ export function plGallery({ s = null, list = null, id = "" } = {}) {
   const top = mkEl("div", { class: "pl-g-list" },
     mkEl("div", { class: "pl-g-tools" }, find, fmDrop({ label: "Order", options: [["name", "By name"], ["new", "Newest first"]], value: PLG.sort, set: (v) => { PLG.sort = v; draw(); } })),
     mkEl("div", { class: "pl-g-chips" }, fmPick({ id: "plgScope", label: "Who it is for", look: "chips", options: [["all", "All"], ["user", "For you"], ["server", "For servers"]], value: PLG.scope, set: (v) => { PLG.scope = v; draw(); } }), more, count),
-    grid, mkEl("div", { class: "pl-g-src" }, src, !list && fmBtn({ label: "Check for updates", icon: "refresh", ghost: true, small: true, fbKey: "plg-refresh", fb: { busy: "Checking…", fail: "Couldn't check" }, run: async () => { const r = await plCheckUpdates({ manual: true }); x.entries = PL.regx.list; x.err = x.entries ? "" : PL.regx.err; draw(); return r; } })));
+    grid, mkEl("div", { class: "pl-g-src" }, src, !list && fmBtn({ label: "Check for updates", icon: "refresh", ghost: true, small: true, fbKey: "plg-refresh", fb: { busy: "Checking…", fail: "Couldn't check" }, run: () => plCheckNow().finally(() => { x.entries = PL.regx.list; x.err = x.entries ? "" : PL.regx.err; draw(); }) })));
   const head = { title: "Browse plugins", sub: x.first ? `For everyone in ${srv.name}. Each runs in a sandbox and only gets what you allow.` : "Each runs in a sandbox and only gets what you allow.", icon: "puzzle", pic: null, back: null, tools: [], acts: [] };
   x.home = (dir = -1) => {
     const was = x.open;
@@ -146,7 +146,7 @@ async function plgDo(x, e, work) {
   const from = x.open, was = JSON.stringify(plgSnap(x, e)), box = x.w.body;
   if (!from) x.at = box.scrollTop;
   let bad = "", said = "";
-  try { said = (await work()) || ""; } catch (err) { console.error(err); bad = fbText(err, "Didn't work"); }
+  try { said = (await work()) || ""; } catch (err) { if (!err || !err.quiet) console.error(err); bad = fbText(err, err && err.plain ? "" : "Didn't work"); }
   if (!x.w.el.isConnected) return;
   const same = was === JSON.stringify(plgSnap(x, e));
   if (same && !from && !bad) return void x.home();
@@ -210,8 +210,8 @@ async function plgUpdate(id, w = null) {
 export async function splTurnOnFlow(s, id, w = null) {
   if (!iCan(s, P.MANAGE_PLUGINS)) throw new Error(`You need Manage plugins in ${s.name}`);
   if (!plServerable(id)) throw new Error("It can't run in servers");
-  const b = PL.built.get(id) && PL.built.get(id).man ? PL.built.get(id) : await plLoadBuiltin(id);
-  if (!b || !b.man) throw new Error(`It couldn't be loaded${PL.built.get(id) && PL.built.get(id).err ? ": " + PL.built.get(id).err : ""}`);
+  const b = await plLoadAsked(id);
+  if (!b || !b.man) throw plFail(plLoadWhy(id));
   const ok = await splReview(s, b, w, async (perms) => {
     await sendGov(s, { k: "server-plugin", id, on: true, perms });
     splMarkSeen(s);

@@ -6,8 +6,9 @@ import {
   PL, PL_PERM_UI, PL_STATES, plDeclared, plOptOf, plRecState, plReg, plReservedId, plSave, plStateOk, PLUGIN_DATA,
   PLUGIN_PERMS,
 } from "./plugins.js";
+import { plFail } from "./manifests.js";
 import { plSource } from "./source.js";
-import { plFromUrl, plLoadBuiltin } from "./pictures.js";
+import { plFromUrl, plLoadAsked, plLoadWhy } from "./pictures.js";
 import { plMayRun, plSalt, plStart, plStop } from "./runtime.js";
 import { plByRisk, plFace, plFrom, plNamed, plPermRow, plSays, plStep } from "./parts.js";
 import { plPermManager, plUseForget } from "./permissions.js";
@@ -79,8 +80,8 @@ export async function plSetOn(id, on, { w = null } = {}) {
   const reg = plReg();
   let rec = reg.list[id];
   if (!rec && on) { // a built-in one, the first time: review first
-    const b = PL.built.get(id) || await plLoadBuiltin(id);
-    if (!b || !b.man) return toast("That plugin couldn't be loaded");
+    const b = await plLoadAsked(id);
+    if (!b || !b.man) { if (w) throw plFail(plLoadWhy(id)); return toast(plLoadWhy(id)); }
     await plInstall({ man: b.man, code: b.code, hash: b.hash, files: b.files, src: "builtin" }, { w });
     return usRefresh();
   }

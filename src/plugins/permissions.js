@@ -29,6 +29,7 @@ import {
   plServerable, splCfg, splDescOf, splKey, splList, splMine, splSavePrefs, splSetMine, splSoon, splWant,
 } from "./server-plugins.js";
 import { plStateBadge } from "./plugin-page.js";
+import { plGallery } from "./gallery.js";
 
 // ---- permissions, Android-style (PLUGINS.md "Permissions"): required and optional permissions, the states (Allowed,
 // Only while its window is open, Ask every time, Denied), Hive's runtime question, the permission manager, recent use
@@ -338,7 +339,7 @@ function plmFold(t, o, ...rows) {
   return f;
 }
 function plmByPlugin(ts, draw) {
-  if (!ts.length) return [lsEmpty({ icon: "puzzle", title: "No plugins yet", text: "You have none, and none is on in your servers." })];
+  if (!ts.length) return [lsEmpty({ icon: "puzzle", title: "No plugins yet", text: "You have none, and none is on in your servers.", act: { label: "Browse plugins", icon: "search", run: () => { plGallery(); } } })];
   const list = mkEl("div", { class: "plm-folds" }), fill = () => {
     const q = PLM.q.trim().toLowerCase(), some = ts.filter((t) => !q || `${t.name} ${t.scope}`.toLowerCase().includes(q));
     list.replaceChildren(...some.map((t) => {

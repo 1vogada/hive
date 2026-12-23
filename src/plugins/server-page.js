@@ -148,7 +148,7 @@ export function splDialog(s, id = "") {
   const head = { title: `Plugins in ${s.name}`, sub: "Its admins turned these on for everyone. The switches here are only yours.", icon: "puzzle", pic: null, back: null };
   const list = () => {
     const on = splList(s);
-    return [lsList({ label: "Plugins that are on", cls: "pl-rows", rows: on.map((e) => splMineRow(s, e, draw, (k) => { at = w.body.scrollTop; key = k; draw(1); })), empty: { icon: "puzzle", title: "No plugins are on here", text: mayPlug(s) ? "Turn one on and everyone here has it." : "Someone with Manage plugins can turn them on for everyone." } }),
+    return [lsList({ label: "Plugins that are on", cls: "pl-rows", rows: on.map((e) => splMineRow(s, e, draw, (k) => { at = w.body.scrollTop; key = k; draw(1); })), empty: { icon: "puzzle", title: "No plugins are on here", text: mayPlug(s) ? "Turn one on and everyone here has it." : "Someone with Manage plugins can turn them on for everyone.", act: mayPlug(s) && { label: "Browse plugins", icon: "search", primary: true, run: () => { w.close(); plGallery({ s }); } } } }),
       on.length > 0 && splRules(), mayPlug(s) && fmBtns(fmBtn({ label: "Settings for everyone", icon: "gear", small: true, run: () => { w.close(); openServerSettings(s, "plugins"); } }))].filter(Boolean);
   };
   // dir: 1 into one, -1 back to the list, 0 the same again (something changed)
