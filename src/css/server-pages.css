@@ -62,3 +62,8 @@ dialog .wel-in.wel-in textarea.fm-in.fm-in { min-height: 9lh; }
 .st-in { min-width: 0; } .st-in > .stc { padding: 14px var(--sp-4) 10px; } .st-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); } .st-two > .st-in + .st-in:has(> .stc-table) { box-shadow: -1px -1px 0 var(--line); }
 .st-bar { display: block; margin: 5px 0 3px; } .st-bar > i { display: block; height: 6px; min-width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
 .st-chans .ls-v { min-width: var(--st-n); } .st-chans .ls-pic > .ch-pic { border-radius: 10px; background: var(--row-on); font-size: 18px; }
+
+/* the panic button (server/panic.js): how it is now, in the middle, with the one button */
+.pan-now { display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); padding: 30px 20px; text-align: center; } .us-content > .fm-card.pan-now { margin-bottom: var(--sp-8); } .us-content > .fm-card.pan-now:has(+ .fm-note) { margin-bottom: var(--sp-5); } .fm-card.pan-now > * { border-top: 0; } .pan-now.on { border-color: color-mix(in srgb, var(--bad) 55%, transparent); background: color-mix(in srgb, var(--bad) 9%, var(--card, var(--panel))); }
+.pan-i { --c: var(--ok); display: grid; place-items: center; width: 60px; height: 60px; border-radius: 20px; background: color-mix(in srgb, var(--c) 15%, transparent); color: var(--c); font-size: 28px; } .on > .pan-i { --c: var(--bad); }
+.pan-t { display: flex; flex-direction: column; gap: 4px; max-width: 420px; text-wrap: balance; font-size: var(--fs-help); line-height: 1.45; color: var(--muted); } .pan-t > b { font-size: var(--fs-sec); font-weight: 700; line-height: 1.3; color: var(--text); } dialog .pan-now > button.fm-btn { min-height: 40px; padding-inline: 22px; }
