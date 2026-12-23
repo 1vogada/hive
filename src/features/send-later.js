@@ -12,12 +12,14 @@ import { lsEmpty, lsRow, lsTabs, lsWait } from "../kit/list.js";
 import { dayText, dayValue, fmtIn, fmWhen, whenText } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { myMaxLen } from "../server/row-gate.js";
+import { slowLeft } from "../server/legacy-claim.js";
 import { realDelete } from "../protected/deletes.js";
-import { quietError } from "../server/role-picker.js";
+import { fmtLeft, quietError } from "../server/role-picker.js";
 import { canSee } from "../channels/private.js";
+import { threadSlowLeft } from "../channels/slowmode.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { isPostChan } from "../channels/forums.js";
-import { applyFx, insertSorted, mentionsMe } from "../chat/incoming.js";
+import { applyFx, boxFor, insertSorted, mentionsMe } from "../chat/incoming.js";
 import { alertFor, away, updateTitle } from "../chat/notifications.js";
 import { snippet } from "../chat/files.js";
 import { uploadAttachments } from "../composer/attachments.js";
@@ -36,7 +38,7 @@ import { countMention, keywordHit } from "../settings/notify-levels.js";
 import { cbAnchor } from "../composer/drawer.js";
 import { DIS, goneSet, nowSrv, outExp } from "./disappearing.js";
 import { voArrived } from "./view-once.js";
-import { boxShut, CMP } from "../chat/extras.js";
+import { boxShut, CMP, sendNo } from "../chat/extras.js";
 import { inboxSoon } from "../chat/inbox.js";
 import { dmTitle } from "../dm/names.js";
 import { clearedId } from "../channels/clear.js";
@@ -276,6 +278,8 @@ export async function laterSend(s, where, payload, attach) {
   const k = where.t ? "thread" : "main", chId = where.t ? where.t.chId : where.chId;
   LATER.next[k] = 0; laterDraw(k);
   try {
+    const no = sendNo(s, where, payload, attach);
+    if (no) throw quietError(no);
     if (attach.length && !payload.f) {
       await ckBeforeSend(s, chId);
       payload.f = await uploadAttachments(s, s.channels.get(chId) || {}, attach);
@@ -318,14 +322,16 @@ function laterStill(m) {
 }
 async function laterCancel(s, m) {
   await laterPost(s, m, { k: "del", ref: m.id });
+  if (!m.deleted) throw quietError("you can't see that channel any more"); // (then my delete doesn't count, and it will show there)
   if (s.g && s.g.prot) realDelete(s, m).catch((e) => console.warn("send later: the row stays in the database:", e.message || e)); // a moderator: the row goes too
   laterChips();
 }
 // another time (at), another text, or right now (at = 0): the same message again, then the old one deleted (a failed delete
-// leaves two, a failed repost changes nothing)
+// leaves two, a failed repost changes nothing). Where I may not write any more every app would leave the new one out, and the
+// old one would be gone: so that is asked first, and the old one goes only once the new one is there
 async function laterRepost(s, m, at, text = m.t) {
   laterStill(m);
-  const p = m.lp || {};
+  const p = m.lp || {}, t = m.th && s.thr ? s.thr.byId.get(m.th) : null;
   const body = { k: "msg", t: text };
   if (Array.isArray(p.f) && p.f.length) body.f = p.f;
   for (const key of ["re", "rex", "ef", "poll", "fw"]) if (p[key] != null) body[key] = p[key]; // (all a composer puts in one: also f, sl, im, gt, exp and at)
@@ -334,11 +340,11 @@ async function laterRepost(s, m, at, text = m.t) {
   if (m.gt) body.gt = true;
   if (at) body.at = at;
   if (p.exp && p.at) body.exp = laterBase(body) + Math.max(60e3, p.exp - p.at); // its own timer, from the new time (the channel's is added again)
-  if (at) {
-    const t = m.th && s.thr ? s.thr.byId.get(m.th) : null;
-    laterCheck(s, null, m.lch, t, body); // (null: not the composer, its ⏱ pick doesn't count)
-  }
-  await laterPost(s, m, body);
+  const wait = t ? threadSlowLeft(s, t) : slowLeft(s, m.lch), no = sendNo(s, t ? { t } : { chId: m.lch }, body) || (wait ? `Slowmode: you can send again in ${fmtLeft(wait)}` : "");
+  if (no) throw quietError(no);
+  if (at) laterCheck(s, null, m.lch, t, body); // (null: not the composer, its ⏱ pick doesn't count)
+  const row = await laterPost(s, m, body);
+  if (!(t ? t.box : boxFor(s, m.lch)).byId.has(String(row.id))) throw quietError("something changed here while it was on its way. Try again");
   await laterCancel(s, m);
 }
 

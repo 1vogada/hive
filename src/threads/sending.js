@@ -43,6 +43,7 @@ export async function sendThreadEvent(s, t, payload) {
   const signed = await signEvent(s, t.room, body);
   const row = await sendSealed(s, t.room, signed, c.plain ? "plain" : { c: t.chId });
   await enqueue(s, () => handleRow(s, row, false));
+  return row;
 }
 // an event about message m goes where m lives: its thread's room, or the open channel's
 export function sendFor(s, m, payload) {

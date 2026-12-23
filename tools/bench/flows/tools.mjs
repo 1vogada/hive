@@ -76,6 +76,24 @@ export const cases = {
     await t.click("alice", "#dlgLaterList .later-row button"); await t.click("alice", ".ctx button, .ctx [role^=menuitem]", "Delete"); await t.wait(200);
     t.ok("Delete says when it has gone out already", /has gone out already/.test((await t.text("alice", "#dlgLaterList")).join()) && (await t.ev("alice", `return ${all}.length`)) === 1, await t.text("alice", "#dlgLaterList .later-row"));
   },
+  "a scheduled message where I may not write any more": async (t) => {
+    await t.server({ people: ["bob"] });
+    const mine = () => t.ev("bob", `return laterMine(s, "main").map((m) => m.t).join()`), others = () => t.ev("alice", `const b = boxFor(s, s.current); return [...b.rows, ...(b.later ? b.later.values() : [])].filter((m) => m.n === "Bob" && !m.deleted).map((m) => m.t).join()`);
+    await t.ev("bob", `LATER.next.main = nowSrv() + 36e5; await submitComposer("see you there")`); await t.until("bob", `return laterMine(s, "main").length`);
+    await t.ev("alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: Date.now() + 6e5 })`); await t.until("bob", "return !!myTimeout(s)");
+    await t.ev("bob", `laterList("main")`);
+    const pick = async (what) => { await t.click("bob", "#dlgLaterList .ls-act.more"); await t.click("bob", ".mn .mn-i", what); await t.wait(300); return (await t.text("bob", "#dlgLaterList .later-row")).join(); };
+    const now = await pick("Send now");
+    t.ok("Send now says why not, and it stays scheduled", /Not sent: you're timed out until/.test(now) && (await mine()) === "see you there" && (await others()) === "see you there", [now, await mine(), await others()]);
+    const move = await t.ev("bob", `try { const m = laterMine(s, "main")[0]; await laterRepost(s, m, m.lat + 36e5); return "moved"; } catch (e) { return e.message; }`);
+    t.ok("nor is it moved", /timed out/.test(move) && (await others()) === "see you there", [move, await others()]);
+    await t.ev("alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: 0 }); await sendGov(s, { k: "channel-settings", id: s.current, slow: 5 })`); await t.until("bob", "return !myTimeout(s) && chanOf(s.g, s.current).slow === 5");
+    await t.ev("bob", `await sendOptimistic(s, { chId: s.current }, { k: "msg", t: "hello" })`);
+    const slow = await pick("Send now");
+    t.ok("nor sooner than slowmode allows", /Not sent: slowmode: you can send again in/i.test(slow) && (await mine()) === "see you there", [slow, await mine()]);
+    await pick("Delete");
+    t.ok("it can be called off", !(await mine()) && (await others()) === "hello", [await mine(), await others()]);
+  },
   "a text that is there already is written on, not wiped by the first key": async (t) => {
     await t.server({ people: [] });
     const page = await t.page("alice");
