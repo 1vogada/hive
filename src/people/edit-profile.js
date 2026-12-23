@@ -74,7 +74,8 @@ export function profileEditor({ srv = null, changed = null } = {}) {
     clear: () => { x[key] = null; again(); if (key === "av") redrawFaces(); draw(); } })));
   // my initials, or my usual picture where a server has none of its own: drawn again with another name or picture
   const faces = {}, face = () => memberAvatar(shown(), ID.uid, "avatar", null), redrawFaces = () => { for (const k of ["av", "sav"]) if (faces[k]) faces[k](); };
-  const name = fmField({ label: "Display name", value: d.name, max: 30, input: (v) => { d.name = clean(v, 30); draw(); }, set: () => redrawFaces(), check: (v) => (clean(v, 30) ? "" : "Your name can't be empty.") });
+  const styled = nsPart(d, draw);
+  const name = fmField({ label: "Display name", value: d.name, max: 30, input: (v) => { d.name = clean(v, 30); styled.named(); draw(); }, set: () => redrawFaces(), check: (v) => (clean(v, 30) ? "" : "Your name can't be empty.") });
   const pr = fmField({ label: "Pronouns", optional: true, value: d.pr, max: PRONOUNS_MAX, placeholder: "they/them", input: (v) => { d.pr = clean(v, PRONOUNS_MAX); draw(); } });
   const about = fmField({ label: "About me", rows: 4, value: d.about, max: ABOUT_MAX, count: true, placeholder: "A little about you", input: (v) => { d.about = normAbout(v); draw(); } });
   const bnCol = fmLive((again) => fmColor({ title: "Banner colour", desc: d.bn ? "Your picture covers it." : "For a banner without a picture.", palette: PF_COLORS, def: "Your own colour", value: d.ac, live: (c) => { d.ac = c; draw(); }, set: () => again() }));
@@ -91,7 +92,7 @@ export function profileEditor({ srv = null, changed = null } = {}) {
       nick, picture(x, "sav", { label: "Picture", hint: "For this server only.", crop: { w: 256, h: 256, round: true, title: "Your picture in " + one.name }, empty: () => { const el = face(); paintImg(el, any, d.av); return el; } }));
   });
   form.append(
-    fmGroup({ title: "Name" }, name, pr, nsPart(d, draw)),
+    fmGroup({ title: "Name" }, name, pr, styled),
     fmGroup({ title: "Pictures", desc: noPic || "" }, picture(d, "av", { label: "Profile picture", hint: "Shown beside everything you write.", crop: { w: 256, h: 256, round: true, title: "Your profile picture" }, empty: face }), banner, bnCol),
     fmGroup({ title: "About you", desc: "Only what you fill in is shown." }, about, ...timePart(d, draw)), ...[onePart].filter(Boolean), memo);
   // what is being changed is what the card shows
