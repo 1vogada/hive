@@ -62,4 +62,20 @@ export const cases = {
     await t.click("alice", "#dlgBackupOk"); const words = await t.until("alice", `const d = $("dlgBackup"); return /EXPORTED/.test(d.innerText) && d.innerText`); calm(t);
     t.ok("the window says that they aren't in it", /isn't complete[\s\S]*Notes to self/.test(words), words);
   },
+
+  "set-up: the browser's question about notifications stays unanswered": async (t) => {
+    await t.ev("alice", `const N = function () {}; Object.defineProperty(N, "permission", { get: () => window.__perm || "default" }); N.requestPermission = () => new Promise((r) => { window.__answer = (p) => { window.__perm = p; r(p); }; }); Object.defineProperty(window, "Notification", { value: N, configurable: true, writable: true });
+      setupWizard({ again: true, step: "notify" });`);
+    const title = () => t.ev("alice", `return $("setupTitle").textContent`), press = (words) => t.click("alice", "#dlgSetup .dlg-foot button", words), at = async () => { await t.wait(120); return title(); };
+    const asks = await at();
+    await press("Turn on notifications"); await t.until("alice", `return /Your browser asks/.test($("dlgSetup").innerText)`);
+    await press("Back"); const before = await at();
+    t.ok("Back goes back", before === "Pick a look", before);
+    await press("Next"); await press("Turn on notifications"); await press("Not now"); const after = await at();
+    t.ok("Not now goes on", asks !== after && /server/.test(after), [asks, after]);
+    await t.ev("alice", `__answer("granted");`); const late = await at();
+    t.ok("an answer after that changes nothing", late === after, late);
+    await press("Back"); const on = await at();
+    t.ok("but the step knows it", on === "Notifications are on", on);
+  },
 };
