@@ -54,7 +54,7 @@ check("a note from before still opens", notes.c === "old one", notes);
 
 const uid = await p.evaluate(() => hiveDm.ID.uid);
 await p.evaluate(() => hiveSettings.openUserSettings("account"));
-await p.getByRole("button", { name: "Sign out", exact: true }).click();
+await p.getByRole("button", { name: "Sign out…", exact: true }).click();
 await p.locator("#logoutAll").check();
 await p.evaluate(() => { window.__before = true; });
 await p.locator("#dlgConfirmOk").click();

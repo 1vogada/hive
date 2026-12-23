@@ -44,7 +44,7 @@ const friends = await p.evaluate((pre) => {
 }, PRE);
 if (!friends) { console.error("alice knows nobody in this state: seed with ACCOUNT=1"); process.exit(2); }
 await p.evaluate(() => hiveSettings.openUserSettings("account"));
-await p.getByRole("button", { name: "Sign out", exact: true }).click();
+await p.getByRole("button", { name: "Sign out…", exact: true }).click();
 await p.locator("#dlgConfirmOk").click();
 await p.waitForFunction(() => !hiveTest.account.token);
 await p.evaluate(() => hiveSettings.closeUserSettings());
