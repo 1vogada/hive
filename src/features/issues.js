@@ -19,7 +19,7 @@ import { memberAvatar } from "../server/settings-dialog.js";
 import { isPostChan } from "../channels/forums.js";
 import { nsfwBlocked } from "../channels/options.js";
 import { dispName } from "../people/profiles.js";
-import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
+import { boxFor, loadChannel, loadOlder, waitIn } from "../chat/incoming.js";
 import { snippet } from "../chat/files.js";
 import { cur, curChannel } from "../render/render.js";
 import { renderLog, scheduleRender } from "../render/log.js";
@@ -81,11 +81,8 @@ export function issueRow(s, box, chId, row, p, gate) {
   const add = (map, ref, x) => {
     if (!ISS_REF.test(ref) || Number(ref) >= rid) return; // only about earlier rows
     const l = map.get(ref) || [];
-    if (l.length >= 200 || l.some((y) => y.rid === rid)) return;
-    let i = l.length;
-    while (i > 0 && l[i - 1].rid > rid) i--;
-    l.splice(i, 0, x);
-    map.set(ref, l);
+    if (l.some((y) => y.rid === rid) || !waitIn(l, x, 200)) return; // (judged later: 200 by one person don't push out anybody else's)
+    map.set(ref, l.sort((a, b) => a.rid - b.rid));
     kept = true;
   };
   if (p.k === "issue" && p.as) { // (tasks)

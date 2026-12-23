@@ -17,7 +17,7 @@ import { quietError } from "../server/role-picker.js";
 import { canSee } from "../channels/private.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { isPostChan } from "../channels/forums.js";
-import { applyFx, insertSorted, mentionsMe } from "../chat/incoming.js";
+import { fxCame, insertSorted, mentionsMe } from "../chat/incoming.js";
 import { alertFor, away, updateTitle } from "../chat/notifications.js";
 import { snippet } from "../chat/files.js";
 import { uploadAttachments } from "../composer/attachments.js";
@@ -196,8 +196,7 @@ export function laterHold(s, box, chId, t, msg, row, p) {
   msg.lch = chId;
   (box.later ||= new Map()).set(msg.id, msg);
   box.byId.set(msg.id, msg); // the sender's edit / delete find it
-  const fx = box.pendingFx.get(msg.id);
-  if (fx) { box.pendingFx.delete(msg.id); for (const f of fx) applyFx(msg, f); }
+  fxCame(box, msg);
   laterTrack(at);
   if (msg.s === s.me) laterChips();
   return true;

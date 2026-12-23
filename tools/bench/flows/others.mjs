@@ -7,6 +7,14 @@ const run = async (t, who, code, ms) => { const v = await t.ev(who, code, ms); i
 const meant = (t, re) => { for (let i = t.errors.length; i--;) if (re.test(t.errors[i])) t.errors.splice(i, 1); };
 // something JSON can carry and nothing can turn into text
 const KNOT = `{ toString: 1, valueOf: 1 }`;
+// many rows of a person's at once, straight into the (demo) database, as a changed app would send them: list is an expression that
+// gives the payloads, with id(i) the i-th row's own id. → the id of the first one
+const puts = (t, who, list) => run(t, who, `const c = chan("general"), all = demoRows(s.id), from = (Number(store.get("hive-demo-seq-all")) || 0) + 1, id = (i) => String(from + i); let n = from - 1, when = Date.now();
+  for (const p of ${list}) all.push({ id: ++n, server: s.id, room: c.room, ...await rowFor(s, c.room, await signEvent(s, c.room, { es: "native", n: S.name, s: s.me, ...p }), { c: c.id }), created_at: new Date(when++).toISOString() });
+  store.set("hive-demo-rows-" + s.id, JSON.stringify(all)); store.set("hive-demo-seq-all", String(n)); store.set("hive-demo-seq-" + s.id, String(n)); return from`);
+const many = (n, p) => `Array.from({ length: ${n} }, (_, i) => (${p}))`;
+// opens Hive anew: the newest 200 rows of the channel are read first, the ones before them with "Load older messages"
+const anew = async (t, who) => { await (await t.page(who)).reload(); await t.until(who, `return !!(s.g && s.current && boxFor(s, s.current).loaded && !boxFor(s, s.current).batch)`); await t.wait(150); };
 
 export const cases = {
   "a message that can't be read leaves the ones after it alone": async (t) => {
@@ -21,6 +29,26 @@ export const cases = {
     await send(`{ k: "msg", t: "three" }`); await t.until("alice", `return document.querySelectorAll("#log .msg .text").length > 2`, 2500);
     t.ok("and what comes in next shows at once", /one,two,three/.test(await seen()), await seen());
     meant(t, /Cannot convert object to primitive value/);
+  },
+  "a deleted or changed message stays so, whatever others send about it": async (t) => {
+    await t.server({ people: ["bob"] });
+    const a = await puts(t, "alice", `[{ k: "msg", t: "I take this back" }, { k: "msg", t: "as it was" }]`);
+    await puts(t, "bob", `[{ k: "react", ref: "${a + 1}", e: "🎉" }, ...${many(120, `{ k: "msg", t: "·" }`)}, ...${many(100, `{ k: "react", ref: "${a}", e: "👍", on: i % 2 === 0 }`)}, { k: "react", ref: "${a + 1}", e: "🎉", on: false }]`);
+    await puts(t, "alice", `[{ k: "del", ref: "${a}" }, { k: "edit", ref: "${a + 1}", t: "as it is now" }, { k: "msg", t: "the last one" }]`);
+    await anew(t, "alice"); await run(t, "alice", `await loadOlder(s, s.current)`);
+    const seen = (await t.text("alice", "#log .msg")).filter((x) => !/·$/.test(x)).join();
+    t.ok("not even a hundred reactions bring it back", !/I take this back/.test(seen) && /as it is now/.test(seen) && !/as it was/.test(seen), seen);
+    t.ok("a reaction that was taken back stays away too", !/🎉/.test(seen) && !(await t.ev("alice", `return !!boxFor(s, s.current).byId.get("${a + 1}").reacts?.size`)), seen);
+  },
+  "an issue stays done and in the archive, whatever someone sends who may not change it": async (t) => {
+    await t.server({ people: ["bob"] });
+    await run(t, "alice", `await sendGov(s, { k: "channel-settings", id: s.current, issues: true })`);
+    await t.until("bob", `return issueMode(s, s.current)`);
+    const a = await puts(t, "alice", `[{ k: "msg", t: "a broken lamp" }, { k: "issue", ref: id(0), st: "done" }, { k: "issue-archive", ids: [id(0)] }]`);
+    await puts(t, "bob", `[...${many(200, `{ k: "issue", ref: "${a}", st: "open" }`)}, ...${many(200, `{ k: "issue-archive", ids: ["${a}"], un: true }`)}]`);
+    await anew(t, "alice"); await run(t, "alice", `while (!boxFor(s, s.current).byId.has("${a}")) await loadOlder(s, s.current)`);
+    const i = await t.ev("alice", `const b = boxFor(s, s.current); return issueOf(s, b, b.byId.get("${a}"))`);
+    t.ok("both", i && i.st === "done" && i.arch, i);
   },
   "a page of rows that show nothing isn't an empty channel": async (t) => {
     await t.server({ people: ["bob"] });

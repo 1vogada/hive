@@ -79,11 +79,39 @@ export function applyFx(msg, f) {
     if (!f.e) return;
     // a signed reaction: they've seen this message (kept after they take it back; receipts and seen heads)
     if (f.v && f.on && f.s) { const at = Date.parse(f.at) || 0, o = (msg.rxBy ||= new Map()).get(f.s); if (!o || o.at < at) msg.rxBy.set(f.s, { at, n: f.n }); }
+    const rx = f.e + "|" + f.s, last = (msg.rxLast ||= new Map()); // (one taken back stays so when the page with "on" comes later)
+    if (Number(f.rid) < (last.get(rx) || 0)) return;
+    if (Number(f.rid)) last.set(rx, Number(f.rid));
     if (!msg.reacts) msg.reacts = new Map();
     const who = msg.reacts.get(f.e) || new Map();
     if (f.on) who.set(f.s, f.n); else { who.delete(f.s); if (f.lme && !f.sec) who.delete(f.lme); }
     if (who.size) msg.reacts.set(f.e, who); else msg.reacts.delete(f.e);
   }
+}
+
+// what is about a message that isn't loaded yet (pages come newest first) waits for it and is judged then, by its author. So nobody's may
+// push out anybody else's: a hundred reactions kept the author's own delete from counting. Of each person's, the newest `max` of a kind stay
+export function waitIn(list, x, max) {
+  const own = list.filter((y) => y.s === x.s && y.k === x.k);
+  if (own.length >= max) {
+    const old = own.reduce((a, b) => (Number(b.rid) < Number(a.rid) ? b : a));
+    if (Number(old.rid) > Number(x.rid)) return false;
+    list.splice(list.indexOf(old), 1);
+  }
+  return list.push(x) > 0;
+}
+export function fxWait(box, ref, f) {
+  const list = box.pendingFx.get(ref) || [];
+  waitIn(list, f, 100);
+  box.pendingFx.set(ref, list);
+}
+// the message is here now: what waited for it counts. true when there was something
+export function fxCame(box, msg) {
+  const fx = box.pendingFx.get(msg.id);
+  if (!fx) return false;
+  box.pendingFx.delete(msg.id);
+  for (const f of fx) applyFx(msg, f);
+  return true;
 }
 
 export async function handleRowInner(s, row, live) {
@@ -196,8 +224,7 @@ export async function handleRowInner(s, row, live) {
     if (adoptLocal(s, box, msg, p.cn)) { voArrived(s, box, id, null, viewing && !box.batch); return; } // my own message that was already showing as "sending"
     insertSorted(box.rows, msg);
     box.byId.set(id, msg);
-    const fx = box.pendingFx.get(id);
-    if (fx) { box.pendingFx.delete(id); for (const f of fx) applyFx(msg, f); }
+    fxCame(box, msg);
     voArrived(s, box, id, null, false); // view-once: seen rows that came first (an older page loaded later)
 
     const mine = msg.s === s.me;
@@ -259,11 +286,7 @@ export async function handleRowInner(s, row, live) {
     if (target) {
       applyFx(target, f);
       if (viewing && !box.batch && !(kind === "del" ? target.deleted && dropMessage(s, chId, target.id) : patchMessage(s, chId, target, kind))) scheduleRender(); // (only its row, when that is enough)
-    } else {
-      const list = box.pendingFx.get(ref) || [];
-      if (list.length < 100) list.push(f);
-      box.pendingFx.set(ref, list);
-    }
+    } else fxWait(box, ref, f);
   }
 }
 
