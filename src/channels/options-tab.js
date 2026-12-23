@@ -22,7 +22,7 @@ import { callsUrl } from "../calls/core.js";
 // ---------- channel settings: Type & options ----------
 // What kind of channel it is, how people write in it and what it does for notifications. A choice works at once (chSet).
 // A forum's tags and the roles that don't wait are several things at a time: those wait for the save bar (chDraft)
-CH_TABS.push({ id: "options", label: "Type & options", icon: "sliders", lead: "What kind of channel this is, and how people write in it.", dm: { label: "Options", lead: "How people write in this group, and what it does for notifications." }, render: (s, el, c) => chOptions(s, el, c), show: (s) => s.g.secured, grp: "Channel" });
+CH_TABS.push({ id: "options", label: "Type & options", icon: "sliders", lead: "What kind of channel this is, and how people write in it.", dm: { label: "Options", lead: "How people write here, and what notifies them.", grp: "Chat" }, render: (s, el, c) => chOptions(s, el, c), show: (s) => s.g.secured, grp: "Channel" });
 function chOptions(s, el, c) {
   const x = chanOf(s.g, c.id) || {}, type = CH_TYPES[x.type] ? x.type : "text", post = isPostChan(s, c.id);
   if (!iCan(s, P.MANAGE_CHANNELS, c.id)) { el.append(chOptFacts(s, c, x, type)); return; }

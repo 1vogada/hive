@@ -187,9 +187,9 @@ function chAi(s, el, c) {
       ? fmSwitch({ icon: "sparkle", title: "Allow the AI helper", desc: "People use an AI key of their own here, through a plugin: drafts with /ai, Catch up. In its threads too.", off: mode === "none" && "Not in a user only channel: nothing from here goes to an AI", on: mode !== "none" && !!x.aiHelper,
         more: "Such a plugin can also send messages from here to that person's AI provider, when they let it read the channel. Every Hive of this version holds to this setting, but it isn't encryption: an older Hive doesn't know it, and a changed one could copy messages anyway.", set: (on) => sendGov(s, { k: "channel-settings", id: c.id, aiHelper: on }).then(() => chShow(s, c)) })
       : fmRow({ icon: "sparkle", title: "Allow the AI helper", desc: "People use an AI key of their own here, through a plugin.", value: mode !== "none" && x.aiHelper ? "Allowed" : "Off" })),
-    fmGroup({ title: "AI members in this server", more: bots.length > 0 && "A bot like Claude's says that it is an AI. Anyone else can be marked: right-click them, or ⋯ on their profile, then Mark as bot." },
+    fmGroup({ title: "AI members in this server", more: bots.length > 0 && "A bot like Claude's says that it is an AI. Anyone else can be marked: Mark as bot, in the menu on their name or ⋯ on their profile." },
       bots.length ? lsList({ plain: true, label: "AI members", rows: bots.map((r) => ({ pic: memberAvatar(dispName(s, r.uid, r.name), r.uid, "avatar sm", s), title: dispName(s, r.uid, r.name), sub: g.botSelf.has(r.uid) ? "Says that it is an AI" : "Marked by " + nameOf(s, g.botMark.get(r.uid)) })) })
-        : lsEmpty({ small: true, icon: "bot", title: "None yet", text: "A bot like Claude's says that it is an AI. Anyone else can be marked: right-click them, then Mark as bot." })),
+        : lsEmpty({ small: true, icon: "bot", title: "None yet", text: "A bot like Claude's says that it is an AI. Anyone else can be marked: Mark as bot, in the menu on their name." })),
   ].filter(Boolean));
 }
 async function aiSwitch(s, c, to) {

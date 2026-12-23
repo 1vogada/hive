@@ -33,7 +33,7 @@ import { personItems, roleItems } from "../ui/choosers.js";
 // lowest role (channel-settings minRole). In a protected server a private channel has a key of its own (channels/keys.js).
 // Everything here is one draft with a save bar: several roles and people go together, and each change of who is in can mean a
 // new key. {priv, see: ["r:<role>" | "m:<person>"], out: [the same], min: a role's id or ""}
-CH_TABS.push({ id: "access", label: "Access", icon: "lock", lead: "Who can open this channel. For everyone else it isn't there.", render: (s, el, c) => chAccess(s, el, c), show: (s) => s.g.secured && !s.dm, grp: "Who can see and post" });
+CH_TABS.push({ id: "access", label: "Access", icon: "lock", lead: "Who can open it. For everyone else it isn't there.", render: (s, el, c) => chAccess(s, el, c), show: (s) => s.g.secured && !s.dm, grp: "Who can see and post" });
 function accNow(s, c) {
   const g = s.g, x = chanSet(g, c.id), V = P.VIEW_CHANNEL, ids = (n) => [...x.ow.r].filter(([r, o]) => r !== "everyone" && o[n] & V && g.roles.has(r)).map(([r]) => "r:" + r).concat([...x.ow.m].filter(([, o]) => o[n] & V).map(([u]) => "m:" + u));
   return { priv: !!((x.ow.r.get("everyone") || [0, 0])[1] & V) || !(g.roles.get("everyone").perms & V), see: ids(0), out: ids(1), min: x.minRole || "" };
@@ -134,8 +134,8 @@ function chKey(s, c) {
   const acc = ckOf(g, c.id).access, wait = ckMembers(g).filter((r) => ckAllowed(g, r.uid, c.id) && (acc.get(r.uid) ?? -1) < cur.v), first = ckOf(g, c.id).vers[0], since = (g.audit.find((a) => a.id === first.at) || {}).at;
   const have = ckHave(s, c.id, cur.kid), by = cur.by && cur.by !== s.me ? (s.g.roster.has(cur.by) ? nameOf(s, cur.by) + " " : "") + "#" + cur.by.slice(0, 6) : "", names = wait.slice(0, 12).map((r) => dispName(s, r.uid, r.name)).join(", ") + (wait.length > 12 ? ` and ${wait.length - 12} more` : "");
   const reset = may && fmBtn({ label: have ? "Reset…" : "Reset anyway…", small: true, aria: "Reset the channel's key", run: () => { chKeyReset(s, c, have, by); } });
-  return fmGroup({ title: "Its own key", more: `Messages from before ${since ? fmtWhen(since) : "its first key"} stay readable with the server's key. What someone already read, they keep. The database still sees when something is posted here and how much.` },
-    fmRow({ icon: "key", title: priv ? "Truly private" : "Locked with its own key", desc: "Only people who can open the channel get the key, moderators included. It changes when someone may no longer open it.", value: "Version " + cur.v, ctl: have && reset }),
+  return fmGroup({ title: "Its own key", more: `Messages from before ${since ? fmtWhen(since) : "its first key"} stay readable with the server's key. What someone already read, they keep. The database still sees when something is posted here and how much. This is version ${cur.v} of the key.` },
+    fmRow({ icon: "key", title: priv ? "Truly private" : "Locked with its own key", desc: "Only people who can open the channel get the key, moderators included. It changes when someone may no longer open it.", ctl: have && reset }),
     // without the current key a manager can still reset it: someone who could see the channel may have made a new version and
     // kept it to themselves (any member may when one is due), which freezes it for everyone else
     !have && fmRow({ icon: "lock", tone: "warn", title: "This device doesn't have it yet", desc: `Anyone who has it gives it to you when they are online.${by ? ` ${by} made it.` : ""}`, ctl: reset }),

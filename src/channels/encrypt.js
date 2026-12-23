@@ -210,6 +210,6 @@ export function encBanner(s, c) {
 // Channel settings → AI, for an open channel
 export function encCard(s, c) {
   const why = encWhyNot(s, c.id);
-  return fmNote({ icon: "globe", tone: "warn", title: "This channel isn't encrypted", text: "Anyone with the app's public key can read it and write here, Claude included. " + (why || "Encrypt it, and only the server's members can. Claude can keep working in it."), act: !why && { label: "Encrypt it…", icon: "lock", primary: true, run: () => { encryptChannelFlow(s, c.id); } } });
+  return fmNote({ icon: "globe", tone: "warn", title: "This channel isn't encrypted", text: "Anyone with the app's public key can read it and write here, Claude included. " + (why ? why.replace("(Channel settings → AI)", "here") : "Encrypt it, and only the server's members can. Claude can keep working in it."), act: !why && { label: "Encrypt it…", icon: "lock", primary: true, run: () => { encryptChannelFlow(s, c.id); } } });
 }
 if (DEMO) window.hiveEnc ={ ENC, rowPlain, encWhy, encWhyNot, mayEncrypt, encryptChannel, encryptChannelFlow, encPlainFiles, allowPlain }; // test handle

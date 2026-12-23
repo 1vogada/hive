@@ -14,7 +14,7 @@ import { personItems, roleItems } from "../ui/choosers.js";
 // What people may do in this channel where that isn't the same as in the rest of the server: everyone, a role or a person can
 // have something allowed or denied here ({k: "channel-perms", id, t: "r" | "m", tid, a, d}: the bits; shared/governance.js
 // chanPerms counts them). The page is a list of who does, and each has a page of its own: "r:everyone", "r:<role>", "m:<person>".
-CH_TABS.push({ id: "perms", label: "Permissions", icon: "shield", lead: "Who may do more or less here than in the rest of the server.", dm: { lead: "What people may do in this group." },
+CH_TABS.push({ id: "perms", label: "Permissions", icon: "shield", lead: "Who may do more or less here.", dm: { lead: "What people may do in this group.", grp: "Who may do what" },
   render: (s, el, c, sub) => (sub ? chPermsOf(s, el, c, sub) : chPerms(s, el, c)), tools: (s, c) => (iCan(s, P.MANAGE_CHANNELS) ? [fmBtn({ label: "Add…", icon: "plus", primary: true, small: true, tip: "A role or a person", aria: "Add a role or a person", run: () => { chPermsAdd(s, c); } })] : null),
   sub: (s, id, c) => chPermsSub(s, c, id), show: (s) => s.g.secured, grp: "Who can see and post" });
 
@@ -36,7 +36,7 @@ function chPerms(s, el, c) {
   const x = chanSet(s.g, c.id), g = s.g;
   const ids = ["r:everyone", ...g.roleOrder.filter((r) => x.ow.r.has(r)).map((r) => "r:" + r), ...[...x.ow.m.keys()].map((u) => "m:" + u).sort((a, b) => owName(s, a).localeCompare(owName(s, b)))];
   el.append(chReadOnly(s, c, x), fmGroup({ title: s.dm ? "Who may do what" : "What is different here", more: "What is set for a person counts before their roles, and a role before Everyone. The owner and administrators can do everything, whatever is set here.",
-    foot: ids.length < 2 && iCan(s, P.MANAGE_CHANNELS) && `With Add you give a role or one person more or less than the others in this ${s.dm ? "group" : "channel"}.` },
+    foot: !iCan(s, P.MANAGE_CHANNELS) ? (s.dm ? "Only the group's owner can change this." : "You need Manage channels to change this.") : ids.length < 2 && `With Add you give a role or one person more or less than the others in this ${s.dm ? "group" : "channel"}.` },
     ids.map((id) => { const row = fmRow({ ...owFace(s, id), title: owName(s, id), desc: owSays(owOf(s, c, id)) || (s.dm ? "Nothing set" : "As in the rest of the server"), go: () => chGo("perms", id) }); row.dataset.sub = id; return row; })));
 }
 // "Allowed: send messages. Not allowed: attach files."
@@ -71,7 +71,7 @@ function chPermsSub(s, c, id) {
   if (!/^[rm]:./.test(id) || (t === "r" ? tid !== "everyone" && !s.g.roles.has(tid) : !s.g.roster.has(tid) && !chanSet(s.g, c.id).ow.m.has(tid))) return null;
   const [a, d] = owOf(s, c, id);
   return { label: owName(s, id), icon: id === "r:everyone" ? "users" : t === "r" ? "medal" : "user",
-    lead: id === "r:everyone" ? "Counts for everybody here, unless a role or a person has something else set." : t === "r" ? "Counts before Everyone. What is set for a person counts before this." : "Only for this person, and before what their roles say.",
+    lead: id === "r:everyone" ? "Unless a role or a person has something else set." : t === "r" ? "Goes before Everyone. What a person has goes before this." : "Only for this person. Goes before their roles.",
     tools: () => ((a || d) && !owWhy(s, id) ? [fmBtn({ label: "Clear all", icon: "undo", small: true, tip: "Nothing of their own here any more", fb: { done: "Cleared", fail: "Not cleared" }, run: () => setOw(s, c, id, 0, 0).then(() => { chDrop("perms:" + id); if (CS.sub === id) chGo("perms", id === "r:everyone" ? id : ""); }) })] : null) };
 }
 // what a line that isn't set here comes to: the same rules, with only this left out. Every line but the first is about
@@ -88,7 +88,7 @@ function chPermsOf(s, el, c, id) {
   const now = owOf(s, c, id), why = owWhy(s, id), page = "perms:" + id, d = chDraft(page), key = "ch-perm:" + c.id + id, g = s.g, uid = id[0] === "m" ? id.slice(2) : "";
   const bits = d.bits || now, V = P.VIEW_CHANNEL, off = (bit) => (owMine(s, bit) ? "" : "You aren't allowed this yourself, so you can't set it");
   const line = ([bit, title, says]) => {
-    const desc = bit !== V ? says : id === "r:everyone" && !s.dm ? "Open it at all. Private channel, on the page Access, is the same setting." : `Open ${s.dm ? "the group" : "the channel"} and its threads.`;
+    const desc = bit !== V ? says : id === "r:everyone" && !s.dm ? "Open it at all. Without this it is a private channel." : `Open ${s.dm ? "the group" : "the channel"} and its threads.`;
     const v = bits[0] & bit ? 1 : bits[1] & bit ? -1 : 0, base = owBase(s, c, id, bit);
     if (why) return fmRow({ title, desc, badge: v ? "Set here" : null, value: (v ? v > 0 : base) ? "Allowed" : "Not allowed" });
     return fmTri({ title, desc, value: v, base, off: off(bit), set: (to) => { const [a, n] = d.bits || now; d.bits = [to > 0 ? a | bit : a & ~bit, to < 0 ? n | bit : n & ~bit]; } });
