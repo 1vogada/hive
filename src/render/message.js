@@ -40,7 +40,7 @@ import { voLine } from "../features/view-once.js";
 import { ehTag } from "../features/edit-history.js";
 import { vofCard } from "../features/view-once-files.js";
 import { renderMsgExtras } from "../chat/extras-wiring.js";
-import { isBlocked } from "../dm/friends.js";
+import { blockedMsg } from "../dm/friends.js";
 import { crCard, crOf } from "../calls/record.js";
 import { clearedId } from "../channels/clear.js";
 import { encAtOf } from "../channels/encrypt.js";
@@ -108,7 +108,7 @@ export function appendMessage(s, box, m, logEl) {
   const log = logEl || $("log");
   // someone I blocked (not in a 1-on-1 DM: that one is hidden as a whole): folded, like Discord,
   // one line per run of their messages, "Show" opens that run
-  if (m.v && m.s !== s.me && !m.blkShow && !(s.dm && s.dm.kind === "dm") && isBlocked(m.s)) {
+  if (!m.blkShow && blockedMsg(s, m)) {
     const k = log._blk;
     if (k && k.uid === m.s && log.lastElementChild === k.el) { k.list.push(m); k.txt.textContent = `${k.list.length} blocked messages`; return; }
     const txt = mkEl("span", { text: "1 blocked message" });
@@ -348,7 +348,7 @@ export function patchMessage(s, chId, m, kind, oldId = m.id) {
   const c = s.channels.get(chId), box = boxFor(s, chId);
   if (!c || box.batch || isPostChan(s, chId) || issueBoardOn(s, chId) || issueMode(s, chId) || nsfwBlocked(s, c)) return false;
   if (m.deleted || m.local || m.th || m.botOff || (m.exp && m.exp <= nowSrv())) return false;
-  if (m.v && m.s !== s.me && !(s.dm && s.dm.kind === "dm") && isBlocked(m.s)) return false;
+  if (blockedMsg(s, m)) return false;
   if ((kind === "edit" || kind === "adopt") && box.rows.some((x) => x.re === m.id)) return false; // their reply lines show its text
   const log = $("log");
   if (logStale(log)) return false;

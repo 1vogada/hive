@@ -42,6 +42,7 @@ import { onVote } from "../features/polls.js";
 import { onCheck } from "../features/checklists.js";
 import { isVideo } from "../features/embeds.js";
 import { msgExtras } from "./extras-wiring.js";
+import { blockedMsg } from "../dm/friends.js";
 import { dmGateRow, dmRowOk } from "../dm/direct.js";
 import { clearedId } from "../channels/clear.js";
 import { encHold } from "../channels/encrypt.js";
@@ -239,7 +240,7 @@ export async function handleRowInner(s, row, live) {
         s.unread.set(chId, (s.unread.get(chId) || 0) + 1);
         unreadDrawn(s, chId); // the server's button and the channel's row, not the whole rail and list
         updateTitle();
-        if (mentionsMe(msg.t, msg.ev, s) || keywordHit(msg.t)) countMention(s, chId); // for the quick switcher's @ marker
+        if (!blockedMsg(s, msg) && (mentionsMe(msg.t, msg.ev, s) || keywordHit(msg.t))) countMention(s, chId); // for the quick switcher's @ marker
         // /silent or a silent channel: never; /important or an important channel: always; else unless muted
         if (shouldNotify(s, chId, msg)) alertFor(s, chId, msg);
       } else markSeen(s, chId);

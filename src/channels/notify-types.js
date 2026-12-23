@@ -17,6 +17,7 @@ import { inDnd } from "../settings/status.js";
 import { keywordHit, notifLevel } from "../settings/notify-levels.js";
 import { chanTtl, fmtTtl, renderTtlHead } from "../features/disappearing.js";
 import { ehHead } from "../features/edit-history.js";
+import { blockedMsg } from "../dm/friends.js";
 import { issueHead } from "../features/issues.js";
 import { calHead } from "../features/events.js";
 
@@ -38,7 +39,7 @@ export function canManageChannel(s, senderId) { return can(s, senderId, P.MANAGE
 export function setChannelMode(c, mode) { if (c) c.mode = CH_MODES.includes(mode) ? mode : "normal"; }
 export function channelMode(s, chId) { const c = s.channels.get(chId); return c && CH_MODES.includes(c.mode) ? c.mode : "normal"; }
 // Does an incoming message from someone else notify me (notification + sound)? The one place for it:
-//   /silent or a silent channel → never;
+//   /silent, a silent channel or someone I blocked → never;
 //   do not disturb → never, except /important or an important channel when "let /important
 //     through DND" is on (off by default, like Discord's DND);
 //   /important or an important channel → always, even when muted / level Nothing;
@@ -48,7 +49,7 @@ export function channelMode(s, chId) { const c = s.channels.get(chId); return c 
 //     All → yes, Only @mentions → when it @mentions me or has one of my keywords, Nothing → no.
 export function shouldNotify(s, chId, msg, { participant = true } = {}) {
   const mode = channelMode(s, chId);
-  if (msg.sl || mode === "silent") return false;
+  if (msg.sl || mode === "silent" || blockedMsg(s, msg)) return false;
   const loud = msg.im || mode === "important";
   if (inDnd() && !(loud && prefs.dndImportant)) return false;
   if (loud) return true;

@@ -11,6 +11,7 @@ import { boxFor, EVERYONE_RE, loadChannel, mentionsMe } from "./incoming.js";
 import { snippet } from "./files.js";
 import { fmtWhen } from "../render/message.js";
 import { jumpToMessage } from "./message-links.js";
+import { blockedMsg } from "../dm/friends.js";
 import { dmTitle } from "../dm/names.js";
 import { topBarNum } from "../ui/top-bar.js";
 
@@ -22,7 +23,7 @@ export function inboxItems() {
   const out = [];
   const scan = (s, chId, box, t) => {
     for (const m of box.rows) {
-      if (m.deleted || m.local || m.s === s.me) continue;
+      if (m.deleted || m.local || m.s === s.me || blockedMsg(s, m)) continue;
       let kind = null;
       if (m.t && mentionsMe(m.t, m.ev, s)) { const ev = m.t.match(EVERYONE_RE); kind = ev && !mentionsMe(m.t.replace(EVERYONE_RE, "$1"), m.ev, s) ? "@" + ev[2].toLowerCase() : "mention"; }
       if (!kind && m.re) { const o = box.byId.get(m.re); if (o && o.s === s.me) kind = "reply"; }

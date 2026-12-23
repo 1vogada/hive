@@ -38,6 +38,7 @@ import { DIS, goneSet, nowSrv, outExp } from "./disappearing.js";
 import { voArrived } from "./view-once.js";
 import { boxShut, CMP } from "../chat/extras.js";
 import { inboxSoon } from "../chat/inbox.js";
+import { blockedMsg } from "../dm/friends.js";
 import { dmTitle } from "../dm/names.js";
 import { clearedId } from "../channels/clear.js";
 import { pluginMsgLive } from "../plugins/rpc.js";
@@ -251,7 +252,7 @@ function laterLand(s, box, chId, t, m) {
       s.unread.set(chId, (s.unread.get(chId) || 0) + 1);
       unreadDrawn(s, chId);
       updateTitle();
-      if (mentionsMe(m.t, m.ev, s) || keywordHit(m.t)) countMention(s, chId);
+      if (!blockedMsg(s, m) && (mentionsMe(m.t, m.ev, s) || keywordHit(m.t))) countMention(s, chId);
       if (shouldNotify(s, chId, m)) alertFor(s, chId, m);
     } else markSeen(s, chId);
     if (viewing) bumpJump();

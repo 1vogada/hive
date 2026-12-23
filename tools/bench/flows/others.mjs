@@ -102,6 +102,17 @@ export const cases = {
     await run(t, "alice", `$("dlgForward").close(); groupCreateFlow()`); await see("a new group", "#dlgPickFriends .ls-o");
     await run(t, "alice", `$("dlgPickFriends").close(); openFriends("all")`); await t.wait(150); await see("the friends page", "#homePage .ls-row");
   },
+  "someone I blocked doesn't ring, count as a mention or come up in my inbox": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    const at = await run(t, "alice", `await sendEvent(s, s.current, { k: "msg", t: "mine", es: "native" }); openServer(s.id, chan("design").id); window.rang = []; alertFor = (x, c, m) => { window.rang.push(m.n); }; friendBlock(uid("Bob"), "Bob").catch(console.error); return chan("general").id`);
+    await t.click("alice", "dialog[open] button", "Block"); await t.until("alice", `return isBlocked(uid("Bob"))`);
+    for (const [who, words] of [["bob", "@Alice you can't get rid of me"], ["carol", "@Alice lunch?"]]) await run(t, who, `await sendEvent(s, "${at}", { k: "msg", t: "${words}", re: boxFor(s, "${at}").rows[0].id, es: "native" })`);
+    await t.until("alice", `return boxFor(s, "${at}").rows.length === 3`);
+    const [rang, count] = await run(t, "alice", `openInbox(); return [window.rang, mentionsOf(s, "${at}")]`); await t.wait(150);
+    t.ok("only Carol rings and is counted", rang.join() === "Carol" && count === 1, [rang, count]);
+    const inbox = await t.text("alice", "#mfPanel .pn-item");
+    t.ok("only Carol is in the inbox", inbox.length === 1 && /lunch/.test(inbox[0]), inbox);
+  },
   "an emoji whose picture is gone": async (t) => {
     await t.server({ people: [] });
     await run(t, "alice", `for (const n of ["quite_a_long_name", "quite_another_name"]) await sendGov(s, { k: "emoji", id: rand(9), name: n, img: { p: s.id + "/" + rand(12), iv: rand(12) } }); openServerSettings(s, "emoji")`);
