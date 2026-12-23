@@ -117,8 +117,21 @@ export const cases = {
     await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
     await t.ev("bob", `startReply(boxFor(s, s.current).rows.at(-1))`); const said = await t.text("bob", "#toast");
     await t.ev("bob", `$("toast").textContent = ""; $("emojiBtn").click()`);
-    const now = await t.ev("bob", `return [$("composeBar").hidden, $("text").value, !!document.querySelector(".flt, .emo-pop, #emojiPanel")]`);
+    const now = await t.ev("bob", `return [$("composeBar").hidden, $("text").value]`);
     t.ok("the ↩ of its row and the emoji button say so", /can't write here/.test(said.join()) && /can't write here/.test((await t.text("bob", "#toast")).join()) && now[0] && !now[1], [said, now]);
+  },
+  "a time and a face after a colon, and Enter": async (t) => {
+    await t.server({ people: [] });
+    const page = await t.page("alice"), said = () => t.ev("alice", `return boxFor(s, s.current).rows.map((m) => m.t)`), list = async () => (await t.text("alice", ".sg .sg-o")).length;
+    // (the names come from a site this bench doesn't reach)
+    await t.ev("alice", `const it = (u, name) => ({ u, name, hex: "", order: 1, codes: [name], find: name }); shortcodes = new Map([["🕥", "clock1030"], ["🪜", "ladder"], ["🩺", "male-doctor"], ["💯", "100"], ["🔥", "fire"]].map(([u, n]) => [n, it(u, n)]))`);
+    const type = async (words, ...keys) => { await page.locator("#text").focus(); await page.keyboard.type(words); const n = await list(); for (const k of [...keys, "Enter"]) await page.keyboard.press(k); await t.wait(120); return n; };
+    t.ok(":30 lists the clocks", (await type("see you at :30")) === 1);
+    t.ok("faces list nothing", (await type("nice :-D")) + (await type("haha :DD")) === 0);
+    await type("then :30", "ArrowDown"); await page.keyboard.press("Enter"); await t.wait(120);
+    for (const x of [":fire", ":100"]) { await type(x); await page.keyboard.press("Enter"); await t.wait(120); }
+    const l = await said();
+    t.ok("they go out as they were typed; a row that was chosen, and a name, become the emoji", l.join("|") === "see you at :30|nice :-D|haha :DD|then 🕥|🔥|💯", l);
   },
   "the + of the calendar is there where I can write, and only there": async (t) => {
     await t.server({ people: ["bob"] });

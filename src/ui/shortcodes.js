@@ -52,6 +52,7 @@ export function inCode(text, pos) {
 // A code needs no word character, ':' or '/' right before it, so times (12:30:45) and URLs stay as they are.
 const SC_DONE = /(^|[^\w:/]):([a-z0-9_+-]{1,40}):$/i;   // just typed the closing colon
 const SC_TYPING = /(^|[^\w:/]):([a-z0-9_+-]{2,40})$/i;  // still typing, for the suggestions
+const SC_FACE = /^([+-](?!1)|([A-Z])\2+$)/;            // ":-D", ":DD": a face, no name starts like that
 export function replaceShortcodes(text) {
   if (!shortcodes || !text.includes(":")) return text;
   const re = /(^|[^\w:/<]):([a-z0-9_+-]{1,40}):/gi; // (not after "<": a custom emoji's <:name:id> token)
@@ -86,7 +87,7 @@ const SUG = 8;
 export function emojiView(c, again) {
   if (!prefs.chat.emojiSug) return null; // (chat box settings)
   const m = SC_TYPING.exec(c.text.slice(0, c.caret)), start = m ? c.caret - m[2].length - 1 : -1;
-  if (!m || inCode(c.text, start)) return null;
+  if (!m || SC_FACE.test(m[2]) || inCode(c.text, start)) return null;
   const q = m[2].toLowerCase(), own = cemoSug(q, c.s); // (these don't wait for the names of the others)
   if (!shortcodes) codesThen(again);
   // exact name first, then names starting with q, then containing it; the quick reactions and your
@@ -102,7 +103,8 @@ export function emojiView(c, again) {
   const seen = new Set(), list = own;
   for (const h of hits) { if (list.length >= SUG) break; if (!seen.has(h.it)) { seen.add(h.it); list.push(h); } }
   if (!list.length) return null;
-  return { key: ":|" + start, q, label: "Emoji", many: (n) => `${n} emoji`, slim: true,
+  const time = /^\d+$/.test(q) && (q.length < 3 || list[0].name !== q); // ("see you at :30" and Enter: it goes out like that. ":100" is a name)
+  return { key: ":|" + start, q, label: "Emoji", many: (n) => `${n} emoji`, slim: true, enter: time ? "moved" : true,
     rows: list.map((h) => ({ id: h.name, put: h.c ? h.it.u : withTone(h.it), title: [":", ...hitText(h.name, q, true), ":"], side: h.c ? h.cs.name : "", name: h.name.replace(/_/g, " "), pic: () => mkEl("span", { class: "sg-e" }, h.c ? cemoImg(h.cs, h.c, false) : emojiGlyph(withTone(h.it), S.emoji)) })),
     pick: (r, b) => putText(b.ta, r.put + " ", start, c.caret + (/^\s/.test(c.text.slice(c.caret)) ? 1 : 0)) };
 }

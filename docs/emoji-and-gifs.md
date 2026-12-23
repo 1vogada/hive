@@ -17,6 +17,8 @@ same in a channel, in a thread, in the [second chat](split-view.md) and while yo
   lately comes first, someone who can't see this channel last. Under them are the roles you may mention, and @everyone with the
   right for it.
 - **`:sm`** finds emoji by their name, this server's own first, then the ones you use. `:name:` typed out becomes its emoji by itself.
+  A time such as "see you at :30" goes out with **Enter** as it is; there **Tab** takes an emoji, or Enter after an arrow key. A face
+  (":-D") brings no list.
 
 Each of these has its switch in Settings → Chat box → **While you type**. Without the list the commands still work.
 
