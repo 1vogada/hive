@@ -363,4 +363,17 @@ export const cases = {
       t.ok("on the page " + tab, r.join() === "🔒 Club,music fans", r);
     }
   },
+  "a new picture for an emoji that someone renames or deletes meanwhile": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    const png = await t.ev("alice", `const c = document.createElement("canvas"); c.width = 300; c.height = 200; const g = c.getContext("2d"); g.fillStyle = "#3a6"; g.fillRect(20, 20, 200, 120); const b = new Uint8Array(await (await new Promise((r) => c.toBlob(r))).arrayBuffer());
+      await sendGov(s, { k: "emoji", id: "emoji-party", name: "party", img: await uploadImage(s, b, false) }); return [...b]`);
+    const swap = async (meanwhile) => { // (their event arrives while the picture is being cut)
+      const [file] = await Promise.all([p.waitForEvent("filechooser"), t.ev("alice", `window.__was = s.g.emoji.get("emoji-party").img.p; cemoSwap(s, s.g.emoji.get("emoji-party")); return 1`)]);
+      await file.setFiles({ name: "new.png", mimeType: "image/png", buffer: Buffer.from(png) }); await t.until("alice", `return !!document.querySelector("#dlgCrop")`);
+      await t.ev("alice", `await sendGov(s, ${JSON.stringify(meanwhile)})`); await t.wait(420); await t.click("alice", "#dlgCrop button.primary"); await t.wait(700);
+      return t.ev("alice", `const e = s.g.emoji.get("emoji-party"); return e ? e.name + (e.img.p !== window.__was ? ", new picture" : "") : "gone"`);
+    };
+    const one = await swap({ k: "emoji", id: "emoji-party", name: "confetti" }); t.ok("the new name stays", one === "confetti, new picture", one);
+    const two = await swap({ k: "emoji-delete", id: "emoji-party" }), said = await t.text("alice", "#toast.show"); t.ok("a deleted one stays away, and it says so", two === "gone" && /was deleted meanwhile/.test(said), [two, said]);
+  },
 };

@@ -251,13 +251,14 @@ const CEMO_PAGE = fileKind({
 });
 // another picture for the same emoji: everywhere it was used shows the new one
 async function cemoSwap(s, x) {
-  const f = await pickImage();
+  const f = await pickImage(), now = () => { const e = cemoFind(s, x.id); if (!e) throw Object.assign(quietError(`:${x.name}: was deleted meanwhile`), { plain: true }); return e.em; }; // (cropping takes a while: someone may have renamed or deleted it)
   if (!f) return;
   try {
     const bytes = await cemoBytes(f, true);
-    if (!bytes) return;
-    await sendGov(s, { k: "emoji", id: x.id, name: x.name, img: await uploadImage(s, bytes, false) });
-    toast(cemoStill(f) || `:${x.name}: has a new picture`);
+    if (!bytes || !now()) return;
+    const img = await uploadImage(s, bytes, false), { id, name } = now();
+    await sendGov(s, { k: "emoji", id, name, img });
+    toast(cemoStill(f) || `:${name}: has a new picture`);
   } catch (e) { if (!e || !e.quiet) console.error(e); toast(fbText(e, "Not changed")); }
   refreshServerSettings();
 }
