@@ -198,6 +198,10 @@ const parts = {
       await p.locator("#inboxBtn").focus(); await p.keyboard.press("Enter"); await p.waitForTimeout(200);
       await p.locator('#mfPanel [aria-label="Close"]').click(); await p.waitForTimeout(300);
       check("a closed side panel gives the focus back", (await p.evaluate(() => document.activeElement.id)) === "inboxBtn", await p.evaluate(() => document.activeElement.id || document.activeElement.tagName));
+      // Esc on a window that a side panel opened closes the window alone
+      await e("openChanInfo()"); await p.waitForTimeout(200);
+      await p.locator('#mfPanel [aria-label="Channel settings"]').click(); await p.waitForTimeout(300); await p.keyboard.press("Escape"); await p.waitForTimeout(400);
+      check("Esc closes a window, not the panel behind it", await p.evaluate(() => !document.querySelector("dialog[open]") && !!document.querySelector("#mfPanel") && document.activeElement.getAttribute("aria-label") === "Channel settings"), await p.evaluate(() => [!!document.querySelector("dialog[open]"), !!document.querySelector("#mfPanel"), document.activeElement.outerHTML.slice(0, 90)]));
       await done();
     }
     const { p, done, e } = await start("windows, phone", { view: PHONE });
