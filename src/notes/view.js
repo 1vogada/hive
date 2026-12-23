@@ -15,6 +15,7 @@ import { cleanedFile } from "../composer/attachments.js";
 import { fillText } from "../render/highlight.js";
 import { fmtDay, fmtTime } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
+import { keyCombo } from "../settings/keys.js";
 import { keyHint } from "../settings/shortcuts.js";
 import { DM } from "../dm/friends.js";
 import {
@@ -86,7 +87,7 @@ function notesBuild() {
   ta.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
     else if (e.key === "Escape" && NV.edit) { e.preventDefault(); e.stopPropagation(); NV.edit = null; ta.value = ""; grow(); notesDraw(); }
-    else if (e.key === "ArrowUp" && !ta.value) { // edit my last note, like in a chat
+    else if (keyCombo(e) === "ArrowUp" && !ta.value) { // edit my last note, like in a chat
       const last = noteList(NV.hid).filter((r) => !r.wait).pop();
       if (last) { e.preventDefault(); noteStartEdit(last.id); }
     }
@@ -238,7 +239,12 @@ export function openNotes() {
   DM.view = "notes";
   openHome();
   $("app").classList.remove("show-side");
-  // (the box is only there once the notes are loaded)
-  setTimeout(() => { const ta = NV.el && NV.el.querySelector("textarea"); if (!ta || !notesOn()) return; const again = useBox(ta); NV.again = ta.form.hidden ? again : null; }, 0);
+}
+// they were opened by hand, or back led to them: their box takes the keys (chat/type-on.js). It is only there once they are loaded
+export function notesKeys() {
+  const ta = NV.el && NV.el.querySelector("textarea");
+  if (!ta || !notesOn()) return;
+  const again = useBox(ta);
+  NV.again = ta.form.hidden ? again : null;
 }
 if (DEMO) window.hiveNotes = { NV, hidRecord, openNotes, notesLoad }; // test handle (hidden notes password change)

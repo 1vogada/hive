@@ -26,7 +26,7 @@ import { curChannel } from "./render.js";
 import { renderTimer, scheduleRender } from "./log.js";
 import { fillText } from "./highlight.js";
 import { emojiMenu, messageMenu } from "../menus/message.js";
-import { insertMention, react, startEdit, startReply } from "../chat/actions.js";
+import { canEdit, insertMention, react, startEdit, startReply } from "../chat/actions.js";
 import { canStartThread, threadOf } from "../threads/rules.js";
 import { startThreadFlow } from "../threads/sending.js";
 import { threadBar } from "../threads/panel.js";
@@ -245,7 +245,7 @@ export function appendMessage(s, box, m, logEl) {
   };
   mk("😀", "React", (b) => emojiMenu(s, m, b));
   mk("↩", "Reply", () => startReply(m));
-  if (mine && m.t && !dice && !crec && !m.wb) mk("✎", "Edit", () => startEdit(m)); // (a dice roll can't be edited)
+  if (canEdit(s, m)) mk("✎", "Edit", () => startEdit(m));
   if (!m.th && !threadOf(s, m.id) && canStartThread(s, m.vch || s.current, s.me)) mk("🧵", "Start thread", () => startThreadFlow(s, m));
   if (!m.th && !m.local && m.vch && issueMode(s, m.vch) && issueMayAny(s, m)) mk("issue", "Issue status", (b) => issueMenu(s, m, b)); // (issue mode)
   mk("⋯", "More", (b) => messageMenu(s, m, b));

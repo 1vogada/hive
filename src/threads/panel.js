@@ -30,9 +30,10 @@ import { clearThreadAttach, setThreadCompose } from "./composer.js";
 import { readSoon } from "../chat/acks.js";
 import { seenDraw, seenSoon } from "../chat/seen-heads.js";
 import { lenCount, postNo } from "../chat/extras.js";
+import { boxMoved } from "../composer/submit.js";
 import { draftCtx, restoreDraft, stashDraft } from "../composer/drafts.js";
 import { voiceSync } from "../features/voice.js";
-import { useBox } from "../chat/type-on.js";
+import { boxLeft, useBox } from "../chat/type-on.js";
 import { topBarDraw } from "../ui/top-bar.js";
 
 // ---- panel
@@ -40,8 +41,9 @@ export async function openThread(s, id, to = "box") { // (to: see openChannel)
   const t = s.thr && s.thr.byId.get(id);
   if (!t || t.stub || t.lost || !s.channels.has(t.chId)) return toast("That thread isn't loaded");
   if (t.gone) return toast("That thread disappeared");
-  if (S.current !== s.id) await openServer(s.id, t.chId, to);
-  else if (s.current !== t.chId) await openChannel(s, t.chId, to);
+  // (its channel opens behind it. The thread doesn't wait for that to load: what is typed right away is meant for it)
+  const opens = S.current !== s.id ? openServer(s.id, t.chId, to) : s.current !== t.chId ? openChannel(s, t.chId, to) : null;
+  if (S.current !== s.id || s.current !== t.chId) return opens; // (a channel I can't see: it said so)
   if (curThread() !== t) { closeThread(); $("tText").value = ""; }
   T.s = s; T.id = id;
   restoreDraft("thread");
@@ -52,12 +54,14 @@ export async function openThread(s, id, to = "box") { // (to: see openChannel)
   renderThread();
   renderSide(); renderThreadsBtn(s); refreshThreadBar(s, t);
   const again = useBox($("tText"), to === "box");
-  await loadThread(s, t);
-  if (curThread() === t) again();
+  await Promise.all([loadThread(s, t), opens]);
+  if (curThread() !== t) return;
+  if (opens) renderThread({ keep: true }); // (the message it is about is there now)
+  again();
 }
 export async function openThreadIn(serverId, id) { const s = S.servers.get(serverId); if (s) await openThread(s, id); }
 export function closeThread() {
-  stashDraft("thread"); draftCtx.thread = null;
+  stashDraft("thread"); draftCtx.thread = null; boxMoved("thread");
   closeGifs(true);
   T.s = null; T.id = null;
   setThreadCompose(null);
@@ -65,6 +69,9 @@ export function closeThread() {
   $("threadPane").hidden = true;
   $("app").classList.remove("thread-open");
 }
+
+// by hand: its ✕, Esc in its empty box
+export function leaveThread(back = false) { closeThread(); boxLeft($("tText"), back); }
 
 // the "🧵 name · N messages · last activity" bar under a message that has a thread
 export function threadBar(s, t) {

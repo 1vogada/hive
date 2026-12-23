@@ -13,6 +13,7 @@ import {
 } from "../chat/extras.js";
 import { slashCommand } from "./slash.js";
 import { sgAgain } from "./suggest.js";
+import { boxMoved } from "./submit.js";
 import { openPollDialog } from "../features/polls.js";
 import { openChecklistDialog } from "../features/checklists.js";
 import { openEventDialog } from "../features/events.js";
@@ -46,6 +47,7 @@ export function restoreDraft(k) {
   const here = draftHere(k);
   if (here === draftCtx[k]) return;
   draftCtx[k] = here;
+  boxMoved(k);
   if (!here) return;
   const d = store.json(draftKey(k, here), null);
   const ta = $(CMP[k].ta);

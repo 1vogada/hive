@@ -10,7 +10,6 @@ import { accountAfterServers, accountBoot, accountDialog } from "./account/serve
 import { saveServers } from "./features/gifs.js";
 import { openGifs } from "./features/gif-picker.js";
 import { addServer } from "./server/lifecycle.js";
-import { myMaxLen, tooLongText } from "./server/row-gate.js";
 import { claimFlow } from "./server/legacy-claim.js";
 import { inviteAsk, inviteHold, inviteNorm, inviteTake, pendingJoins, startJoin } from "./protected/joins.js";
 import { chanInView } from "./channels/options.js";
@@ -35,29 +34,25 @@ import { renderHead } from "./render/log.js";
 import { renderMe } from "./render/members.js";
 import { navBootPlace, navStart, openServer, wireNav } from "./ui/navigation.js";
 import { openEmojiPicker } from "./ui/emoji-picker.js";
-import { loadShortcodes, shortcodes, shortcodesWanted } from "./ui/shortcodes.js";
 import { newChannelMenu } from "./menus/channel.js";
 import { addMenu, serverMenuAt } from "./menus/server.js";
 import { homeMenu } from "./menus/dm.js";
 import { wireMe } from "./menus/me.js";
 import { wireContext } from "./menus/context.js";
-import { cancelCompose, deleteMessage, startEdit } from "./chat/actions.js";
-import { ensureName } from "./chat/flows.js";
+import { cancelCompose, startEdit } from "./chat/actions.js";
 import { submitComposer } from "./chat/sending.js";
 import { curThread } from "./threads/rules.js";
 import { openThreadIn } from "./threads/panel.js";
 import { wireThreads } from "./threads/composer.js";
 import { wireReceipts } from "./chat/acks.js";
 import { newsBoot } from "./features/whats-new.js";
-import { prefs } from "./settings/prefs.js";
 import { wireComfort } from "./settings/sync.js";
 import { openUserSettings } from "./settings/page.js";
-import { cbOut, sendKey, wireChatbox } from "./settings/chatbox.js";
+import { wireChatbox } from "./settings/chatbox.js";
 import { cbAnchor } from "./composer/drawer.js";
 import { growTa } from "./composer/box.js";
 import { boxOff, boxShut } from "./chat/extras.js";
-import { sgWire } from "./composer/suggest.js";
-import { draftCtx } from "./composer/drafts.js";
+import { wireSubmit } from "./composer/submit.js";
 import { jumpToLink, msgLinkFromHash } from "./chat/message-links.js";
 import { wireMsgExtras } from "./chat/extras-wiring.js";
 import { DM, friendsList } from "./dm/friends.js";
@@ -74,7 +69,6 @@ import { resetBoot, resetRecheck } from "./account/resets.js";
 import { devicesStart } from "./account/devices.js";
 import { exportsStart } from "./account/backup.js";
 import { wireRowKeys } from "./chat/row-keys.js";
-import { boxAgain } from "./chat/type-on.js";
 import { splitBoot, splitSeen, wireSplit } from "./features/split.js";
 import { topBarDraw, wireTopBar } from "./ui/top-bar.js";
 import { wireInstall } from "./ui/install-app.js";
@@ -187,47 +181,12 @@ export async function main() {
   $("scrim").onclick = shutDrawers;
 
   const ta = $("text");
-  const grow = () => growTa(ta);
-  sgWire("main", { ta, form: $("composer"), edit: () => !!S.compose && S.compose.mode === "edit", at: () => { const s = cur(), chId = s && s.current; return { s, chId, rows: chId ? boxFor(s, chId).rows : [] }; } });
-  ta.addEventListener("input", () => { grow(); ta.closest(".input-box").classList.toggle("silent", SILENT_RE.test(ta.value)); ta.closest(".input-box").classList.toggle("important", IMPORTANT_RE.test(ta.value)); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); plActDraft(ta.value); /* (plugins) */ });
-  ta.addEventListener("keydown", (e) => { // (what the open list takes never gets here: composer/suggest.js)
-    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && sendKey(e)) { e.preventDefault(); $("composer").requestSubmit(); }
-    else if (e.key === "Escape") { if (cancelCompose()) e.preventDefault(); else if (S.attach.length) { e.preventDefault(); clearAttach(); } }
-    else if (e.key === "ArrowUp" && !ta.value) {
-      const s = cur();
-      if (!s || !s.current) return;
-      const rows = boxFor(s, s.current).rows;
-      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].s === s.me && !rows[i].deleted && !rows[i].local && !rows[i].dice && !rows[i].game && !rows[i].wb) { e.preventDefault(); startEdit(rows[i]); break; }
-    }
+  wireSubmit({
+    k: "main", form: $("composer"), ta, at: () => { const s = cur(), chId = s && s.current; return chId ? { s, chId, box: boxFor(s, chId) } : null; },
+    st: () => S.compose, cancel: cancelCompose, edit: startEdit, files: () => S.attach, clear: clearAttach, send: submitComposer,
+    sent: (text, edit) => { setLastTyping(0); if (!edit) plActSent(text); }, failed: plActErr, // (plugins)
   });
-  let sending = false;
-  $("composer").onsubmit = async (e) => {
-    e.preventDefault();
-    if (sending) return;
-    // :codes: still in the text (typed before the names had loaded, or pasted) become emoji too
-    if (prefs.chat.emojiType && !shortcodes && /:[a-z0-9_+-]+:/i.test(ta.value) && shortcodesWanted()) { sending = true; await loadShortcodes().catch(() => {}); sending = false; }
-    const text = cbOut(ta.value).trim(); // :codes: and :) → emoji (chat box settings)
-    const editing = S.compose && S.compose.mode === "edit";
-    if (!sending && !text && editing) { // an edit saved empty: delete the message instead (asks first)
-      const s = cur(), prev = S.compose.prev, m = s && s.current && boxFor(s, s.current).byId.get(S.compose.id);
-      if (!m) return;
-      sending = true;
-      try { if (await deleteMessage(s, m)) { ta.value = prev || ""; ta.dispatchEvent(new Event("input")); } }
-      finally { sending = false; boxAgain(ta); }
-      return;
-    }
-    if (sending || (!text && (editing || !S.attach.length))) return;
-    const lim = myMaxLen(cur(), (cur() || {}).current);
-    if (text.length > lim) return toast(tooLongText(cur(), lim));
-    if (!(await ensureName())) return;
-    sending = true;
-    const btn = $("composer").querySelector(".send"), here = draftCtx.main;
-    btn.disabled = true;
-    if (S.attach.length && !editing) btn.classList.add("busy");
-    try { await submitComposer(text); if (draftCtx.main !== here) return; /* (another channel by now, with its own words in the box) */ ta.value = ""; grow(); setLastTyping(0); ta.closest(".input-box").classList.remove("silent", "important"); if (!editing) plActSent(text); /* (plugins) */ }
-    catch (err) { if (err.keep) return; plActErr(); /* (plugins) */ if (!err.quiet) console.error(err); toast(err.quiet || /upload|set up|too many messages|slowmode|permission|disappear|too long|send later/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
-    finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); boxAgain(ta); }
-  };
+  ta.addEventListener("input", () => { growTa(ta); ta.closest(".input-box").classList.toggle("silent", SILENT_RE.test(ta.value)); ta.closest(".input-box").classList.toggle("important", IMPORTANT_RE.test(ta.value)); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); plActDraft(ta.value); /* (plugins) */ });
   wireRowKeys(); // the messages with the keyboard, F6, typing with nothing focused
   wireMsgExtras(); // after both composers: slash commands, preview, drafts, saved, inbox, message links
   wireChatbox(); // the "Preview on" chips, the chat box settings applied (chat box settings)

@@ -18,6 +18,7 @@ import { goneSet, nowSrv, replyGone } from "../features/disappearing.js";
 import { clearedId } from "../channels/clear.js";
 import { boardJumpTo, issueBoardOn } from "../features/issue-board.js";
 import { rowLand } from "./row-keys.js";
+import { useBox } from "./type-on.js";
 import { splitJump } from "../features/split.js";
 
 // ---- 3. message links: <page>#msg=<first 16 hex of the server id>.<channel id>.<message id>[.<thread id>]
@@ -81,8 +82,8 @@ export async function jumpToMessage(svId, ch, id, th) {
   if (!s.channels.has(ch)) return toast("That channel doesn't exist anymore");
   if (!canSee(s, ch)) return toast("You don't have access to that channel");
   const to = byKeys() ? "here" : "box"; // (with the keys: they go to the message, rowLand)
-  if (S.current !== s.id) await openServer(s.id, ch, to);
-  else if (s.current !== ch) await openChannel(s, ch, to);
+  if (S.current !== s.id) await openServer(s.id, ch, th ? "wait" : to);
+  else if (s.current !== ch) await openChannel(s, ch, th ? "wait" : to);
   else await loadChannel(s, ch);
   if (S.current !== s.id || s.current !== ch) return;
   const box = boxFor(s, ch);
@@ -91,7 +92,7 @@ export async function jumpToMessage(svId, ch, id, th) {
     const known = () => { const t = s.thr && s.thr.byId.get(th); return t && !t.stub && !t.lost ? t : null; };
     for (let i = 0; i < 10 && !known() && box.more; i++) { const was = box.firstId; await loadOlder(s, ch); if (box.more && box.firstId === was) return; } // its start event is further back
     const t = known();
-    if (!t) return toast("Couldn't find that thread");
+    if (!t) { useBox($("text"), to === "box"); return toast("Couldn't find that thread"); }
     await openThread(s, th, to);
     if (!(await olderTo(t.box, "tFirstId", id, () => loadOlderThread(s, t), () => curThread() === t))) return;
     const m = t.box.byId.get(id);

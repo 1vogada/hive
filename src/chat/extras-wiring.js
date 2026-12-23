@@ -35,6 +35,7 @@ import { wireTableMaths } from "../features/table-maths.js";
 import { wireTimes } from "../features/times.js";
 import { wireJumpDate } from "./jump-date.js";
 import { wireSwipeReply } from "./swipe-reply.js";
+import { splitStash } from "../features/split.js";
 import { renderWb, wireWhiteboard } from "../features/whiteboard.js";
 
 // ---- handleRow / handleThreadRow hook: extra fields of a msg (poll, checklist, forwarded-from, dice, role picker)
@@ -109,7 +110,7 @@ export function wireMsgExtras() {
   account.set = function (...a) { aSet.apply(this, a); savedMsgs.reload(); };
   account.clear = function (...a) { aClear.apply(this, a); savedMsgs.reload(); };
   savedMsgs.load();
-  const keep = () => { stashDraft("main"); stashDraft("thread"); };
+  const keep = () => { stashDraft("main"); stashDraft("thread"); splitStash(); };
   addEventListener("pagehide", keep);
   document.addEventListener("visibilitychange", () => { if (document.hidden) keep(); });
   updatePreview("main"); updatePreview("thread");

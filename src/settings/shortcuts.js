@@ -3,7 +3,7 @@ import { toast } from "../core/helpers.js";
 import { saveHolds } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
-import { askClose, DLG_STACK, topDialog } from "../kit/float.js";
+import { askClose, DLG_STACK, goBack, topDialog } from "../kit/float.js";
 import { closeMenu, menuEl } from "../kit/menu.js";
 import { fmBtn, fmGroup, fmKeys, fmRow } from "../kit/form.js";
 import { lsEmpty, lsFind } from "../kit/list.js";
@@ -204,7 +204,7 @@ export function shortcutSheet() {
 export function wireDialogEsc() {
   const DP = window.HTMLDialogElement && HTMLDialogElement.prototype;
   if (!DP || !DP.showModal || DP.showModal.escStack) return;
-  const real = DP.showModal;
+  const real = DP.showModal, shut = DP.close;
   DP.showModal = function (...args) {
     const res = real.apply(this, args);
     const i = DLG_STACK.indexOf(this);
@@ -213,6 +213,7 @@ export function wireDialogEsc() {
     return res;
   };
   DP.showModal.escStack = true;
+  DP.close = function (...args) { return goBack(() => shut.apply(this, args)); }; // (the browser gives the focus back while it closes)
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
     if (menuEl || $("viewer") || document.querySelector(".ctx:not([aria-hidden=true])")) return; // a menu / picker / viewer over the dialog: theirs (a fading one is gone)

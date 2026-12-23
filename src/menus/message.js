@@ -7,7 +7,6 @@ import { menuAsSheet, menuEl, menuShift } from "../kit/menu.js";
 import { menuAdd, menuFor, menuKind, openKind } from "../kit/menu-parts.js";
 import { gifFavs, toggleGifFav } from "../features/gifs.js";
 import { iCan } from "../server/governance.js";
-import { rpOf } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { openProfile } from "../people/profile-card.js";
 import { otherName, saidBy, youOr } from "../people/profiles.js";
@@ -19,7 +18,9 @@ import { actsFill } from "../render/message.js";
 import { emojiChip, quickRow } from "../ui/quick-reactions.js";
 import { openEmojiPicker } from "../ui/emoji-picker.js";
 import { personCtx, personHead } from "./member.js";
-import { deleteMessage, insertMention, markUnreadFrom, react, startEdit, startReply } from "../chat/actions.js";
+import {
+  canEdit, deleteMessage, insertMention, markUnreadFrom, react, startEdit, startReply,
+} from "../chat/actions.js";
 import { canStartThread, curThread, threadOf } from "../threads/rules.js";
 import { startThreadFlow } from "../threads/sending.js";
 import { openThread } from "../threads/panel.js";
@@ -28,8 +29,6 @@ import { prefs } from "../settings/prefs.js";
 import { gtQuote } from "../settings/chatbox.js";
 import { ehOpen, ehVersions } from "../features/edit-history.js";
 import { answerBox, boxOff, boxShut } from "../chat/extras.js";
-import { crOf } from "../calls/record.js";
-import { diceOf } from "../features/dice.js";
 import { inSplit, logFor } from "../features/split.js";
 
 // ---------- a message's menu ----------
@@ -37,7 +36,6 @@ import { inSplit, logFor } from "../features/split.js";
 // delete and pin others' messages here), thread, row, link and gif and file: what was clicked in it, sel: the words of it
 // that are marked}. Other features' entries: menuAdd("message", ...) in features/issues.js, plugins/activity.js...
 const canAnswer = ({ m }) => !boxShut(answerBox(m)); // (else its box couldn't take what the entry puts there)
-const quotable = (c) => c.m.t && !c.m.wb && !diceOf(c.m) && !crOf(c.m) && !rpOf(c.m);
 function messageCtx(s, m, target) {
   const ch = m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : m.vch || s.current;
   const row = logFor(s, m).querySelector(`.msg[data-id="${CSS.escape(m.id)}"]`), at = (q) => (target && target.closest ? target.closest(q) : null);
@@ -94,7 +92,7 @@ menuAdd("message", "org", [
   } },
 ]);
 menuAdd("message", "edit", [
-  { id: "edit", name: "Edit message", short: "Edit", icon: "edit", at: 10, make: (c) => c.mine && quotable(c) && canAnswer(c) && { run: () => startEdit(c.m) } },
+  { id: "edit", name: "Edit message", short: "Edit", icon: "edit", at: 10, make: (c) => canEdit(c.s, c.m) && canAnswer(c) && { run: () => startEdit(c.m) } },
   { id: "history", name: "Edit history", short: "History", icon: "history", at: 20, make: ({ s, m }) => m.edited && ehVersions(s, m).length > 0 && { value: String(ehVersions(s, m).length), run: () => ehOpen(s, m, m.th ? (curThread() || {}).box : null) } },
 ]);
 menuAdd("message", "share", [

@@ -25,6 +25,7 @@ import { dmkCare } from "./turns.js";
 import { peerName } from "./names.js";
 import { inboxSend } from "./inbox.js";
 import { homeSoon, openHome } from "./home.js";
+import { boxNone } from "../chat/type-on.js";
 
 // --- 1-on-1 DMs
 // my ECDH private key that matches `mine` (the public key the other side used for me), else my current one
@@ -244,7 +245,7 @@ export function dmUnload(s) {
   try { s.conn.close(); } catch {}
   S.servers.delete(s.id);
   if (s.dm && s.dm.uid && DM.byUid.get(s.dm.uid) === s.id) DM.byUid.delete(s.dm.uid);
-  if (S.current === s.id) openHome(); else homeSoon();
+  if (S.current === s.id) openHome(true); else homeSoon();
 }
 // leaveServer's hook for DM and group servers (instead of the account's server list). Left now is later than I came in (dmNoted)
 export function dmLeft(s, at = 0) {
@@ -279,6 +280,7 @@ export async function dmOpenWith(uid, info = {}) {
   if (!r.ek) return toast(`${peerName(uid)} needs to open a newer Hive before you can message them`);
   if (!(await ensureName())) return;
   dmNoted(r, true);
+  boxNone(); // (a new one takes a moment)
   let s;
   try { s = await dmEnsure(r); } catch (e) { console.error(e); return toast("Couldn't open the conversation: " + e.message); }
   await openServer(s.id, dmChan(s));

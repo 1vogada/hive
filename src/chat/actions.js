@@ -115,6 +115,8 @@ export function startReply(m) {
   setCompose({ mode: "reply", id: m.id, n: saidBy(cur(), m), x: m.exp || 0 });
   $("text").focus();
 }
+// can I edit m? It has words of its own: those of a poll, a list or a game are only there for apps that don't know it
+export const canEdit = (s, m) => m.s === s.me && !m.deleted && !m.local && !!m.t && !(m.poll || m.cl || m.game || m.wb || m.dice || m.cr || m.rp);
 export function startEdit(m) {
   if (m.local || boxOff(answerBox(m))) return;
   if (m.th) return threadStartEdit(m);

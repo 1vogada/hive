@@ -1,5 +1,6 @@
 import { $ } from "../core/constants.js";
 import { mkEl } from "../kit/el.js";
+import { goBack } from "../kit/float.js";
 import { openPop } from "../kit/menu.js";
 import { fmBtn, fmPoints } from "../kit/form.js";
 import { lsEmpty } from "../kit/list.js";
@@ -208,7 +209,7 @@ export async function openImageEditor(a, tray, list) {
     tools: [{ icon: "info", label: "What is sent", run: (_, b) => openPop(b, edAbout, { label: "What is sent", align: "end", cls: "dr-about" }) }],
     guard: () => (changed() ? "What you changed isn't in your message yet." : ""),
     acts: [{ label: "Cancel", close: true }, { label: "Done", primary: true, run: save, fb: { busy: "One moment", fail: "The picture couldn't be saved" } }],
-    onclose: () => { view.close(); $(tray.id === "tTray" ? "tText" : tray.id === "splitTray" ? "splitText" : "text").focus(); },
+    onclose: () => { view.close(); goBack(() => $(tray.id === "tTray" ? "tText" : tray.id === "splitTray" ? "splitText" : "text").focus()); },
   });
   // Esc goes one step back: a stroke, the hand, what is marked; then it is the window's
   const back = () => { if (view.esc()) return true; if (!cut()) return false; shape = 0; fresh(); return true; };

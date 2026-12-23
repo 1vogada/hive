@@ -18,7 +18,7 @@ import { curThread, T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
 import { restoreDraft, stashDraft } from "../composer/drafts.js";
 import { openHome } from "../dm/home.js";
-import { boxLost, useBox } from "../chat/type-on.js";
+import { boxLost, boxNone, useBox } from "../chat/type-on.js";
 import { splitMain } from "../features/split.js";
 
 // ---------- navigation ----------
@@ -33,6 +33,7 @@ export async function openServer(id, chId, to) { // (to: openChannel's)
   const s = S.servers.get(id);
   if (!s) return;
   if (chId || s.dm) shutDrawers(); else $("app").classList.remove("show-members"); // (a server alone: its channels stay in front, to pick one)
+  if (!to && $("app").classList.contains("show-side")) to = "here"; // (so its message box is under them)
   stashDraft("main");
   if (S.current !== id) setCompose(null);
   S.current = id;
@@ -49,8 +50,9 @@ export async function openServer(id, chId, to) { // (to: openChannel's)
   if (s.current) await openChannel(s, s.current, to);
 }
 
-// to: where the keys go. "box": into its message box. "here": what has the focus keeps it (a jump puts it on its message). "nowhere": the
-// channel that was open is gone, nobody asked for this one, so what is typed now was meant for that one (chat/type-on.js)
+// to: where the keys go (chat/type-on.js). "box": into its message box. "here": what has the focus keeps it (a jump puts it on its message).
+// "nowhere": the channel that was open is gone, nobody asked for this one, so what is typed now was meant for that one. "wait": something
+// in it was asked for that takes a moment longer (a thread), and what is typed is meant for that
 export async function openChannel(s, chId, to = "box") {
   if (!canSee(s, chId)) return toast("You don't have access to that channel");
   stashDraft("main");
@@ -67,7 +69,7 @@ export async function openChannel(s, chId, to = "box") {
   S.marker = { chId, at: readAt(chId) };
   S.jumpNew = 0;
   renderRail(); renderSide(); renderHead(); renderTyping(); renderMembers(); // (member list tabs follow the channel)
-  const again = to === "nowhere" ? boxLost($("text")) : useBox($("text"), to === "box");
+  const again = to === "nowhere" ? boxLost($("text")) : to === "wait" ? boxNone() : useBox($("text"), to === "box");
   // already loaded, or still loading from an earlier call: the renderLog right here draws all there is, so the log
   // isn't drawn a second time below (that came a moment later, before any rows still loading were in). A channel
   // switch used to build every row twice

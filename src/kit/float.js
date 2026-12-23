@@ -94,6 +94,12 @@ const WALK = /^(Tab|Arrow(Up|Down|Left|Right)|Home|End|Page(Up|Down)|F6)$/;
 let walk = true, lastKey = "";
 export const walked = () => walk;
 export const walkTo = (el) => { walk = true; el.focus({ preventScroll: true }); };
+// what closes gives the focus back to where it was before, always inside goBack(run); a <dialog> does that by itself, so its close()
+// is wrapped (settings/shortcuts.js). goingBack: is that what puts the focus there right now? A message box may not want it any more
+// (chat/type-on.js)
+let going = 0;
+export const goingBack = () => going > 0;
+export function goBack(run) { going++; try { return run(); } finally { going--; } }
 // something new came up where the pointer may be (a window, a sheet, another list in it): cameUp(). The second half of a
 // double click or tap is on the same spot a moment later: it was not meant for what is there now
 let cameAt = 0, down0 = null, down1 = null;

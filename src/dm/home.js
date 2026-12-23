@@ -42,11 +42,12 @@ import {
   dirPublish, friendAccept, friendAdd, friendBlock, friendByName, friendDrop, friendUnblock,
 } from "./friend-actions.js";
 import { groupCreate, groupInvite, groupLeave, groupRemove, groupRename } from "./groups.js";
-import { notesDraw, notesLeave, openNotes } from "../notes/view.js";
+import { notesDraw, notesKeys, notesLeave, openNotes } from "../notes/view.js";
 import { homeDraw, homeFresh } from "./friends-page.js";
 
-// --- Home: the button on the rail, the DM list, the friends page, the DM header
-export function openHome() {
+// --- Home: the button on the rail, the DM list, the friends page, the DM header. (alone: a conversation went away by itself, nobody
+// asked for what is here instead)
+export function openHome(alone = false) {
   stashDraft("main");
   setCompose(null);
   if (curThread()) closeThread();
@@ -55,6 +56,7 @@ export function openHome() {
   clearHash();
   navNote();
   renderAll();
+  if (!alone) notesKeys();
 }
 // the friends page, whatever Home showed last (it may have been Notes to self). tab: the part of it that shows ("online", "all",
 // "pending", "blocked", "add"), else the one from before. On a phone the list beside it gives way

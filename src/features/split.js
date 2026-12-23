@@ -8,7 +8,6 @@ import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { msgSpot } from "../kit/form.js";
-import { myMaxLen, tooLongText } from "../server/row-gate.js";
 import { composerBlock, lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
 import { chanIcon, chanIconEl } from "../channels/settings.js";
@@ -30,23 +29,23 @@ import { openServer } from "../ui/navigation.js";
 import { openEmojiPicker } from "../ui/emoji-picker.js";
 import { channelMenu } from "../menus/channel.js";
 import { sendEvent } from "../chat/actions.js";
-import { ensureName } from "../chat/flows.js";
 import { T, threadMsg } from "../threads/rules.js";
 import { sendOptimistic } from "../chat/delivery.js";
 import { readSoon } from "../chat/acks.js";
 import { seenDraw, seenSoon } from "../chat/seen-heads.js";
 import { quickSwitcher } from "../ui/quick-switcher.js";
-import { cbOut, gtMark, sendCheck, sendKey } from "../settings/chatbox.js";
+import { gtMark, sendCheck } from "../settings/chatbox.js";
 import { appendTtlNote, replyExp, replyGone, ttlNotes } from "./disappearing.js";
 import { vofOut } from "./view-once-files.js";
 import { growTa } from "../composer/box.js";
 import { attachNo, boxOff } from "../chat/extras.js";
 import { SLASH } from "../composer/slash.js";
-import { sgClose, sgWire } from "../composer/suggest.js";
+import { sgClose } from "../composer/suggest.js";
+import { boxMoved, wireSubmit } from "../composer/submit.js";
 import { draftIn, draftKeep } from "../composer/drafts.js";
 import { flashTo, olderTo } from "../chat/message-links.js";
 import { dmTitle } from "../dm/names.js";
-import { boxAgain } from "../chat/type-on.js";
+import { boxLeft } from "../chat/type-on.js";
 
 // ---------- two chats side by side ----------
 // A second pane next to the chat (#splitPane): one channel, DM or group that stays open while the main chat goes
@@ -111,11 +110,13 @@ function closeSplit(keep = false) {
   if (!SP.sid) return;
   splitStash();
   SP.sid = ""; SP.chId = "";
+  boxMoved("split");
   splitCompose(null); clearSplitAttach();
   $("splitText").value = "";
   if (!keep) store.del("hive-split");
   splitFit();
 }
+const leaveSplit = () => { closeSplit(); boxLeft($("splitText")); }; // (by hand)
 export function splitSwap() {
   const s = splitS();
   if (s) openServer(s.id, SP.chId); // → openChannel → splitMain
@@ -164,7 +165,7 @@ export function splitMenu() {
     { label: "Open another chat beside", icon: "split", hint: "Pick any channel or conversation", run: splitPick },
     open && "-",
     other && !splitSame() && { label: "Swap the two", icon: "swap", run: splitSwap },
-    open && { label: "Close the chat beside", icon: "x", run: () => closeSplit() },
+    open && { label: "Close the chat beside", icon: "x", run: leaveSplit },
   ], { kind: "split", label: "Two chats side by side", align: "end", head: { title: "Two chats side by side", sub: other ? "Beside: " + splitName(other, SP.chId) : "Read and write in both", icon: "split" } });
 }
 function splitPick() {
@@ -189,6 +190,7 @@ export function splitHead() {
   $("splitMore").title = s.dm ? "Conversation options" : "Channel options";
   $("splitMore").setAttribute("aria-label", $("splitMore").title);
   $("splitSame").hidden = !same;
+  if (!was && (same || gate)) { splitStash(); boxMoved("split"); } // (what was typed last isn't kept yet: the main box takes it over)
   $("splitForm").hidden = same || gate;
   $("splitSwap").hidden = same;
   if (was && !same && !gate) splitDraft(); // the main box had this chat until now: its unsent text
@@ -317,12 +319,13 @@ export function clearSplitAttach() {
 }
 // the unsent text and reply, under the same key as the main box has for that chat (composer/drafts.js)
 const splitDraftKey = () => "hive-draft-" + SP.sid + "-" + SP.chId;
-function splitStash() {
+export function splitStash() {
   clearTimeout(SP.draftT);
   if (!SP.sid || splitSame() && $("splitForm").hidden) return; // the main box has it
   SP.draftWas = draftKeep(splitDraftKey(), { st: SP.compose, ta: $("splitText") }, SP.draftWas);
 }
 function splitDraft() {
+  boxMoved("split");
   const d = store.json(splitDraftKey(), null), ta = $("splitText");
   ta.value = d && typeof d.t === "string" ? d.t.slice(0, LONG_MAX) : "";
   const re = d && d.re && typeof d.re.id === "string" && /^\d{1,18}$/.test(d.re.id) ? { mode: "reply", id: d.re.id, n: clean(d.re.n, 30) || "someone", x: Number(d.re.x) || 0 } : null;
@@ -367,45 +370,28 @@ async function submitSplit(text) {
 }
 export function wireSplit() {
   const pane = $("splitPane"), ta = $("splitText"), form = $("splitForm"), grip = $("splitGrip");
-  $("splitX").onclick = () => closeSplit();
+  $("splitX").onclick = leaveSplit;
   $("splitSwap").onclick = splitSwap;
   $("splitMore").onclick = () => { const v = splitView(); if (v) channelMenu(v.s, v.chId, $("splitMore"), { align: "end" }); };
   $("splitBarCancel").onclick = () => { cancelSplitCompose(); ta.focus(); };
   $("splitAttach").onclick = () => boxOff(ta) || $("splitFile").click();
   $("splitFile").onchange = () => { addFiles([...$("splitFile").files], "split"); $("splitFile").value = ""; };
   $("splitEmoji").onclick = () => boxOff(ta) || openEmojiPicker($("splitEmoji"), { keep: true, ta, s: splitS(), side: "top", align: "end", pick: (e) => insertAtCaret(e, ta) });
-  sgWire("split", { ta, form, edit: () => !!SP.compose && SP.compose.mode === "edit", at: () => { const s = splitS(); return { s, chId: SP.chId, rows: s && SP.chId ? boxFor(s, SP.chId).rows : [] }; } });
+  wireSubmit({
+    k: "split", form, ta, at: () => { const s = splitS(); return s ? { s, chId: SP.chId, box: boxFor(s, SP.chId) } : null; },
+    st: () => SP.compose, cancel: cancelSplitCompose, edit: splitEdit, files: () => SP.attach, clear: clearSplitAttach, send: submitSplit,
+    no: (text) => {
+      const word = /^\/([a-z]+)(\s|$)/i.exec(text), no = !!word && !/^(silent|important)$/i.test(word[1]) && SLASH.some((x) => x.c === word[1].toLowerCase());
+      if (no) toast("Commands work in the main chat", { action: "Swap", run: splitSwap, ms: 7000 });
+      return no;
+    },
+    sent: () => { setLastTyping(0); splitStash(); },
+  });
   ta.addEventListener("input", () => {
     growTa(ta);
     if (ta.value.trim() && !/^\//.test(ta.value)) { const v = splitView(); if (v) sendTyping(v.s, v.chId); }
     clearTimeout(SP.draftT); SP.draftT = setTimeout(splitStash, 300);
   });
-  ta.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && sendKey(e)) { e.preventDefault(); form.requestSubmit(); }
-    else if (e.key === "Escape") { if (cancelSplitCompose()) e.preventDefault(); else if (SP.attach.length) { e.preventDefault(); clearSplitAttach(); } }
-    else if (e.key === "ArrowUp" && !ta.value) {
-      const v = splitView(), m = v && v.box.rows.findLast((r) => r.s === v.s.me && !r.deleted && !r.local && !r.dice && !r.wb && r.t);
-      if (m) { e.preventDefault(); splitEdit(m); }
-    }
-  });
-  let sending = false;
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const s = splitS();
-    if (sending || !s) return;
-    const text = cbOut(ta.value, s).trim(), editing = SP.compose && SP.compose.mode === "edit";
-    if (!text && (editing || !SP.attach.length)) return;
-    const word = !editing && /^\/([a-z]+)(\s|$)/i.exec(text);
-    if (word && !/^(silent|important)$/i.test(word[1]) && SLASH.some((x) => x.c === word[1].toLowerCase())) return toast("Commands work in the main chat", { action: "Swap", run: splitSwap, ms: 7000 });
-    const lim = myMaxLen(s, SP.chId);
-    if (text.length > lim) return toast(tooLongText(s, lim));
-    if (!(await ensureName())) return;
-    sending = true;
-    const chId = SP.chId;
-    try { await submitSplit(text); if (splitS() !== s || SP.chId !== chId) return; /* (another chat by now) */ if (!editing) ta.value = ""; else if (!SP.compose) ta.value = ""; growTa(ta); setLastTyping(0); splitStash(); }
-    catch (err) { if (err.keep) return; if (!err.quiet) console.error(err); toast(err.quiet || /upload|set up|slowmode|permission|disappear|too long/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
-    finally { sending = false; boxAgain(ta); }
-  };
   const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
   pane.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
   pane.addEventListener("drop", (e) => { if (!hasFiles(e)) return; e.preventDefault(); if (!form.hidden && !ta.disabled) addFiles([...e.dataTransfer.files], "split"); });

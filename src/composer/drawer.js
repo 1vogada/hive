@@ -1,7 +1,7 @@
 import { $ } from "../core/constants.js";
 import { isTouch, toast } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
-import { floatHost } from "../kit/float.js";
+import { floatHost, goBack } from "../kit/float.js";
 import { closeMenu, menuEl, openMenu } from "../kit/menu.js";
 import { cbLayNorm, prefs } from "../settings/prefs.js";
 import { openUserSettings } from "../settings/page.js";
@@ -311,7 +311,7 @@ export function wireComposerDrawer() {
       setTimeout(() => {
         cbDrawerShow(k, false);
         const d = [...document.querySelectorAll("dialog[open]")].pop();
-        if (d) d.addEventListener("close", () => { const at = document.activeElement; if (at === document.body || d.contains(at)) (isTouch ? chev : ta).focus({ preventScroll: true }); }, { once: true });
+        if (d) d.addEventListener("close", () => { const at = document.activeElement; if (at === document.body || d.contains(at)) goBack(() => (isTouch ? chev : ta).focus({ preventScroll: true })); }, { once: true });
       });
     });
     dr.addEventListener("focusout", (e) => {

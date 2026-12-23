@@ -4,6 +4,7 @@ import { actsAs, mkEl } from "../kit/el.js";
 import { byKeys, heard, topDialog, walked, walkTo } from "../kit/float.js";
 import { atWho } from "../people/profiles.js";
 import { actsFill } from "../render/message.js";
+import { keyCombo } from "../settings/keys.js";
 import { rowSays } from "./row-says.js";
 import { toBox, wireTypeOn } from "./type-on.js";
 import { rowMsg } from "../features/split.js";
@@ -116,7 +117,7 @@ export function wireChat(log, ta, label) {
   log.addEventListener("keydown", (e) => rowKeys(e, log, ta));
   // ↓ led into the empty box: ↑ right after it leads back up (else it edits one's last message)
   ta.addEventListener("keydown", (e) => {
-    const back = ta._down && e.key === "ArrowUp" && !ta.value && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && rowNow(log);
+    const back = ta._down && keyCombo(e) === "ArrowUp" && !ta.value && !e.isComposing && rowNow(log);
     if (e.key !== "Shift") ta._down = false;
     if (back) { e.preventDefault(); e.stopImmediatePropagation(); rowGo(log, back); }
   }, true);
