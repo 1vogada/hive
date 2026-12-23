@@ -16,6 +16,11 @@ comments and indentation out of them (and out of `theme.js` and `qr.js`: `tools/
 download), keeping every line on its line, so `--where` below works on a stack trace from the live site too.
 `STRIP=1 node tools/serve-dev.mjs` serves them stripped like that.
 
+The site lets browsers keep each file for ten minutes, one by one, so right after a deploy a new `index.html` can meet an
+old `app.js`, and the other way round. When the page and the code change together (an element goes, comes or gets another
+id), raise the `?v=` of the files in `index.html`: a new page then never gets the old ones. For an old page with the new
+code, `src/core/guards.js` loads the page once more past the cache: name something there that an older page doesn't have.
+
 ## Working on it
 
 ```sh

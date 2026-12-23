@@ -284,4 +284,12 @@ export const cases = {
     const boxes = await t.ev("alice", `return [...document.querySelectorAll("#dlgInput input[type=password]")].map((i) => i.autocomplete)`);
     t.ok("no password manager is asked to keep their password", boxes.length === 2 && boxes.every((x) => x === "off"), boxes);
   },
+  "right after an update, with the page from before it still in the browser's cache": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    // the old page has another top bar; asked for past the cache, it is today's
+    await p.route((u) => u.pathname === "/" && !u.searchParams.has("fresh"), async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, body: (await res.text()).replace(/ id="(topBar|topBtns)"/g, "").replace(/\s+integrity="[^"]*"/g, "") }); });
+    await p.reload(); await t.wait(300); await p.waitForFunction(() => window.hiveGov && window.__e, null, { timeout: 5000 }).catch(() => {});
+    t.ok("Hive starts, with the servers", await t.until("alice", `return S.servers.has("${t.srv}") && !!s.current && !location.search.includes("fresh")`, 4000), await t.ev("alice", `return [S.servers.size, location.search]`));
+    for (let i = t.errors.length; i--;) if (/an old cached page/.test(t.errors[i])) t.errors.splice(i, 1); // (how the older page's start is stopped)
+  },
 };
