@@ -28,6 +28,7 @@ import { phoneLayout } from "../render/panes.js";
 import { appendMessage } from "../render/message.js";
 import { openServer } from "../ui/navigation.js";
 import { openEmojiPicker } from "../ui/emoji-picker.js";
+import { channelMenu } from "../menus/channel.js";
 import { sendEvent } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
 import { T, threadMsg } from "../threads/rules.js";
@@ -47,7 +48,8 @@ import { dmTitle } from "../dm/names.js";
 // ---------- two chats side by side ----------
 // A second pane next to the chat (#splitPane): one channel, DM or group that stays open while the main chat goes
 // elsewhere. Its own log, reply / edit bar, files and message box; commands, polls, GIFs and the rest need the main chat
-// ("Swap" puts it there). Opened from the button in the channel header, or a right-click on a channel or DM.
+// ("Swap" puts it there). Opened from the button on top of the channel, or a right-click on a channel or DM. Its head has
+// what is about this chat (the ⋯: its menu); Search, Pins and the others on top of the main chat are about that one.
 // - Both can show the same chat for a moment (keep this one beside, then go somewhere else): the pane says so and has no
 //   message box then, and replies go to the main one.
 // - Opening the pane's chat in the main chat swaps the two (splitMain, called by openChannel).
@@ -181,6 +183,8 @@ export function splitHead() {
   emojify($("splitName"));
   $("splitPlain").hidden = !c.plain;
   $("splitAi").hidden = !(!s.dm && chanAi(s, c.id) === "members");
+  $("splitMore").title = s.dm ? "Conversation options" : "Channel options";
+  $("splitMore").setAttribute("aria-label", $("splitMore").title);
   $("splitSame").hidden = !same;
   $("splitForm").hidden = same || gate;
   $("splitSwap").hidden = same;
@@ -352,6 +356,7 @@ export function wireSplit() {
   const pane = $("splitPane"), ta = $("splitText"), form = $("splitForm"), grip = $("splitGrip");
   $("splitX").onclick = () => closeSplit();
   $("splitSwap").onclick = splitSwap;
+  $("splitMore").onclick = () => { const v = splitView(); if (v) channelMenu(v.s, v.chId, $("splitMore"), { align: "end" }); };
   $("splitBarCancel").onclick = () => { cancelSplitCompose(); ta.focus(); };
   $("splitAttach").onclick = () => $("splitFile").click();
   $("splitFile").onchange = () => { addFiles([...$("splitFile").files], "split"); $("splitFile").value = ""; };

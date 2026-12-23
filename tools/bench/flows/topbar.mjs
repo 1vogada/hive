@@ -189,6 +189,21 @@ export const cases = {
     t.ok("back in the server they are all there again", (await run(t, "alice", `await openServer(s.id); await new Promise((r) => setTimeout(r, 200)); ${LOOK}`)).ids.startsWith("threads search"), (await bar(t)).ids);
   },
 
+  "two chats side by side: the bar over the main one fits its half, the other one's ⋯ is about that chat": async (t) => {
+    await t.server({ people: [] });
+    await run(t, "alice", `openSplit(s, chan("design").id); await new Promise((r) => setTimeout(r, 300)); return 0`);
+    const odd = [];
+    for (const w of [1280, 1160, 1040, 960]) { await size(t, w); const b = await bar(t); if (b.bad.length || b.cut.length || b.tiny.length || b.name < b.whole - 1 || !b.ids.includes("search")) odd.push([w, b]); }
+    t.ok("nothing off the edge, the name whole", !odd.length, odd);
+    await size(t, 1280);
+    t.ok("its button says that there is one beside", (await run(t, "alice", `return topBar.all.find((e) => e.p.id === "split").b.classList.contains("on")`)) === true);
+    await t.click("alice", "#splitMore"); await t.wait(150);
+    const m = await run(t, "alice", `const m = document.querySelector(".ctx.mn"), r = m.getBoundingClientRect(), b = $("splitMore").getBoundingClientRect(); return { title: m.querySelector(".mn-head").innerText, name: $("splitMore").getAttribute("aria-label"), open: $("splitMore").getAttribute("aria-expanded"), right: Math.abs(Math.round(r.right - b.right)) }`);
+    t.ok("the ⋯ beside: design's menu, at its button", /design/.test(m.title) && m.name === "Channel options" && m.open === "true" && m.right < 12, m);
+    await shut(t);
+    await run(t, "alice", `closeSplit(); return 0`);
+  },
+
   "with the keys: one stop of Tab, the arrows move, the focus stays on the bar when its button goes away": async (t) => {
     await t.server({ people: [] });
     const p = await t.page("alice"), at = () => run(t, "alice", "return document.activeElement.id");
