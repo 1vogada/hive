@@ -57,8 +57,9 @@ export function closeMenu() {
   if (cb) cb();
 }
 const inMenu = (node) => !!menuEl && (menuEl.contains(node) || levels.some((lv) => lv.el.contains(node)));
-// the open menu again, from its items: something it shows has changed (a role was given, someone else moved a channel)
-export function redrawMenu() { for (const lv of levels) lv.redraw(); }
+// the open menu again, from its items: something it shows has changed (a role was given, someone else moved a channel).
+// Not what openPop shows: the words typed in it and the focus would be gone
+export function redrawMenu() { for (const lv of levels) if (!lv.o.pop) lv.redraw(); }
 
 export function openMenu(at, items, o = {}) {
   closeMenu();

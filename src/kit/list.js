@@ -157,7 +157,7 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
     const n = shown.length;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (n) mark((at + (e.key === "ArrowDown" ? 1 : -1) + n) % n); }
     else if (e.key === "PageDown" || e.key === "PageUp") { e.preventDefault(); if (n) mark(Math.max(0, Math.min(n - 1, at + (e.key === "PageDown" ? 8 : -8)))); }
-    else if ((e.key === "Enter" || (!find && e.key === " ")) && !e.ctrlKey && !e.metaKey && !e.isComposing) { e.preventDefault(); choose(shown[at], e); }
+    else if ((e.key === "Enter" || (!find && e.key === " " && Date.now() - typedAt > 800)) && !e.ctrlKey && !e.metaKey && !e.isComposing) { e.preventDefault(); choose(shown[at], e); }
     else if (!find && (e.key === "Home" || e.key === "End")) { e.preventDefault(); if (n) mark(e.key === "Home" ? 0 : n - 1); }
     else if (!find && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); jump(e.key.toLowerCase()); }
   };
