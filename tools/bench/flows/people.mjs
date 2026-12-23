@@ -109,4 +109,14 @@ export const cases = {
     const h = await t.ev("alice", `const r = document.querySelector("#dlgServer .role-part .ls-row"); return [r.querySelector(".ls-t").getClientRects()[0].height, r.offsetHeight]`);
     t.ok("their name has its room", h[0] < 45 && h[1] < 120, h);
   },
+  "Members, while things change": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: Date.now() + 1800 }); openServerSettings(s, "members")`);
+    const bob = async () => (await t.text("alice", `${page} .ls-row`)).find((x) => x.includes("Bob")) || "";
+    t.ok("it says that Bob is timed out", /Timed out/.test(await bob()), await bob());
+    t.ok("and, for who can't see the dot, that he is online", /Online/.test(await t.ev("alice", `return document.querySelector('#dlgServer .ls-row[data-id="' + uid("Bob") + '"] .ls-s').textContent`)));
+    await t.wait(2300);
+    t.ok("not any more once it is over", !/Timed out/.test(await bob()), await bob());
+    t.ok("a group has no invite links to offer", (await t.ev("alice", "return memberTools(s).length + memberTools(Object.assign(Object.create(s), { dm: { kind: 'group' } })).length")) === 1);
+  },
 };

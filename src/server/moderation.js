@@ -110,7 +110,7 @@ export function srvBans(s, el) {
   const row = (b) => lsRow({
     id: b.uid, cls: "ban-row", title: b.name, pic: memberAvatar(b.name, b.uid, "avatar", s), badges: [b.until ? `Ends ${whenText(b.until)}` : ""].filter(Boolean),
     sub: [b.reason && mkEl("div", { class: "ban-why", text: b.reason }), `${b.until ? "" : "For good · "}by ${nameOf(s, b.by)}, ${fmtDate(b.at)} · ${uidTag(b.uid)}`],
-    acts: [{ label: "Lift the ban", words: true, run: () => { unbanFlow(s, b.uid, b.name); } }],
+    acts: [{ label: "Lift the ban", aria: `Lift the ban: ${b.name}`, words: true, run: () => { unbanFlow(s, b.uid, b.name); } }],
   });
   const shown = () => { const q = SD.banQ.trim().toLowerCase().replace(/^#/, ""); return all.filter((b) => `${b.name}\n${b.reason || ""}`.toLowerCase().includes(q) || b.uid.toLowerCase().startsWith(q)); };
   const list = lsLong({ label: "Banned people", items: shown(), row, empty: () => (all.length ? { small: true, icon: "search", title: "Nobody found", text: "Try another name or reason." }

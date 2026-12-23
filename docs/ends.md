@@ -2,7 +2,7 @@
 
 A ban or a role that ends by itself.
 
-- **Ban**: right-click a person → **Ban**, or Server settings → Bans → **Ban someone…**. Under **For how long**: for good, an hour, a day, a week, 30 days, or **Pick a day and time**. Server settings → Bans shows when each one ends, and **Lift the ban** ends one early. The banned person is told until when. When it is over they can join again, with an invite link as always.
+- **Ban**: right-click a person → **Ban**, or Server settings → Bans → **Ban someone…**. Under **For how long**: for good, an hour, a day, 3 days, a week, 30 days, or **Pick a day and time**. Server settings → Bans shows when each one ends, and **Lift the ban** ends one early. The banned person is told until when. When it is over they can join again, with an invite link as always.
 - **Role**: right-click a person → **Roles** → **Give a role for a while…**: pick the role and for how long. Or for several people at once: Server settings → Roles → a role → People → **Give it to…**. The role has a small hourglass on their profile card and in Server settings → Members (point at it for the date); the Roles menu and the role's People tab say until when, and the ⌛ there changes it. **For good** makes the role stay. Needs Manage roles, a role below your own, and no permissions you don't have, as for giving a role.
 
 Both are in the audit log with their end.

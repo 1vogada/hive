@@ -17,7 +17,7 @@ import { nowSrv } from "../features/disappearing.js";
 // The rules (who, when, how every app agrees on it): src/shared/governance.js "bans and roles that end by themselves".
 // Here: the ends to pick from (fmWhen counts them on the database's clock, nowSrv), and the window that gives a role for a while.
 export const fmtEnd = (ms) => new Date(ms).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-export const END_STEPS = [[36e5, "1 hour"], [864e5, "1 day"], [6048e5, "1 week"], [2592e6, "30 days"]];
+export const END_STEPS = [[36e5, "1 hour"], [864e5, "1 day"], [2592e5, "3 days"], [6048e5, "1 week"], [2592e6, "30 days"]];
 export const roleEnd = (g, uid, rid) => (g.roleEnds.get(uid) && g.roleEnds.get(uid).get(rid)) || 0;
 // may I give (or time) this role: what checkRoles asks of a role that is being given
 function mayTime(s, uid, rid) {
