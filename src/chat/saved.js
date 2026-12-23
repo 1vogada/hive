@@ -12,6 +12,7 @@ import { fmWhen, whenText } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { panelOf, pnItem, sidePanel } from "../kit/panel.js";
 import { account, accountRpc } from "../account/accounts.js";
+import { sleep } from "../protected/keys.js";
 import { quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { dispName } from "../people/profiles.js";
@@ -205,9 +206,14 @@ function remSoon() {
 }
 async function remTick() {
   try {
-    const due = S.serversLoaded ? savedMsgs.items.filter((x) => remOn(x) && x.rem <= Date.now()) : []; // (just started: without the servers it couldn't say what about)
-    for (const x of due) x.remFired = true;
-    if (due.length) { savedMsgs.save(); savedChanged(); } // (first: the list may be loaded anew while the messages are opened)
+    const now = () => (S.serversLoaded ? savedMsgs.items.filter((x) => remOk(x.rem) && x.rem <= Date.now()) : []); // (just started: without the servers it couldn't say what about)
+    const mine = now().filter(remOn);
+    // another device or tab may have moved one to later, taken it out or told it already since this one loaded the list: it is looked up first
+    if (mine.length) await Promise.race([savedMsgs.load(), sleep(4000)]);
+    // told there a moment ago, it is told here as well: whoever it is for sits at one of them
+    const due = now().filter((x) => remOn(x) || (Date.now() - x.rem < 6e4 && mine.some((y) => y.sv === x.sv && y.id === x.id && y.rem === x.rem))), news = due.filter(remOn);
+    for (const x of news) x.remFired = true;
+    if (news.length) { savedMsgs.save(); savedChanged(); } // (first: the list may be loaded anew while the messages are opened)
     for (const x of due) {
       const s = S.servers.get(x.sv), was = s && s.msgs.get(x.ch) && s.msgs.get(x.ch).byId.get(x.id);
       if (was && was.deleted) continue; // (an event that was called off, say)

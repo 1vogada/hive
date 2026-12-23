@@ -61,6 +61,16 @@ export const cases = {
     const said = await t.text("alice", "#toast");
     t.ok("it rings as soon as Hive is open again, and says what about", /Reminder.*call the baker/.test(said.join()), said);
   },
+  "reminders changed in another tab before they come due": async (t) => {
+    await t.server({ people: [] }); for (const w of ["moved", "taken out", "stays"]) await post(t, "alice", w);
+    const p = await t.page("alice"), p2 = await p.context().newPage(); await p2.goto(p.url()); await p2.waitForFunction(() => window.hiveGov && window.__e); for (let i = 0; i < 60 && !(await p2.evaluate(() => __e(`!!cur() && !!cur().current && boxFor(cur(), cur().current).rows.length > 2`))); i++) await t.wait(50);
+    await t.ev("alice", `window.__told = []; const was = toast; toast = (x, o) => { if (/Reminder/.test(x)) window.__told.push(x); return was(x, o); }; for (const m of boxFor(s, s.current).rows.filter((x) => x.t)) await remindAt(s, m, Date.now() + 1200, false); await savedMsgs.flush();`);
+    await p2.evaluate(() => __e(`(async () => { const s = cur(), one = (w) => boxFor(s, s.current).rows.find((m) => m.t === w); await savedMsgs.load();
+      await remindAt(s, one("moved"), Date.now() + 36e5, false); savedMsgs.items.splice(savedMsgs.at({ sv: s.id, id: one("taken out").id }), 1); savedMsgs.save(); await savedMsgs.flush(); })()`));
+    await t.until("alice", `return window.__told.length`, 5000); await t.wait(500);
+    const got = await t.ev("alice", `const x = (w) => { const m = boxFor(s, s.current).rows.find((r) => r.t === w); return savedMsgs.items.find((y) => y.id === m.id); }; return { told: window.__told.map((w) => w.split(": ").pop()).join(), moved: remOn(x("moved") || {}) && x("moved").rem > Date.now(), out: !x("taken out") };`);
+    t.ok("only the one that is still due rings; the others stay as they were changed", got.told === "stays" && got.moved && got.out, got);
+  },
   "Saved messages opened right after saving one": async (t) => {
     await t.server({ people: [] });
     await post(t, "alice", "the first one"); await t.ev("alice", `await toggleSaved(s, boxFor(s, s.current).rows.at(-1))`); await t.wait(400);
