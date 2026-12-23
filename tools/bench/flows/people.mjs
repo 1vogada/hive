@@ -119,4 +119,12 @@ export const cases = {
     t.ok("not any more once it is over", !/Timed out/.test(await bob()), await bob());
     t.ok("a group has no invite links to offer", (await t.ev("alice", "return memberTools(s).length + memberTools(Object.assign(Object.create(s), { dm: { kind: 'group' } })).length")) === 1);
   },
+  "times in Server settings go by the 24-hour setting": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `prefs.clock = "24"; await sendGov(s, { k: "member-roles", uid: uid("Bob"), roles: [rid("Artist")], ends: { [rid("Artist")]: Math.round(nowSrv()) + 864e5 } }); openServerSettings(s, "members")`);
+    const chip = await t.ev("alice", `return document.querySelector("#dlgServer .role-chip[title]").title`);
+    await t.ev("alice", `srvGo("audit")`);
+    const log = await t.ev("alice", `return [...document.querySelectorAll("#dlgServer .aud")].slice(0, 2).map((x) => x.textContent + " " + x.querySelector("time").title)`);
+    t.ok("no am or pm", [chip, ...log].every((x) => /\d\d:\d\d/.test(x) && !/[ap]\.?m\b/i.test(x)), [chip, ...log]);
+  },
 };

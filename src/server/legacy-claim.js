@@ -13,9 +13,11 @@ import { needsWelcome, openWelcome } from "./welcome.js";
 import { fmtLeft, rpOfferStep } from "./role-picker.js";
 import { slowExemptAt, slowFor } from "../channels/slowmode.js";
 import { isPostChan } from "../channels/forums.js";
+import { fmtEnd } from "./ends.js";
 import { panicLine } from "./panic.js";
 import { cur, curChannel } from "../render/render.js";
 import { renderHead } from "../render/log.js";
+import { fmtTime } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { cbChips } from "../settings/chatbox.js";
 import { lenCount } from "../chat/extras.js";
@@ -54,7 +56,7 @@ export function renderGovHead(s, c) {
   composerExtras(s, c);
   lenCount("main"); // the limit depends on my roles in this channel
 }
-export const fmtUntilShort = (ms) => new Date(ms).toLocaleString([], new Date(ms).toDateString() === new Date().toDateString() ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" });
+export const fmtUntilShort = (ms) => (new Date(ms).toDateString() === new Date().toDateString() ? fmtTime(new Date(ms)) : fmtEnd(ms));
 export function myTimeout(s) { const t = s && s.g && s.g.secured && s.g.timeouts.get(s.me); return t && t.until > Date.now() ? t : null; }
 // why I can't post in channel c right now (the placeholder), or null
 export function composerBlock(s, c) {

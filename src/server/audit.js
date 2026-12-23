@@ -7,6 +7,7 @@ import { dayText, dayValue } from "../kit/when.js";
 import { isOwner } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { memberAvatar, SD, uidTag } from "./settings-dialog.js";
+import { fmtEnd } from "./ends.js";
 import { fmtTime } from "../render/message.js";
 
 // ---------- Server settings → Audit log ----------
@@ -17,7 +18,7 @@ const AUDIT = {
   mod: ["Moderation", "All moderation", { ban: ["Bans", "hammer", "bad"], unban: ["Bans lifted", "undo"], kick: ["Kicks", "user-x", "bad"], timeout: ["Timeouts", "timer", "warn"], warn: ["Warnings", "warn", "warn"], unwarn: ["Warnings removed", "undo"] }],
   people: ["People", "All about people", { member: ["Joined", "user-plus", "ok"], leave: ["Left", "logout"], profile: ["Names and profiles", "smile"], nick: ["Nicknames", "edit"], rekey: ["Moved to a new key", "key"] }],
   roles: ["Roles", "All about roles", { "member-roles": ["Roles given and taken", "tag"], role: ["Roles made and changed", "tag"], "role-delete": ["Roles deleted", "trash", "bad"], "role-order": ["Order of the roles", "list"], "role-pick": ["Role picker", "hand"], "role-self": ["Roles people picked", "hand"], "self-roles": ["Roles picked on the welcome screen", "hand"] }],
-  channels: ["Channels", "All about channels", { channel: ["New channels", "hash", "ok"], "rename-channel": ["Channels renamed", "edit"], topic: ["Topics", "edit"], "channel-settings": ["Channel settings", "gear"], "channel-perms": ["Channel permissions", "lock"], "channel-mode": ["Who may read", "eye"], "channel-encrypt": ["Channels encrypted", "lock"], "channel-clear": ["Channels cleared", "broom", "bad"], "delete-channel": ["Channels deleted", "trash", "bad"], order: ["Order of the channels", "list"], "channel-category": ["Channels moved", "folder"], category: ["New categories", "folder", "ok"], "rename-category": ["Categories renamed", "edit"], "delete-category": ["Categories deleted", "trash", "bad"], "category-order": ["Order of the categories", "list"] }],
+  channels: ["Channels", "All about channels", { channel: ["New channels", "hash", "ok"], "rename-channel": ["Channels renamed", "edit"], topic: ["Topics", "edit"], "channel-settings": ["Channel settings", "gear"], "channel-perms": ["Channel permissions", "lock"], "channel-mode": ["Notification types", "bell"], "channel-encrypt": ["Channels encrypted", "lock"], "channel-clear": ["Channels cleared", "broom", "bad"], "delete-channel": ["Channels deleted", "trash", "bad"], order: ["Order of the channels", "list"], "channel-category": ["Channels moved", "folder"], category: ["New categories", "folder", "ok"], "rename-category": ["Categories renamed", "edit"], "delete-category": ["Categories deleted", "trash", "bad"], "category-order": ["Order of the categories", "list"] }],
   server: ["The server", "All about the server", { genesis: ["Created", "home", "ok"], server: ["Named", "home"], "rename-server": ["Renamed", "edit"], "server-profile": ["Pictures and description", "image"], "server-setting": ["Settings, commands, badges", "sliders"], welcome: ["Welcome screen", "hand"], claim: ["Claimed", "crown"], owner: ["New owner", "crown", "warn"], protect: ["Protected", "shield", "ok"], "delete-server": ["Deleted", "trash", "bad"] }],
   keys: ["Invites and keys", "All invites and keys", { invite: ["Invites made", "link"], "invite-revoke": ["Invites revoked", "link", "bad"], "join-deny": ["Turned down", "user-x"], keys: ["Server keys", "key"], "chan-keys": ["Channel keys", "key"], "dm-key": ["Conversation keys", "key"] }],
   own: ["Emoji and sounds", "All emoji and sounds", { emoji: ["Emoji", "smile"], "emoji-delete": ["Emoji deleted", "trash", "bad"], sound: ["Sounds", "music"], "sound-delete": ["Sounds deleted", "trash", "bad"] }],
@@ -26,7 +27,7 @@ const AUDIT = {
 const AUDIT_KIND = new Map(Object.entries(AUDIT).flatMap(([grp, [, , kinds]]) => Object.entries(kinds).map(([k, [label, icon, tone]]) => [k, { grp, label, icon, tone }])));
 const auditKind = (k) => AUDIT_KIND.get(k) || { grp: "", label: k, icon: "dot" }; // (from a newer Hive)
 const auditFits = (a, v) => !v || (v.startsWith("g:") ? auditKind(a.k).grp === v.slice(2) : a.k === v);
-const auditTime = (at) => { const d = new Date(at); return mkEl("time", { title: d.toLocaleString(), text: fmtTime(d) }); };
+const auditTime = (at) => { const d = new Date(at); return mkEl("time", { title: fmtEnd(d), text: fmtTime(d) }); };
 const auditDay = (x) => dayText(dayValue(new Date(x.at)));
 const LONG = 170; // (letters: a longer line is folded, a click opens it)
 const auditSeen = { s: null, n: 0 };
