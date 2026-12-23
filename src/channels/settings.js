@@ -101,7 +101,7 @@ export function refreshChannelSettings() {
 export const chDraft = (page) => (CS.drafts[page] ||= {});
 export function chDrop(page, key = "") { delete CS.drafts[page]; if (key) fbReset(key); }
 // a setting that works at once: sent, and the page drawn again when it counts (what hangs on it comes or goes)
-export const chSet = (s, c, patch) => sendGov(s, { k: "channel-settings", id: c.id, ...patch }).then(() => chShow(s, c));
+export const chSet = async (s, c, patch) => { if (Object.keys(patch).length) await sendGov(s, { k: "channel-settings", id: c.id, ...patch }); chShow(s, c); };
 export function chShow(s, c) { if (CS.s === s && CS.chId === c.id) { if (menuEl) refreshChannelSettings(); else renderChannelSettings(); } } // (not under an open list)
 // (channel features: an icon emoji of its own, forum 💬 and media 🖼 channels)
 const kindIcon = (x) => (x.ann ? "📢" : (CH_TYPES[x.type] || CH_TYPES.text).icon);

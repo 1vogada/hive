@@ -32,7 +32,7 @@ function chOptions(s, el, c) {
   if (!iCan(s, P.MANAGE_CHANNELS, c.id)) { el.append(chOptFacts(s, c, x, type)); return; }
   const d = chDraft("options"), key = "ch-options:" + c.id;
   const patch = () => { const now = chanOf(s.g, c.id) || {}, sx = sxWant(s, c, d).sort(), out = {}; if (canon(sx) !== canon(rolesLeft(s, now.sx))) out.sx = sx; if (d.tags) { const tags = tagsWant(now.tags || [], d); if (canon(tags) !== canon(now.tags || [])) out.tags = tags; } return out; };
-  const save = fmBtn({ label: "Save", primary: true, fbKey: key, fb: { fail: "Not saved" }, run: async () => { await sendGov(s, { k: "channel-settings", id: c.id, ...patch() }); chDrop("options"); renderChannelSettings(); } });
+  const save = fmBtn({ label: "Save", primary: true, fbKey: key, fb: { fail: "Not saved" }, run: async () => { const p = patch(); if (Object.keys(p).length) await sendGov(s, { k: "channel-settings", id: c.id, ...p }); chDrop("options"); renderChannelSettings(); } });
   el.append(...[!s.dm || type !== "text" ? chTypePick(s, c, x, type) : null, ...(post ? chPosts(s, c, x, d) : []), chWriting(s, c, x, type, d), ...chNotify(s, c, x), chMore(s, c, x, post),
     saveBar(save, { dirty: () => Object.keys(patch()).length > 0, discard: () => { chDrop("options", key); renderChannelSettings(); } })].filter(Boolean));
 }
@@ -97,7 +97,7 @@ function chWriting(s, c, x, type, d) {
     (type !== "text" || (s.dm && x.ann)) && !c.plain && fmSwitch({ title: "Only managers write", desc: s.dm ? "The group's owner, and whoever Permissions lets write here. Everyone else reads and reacts." : "People with Manage server or Manage channels, and whoever Permissions lets write here. Everyone else reads and reacts.", on: !!x.ann, set: (on) => chSet(s, c, { ann: on }) }),
     slow({ title: "Slowmode", desc: slowSays(post), more: "People with Manage messages or Manage channels never wait. Every Hive leaves out a message that came too soon, so nobody gets around it." }, "slow"),
     slow({ title: post ? "Slowmode for replies" : "Slowmode in threads", desc: post ? "The same, inside a post." : `The same, in every thread of this ${s.dm ? "group" : "channel"}.` }, "tslow"),
-    (x.slow > 0 || x.tslow > 0 || sx.length > 0) && fmRow({ title: "Roles that don't wait", desc: "Besides everyone with Manage messages or Manage channels.", ctl: fmChoose({ many: true, max: 25, value: sx, items: () => roleItems(s), add: "Add a role", empty: { icon: "medal", title: "No roles yet", text: "Make one in Server settings, Roles." }, set: (v) => { const now = rolesLeft(s, (chanOf(s.g, c.id) || {}).sx); d.sx = Object.fromEntries([...new Set([...now, ...v])].filter((r) => now.includes(r) !== v.includes(r)).map((r) => [r, v.includes(r)])); } }) }),
+    !s.dm && (x.slow > 0 || x.tslow > 0 || sx.length > 0) && fmRow({ title: "Roles that don't wait", desc: "Besides everyone with Manage messages or Manage channels.", ctl: fmChoose({ many: true, max: 25, value: sx, items: () => roleItems(s), add: "Add a role", empty: { icon: "medal", title: "No roles yet", text: "Make one in Server settings, Roles." }, set: (v) => { const now = rolesLeft(s, (chanOf(s.g, c.id) || {}).sx); d.sx = Object.fromEntries([...new Set([...now, ...v])].filter((r) => now.includes(r) !== v.includes(r)).map((r) => [r, v.includes(r)])); } }) }),
     chTtlRow(s, c));
 }
 // disappearing messages, also for a direct message and for a server nobody owns, where it is on Overview

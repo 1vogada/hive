@@ -60,6 +60,24 @@ export const cases = {
     await t.click("alice", "#dlgConfirmOk");
     t.ok("and lets him in again", await sees(t, "bob", true));
   },
+  "a server where a role lets people see the channels": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await t.ev("alice", `const e = s.g.roles.get("everyone"); await sendGov(s, { k: "role", rid: "everyone", name: "@everyone", perms: e.perms & ~P.VIEW_CHANNEL, pv: 1, pn: 1 }); await sendGov(s, { k: "role", rid: rid("Artist"), name: "Artist", perms: P.VIEW_CHANNEL, pv: 1, pn: 1, color: "#e91e63" })`);
+    t.ok("Bob, an Artist, can open the channel, Carol can't", (await sees(t, "carol", false)) && (await still(t, "bob", true)));
+    t.ev("alice", "addChannelFlow(s)").catch(() => {});
+    await t.p.alice.locator("#dlgNewChannel").waitFor();
+    t.ok("New channel says who will open it", /Only people with a role that sees every channel can open it: Artist\./.test((await t.text("alice", "#dlgNewChannel")).join()), await t.text("alice", "#dlgNewChannel .fm-row.sw"));
+    await t.ev("alice", 'document.querySelector("#dlgNewChannel").close()');
+    await page(t, "alice", "access");
+    const words = async () => (await t.text("alice", PAGE)).join();
+    t.ok("Access names the role that opens it, though nobody let it in here", /Only some can open it: who you let in, and whoever has a role that sees every channel\./.test(await words()) && /Artist \| Sees every channel, so this one too/.test(await words()), await words());
+    await t.p.alice.locator(`${PAGE} .fm-row`).filter({ hasText: "Sees every channel" }).locator("button").last().click();
+    await t.wait(100);
+    t.ok("taken out: only who is let in", /Only who you let in can open it\./.test(await words()) && !/Sees every channel/.test(await words()), await words());
+    await t.click("alice", SAVE);
+    t.ok("saved: Bob can't open it any more", await sees(t, "bob", false));
+    t.ok("nor can Carol", await still(t, "carol", false));
+  },
   "Keep out": async (t) => {
     await t.server({ people: ["bob", "carol"] });
     await t.ev("alice", `${SHUT} ${perms('rid("Artist")', "P.VIEW_CHANNEL", 0)} ${perms('rid("Moderator")', 0, "P.VIEW_CHANNEL")} ${perms('uid("Carol")', "P.VIEW_CHANNEL", 0)}`);
@@ -301,6 +319,9 @@ export const cases = {
     await t.ev("alice", 'openChannelSettings(s, dmChan(s), "options")');
     await flip(t, "alice", "Only managers write");
     t.ok("and everyone can write in it again", await t.until("alice", "return chanOf(s.g, dmChan(s)).ann === false", 2500));
+    await t.ev("alice", 'await sendGov(s, { k: "channel-settings", id: dmChan(s), slow: 30 }); openChannelSettings(s, dmChan(s), "options")');
+    const now = (await t.text("alice", PAGE)).join();
+    t.ok("with slowmode it doesn't ask for roles, which a group hasn't got", /Slowmode/.test(now) && !/Roles that don't wait/.test(now));
   },
   "an invite for one person, and the window opened again": async (t) => {
     await t.server({ protect: true, people: [] });
