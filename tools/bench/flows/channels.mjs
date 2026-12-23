@@ -12,6 +12,9 @@ const flip = (t, who, row) => t.p[who].locator(`${PAGE} .fm-row.sw`).filter({ ha
 const pick = async (t, who, row, words) => { await t.p[who].locator(`${PAGE} .fm-row`).filter({ hasText: row }).locator(".fm-chip-add").last().click(); await t.p[who].locator(".mn-pick [role=option]").filter({ hasText: words }).first().click(); await t.p[who].keyboard.press("Escape"); await t.wait(80); };
 const meant = (t, re) => { for (let i = t.errors.length; i--;) if (re.test(t.errors[i])) t.errors.splice(i, 1); }; // (an error the case itself made)
 const asked = async (t, who) => (await t.text(who, "#dlgConfirm[open]")).join(" ");
+// asking to join a protected server of Alice's: a link, somebody who opens it, how many requests wait, who is in, and her page Invites
+const joins = (t) => ({ link: () => t.ev("alice", "return createInvite(s, 3600, 5)"), ask: (who, l) => t.ev(who, `for (const d of document.querySelectorAll("dialog[open]")) d.close(); joinInvite(inviteFrom(${JSON.stringify(l)})).catch(console.error)`),
+  waiting: (n) => t.until("alice", `return openJoins(s).length === ${n}`, 6000), isIn: (who) => t.ev(who, `return S.servers.has(${JSON.stringify(t.srv)})`), invites: () => t.ev("alice", 'openServerSettings(s, "invites")') });
 
 export const cases = {
   "Clear all on a private channel's Everyone": async (t) => {
@@ -409,6 +412,55 @@ export const cases = {
     await all.click();
     await t.click("alice", "#dlgConfirmOk");
     t.ok("Revoke all: none does", await t.until("alice", "return [...s.g.invites.values()].every((x) => x.revoked)", 4000));
+  },
+  "two people ask to join, and are turned down": async (t) => {
+    await t.server({ protect: true, people: ["carol"] });
+    const { link, ask, waiting, isIn, invites } = joins(t);
+    await t.ev("alice", 'await sendGov(s, { k: "server-setting", key: "approval", value: "manual" })');
+    const one = await link();
+    await ask("bob", one); await ask("dave", one);
+    t.ok("both wait for a moderator", (await waiting(2)) === true && !(await isIn("bob")) && !(await isIn("dave")));
+    await invites();
+    await t.click("alice", "#dlgServer .us-content button", "Answer all");
+    const says = (await t.text("alice", "#dlgJoinAll")).join();
+    t.ok("what turning them down comes to", /With a new link they can ask again/.test(says), says);
+    await t.click("alice", "#dlgJoinAll button", "Turn all down");
+    t.ok("nobody waits any more", (await waiting(0)) === true);
+    await ask("dave", await link()); // (his Hive still waits for the first link: nobody told him)
+    t.ok("with a new link one can ask again", (await waiting(1)) === true && !(await isIn("dave")));
+    await invites();
+    await t.click("alice", "#dlgServer .us-content button", "Let in");
+    t.ok("let in: Dave is, Bob isn't", (await t.until("dave", `return S.servers.has(${JSON.stringify(t.srv)})`)) === true && !(await isIn("bob")));
+  },
+  "a link is revoked while someone waits with it": async (t) => {
+    await t.server({ protect: true, people: ["carol"] });
+    const { link, ask, waiting, isIn } = joins(t);
+    await t.ev("alice", 'await sendGov(s, { k: "server-setting", key: "approval", value: "manual" })');
+    await ask("dave", await link()); await waiting(1);
+    await t.ev("alice", 'for (const i of [...s.g.invites.values()]) if (!i.revoked) await revokeInvite(s, i); await sendGov(s, { k: "server-setting", key: "approval", value: "auto" })');
+    await t.wait(900);
+    t.ok("it lets nobody in any more", !(await isIn("dave")));
+    await ask("dave", await link());
+    t.ok("a new one does, by itself", (await t.until("dave", `return S.servers.has(${JSON.stringify(t.srv)})`)) === true && (await t.ev("dave", "return pendingJoins().length")) === 0);
+  },
+  "someone asks with a second link before the first was answered": async (t) => {
+    await t.server({ protect: true, people: ["carol"] });
+    const { link, ask, waiting, isIn, invites } = joins(t), rows = async (who) => (await t.text("alice", '#dlgServer .us-content [aria-label="Asking to join"] .ls-row')).filter((x) => x.includes(who));
+    await t.ev("alice", 'await sendGov(s, { k: "server-setting", key: "approval", value: "manual" })');
+    const twice = async (who) => { await ask(who, await link()); await waiting(1); await ask(who, await link()); return waiting(2); };
+    t.ok("both links ask", (await twice("dave")) === true);
+    await invites();
+    t.ok("Alice sees him once", (await rows("Dave")).length === 1 && (await t.ev("alice", "return joinsWaiting(s)")) === 1, await rows("Dave"));
+    await t.click("alice", "#dlgServer .us-content button", "Turn down");
+    t.ok("and turns him down once", (await waiting(0)) === true && !(await isIn("dave")));
+    await twice("dave");
+    await t.ev("alice", "await grantJoin(s, openJoins(s).sort((x, y) => x.req - y.req)[0])");
+    t.ok("an answer to the older one lets him in as well", (await t.until("dave", `return S.servers.has(${JSON.stringify(t.srv)})`)) === true && (await waiting(0)) === true);
+    await twice("bob");
+    await t.click("bob", "#dlgJoinWait button", "Cancel request"); // (as if he had closed Hive: nobody there hears the answer)
+    await invites();
+    await t.click("alice", "#dlgServer .us-content button", "Let in");
+    t.ok("let in, he doesn't stand there any more", (await t.until("alice", 'return !/Bob/.test(document.querySelector("#dlgServer .us-content").innerText)', 3000)) === true, await rows("Bob"));
   },
   "a private channel in a protected server: who gets its key": async (t) => {
     await t.server({ protect: true, people: ["bob", "carol"] });

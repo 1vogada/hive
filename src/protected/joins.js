@@ -18,7 +18,7 @@ import { ensureName, joinSecret } from "../chat/flows.js";
 import { MSG_HASH } from "../chat/message-links.js";
 
 // --- the newcomer's side: pending joins ("hive-joins": [{pid, g, inv, n, at}]) and their lobbies
-export const JOINS = new Map(); // pid -> {j, lob, conn, timer}
+export const JOINS = new Map(); // pid -> {j, lob, lobs, conn, timer}: the last link and its lobby; lobs: room -> the lobby of every link I asked with
 export const pendingJoins = () => store.json("hive-joins", []).filter((j) => j && HEX64.test(j.pid) && B64K.test(j.g));
 function savePendingJoins(list) { store.set("hive-joins", JSON.stringify(list.slice(-20))); renderRail(); }
 export async function joinInvite(I) {
@@ -36,18 +36,24 @@ export async function joinInvite(I) {
   savePendingJoins([...pendingJoins().filter((x) => x.pid !== j.pid), j]);
   await startJoin(j, true);
 }
+// Another link to a server that hasn't answered yet asks again, with that link: the first may have run out, or I was turned
+// down (nobody tells me). An answer to any of them counts
 export async function startJoin(j, show = false) {
-  if (JOINS.has(j.pid)) { if (show) joinDialog(j); return; }
-  const lob = await lobbyKeys(unb64u(j.g));
-  const st = { j, lob, sent: false, done: false };
-  JOINS.set(j.pid, st);
-  const h = { row: (row) => joinRow(st, row), presence() {}, typing() {}, ack() {}, status(x) { if (x === "SUBSCRIBED") joinPoll(st); } };
-  st.conn = DEMO ? demoConn(j.pid, rand(9), h) : supabaseConn(j.pid, rand(9), h);
-  st.timer = setInterval(() => joinPoll(st, true), 15000);
-  renderRail();
+  const x = await lobbyKeys(unb64u(j.g)), had = JOINS.get(j.pid);
+  if (had && had.lob.room === x.room) { if (show) joinDialog(j); return; }
+  const st = had || { lobs: new Map(), done: false }, lob = st.lobs.get(x.room) || x;
+  st.lobs.set(lob.room, lob);
+  Object.assign(st, { j, lob, why: "" });
+  if (!had) {
+    JOINS.set(j.pid, st);
+    const h = { row: (row) => joinRow(st, row), presence() {}, typing() {}, ack() {}, status(x) { if (x === "SUBSCRIBED") joinPoll(st); } };
+    st.conn = DEMO ? demoConn(j.pid, rand(9), h) : supabaseConn(j.pid, rand(9), h);
+    st.timer = setInterval(() => joinPoll(st, true), 15000);
+    renderRail();
+  }
   if (show) joinDialog(j);
   await joinPoll(st);
-  if (!st.sent && !st.done) await joinSend(st);
+  if (!lob.sent && !st.done) await joinSend(st);
 }
 // ask in the invite's lobby. It didn't go out: the window says why and can try again, without the window a short note does
 async function joinSend(st) {
@@ -56,11 +62,11 @@ async function joinSend(st) {
     const body = await signEvent({ id: j.pid, lme: null }, lob.room, { k: "join", inv: j.inv, ek: ID.ek, name: S.name });
     const { iv, ct } = await seal(lob.key, lob.room, body);
     await serverRpc("hive_post", { p_server: j.pid, p_room: lob.room, p_iv: iv, p_ct: ct, p_token: lob.token });
-    st.sent = true; st.why = "";
+    lob.sent = true; st.why = "";
   } catch (e) { console.error(e); st.why = e.message || "Something went wrong."; if (!open()) toast("Couldn't ask to join: " + st.why); }
-  if (open() && !st.done) joinDialog(j);
+  if (open() && !st.done) joinDialog(st.j);
 }
-// The lobby's rows: the newest HISTORY the first time, then only rows above the highest id seen (st.lastId).
+// The lobbies' rows: the newest HISTORY the first time, then only rows above the highest id seen (lob.lastId).
 // The realtime channel brings the grant as it comes; this is the fallback. tick (the 15 s timer): skipped while the
 // tab is hidden, and further apart while nothing new comes (15 s, 30 s, 1 min, then every 2 min).
 async function joinPoll(st, tick = false) {
@@ -69,19 +75,24 @@ async function joinPoll(st, tick = false) {
   st.polling = true;
   st.polledAt = Date.now();
   try {
-    const rows = await st.conn.history(st.lob.room, st.lastId != null ? { afterId: st.lastId } : {});
-    st.quiet = rows.length ? 0 : (st.quiet || 0) + 1;
-    for (const row of rows) { st.lastId = Math.max(st.lastId || 0, Number(row.id) || 0); await joinRow(st, row); }
-    if (st.lastId == null) st.lastId = 0;
+    let n = 0;
+    for (const lob of st.lobs.values()) {
+      const rows = await st.conn.history(lob.room, lob.lastId != null ? { afterId: lob.lastId } : {});
+      n += rows.length;
+      for (const row of rows) { lob.lastId = Math.max(lob.lastId || 0, Number(row.id) || 0); await joinRow(st, row); }
+      if (lob.lastId == null) lob.lastId = 0;
+    }
+    st.quiet = n ? 0 : (st.quiet || 0) + 1;
   }
   catch (e) { console.error(e); } finally { st.polling = false; }
 }
 async function joinRow(st, row) {
-  if (st.done || row.room !== st.lob.room) return;
+  const lob = st.lobs.get(row.room);
+  if (st.done || !lob) return;
   let p;
-  try { p = await unseal(st.lob.key, row.room, row.iv, row.ct); } catch { return; }
+  try { p = await unseal(lob.key, row.room, row.iv, row.ct); } catch { return; }
   if (!p || typeof p !== "object") return;
-  if (p.k === "join" && p.s === ID.uid) { st.sent = true; return; }
+  if (p.k === "join" && p.s === ID.uid) { lob.sent = true; return; }
   if (p.k !== "grant" || p.u !== ID.uid || !Array.isArray(p.w)) return;
   for (const w of p.w) {
     if (!w || w.u !== ID.uid) continue;

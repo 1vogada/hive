@@ -22,8 +22,19 @@ const inviteMod = (s) => isOwner(s) || iCan(s, P.KICK) || iCan(s, P.BAN) || iCan
 const mayInvite = (s) => iCan(s, P.CREATE_INVITE) && !locked(s);
 const newInvite = (s) => ({ label: "New invite", icon: "plus", primary: true, run: () => { openInviteDialog(s); } });
 export const inviteTools = (s) => (s.g.prot && mayInvite(s) && inviteLinks(s).some((x) => !x.dead) ? [fmBtn(newInvite(s))] : []); // (without a link that works the list has the button)
+// who asks to join, the oldest first, and everybody once: whoever opens another link asks again with it. The newest request that
+// can be let in stands for them, an answer to one counts for those before it, and turning somebody down answers all of theirs
+function asking(s) {
+  const open = new Set(openJoins(s)), who = new Map();
+  if (open.size) for (const r of [...s.joinReqs.values()].sort((x, y) => x.req - y.req)) {
+    if (!open.has(r)) who.delete(r.uid);
+    else if (!who.has(r.uid) || joinWhy(s, who.get(r.uid)) || !joinWhy(s, r)) who.set(r.uid, r);
+  }
+  return [...who.values()];
+}
+const turnDown = async (s, uid) => { for (const r of openJoins(s)) if (r.uid === uid) await sendGov(s, { k: "join-deny", req: r.req, u: uid }); };
 // requests that wait for me: a moderator has to answer them by hand
-export const joinsWaiting = (s) => (s && !s.dm && s.g && s.g.prot && s.joinReqs && s.g.approval === "manual" && !locked(s) && inviteMod(s) ? openJoins(s).filter((r) => !joinWhy(s, r)).length : 0);
+export const joinsWaiting = (s) => (s && !s.dm && s.g && s.g.prot && s.joinReqs && s.g.approval === "manual" && !locked(s) && inviteMod(s) ? asking(s).filter((r) => !joinWhy(s, r)).length : 0);
 menuAdd("server", "main", { id: "joins", name: "Asking to join", short: "Joins", icon: "users", at: 25, make: ({ s }) => joinsWaiting(s) > 0 && { hint: "Waiting for a moderator", badge: joinsWaiting(s), run: () => openServerSettings(s, "invites") } });
 
 // every link, the newest first: how many joined with it, until when it works, how often it was opened (the database says), and
@@ -40,16 +51,16 @@ export function srvInvites(s, el) {
   const g = s.g, again = () => { if (SD.s === s) renderServerSettings(); };
   if (!g.prot) return el.append(...oneLink(s));
   if (locked(s)) return el.append(lsEmpty({ icon: "lock", title: "No key on this device yet", text: "This device doesn't have the server's current key, so it can't show or make invites. Someone in the server gives it to you as soon as they are online." }));
-  const manual = g.approval === "manual", mod = inviteMod(s), reqs = openJoins(s).sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
+  const manual = g.approval === "manual", mod = inviteMod(s), reqs = asking(s);
 
-  // who asks to join: the oldest first
+  // who asks to join
   const reqRow = (r) => {
     const why = joinWhy(s, r), inv = g.invites.get(r.inv), role = inv && inv.role && g.roles.get(inv.role);
     return { id: r.req, pic: memberAvatar(r.n, r.uid, "avatar sm", s), title: r.n, tone: why ? "warn" : "", badges: [why ? { text: "Can't get in", tone: "warn" } : null, role && roleChip(role)].filter(Boolean),
       sub: [why && `Because ${why}`, `${why ? "asked" : "Asked"} ${whenText(Date.parse(r.at))}`, inv && (inv.label ? `with "${inv.label}"` : `with ${inv.by === s.me ? "your" : nameOf(s, inv.by) + "'s"} invite`), uidTag(r.uid)].filter(Boolean).join(" · "),
       value: mod || why ? undefined : manual ? "Waiting for a moderator" : "Being let in…",
       acts: mod ? [!why && { words: true, label: "Let in", primary: true, aria: "Let in " + r.n, fbKey: "join-in:" + r.req, fb: { busy: "Letting in…", done: "Let in", fail: "Not let in" }, run: async () => { await grantJoin(s, r); toast(`${r.n} is in`); setTimeout(again, 900); } },
-        { words: true, label: "Turn down", aria: "Turn down " + r.n, fbKey: "join-deny:" + r.req, fb: { busy: "Turning down…", done: "Turned down", fail: "Not turned down" }, run: async () => { await sendGov(s, { k: "join-deny", req: r.req, u: r.uid }); setTimeout(again, 900); } }] : [] };
+        { words: true, label: "Turn down", aria: "Turn down " + r.n, fbKey: "join-deny:" + r.req, fb: { busy: "Turning down…", done: "Turned down", fail: "Not turned down" }, run: async () => { await turnDown(s, r.uid); setTimeout(again, 900); } }] : [] };
   };
   if (reqs.length) el.append(fmGroup({ title: "Asking to join", bare: true, act: mod && reqs.length > 1 && fmBtn({ label: "Answer all…", ghost: true, run: () => { joinsAll(s, reqs, again); } }) }, lsList({ label: "Asking to join", few: 8, rows: reqs.map(reqRow) })));
   else if (manual) el.append(fmGroup({ title: "Asking to join" }, fmRow({ icon: "hourglass", title: "Nobody is waiting", desc: mod ? "Whoever opens a link shows up here, to let in or turn down." : "Whoever opens a link shows up here until a moderator lets them in." })));
@@ -117,7 +128,7 @@ function joinsAll(s, asked, again) {
     return `${n} ${words}`;
   };
   const w = dialogBox({ id: "dlgJoinAll", icon: "users", focus: "none", ...look(), onclose: () => { stop = true; },
-    acts: [{ label: "Turn all down", left: true, fb: { busy: "Turning down…", fail: "Stopped" }, run: each((r) => sendGov(s, { k: "join-deny", req: r.req, u: r.uid }), () => true, "turned down") }, { label: "Cancel", close: true },
+    acts: [{ label: "Turn all down", left: true, fb: { busy: "Turning down…", fail: "Stopped" }, run: each((r) => turnDown(s, r.uid), () => true, "turned down") }, { label: "Cancel", close: true },
       { label: "Let all in", primary: true, off: left().every((r) => joinWhy(s, r)) && "Nobody can get in right now", fb: { busy: "Letting in…", fail: "Stopped" }, run: each((r) => grantJoin(s, r), (r) => !joinWhy(s, r), "let in") }] });
 }
 // a server without protection: the one link, and what that means
