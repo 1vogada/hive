@@ -102,6 +102,8 @@ export function srvOverview(s, el) {
   el.append(...[ovOwner(s), ovProtection(s), ovMe(s), ovCopy(s), ovEnd(s), bar].filter(Boolean));
 }
 
+const ovFace = (s, name, uid) => { const a = memberAvatar(name, uid, "avatar", s); a.setAttribute("aria-hidden", "true"); return a; }; // (its letter isn't read out as part of the row)
+
 // ---- who owns it
 function ovOwner(s) {
   const g = s.g;
@@ -111,7 +113,7 @@ function ovOwner(s) {
   }
   const name = nameOf(s, g.owner), mine = isOwner(s);
   return fmGroup({ title: "Ownership" },
-    fmRow({ pic: memberAvatar(name, g.owner, "avatar", s), title: [name, " ", mkEl("span", { class: "uid", text: uidTag(g.owner) })], desc: mine ? "You own this server" : "Owner of this server",
+    fmRow({ pic: ovFace(s, name, g.owner), title: [name, " ", mkEl("span", { class: "uid", text: uidTag(g.owner) })], desc: mine ? "You own this server" : "Owner of this server",
       more: `The owner can do everything here, and only the owner can protect, transfer or delete the server. ${g.v2 ? "It was made with an owner" : "It has an owner since someone claimed it"}: only signed changes from people with the right permissions count.` }),
     mine && fmRow({ icon: "crown", title: "Transfer ownership…", desc: "Someone else gets full control. You can't take it back yourself.", off: rosterAll(s).length < 2 && "Nobody else is in this server yet", go: (e) => { transferFlow(s, e.currentTarget); } }));
 }
@@ -158,7 +160,7 @@ const ovReset = (s, force) => fmRow({ icon: "key", title: force ? "Reset server 
 
 // ---- how I look here, and what others can check me by
 const ovMe = (s) => fmGroup({ title: "You in this server" },
-  fmRow({ pic: memberAvatar(dispName(s, s.me, S.name || "you"), s.me, "avatar", s), title: "Nickname and picture…", desc: [dispName(s, s.me, S.name || "you"), " ", mkEl("span", { class: "uid", text: uidTag(s.me) })], go: () => { editProfileDialog(s); } }),
+  fmRow({ pic: ovFace(s, dispName(s, s.me, S.name || "you"), s.me), title: "Nickname and picture…", desc: [dispName(s, s.me, S.name || "you"), " ", mkEl("span", { class: "uid", text: uidTag(s.me) })], go: () => { editProfileDialog(s); } }),
   fmMore({ label: "Your safety number", icon: "shield" }, fmText("Everything you send is signed with a key that lives in this browser. Whoever compares this number with the one on your profile, in person or on a call, knows that it is you.", "muted"), fmCopy({ value: safetyNumber(s.me), say: "Safety number copied" })));
 
 // ---- another one like it (copy-layout.js)
