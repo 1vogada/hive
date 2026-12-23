@@ -158,7 +158,7 @@ function openMemberRoles(s, uid) {
 export function transferFlow(s, at) {
   const people = rosterAll(s).filter((m) => m.uid !== s.me);
   if (!people.length) return toast("Nobody else has joined with this version of Hive yet");
-  return openMenu(at, people.map((m) => ({ label: m.name, value: uidTag(m.uid), pic: () => memberAvatar(m.name, m.uid, "avatar", s), run: () => transferTo(s, m.uid) })),
+  return openMenu(at, people.map((m) => ({ label: m.name, hint: uidTag(m.uid), pic: () => memberAvatar(m.name, m.uid, "avatar", s), run: () => transferTo(s, m.uid) })), // (on a line of its own: beside a long name there was no room for it)
     { kind: "transfer", head: { title: "Transfer ownership to", sub: s.name, icon: "crown" }, search: people.length > 8 && "Search members" });
 }
 export async function transferTo(s, uid) {
