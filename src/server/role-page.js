@@ -13,7 +13,7 @@ import { lsBar, lsEmpty, lsFind, lsLong, lsRow, lsTabs } from "../kit/list.js";
 import { whenText } from "../kit/when.js";
 import { isOwner, PERM_INFO } from "./governance.js";
 import { rpDraft, rpEditSave, rpRolePart } from "./role-picker.js";
-import { fmtDate, memberAvatar, renderServerSettings, SD, uidTag } from "./settings-dialog.js";
+import { memberAvatar, renderServerSettings, SD, uidTag } from "./settings-dialog.js";
 import {
   canEditRole, deleteRoleFlow, giveRole, peopleN, ROLE_COLORS, roleGiveWhy, roleHolders, roleLockWhy, roleMenu, rolePic,
   setMemberRole,
@@ -61,7 +61,7 @@ async function saveRole(s, btn) {
 export function roleHead(s, rid) {
   const r = s.g.secured && s.g.roles.get(rid);
   if (!r) return null;
-  if (rid === "everyone") return { label: "Everyone", icon: "users", lead: "What everybody in this server may do, whatever their roles." };
+  if (rid === "everyone") return { label: "Everyone", icon: "users", lead: "What everybody may do, whatever their roles." };
   return { label: r.name, pic: () => rolePic(SD.draft && SD.draft.id === rid ? SD.draft : r), lead: "How it looks, what it may do and who has it.",
     tools: () => [mkEl("button", { type: "button", class: "icon-btn role-more", ico: "more", title: "More", "aria-label": `More: ${r.name}`, "aria-haspopup": "menu", "aria-expanded": "false", onclick: (e) => openMenu(e.currentTarget, () => roleMenu(s, rid), { label: r.name, align: "end" }) })] };
 }
@@ -149,7 +149,7 @@ function rolePeople(s, d) {
   const row = (m) => {
     const end = roleEnd(g, m.uid, rid), can = !memberRoleWhy(s, m.uid, rid), name = srvName(s, m.uid, m.name);
     const x = lsRow({ id: m.uid, title: name, pic: memberAvatar(m.name, m.uid, "avatar", s), run: () => openProfile(s, m.uid, m.name, x.querySelector(".ls-pic")), when: end ? `until ${whenText(end)}` : "",
-      sub: [name !== m.name && m.name, uidTag(m.uid), m.joined && `joined ${fmtDate(m.joined)}`].filter(Boolean).join(" · "),
+      sub: [name !== m.name && m.name, uidTag(m.uid)].filter(Boolean).join(" · "),
       acts: can ? [!no && { icon: "hourglass", label: end ? "Change until when" : "Only for a while", run: () => roleForDialog(s, m.uid, rid) }, { icon: "x", label: "Take the role away", danger: true, run: () => setMemberRole(s, m.uid, rid, false) }] : [] });
     return x;
   };

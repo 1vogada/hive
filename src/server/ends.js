@@ -7,6 +7,7 @@ import { fmChoose } from "../kit/choose.js";
 import { fmWhen, whenText } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { iCan, isOwner } from "./governance.js";
+import { memberAvatar } from "./settings-dialog.js";
 import { memberRoleWhy } from "./members.js";
 import { srvName } from "../people/profiles.js";
 import { roleItems } from "../ui/choosers.js";
@@ -40,6 +41,6 @@ export function roleForDialog(s, uid, rid = "") {
   const body = () => [
     fmLabel({ label: "Role" }, fmChoose({ items: roleItems(s, rids).map((x) => ({ ...x, sub: say(x.value) })), value: on, hold: "Pick a role", set: (v) => { on = v; w.set({ body: body(), acts: acts() }); } })),
     when = fmWhen({ title: "For how long", none: "For good", options: END_STEPS, value: on ? roleEnd(g, uid, on) : 0, start: on && has(on) ? -1 : 1, now: nowSrv, say: (ms) => `Ends ${whenText(ms)}` })];
-  const w = dialogBox({ id: "dlgRoleFor", title: `A role for ${who}`, icon: "hourglass", sub: "When the time is up, the role goes by itself.", body: body(), acts: acts(), focus: "none" });
+  const w = dialogBox({ id: "dlgRoleFor", title: `A role for ${who}`, pic: memberAvatar(who, uid, "avatar", s), sub: "When the time is up, the role goes by itself.", body: body(), acts: acts(), focus: "none" });
   return w;
 }
