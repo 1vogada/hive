@@ -15,6 +15,8 @@ export const WINDOWS = {
   "export channel": "exportChannelFlow(s, c)", "new server": "createFlow()", "join a server": "joinFlow()", "leave server": "leaveFlow(s)", "new group": "groupCreateFlow()",
   "forward": "forwardFlow(s, m)", "jump to a date": "jumpDateDialog()", "remind me": "remindDialog(s, m)", "quick switcher": "quickSwitcher()",
   "folder": "folderDialog({ id: 'x', name: 'Work', color: '', ids: [s.id] })", "what's new": "openNews()", "install": "installHelp()", "shortcuts": "shortcutSheet()",
+  "new category": "addCategoryFlow(s)", "channel topic": "setTopic(s, c)", "rename server": "renameServer(s)", "new folder": "folderDialog(null, [s.id])",
+  "block someone": "friendBlock(bob, 'Bob')", "remove a friend": "(Object.assign(peerOf(bob, true), { st: 'friend' }), friendDrop(bob))",
   // the message box
   "poll": "openPollDialog('main')", "checklist": "openChecklistDialog('main')", "event": "openEventDialog('main')", "time": "timeDialog('main')", "table": "tableDialog('main')", "maths": "mathsDialog('main')",
   "send later": "laterCustom('Send later')", "scheduled messages": "laterList('main')", "check before sending": "sendCheckDialog(s, 'main', { chId: c, box: boxFor(s, c), payload: { k: 'msg', t: 'Hello everyone' } }, true)",
@@ -28,6 +30,7 @@ export const WINDOWS = {
   // the account
   "sign in": "accountDialog('signin')", "sign up": "accountDialog('signup')", "recovery code": "accountDialog('recover')", "change password": "accountDialog('change')", "setup": "setupWizard({ again: true })",
   "trust this device": "trustDialog()", "backup": "backupFlow()", "backup made": "exportedBox(12345, { chats: [{ m: [1, 2] }], bad: ['Home › #general'] })", "sign out": "usLogout()",
+  "Hive was reset": "resetNotice({ at: Date.now(), note: 'Moved to a new database.', scope: 'all', user: 'alice', servers: 3 })",
   // plugins
   "plugin gallery": "plGallery()", "plugin permissions": "plPermManager({})", "server plugins": "splDialog(s)",
 };
