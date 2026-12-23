@@ -43,7 +43,7 @@ export function renderGovHead(s, c) {
   if (pb) {
     pb.hidden = !st;
     setIconText(pb, st === "waiting" ? "🔒 This server's key changed while your Hive couldn't get it. Someone in the server lets you back in automatically as soon as they're online."
-      + (isOwner(s) && s.ks.o ? " If nobody does, you can reset the key: Server settings → Overview." : "")
+      + (isOwner(s) && s.ks.o ? " If nobody does, you can reset the key: Server settings → Overview → Reset server key anyway." : "")
       : st ? "🔒 You don't have this protected server's key: you were removed, or you came in with an old link. Ask someone in it for an invite." : "");
   }
   const ta = $("text");
