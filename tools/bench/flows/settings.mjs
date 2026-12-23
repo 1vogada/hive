@@ -60,4 +60,22 @@ export const cases = {
     await p.mouse.move(r.x + r.width - 30, r.y + r.height / 2); await p.mouse.down(); await t.wait(90); await p.mouse.up(); await t.wait(100);
     t.ok("the click that leaves the box does what it says", await sw().isChecked());
   },
+  "data: a settings file, then Undo": async (t) => {
+    const p = await t.page("alice"), note = p.locator(`${dlg} .fm-note.ok`), all = `return [settingsSync.snapshot(), soundPref.name, soundPref.vol]`;
+    await t.server({ people: [] });
+    await t.ev("alice", `previewSound = ding = () => {}; store.set("hive-sound-custom", "data:audio/wav;base64,AAAA"); store.set("hive-sound-name", "custom"); store.set("hive-sound-vol", "0.35"); prefs.keywords = ["bees"]; savePrefs();
+      saveCustomTheme({ id: "", name: "Mine", c: HiveTheme.baseOf("dark", []), scroll: null, fx: null, ms: null }); setLevel("s", s.id, "mentions"); openUserSettings("data")`);
+    const was = await t.ev("alice", all), neon = await t.ev("alice", `return [HiveTheme.fxOf("fxneon", []), HiveTheme.scrollOf("honey", [])]`), here = was[0].prefs;
+    const file = { ...was[0], kind: "hive-settings", theme: "paper", sound: !was[0].sound, soundName: "bell", soundVol: 0.9, prefs: { ...here, keywords: ["cake"], notif: {}, themes: here.themes.map((x) => ({ ...x, fx: neon[0], ...(neon[1] ? { scroll: neon[1] } : {}) })) } };
+    const read = async () => { await p.locator(`${dlg} input[type=file][accept*=json]`).setInputFiles({ name: "friend.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) }); await note.waitFor(); };
+    await read();
+    const now = await t.ev("alice", all);
+    t.ok("the file is in use", now[1] === "bell" && now[2] === 0.9 && now[0].theme === "paper" && same(now[0].prefs.keywords, ["cake"]) && !!now[0].prefs.themes[0].fx, now.slice(1));
+    await t.ev("alice", `usGo("status"); usGo("data")`);
+    await note.getByRole("button", { name: "Undo" }).click();
+    const back = await t.ev("alice", all), off = Object.keys(was[0].prefs).filter((k) => !same(was[0].prefs[k], back[0].prefs[k]));
+    t.ok("Undo brings back everything, my own sound too", same(back.slice(1), was.slice(1)) && !off.length && back[0].theme === was[0].theme && back[0].sound === was[0].sound, [back.slice(1), off]);
+    await read(); await t.ev("alice", `setTheme("dark"); savePrefs(); usGo("status"); usGo("data")`);
+    t.ok("with the next change of a setting the note goes: Undo would take that back too", !(await note.count()));
+  },
 };

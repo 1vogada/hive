@@ -10,6 +10,7 @@ import { fmtSize } from "../chat/files.js";
 import { soundPref, SOUNDS } from "./sound-theme.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { isKey } from "./prefs.js";
+import { sameSettings } from "./merge.js";
 import { applySynced, settingsSync } from "./sync.js";
 import { usRefresh, usRenderSection } from "./page.js";
 import { inAccount } from "./tab-account.js";
@@ -72,9 +73,11 @@ function herePart() {
 }
 
 // --- settings as a file
-const IMP = { name: "", before: null }; // the file that was just read, and the settings from before it
+const IMP = { name: "", before: null, after: null }; // the file that was just read, and the settings from before it and with it
+const settingsHere = () => ({ ...settingsSync.snapshot(), soundName: soundPref.name, soundVol: soundPref.vol });
 function usSettingsFile() {
-  return { kind: "hive-settings", at: Date.now(), ...settingsSync.snapshot(), sound: S.sound, soundName: soundPref.name === "custom" ? undefined : soundPref.name, soundVol: soundPref.vol };
+  const v = settingsHere();
+  return { kind: "hive-settings", at: Date.now(), ...v, soundName: v.soundName === "custom" ? undefined : v.soundName }; // (a sound of my own isn't in the file)
 }
 function usExport() {
   const url = URL.createObjectURL(new Blob([JSON.stringify(usSettingsFile(), null, 2)], { type: "application/json" }));
@@ -85,7 +88,7 @@ function usExport() {
 }
 function settingsUse(v) {
   applySynced(v); // the same path as settings loaded from the account
-  if (isKey(SOUNDS, v.soundName) && v.soundName !== "custom") store.set("hive-sound-name", v.soundName);
+  if (isKey(SOUNDS, v.soundName) && (v.soundName !== "custom" || store.get("hive-sound-custom"))) store.set("hive-sound-name", v.soundName);
   if (typeof v.soundVol === "number" && v.soundVol >= 0 && v.soundVol <= 1) store.set("hive-sound-vol", String(v.soundVol));
   settingsSync.touch(); // and on to the account, when signed in
 }
@@ -93,12 +96,14 @@ async function usImport(f) {
   let v = null;
   try { if (f.size < 300000) v = JSON.parse(await f.text()); } catch {}
   if (!v || typeof v !== "object" || v.v !== 1 || (v.kind && v.kind !== "hive-settings")) return toast("That isn't a Hive settings file");
-  IMP.before = JSON.parse(JSON.stringify(usSettingsFile())); IMP.name = clean(f.name, 60);
-  settingsUse(v);
+  const before = settingsHere();
+  settingsUse(v); // (that draws this page already)
+  Object.assign(IMP, { name: clean(f.name, 60), before, after: settingsHere() });
   usRenderSection({ keepScroll: true });
 }
 function filePart() {
   const file = mkEl("input", { type: "file", accept: "application/json,.json", hidden: true, onchange: () => { const f = file.files && file.files[0]; file.value = ""; if (f) usImport(f); } });
+  if (IMP.before && !sameSettings(IMP.after, settingsHere())) IMP.before = null; // (something else was changed since: that would be lost with it)
   const undo = () => { settingsUse(IMP.before); IMP.before = null; usRenderSection({ keepScroll: true }); toast("Your settings from before are back"); };
   return fmGroup({ title: "Export and import settings", desc: "Your theme, sounds, status, notification levels, keywords, appearance and folders. No keys and no invite links." },
     IMP.before && fmNote({ tone: "ok", title: "Settings imported", text: `From ${IMP.name}.`, act: { label: "Undo", icon: "undo", run: undo } }),
