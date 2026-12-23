@@ -1,10 +1,11 @@
 /* ---------- channel features: private channels, forum and media channels, channel options ---------- */
 .channel-list li .ch-lock { font-size: 10px; opacity: .7; margin-left: -2px; flex: none; }
-.ch-says { white-space: pre-wrap; } /* (a description or guidelines in Channel settings, for someone who can only read them) */
+/* a description or guidelines, formatted as a message is: Channel info, above the messages, a new post, Channel settings */
+.ch-says { min-height: 0; line-height: 1.5; } .ch-says > :first-child { margin-top: 0; } .ch-says > :last-child { margin-bottom: 0; }
 .warn-note { color: var(--warn); font-size: var(--fs-row); margin: 0; }
 .post-intro h2 { margin: 0 0 4px; }
-.post-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 0 16px 8px; }
-.post-bar select { width: auto; }
+.post-bar { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; padding: 0 16px 8px; } .post-bar > .ls-tabs { align-self: center; }
+.post-bar .ls-tab { flex: none; border: 0; color: var(--muted); font-size: var(--fs-row); white-space: nowrap; } .post-bar .ls-tab:not(.on) { background: none; }
 .post-filter { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 16px 8px; }
 .post-filter:empty { display: none; }
 .post-tag { display: inline-flex; align-items: center; gap: 3px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; font-size: var(--fs-cap); background: var(--panel); color: var(--text); }
@@ -21,7 +22,7 @@ button.post-tag { cursor: pointer; }
 .post-card.closed { opacity: .7; }
 .post-title { font-size: var(--fs-body); overflow-wrap: anywhere; }
 .post-snip { font-size: var(--fs-help); color: var(--muted); overflow-wrap: anywhere; }
-.post-empty { padding: 8px 0; }
+.log > .ls-empty p { max-width: 340px; margin: 0; font-size: var(--fs-help); color: var(--muted); }
 .post-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding: 0 16px 16px; }
 .media-tile { position: relative; aspect-ratio: 1; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; padding: 0; background: var(--panel); cursor: pointer; color: var(--text); font: inherit; }
 .media-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -33,7 +34,7 @@ button.post-tag { cursor: pointer; }
 .np-part, .np-files { display: flex; flex-direction: column; gap: 8px; } .np-files:empty { display: none; }
 .np-files .ls-pic > :is(img, video) { object-fit: cover; border-radius: var(--r-md); background: var(--tile); }
 .np-files .ls-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.np-guide { font-size: var(--fs-row); line-height: 1.5; overflow-wrap: anywhere; } .np-guide > :first-child { margin-top: 0; } .np-guide > :last-child { margin-bottom: 0; }
+.np-guide { font-size: var(--fs-row); }
 .dlg .np-text .fm-box.tall textarea.fm-in.fm-in { min-height: 5em; } .dlg .np-text.long .fm-box.tall textarea.fm-in.fm-in { min-height: 11em; } /* (room to write from the start) */
 .np-look { display: flex; flex-direction: column; gap: 8px; min-width: 0; } .dlg .np-look > h4 { margin: 0; font-size: var(--fs-sec); font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; } .dlg .np-look > h4.none { color: var(--muted); font-weight: 400; }
 .np-look > .log { height: auto; padding: 0; overflow: visible; } .np-look > .log > .msg { padding-left: 0; padding-right: 0; } .np-look .files > .img { cursor: default; }
@@ -48,12 +49,12 @@ button.post-tag { cursor: pointer; }
 .chan-guide { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); margin: 8px 16px; padding: 6px 12px; font-size: var(--fs-row); }
 .chan-guide.banner { margin: 6px 12px 0; max-height: 40vh; overflow: auto; }
 .chan-guide summary { cursor: pointer; font-weight: 600; }
-.chan-guide .guide-body { padding: 6px 0 2px; overflow-wrap: anywhere; }
+.chan-guide .guide-body { padding: 6px 0 2px; }
 /* Channel info (a side panel) */
 .info { display: flex; flex-direction: column; gap: 12px; padding: 8px; }
 .info-about { padding: 10px 12px; border-radius: var(--r-md); background: var(--tile); } .info-about > * + * { margin-top: 6px; }
 .info-topic { margin: 0; font-size: var(--fs-row); font-weight: 550; overflow-wrap: anywhere; }
-.info-desc { font-size: var(--fs-row); line-height: 1.5; overflow-wrap: anywhere; }
+.info-desc { font-size: var(--fs-row); }
 .info .chan-guide { margin: 0; }
 .info .ls-stats { grid-template-columns: repeat(3, 1fr); gap: 8px; } .info .ls-stat { padding: 9px 11px; }
 @media (max-width: 680px) { .chan-guide.banner { margin: 4px 6px 0; } }

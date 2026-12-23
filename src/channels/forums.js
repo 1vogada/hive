@@ -11,7 +11,7 @@ import { icon, setIconText } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu, redrawMenu } from "../kit/menu.js";
 import { fmField, fmFiles, fmMore, fmNote, fmPreview, fmTicks } from "../kit/form.js";
-import { lsList, lsWait } from "../kit/list.js";
+import { lsEmpty, lsList, lsTabs, lsWait } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
 import { maxFile } from "../account/trusted.js";
 import { iCan } from "../server/governance.js";
@@ -21,7 +21,7 @@ import { fmtLeft, quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { chanIcon } from "./settings.js";
 import { ckBeforeSend } from "./keys.js";
-import { archLabel, guideRead, threadArchived } from "./options.js";
+import { archLabel, chSaid, guideRead, threadArchived } from "./options.js";
 import { dispName } from "../people/profiles.js";
 import { loadOlder } from "../chat/incoming.js";
 import { fileUrl, fmtSize, IMG_TYPES, isImage, snippet } from "../chat/files.js";
@@ -92,15 +92,14 @@ export function renderPosts(s, c, log, box, top) {
   const head = mkEl("div", { class: "intro post-intro" },
     mkEl("h2", { text: `${chanIcon(s, c)} ${c.name}` }),
     mkEl("p", { class: "muted", text: c.topic || CH_TYPES[type].hint }));
-  const sort = mkEl("select", { "aria-label": "Sort posts", onchange: () => { v.sort = sort.value; renderLog({ keep: true }); } },
-    mkEl("option", { value: "latest", text: "Latest activity" }), mkEl("option", { value: "created", text: "Newest posts" }));
-  sort.value = v.sort;
+  const again = (what) => { renderLog({ keep: true }); const b = log.querySelector(what); if (b) b.focus({ preventScroll: true }); }; // (drawn again: the keyboard stays where it was)
+  const sort = lsTabs({ look: "seg", label: "Sort posts", on: v.sort, tabs: [{ id: "latest", label: "Latest activity" }, { id: "created", label: "Newest posts" }], set: (id) => { v.sort = id; again(".post-bar .ls-tab.on"); } });
   const bar = mkEl("div", { class: "post-bar" },
     mkEl("button", { type: "button", id: "newPost", class: "primary", ico: npAny(npDraft(s, c)) ? "edit" : "plus", text: npAny(npDraft(s, c)) ? "Finish your post" : type === "media" ? "New media post" : "New post", disabled: !may || !!no, title: no, onclick: () => newPostDialog(s, c) }),
     sort);
   const chips = mkEl("div", { class: "post-filter" });
   if (tags.length) {
-    const chip = (id, label) => mkEl("button", { type: "button", class: "post-tag" + (v.tag === id ? " on" : ""), "aria-pressed": String(v.tag === id), text: label, onclick: () => { v.tag = v.tag === id ? null : id; renderLog({ keep: true }); } });
+    const chip = (id, label) => mkEl("button", { type: "button", class: "post-tag" + (v.tag === id ? " on" : ""), "aria-pressed": String(v.tag === id), "data-tag": id || "", text: label, onclick: () => { v.tag = v.tag === id ? null : id; again(`.post-filter [data-tag="${id || ""}"]`); } });
     chips.append(chip(null, "All"), ...tags.map((x) => chip(x.id, (x.e ? x.e + " " : "") + x.n)));
   }
   log.append(head, bar, chips);
@@ -110,8 +109,8 @@ export function renderPosts(s, c, log, box, top) {
   posts.sort((a, b) => postRank(s, a) - postRank(s, b) || (when(a) < when(b) ? 1 : when(a) > when(b) ? -1 : 0));
   const list = mkEl("div", { class: type === "media" ? "post-grid" : "post-list" });
   posts.forEach((t, i) => list.append(type === "media" ? mediaTile(s, t, box) : postCard(s, t, box, i < 40)));
-  if (!posts.length) list.append(mkEl("p", { class: "muted post-empty", text: box.loaded ? (v.tag ? "No posts with that tag." : "No posts yet.") : "Loading…" }));
-  log.append(list);
+  log.append(posts.length ? list : !box.loaded ? lsWait(3) : v.tag ? lsEmpty({ icon: "tag", title: "No posts with that tag", act: { label: "Show all", small: true, run: () => { v.tag = null; again('.post-filter [data-tag=""]'); } } })
+    : lsEmpty({ icon: type === "media" ? "image" : "chat", title: "No posts yet", text: !may || no ? "What people post here shows in this place." : type === "media" ? "Post a picture or a video, and it hangs here for everyone." : "Start the first one: a title, and what it is about." }));
   if (box.more) log.append(mkEl("button", { type: "button", class: "older", text: "Load older posts", onclick: (e) => { e.target.disabled = true; loadOlder(s, c.id); } }));
   emojify(log);
   log.scrollTop = top || 0;
@@ -240,8 +239,7 @@ function newPostDialog(s, c) {
   const zone = fmFiles({ label: media ? "Add pictures or videos" : "Add files", icon: media ? "image" : "attach", many: true, accept: media ? "image/*,video/*" : null, add, hint: `${isTouch ? "" : "You can also drop or paste them. "}${fmtSize(maxFile()).replace(".0 ", " ")} each at most.` });
 
   const files = mayAttach && mkEl("div", { class: "np-part" }, list, zone);
-  const rules = guide && fmMore({ label: "Guidelines of this channel", icon: "rules", open: !had && !guideRead(c.id, guide) }, mkEl("div", { class: "np-guide" }));
-  if (rules) fillText(rules.querySelector(".np-guide"), guide);
+  const rules = guide && fmMore({ label: "Guidelines of this channel", icon: "rules", open: !had && !guideRead(c.id, guide) }, chSaid(guide, "np-guide"));
   const again = had && fmNote({ icon: "history", text: "You started this earlier. It isn't posted yet.", act: { label: "Start over…", run: () => { confirmBox({ title: "Throw this post away?", text: "What you wrote here, its tags and its files are gone then.", ok: "Throw away", icon: "trash", danger: true }).then((yes) => { if (yes) { npForget(s, c, d); w.close("again"); newPostDialog(s, c); } }); } } });
   const form = media ? [again, rules, files, title, text, tagPick] : [again, rules, title, text, tagPick, files];
 

@@ -72,14 +72,14 @@ export function chanDefaultLevel(s, chId) {
 const guideKey = (chId) => "hive-guide-closed-" + chId, guideSig = (t) => String(t.length) + t.slice(0, 40);
 export const guideRead = (chId, t) => store.get(guideKey(chId)) === guideSig(t); // this person folded these away: they know them
 // the guidelines, pinned above the channel's messages (folded away per channel until they change)
+// a channel's description or guidelines, formatted as a message is
+export function chSaid(t, cls = "") { const e = mkEl("div", { class: "text ch-says " + cls }); fillText(e, t); return e; }
 function chanGuideEl(s, c, banner = false) {
   const t = s && s.g ? (chanOf(s.g, c.id) || {}).guide : "";
   if (!t) return null;
   const k = guideKey(c.id), sig = guideSig(t);
   const d = mkEl("details", { class: "chan-guide" + (banner ? " banner" : "") }, mkEl("summary", { itext: "📜 Channel guidelines" }));
-  const body = mkEl("div", { class: "guide-body" });
-  fillText(body, t);
-  d.append(body);
+  d.append(chSaid(t, "guide-body"));
   d.open = !banner || store.get(k) !== sig;
   if (banner) d.ontoggle = () => { if (d.open) store.del(k); else store.set(k, sig); };
   emojify(d);
@@ -115,8 +115,7 @@ function drawChanInfo() {
   if (!s || !c) return null;
   const g = s.g, x = chanOf(g, c.id) || {}, made = (s.metaLog || []).find((e) => e.m.k === "channel" && e.m.id === c.id), priv = g.secured && chanPrivate(g, c.id), type = CH_TYPES[x.type] || CH_TYPES.text;
   const seeing = rosterAll(s).filter((m) => canSee(s, c.id, m.uid)).length, pins = boxFor(s, c.id).pins.size, threads = threadsIn(s, c.id).length;
-  const about = x.desc ? mkEl("div", { class: "info-desc" }) : null;
-  if (about) fillText(about, x.desc);
+  const about = x.desc ? chSaid(x.desc, "info-desc") : null;
   // a fact: its name and what it is; nothing when it isn't set
   const line = (label, value, icon) => (value ? { label, value: mkEl("span", { itext: value }), icon } : null);
   return mkEl("div", { class: "info" },

@@ -98,7 +98,7 @@ export function lsLong({ items = [], row, step = 60, empty, label, group, cls, s
   return el;
 }
 const lsBar = (...x) => mkEl("div", { class: "ls-bar" }, some(x));
-function lsTabs({ tabs, on, set, look = "line", label = "Show", cls }) {
+export function lsTabs({ tabs, on, set, look = "line", label = "Show", cls }) {
   const el = mkEl("div", { class: clsOf("ls-tabs", look, cls), role: "tablist", "aria-label": label });
   const sight = (b) => { if (el.scrollWidth > el.clientWidth) el.scrollLeft += b.getBoundingClientRect().left - el.getBoundingClientRect().left - (el.clientWidth - b.offsetWidth) / 2; }; // (more tabs than fit: the open one is in sight)
   const paint = (id) => { for (const b of el.children) { const yes = b.dataset.id === id; b.classList.toggle("on", yes); b.setAttribute("aria-selected", String(yes)); b.tabIndex = yes ? 0 : -1; if (yes) requestAnimationFrame(() => sight(b)); } };

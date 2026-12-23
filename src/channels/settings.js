@@ -18,7 +18,7 @@ import { openServerSettings, rosterAll, stickyWatch } from "../server/settings-d
 import { canSee, chanPrivate } from "./private.js";
 import { chTtlRow, typeInfo } from "./options-tab.js";
 import { CH_TYPES, isPostChan } from "./forums.js";
-import { cloneChannelFlow } from "./options.js";
+import { chSaid, cloneChannelFlow } from "./options.js";
 import { aiModeLabel } from "../server/ai-modes.js";
 import { placeChannel } from "../render/sidebar.js";
 import { phoneLayout } from "../render/panes.js";
@@ -39,7 +39,7 @@ const CH_ORDER = ["overview", "options", "access", "perms", "ai"];
 // (a page: as in server/settings-dialog.js SRV_TABS, with the channel after the server: render(s, el, c, sub), tools(s, c),
 // sub(s, id, c); dm: its words in a group or a direct message, where they differ)
 export const CH_TABS = [
-  { id: "overview", label: "Overview", icon: "hash", lead: "What this channel is called and what it is for.", dm: { icon: "chat", lead: "This conversation, for everyone in it." }, render: chOverview, grp: "Channel" },
+  { id: "overview", label: "Overview", icon: "hash", lead: "What this channel is called and what it is for.", dm: { icon: "chat", lead: "This conversation, for everyone in it.", grp: "Chat" }, render: chOverview, grp: "Channel" },
 ];
 // tab: open that page; without it the first one (on a phone: the list of pages). sub: a page inside it
 export function openChannelSettings(s, chId, tab = "", sub = "") {
@@ -133,8 +133,8 @@ function chAbout(s, el, c, x) {
       front: own && fmEmoji({ label: "Icon", title: "Channel icon", value: "icon" in d ? d.icon : is("icon"), hold: kindIcon(x), none: "Take the icon away", off: c.plain && "A channel that isn't encrypted always shows an open lock", set: (e) => { d.icon = oneEmoji(e) || ""; } }) }),
     box("topic", { label: "Topic", optional: true, max: 200, hint: "Beside the name, at the top of the channel.", placeholder: "What is this channel for?" })));
   if (own) el.append(fmGroup({ title: s.dm ? "About this group" : "More to read" },
-    box("desc", { label: "Description", optional: true, max: 1000, rows: 2, emoji: true, hint: s.dm ? "In the panel that opens when someone clicks the group's name." : "In Channel info, which opens when someone clicks the channel's name.", placeholder: s.dm ? "" : "What goes here, links, who to ask" }),
-    box("guide", { label: "Guidelines", optional: true, max: 2000, rows: 2, emoji: true, hint: isPostChan(s, c.id) ? "Above the posts, and in the window for a new one. Formatting works." : "Above the messages until someone folds them away. Formatting works.", placeholder: s.dm ? "" : "How to write here" })));
+    box("desc", { label: "Description", optional: true, max: 1000, rows: 2, emoji: true, hint: s.dm ? "In the panel that opens when someone clicks the group's name." : "In Channel info, which opens when someone clicks the channel's name.", placeholder: s.dm ? "What this group is for, links" : "What goes here, links, who to ask" }),
+    box("guide", { label: "Guidelines", optional: true, max: 2000, rows: 2, emoji: true, hint: isPostChan(s, c.id) ? "Above the posts, and in the window for a new one. Formatting works." : "Above the messages until someone folds them away. Formatting works.", placeholder: "How to write here" })));
   const save = fmBtn({ label: "Save", primary: true, fbKey: key, fb: { fail: "Not saved" }, run: async () => {
     if (other("name")) await sendGov(s, { k: "rename-channel", id: c.id, name: channelSlug(d.name) });
     if (other("topic")) await sendGov(s, { k: "topic", id: c.id, topic: ABOUT.topic(d.topic) });
@@ -148,10 +148,9 @@ function chAbout(s, el, c, x) {
 // the same for someone who can't change it: to read
 function chRead(s, el, c, x) {
   if (s.dm && !x.desc && !x.guide) return;
-  const text = (t) => mkEl("span", { class: "ch-says" }, t);
   el.append(fmGroup({ title: s.dm ? "About this group" : "About this channel", foot: s.dm ? "Only the group's owner can change this." : "You need Manage channels to change this." },
     !s.dm && fmRow({ title: "Name", value: c.name }), !s.dm && fmRow({ title: "Topic", desc: c.topic || "None yet" }),
-    x.desc && fmRow({ title: "Description", desc: text(x.desc) }), x.guide && fmRow({ title: "Guidelines", desc: text(x.guide) })));
+    x.desc && fmRow({ title: "Description", desc: chSaid(x.desc) }), x.guide && fmRow({ title: "Guidelines", desc: chSaid(x.guide) })));
 }
 // its category: moved at once, to the end of it (dragging it in the list puts it in between)
 function chPlace(s, c) {
@@ -161,12 +160,13 @@ function chPlace(s, c) {
 }
 // the rest of its settings in a word each
 function chGlance(s, c, x) {
-  const g = s.g, p = chanAnyone(g, c.id), n = rosterAll(s).filter((m) => canSee(s, c.id, m.uid)).length;
+  const g = s.g, priv = chanPrivate(g, c.id), here = rosterAll(s).filter((m) => canSee(s, c.id, m.uid)), n = here.length;
+  const all = priv ? here.every((m) => permsIn(g, m.uid, c.id) & P.SEND) : chanAnyone(g, c.id) & P.SEND;
   const extra = [x.slow && "slow mode of " + fmtTtl(x.slow), x.ttl && "messages disappear after " + fmtTtl(x.ttl), x.issues && "issue mode", x.nsfw && "age-restricted"].filter(Boolean).join(", ");
   const row = (o) => fmRow({ ...o, go: () => chGo(o.to) });
   return fmGroup({ title: "How it is set up" },
-    row({ to: "options", icon: kindIcon(x), title: "Type and options", badge: c.plain && { text: "Not encrypted", tone: "warn" }, desc: extra && extra[0].toUpperCase() + extra.slice(1), value: typeInfo(x).label }),
-    row({ to: "access", icon: chanPrivate(g, c.id) ? "lock" : "eye", title: "Who can open it", value: chanPrivate(g, c.id) ? `Private, ${n} ${n === 1 ? "person" : "people"}` : "Everyone" }),
-    row({ to: "perms", icon: "edit", title: "Who can write", value: p & P.SEND ? "Everyone who can open it" : "Only some" }),
-    row({ to: "ai", icon: "bot", title: "AI", value: aiModeLabel(s, c.id) }));
+    row({ to: "options", icon: kindIcon(x), title: "Type & options", desc: extra && extra[0].toUpperCase() + extra.slice(1), value: typeInfo(x).label }),
+    row({ to: "access", icon: priv ? "lock" : "eye", title: "Who can open it", value: priv ? `Private, ${n} ${n === 1 ? "person" : "people"}` : "Everyone" }),
+    row({ to: "perms", icon: "edit", title: "Who can write", value: !all ? "Only some" : priv ? "Everyone in it" : "Everyone" }),
+    row({ to: "ai", icon: "bot", title: "AI", badge: c.plain && { text: "Not encrypted", tone: "warn" }, value: c.plain ? "Open" : aiModeLabel(s, c.id) }));
 }
