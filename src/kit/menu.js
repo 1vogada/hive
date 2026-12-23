@@ -17,13 +17,14 @@ import { motion } from "../ui/motion.js";
 //          side, align, gap   where it goes (placeFloat); wide: more room for long lines
 //          search  true or a placeholder: a box on top that narrows the list
 //          back    the element that has the focus once it closes (else what had it before): the text box an emoji went into
+//          stay    it stays when the window changes its size, and finds its place again (something is being typed in it)
 //          onclose()   it closed, whatever way
 // openPop(at, make, o) is the same for anything that isn't a list of entries
 // On a phone the same menu is a sheet at the bottom of the screen: bigger rows, a submenu slides over it with a way
 // back, and it closes with a drag down, a tap beside it or the back gesture. Nothing to do for that where it is opened.
 // Keys: ↑ ↓ (and ← → in a row of tiles or emoji), Home, End, letters jump to an entry, → or Enter opens a submenu,
 // ← or Esc goes back. A mouse on its way to a submenu may cross other entries without closing it.
-// One menu is open at a time. Other things that float and close the same way (the emoji picker) say so with popOpened.
+// One menu is open at a time.
 export let menuEl = null; // the open menu or pop-up, or null
 export let menuOwner = null; // the row it is about
 export let menuShift = false; // the last entry was Shift+clicked (Delete message: no "are you sure?")
@@ -41,8 +42,6 @@ function opened(el, at, o) {
   if (openBtn) openBtn.setAttribute("aria-expanded", "true");
   if (o.owner) { menuOwner = o.owner; menuOwner.classList.add("menu-open"); }
 }
-// something else that floats like a menu: it closes the same way (a click beside it, Esc, another menu)
-export function popOpened(el, o = {}) { const back = document.activeElement; opened(el, null, o); backTo = back; }
 
 export function closeMenu() {
   if (!menuEl) return;
@@ -228,7 +227,12 @@ function openSub(up, b, it, focus) {
 }
 function place(lv) {
   if (sheet) return fade(lv);
-  if (!lv.up) { placeFloat(lv.el, lv.at, lv.o); return fade(lv); }
+  if (!lv.up) {
+    let at = lv.at;
+    if (at && at.getClientRects && !at.getClientRects().length) { const r = lv.el.getBoundingClientRect(); at = { x: r.left, y: r.top }; } // (its button is gone: where it was)
+    placeFloat(lv.el, at, lv.o);
+    return fade(lv);
+  }
   const p = lv.up.el.getBoundingClientRect(), r = lv.row.getBoundingClientRect();
   placeFloat(lv.el, { left: p.left, right: p.right, top: r.top - 7, bottom: r.bottom + 7, width: p.width, height: r.height + 14 }, { side: "right", gap: 2 });
   return fade(lv);
@@ -350,7 +354,13 @@ export function wireMenuEngine() {
     setTimeout(() => { if (clickBtn === b) clickBtn = null; }); // only menus opened by this click itself
   }, true);
   document.addEventListener("keydown", (e) => { shutBy = null; if (e.key === "Escape" && menuEl && !sheet) { e.preventDefault(); closeMenu(); } });
-  addEventListener("resize", () => { if (menuEl && menuEl._place) menuEl._place(); else if (!sheet) closeMenu(); }); // the picker survives the phone's keyboard
+  let placeT = 0;
+  addEventListener("resize", () => {
+    const lv = levels[0], again = () => { if (levels.includes(lv)) place(lv); };
+    if (sheet || !lv) return;
+    if (!lv.o.stay) return closeMenu();
+    closeFrom(1); requestAnimationFrame(again); clearTimeout(placeT); placeT = setTimeout(again, 150); // (what it belongs to finds its own new place a little later)
+  });
   addEventListener("blur", () => { if (!sheet) closeMenu(); });
   // scrolling what is behind it closes it; a chat that moves by itself (a new message) doesn't
   document.addEventListener("wheel", (e) => { if (menuEl && !sheet && !inMenu(e.target)) closeMenu(); }, { capture: true, passive: true });
