@@ -41,6 +41,7 @@ label.fm-t { cursor: pointer; }
 .fm-ctl { flex: 0 1 auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; max-width: 100%; margin-left: auto; }
 .fm-v { min-width: 0; font-size: var(--fs-row); color: var(--muted); overflow-wrap: anywhere; text-align: right; font-variant-numeric: tabular-nums; }
 .fm-go { flex: none; width: 8px; height: 8px; margin: 0 3px; border: solid var(--muted); border-width: 1.75px 1.75px 0 0; transform: rotate(45deg); }
+.fm-row.go > .fm-ctl { max-width: 60%; } @container (max-width: 460px) { .fm-row.go > .fm-ctl { max-width: 47%; } } /* (a long value never squeezes the name) */
 .fm-row.danger .fm-t, .fm-row.danger > .fm-ico { color: var(--bad); }
 .fm-row.off :is(.fm-t, .fm-ico) { opacity: .55; }
 label.fm-row.off, button.fm-row.off { cursor: not-allowed; }
