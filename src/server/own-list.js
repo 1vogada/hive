@@ -33,12 +33,13 @@ export async function ownDelete(s, k, x) {
   if (!(await confirmBox({ title: `Delete ${k.title(x)}?`, text: k.gone(s, x), ok: "Delete", run: () => k.remove(s, x), fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } })) || !ownHere(s, k)) return false;
   renderServerSettings();
   const rows = $("dlgServer").querySelectorAll(".own .ls-row"); // (the keyboard goes on where it was)
-  if (!ownOn(rows[Math.min(Math.max(at, 0), rows.length - 1)])) { const b = $("dlgServer").querySelector(".us-head-b button"); if (b) b.focus({ preventScroll: true }); }
+  if (!ownOn(rows[Math.min(Math.max(at, 0), rows.length - 1)])) { const b = $("dlgServer").querySelector(".own .ls-empty button"); if (b) b.focus({ preventScroll: true }); }
   return true;
 }
 
-// ---- the button beside the title, and the page
-export const ownTools = (s, k) => (k.may(s) ? [fmBtn({ label: k.add, icon: "plus", primary: true, off: ownFull(s, k), run: () => { k.run(s); } })] : null);
+// ---- the button beside the title (an empty page has it in the middle instead), and the page
+const ownNone = (s, k) => !k.list(s).length && !(k.top && k.top(s).length);
+export const ownTools = (s, k) => (k.may(s) && !ownNone(s, k) ? [fmBtn({ label: k.add, icon: "plus", primary: true, off: ownFull(s, k), run: () => { k.run(s); } })] : null);
 export function ownPage(s, el, k) {
   const st = ownState(s, k), may = k.may(s), all = k.list(s), full = ownFull(s, k), box = mkEl("div", { class: "own" }), fresh = (x) => st.fresh.has(x.id);
   const row = (x) => { const r = k.row(s, x); return r.nodeType ? r : lsRow({ id: x.id, title: k.title(x), ...r, badges: [fresh(x) && { text: "New", tone: "ok" }, r.badges] }); };
