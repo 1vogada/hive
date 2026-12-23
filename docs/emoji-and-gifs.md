@@ -48,6 +48,8 @@ The **GIF** button in the message box, or `/gif cat`. A click sends the GIF, as 
 - **Where they come from** stands at the bottom right. Click **KLIPY** or **GIPHY** to leave that one out, once more to have it back.
 - **Its size** on a computer: drag its left or top edge, or the corner between them. A double click there puts it back. The size is
   remembered on this device.
+- **Esc**, a click beside it or once more on **GIF** closes it. It stays while you scroll the chat behind it or look something up in
+  another window.
 
 When one of the two doesn't answer you get the other one's GIFs, a line that says so, and **Try again**. A search needs a key in
 `config.js` (`klipyKey`, `giphyKey`; the lines above them say where to get one). Without one, a pasted link from klipy.com or
