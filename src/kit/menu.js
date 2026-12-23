@@ -18,6 +18,7 @@ import { motion } from "../ui/motion.js";
 //          search  true or a placeholder: a box on top that narrows the list
 //          back    the element that has the focus once it closes (else what had it before): the text box an emoji went into
 //          stay    it stays when the window changes its size, and finds its place again (something is being typed in it)
+//          fill    (openPop) its element fills it and scrolls by itself: a search box that stays on top, a list, a line at the bottom
 //          onclose()   it closed, whatever way
 // openPop(at, make, o) is the same for anything that isn't a list of entries
 // On a phone the same menu is a sheet at the bottom of the screen: bigger rows, a submenu slides over it with a way
@@ -118,7 +119,7 @@ function land(lv, keys) {
 // ---- one list: the menu itself or a submenu
 function level(items, o, up, row) {
   const head = () => (typeof o.head === "function" ? o.head() : o.head) || null, h0 = head();
-  const el = mkEl("div", { class: "mn ctx" + (up ? " ctx-sub" : "") + (o.wide ? " wide" : "") + (o.pop ? " mn-pop" : "") + (o.cls ? " " + o.cls : ""), role: o.pop ? "dialog" : "menu", tabindex: "-1", "aria-label": o.label || (h0 && h0.title) || "Menu" });
+  const el = mkEl("div", { class: "mn ctx" + (up ? " ctx-sub" : "") + (o.wide ? " wide" : "") + (o.pop ? " mn-pop" : "") + (o.fill ? " mn-fill" : "") + (o.cls ? " " + o.cls : ""), role: o.pop ? "dialog" : "menu", tabindex: "-1", "aria-label": o.label || (h0 && h0.title) || "Menu" });
   if (o.kind) el.dataset.kind = o.kind;
   const lv = { el, items, o, up, row, at: null, data: [], q: "", hot: null, find: null, list: mkEl("div", { class: "mn-list" }), depth: up ? up.depth + 1 : 0 };
   lv.close = (shift = false) => { menuShift = shift; closeMenu(); };
@@ -281,6 +282,12 @@ function nextStop(lv, from, key) {
   if (best || side) return best;
   return down ? all[0] : all[all.length - 1]; // round again
 }
+// Tab goes round in a pop-up (what is behind it is not what comes next)
+function tabRound(e, el) {
+  const all = [...el.querySelectorAll("button, input, select, textarea, a[href], [tabindex]")].filter((b) => !b.disabled && b.tabIndex >= 0 && b.offsetParent !== null), a = document.activeElement;
+  const to = e.shiftKey ? (a === all[0] || !all.includes(a)) && all[all.length - 1] : a === all[all.length - 1] && all[0];
+  if (to) { e.preventDefault(); to.focus({ preventScroll: true }); }
+}
 let typed = "", typedAt = 0;
 function typeTo(lv, ch) {
   const t = Date.now(); typed = t - typedAt > 800 ? ch : typed + ch; typedAt = t;
@@ -294,7 +301,7 @@ function menuKey(e, lv) {
   if (e.defaultPrevented) return;
   e.stopPropagation(); // the menu's keys are its own, not the page's shortcuts
   if (e.isComposing || e.keyCode === 229) return; // (the key belongs to what is being written)
-  if (lv.o.pop) { if (e.key === "Escape") { e.preventDefault(); closeMenu(); } return; }
+  if (lv.o.pop) { if (e.key === "Escape") { e.preventDefault(); closeMenu(); } else if (e.key === "Tab" && !e.ctrlKey && !e.altKey) tabRound(e, lv.el); return; }
   if (e.key === "Enter" && e.repeat) return e.preventDefault(); // (still held from opening it)
   const a = document.activeElement, here = stops(lv.el).includes(a) && a !== lv.find ? a : null, typing = a === lv.find;
   const k = e.key === "Tab" ? (e.shiftKey ? "ArrowUp" : "ArrowDown") : e.key;
