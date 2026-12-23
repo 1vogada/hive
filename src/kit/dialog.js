@@ -136,7 +136,7 @@ export function dialogBox(o) {
     if (["title", "sub", "icon", "pic", "head", "tone", "tools", "back", "step"].some((k) => k in p)) drawHead();
     if ("acts" in p) drawActs();
     if ("body" in p) {
-      w.say(""); drawBody(); body.scrollTop = 0; w.clean();
+      w.say(""); drawBody(); body.scrollTop = el.scrollTop = 0; w.clean(); // (el: on a phone on its side all of the window scrolls)
       if (p.dir) motion.in(body, p.dir > 0 ? "from-right" : "from-left");
       if (had || p.dir) land();
     }
