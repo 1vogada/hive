@@ -125,6 +125,14 @@ export const cases = {
     await way("a friend request that came in", "pending", () => t.ev("alice", `const was = socialNotify, mia = [...ID.uid].reverse().join(""); let go = null; socialNotify = (a, b, f) => { go = f; }; prefs.frFrom = "everyone"; await socialEvent(mia, { k: "freq", ts: Date.now(), n: "Mia" }, true); socialNotify = was; go();`), "/Requests/");
     await way("the list on the left", "all", async () => { await t.ev("alice", `openHome();`); await t.click("alice", "li[data-home=friends]"); }, "/No friends yet|All/");
   },
+  // their Hive takes nothing that was signed at another time, and mine said "Friend request sent"
+  "friends: a request from a computer with a wrong clock": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    const add = (who, off) => t.ev(who, `const real = Date.now.bind(Date), r = [...s.g.roster.values()].find((x) => x.name === "Alice"); Date.now = () => real() + ${off}; CLOCK.off = 0; const says = await friendAdd(r.uid, r.ek, r.name).catch((e) => fbText(e, "Not sent")); return [says, peerOf(r.uid).st]`);
+    const hour = await add("bob", 36e5), month = await add("carol", -30 * 864e5);
+    t.ok("an hour ahead: it gets there", (await t.until("alice", `const p = peerOf(uid("Bob")); return !!p && p.st === "in"`, 2500)) === true, hour);
+    t.ok("a month behind: it isn't sent, and says why", /^Not sent: the clock of this device is wrong/.test(month[0]) && month[1] === "none", month);
+  },
   "friends: the welcome page of someone without a server, after Notes to self": async (t) => {
     await kim(t); await t.ev("alice", `openNotes(); S.home = false; S.current = null; renderAll();`);
     await t.click("alice", "#welcome .ls-main", "Add a friend"); await t.wait(150);
