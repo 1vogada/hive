@@ -3,7 +3,7 @@ import { setChan } from "../shared/gov-rules.js";
 import { KEY_KINDS } from "../shared/keys.js";
 import { DEMO } from "../core/constants.js";
 import { channelSlug, clearHash, rand, store, toast } from "../core/helpers.js";
-import { fbText } from "../ui/save-bar.js";
+import { fbText, sendGov } from "../ui/save-bar.js";
 import { deriveServer, sha256hex } from "../core/crypto.js";
 import { ID, signEvent } from "../core/identity.js";
 import { demoConn, supabaseConn } from "../core/transport.js";
@@ -114,7 +114,7 @@ export async function createServer(name, prot = false, from = null, { step, gone
   try {
     try {
       s = await addServer(secret, name);
-      await sendMeta(s, { k: "genesis", name }); // the very first row: I own it, unsigned changes never count
+      await sendGov(s, { k: "genesis", name }); // the very first row: I own it, unsigned changes never count. It has to be taken: nobody could own the server later
       if (prot) await postKeyRows(s, 0, [{ u: s.me, ek: ID.ek, x: { e: 0, m: keys.m[0], o: keys.o } }], { k: "protect", pid: s.pid });
     } finally { if (id) { PROT.creating.delete(id); if (s) s.preProt = false; } }
     if (!gone()) await sendMeta(s, { k: "server", name });

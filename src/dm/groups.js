@@ -47,7 +47,7 @@ export async function groupCreate(uids, name) {
     socialSave();
     try {
       s = await addServer(secret, label, Date.now(), { dm: { kind: "group" } });
-      await sendMeta(s, { k: "genesis", name: label });
+      await sendGov(s, { k: "genesis", name: label });
       if (prot) await postKeyRows(s, 0, [{ u: s.me, ek: ID.ek, x: { e: 0, m: keys.m[0], o: keys.o } }], { k: "protect", pid: s.pid });
     } finally { PROT.creating.delete(d.id); if (s) s.preProt = false; }
     await sendMeta(s, { k: "channel", id: rand(12), name: "chat" });

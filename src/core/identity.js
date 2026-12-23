@@ -157,6 +157,9 @@ export function noteClock(row, t0) {
   const off = at - (t0 + Date.now()) / 2;
   CLOCK.off = Math.abs(off) < 2000 || Math.abs(off) > 7 * 86400e3 ? 0 : off;
 }
+// The first thing a computer with a wrong clock sends is lost: nobody takes a signature from another time (verifyEvent). But the
+// right time came back with it, so now it can go out once more. ev: what was signed, row: what the database made of it
+export function clockMissed(ev, row) { const at = Date.parse(row && row.created_at); return Math.abs(ev.ts - at) > TS_SKEW && Math.abs(Date.now() + CLOCK.off - at) <= TS_SKEW; }
 const pkCache = new Map(); // pk -> Promise<{key, uid} | null>
 export function importPk(pk) {
   let p = pkCache.get(pk);

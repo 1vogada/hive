@@ -14,6 +14,7 @@ import { canSee, chanPrivate } from "./private.js";
 import { dispName } from "../people/profiles.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { personItems, roleItems } from "../ui/choosers.js";
+import { nowSrv } from "../features/disappearing.js";
 
 // ---------- channel settings: Permissions ----------
 // What people may do in this channel where that isn't the same as in the rest of the server: everyone, a role or a person can
@@ -54,7 +55,7 @@ export function chIf(s, c, steps) {
   for (const q of steps) if ("min" in q) min = q.min || null; else ow[q.id[0]].set(q.id.slice(2), [q.a, q.d]);
   return { ...g, chans: new Map(g.chans).set(c.id, { ...x, ow, minRole: min }) };
 }
-export const opensIn = (g, c, uid) => !!(permsIn(g, uid, c.id, Date.now()) & P.VIEW_CHANNEL);
+export const opensIn = (g, c, uid) => !!(permsIn(g, uid, c.id, nowSrv()) & P.VIEW_CHANNEL);
 // Who comes into a channel reads what was written before, and nobody can take that back. So whatever opens a channel to people
 // who can't open it now asks first, on every page that can, and says who they are. steps() gives what would be sent as things
 // are by then: someone else may change the channel while the question is open, and whoever wasn't named is asked about again.

@@ -19,6 +19,7 @@ import { renderMembers } from "../render/members.js";
 import { ask } from "../ui/dialogs.js";
 import { T } from "../threads/rules.js";
 import { renderThread } from "../threads/panel.js";
+import { nowSrv } from "../features/disappearing.js";
 import { nowMs } from "../dm/friends.js";
 import { peerName, serverWith } from "../dm/names.js";
 import { homeSoon } from "../dm/home.js";
@@ -138,7 +139,7 @@ export const myNickSync = {
 export const NICK_MAX = 32;
 export function nickOf(s, uid) { return (s && s.g && s.g.nicks && s.g.nicks.get(uid)) || ""; }
 // the replay's own rule (nickWhy), for me now: null = may, else the refusal
-export const nickWhyMe = (s, uid) => !s || !s.g ? "no server" : nickWhy(s.g, s.me, uid, Date.now());
+export const nickWhyMe = (s, uid) => !s || !s.g ? "no server" : nickWhy(s.g, s.me, uid, nowSrv());
 export const mayNick = (s, uid) => !nickWhyMe(s, uid);
 async function nickFlow(s, uid) {
   const now = nickOf(s, uid), who = uid === s.me ? "your" : nameOf(s, uid) + "'s";

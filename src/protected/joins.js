@@ -3,7 +3,7 @@ import { B64K, HEX64 } from "../shared/keys.js";
 import { $, DEMO } from "../core/constants.js";
 import { clearHash, DEMO_USER, rand, secretFrom, store, toast, unb64u } from "../core/helpers.js";
 import { deriveServer, seal, unseal } from "../core/crypto.js";
-import { ID, signEvent } from "../core/identity.js";
+import { clockMissed, ID, noteClock, signEvent, TS_SKEW } from "../core/identity.js";
 import { demoConn, supabaseConn } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { fmNote, fmPoints, fmProgress } from "../kit/form.js";
@@ -59,9 +59,11 @@ export async function startJoin(j, show = false) {
 async function joinSend(st) {
   const { j, lob } = st, open = () => { const el = $("dlgJoinWait"); return !!el && el.dataset.pid === j.pid; };
   try {
-    const body = await signEvent({ id: j.pid, lme: null }, lob.room, { k: "join", inv: j.inv, ek: ID.ek, name: S.name });
+    const t0 = Date.now(), body = await signEvent({ id: j.pid, lme: null }, lob.room, { k: "join", inv: j.inv, ek: ID.ek, name: S.name });
     const { iv, ct } = await seal(lob.key, lob.room, body);
-    await serverRpc("hive_post", { p_server: j.pid, p_room: lob.room, p_iv: iv, p_ct: ct, p_token: lob.token });
+    const row = await serverRpc("hive_post", { p_server: j.pid, p_room: lob.room, p_iv: iv, p_ct: ct, p_token: lob.token });
+    noteClock(row, t0);
+    if (clockMissed(body, row)) return joinSend(st); // (nobody there sees that one)
     lob.sent = lob.asked = true; st.why = "";
   } catch (e) { console.error(e); st.why = e.message || "Something went wrong."; if (!open()) toast("Couldn't ask to join: " + st.why); }
   if (open() && !st.done) joinDialog(st.j);
@@ -92,7 +94,7 @@ async function joinRow(st, row) {
   let p;
   try { p = await unseal(lob.key, row.room, row.iv, row.ct); } catch { return; }
   if (!p || typeof p !== "object") return;
-  if (p.k === "join" && p.s === ID.uid) { lob.sent = true; return; }
+  if (p.k === "join" && p.s === ID.uid) { if (Math.abs(p.ts - Date.parse(row.created_at)) <= TS_SKEW) lob.sent = true; return; } // (one from a wrong clock counts for nobody)
   if (p.k !== "grant" || p.u !== ID.uid || !Array.isArray(p.w)) return;
   for (const w of p.w) {
     if (!w || w.u !== ID.uid) continue;

@@ -59,12 +59,12 @@ const permNamesOf = (bits) => PERM_INFO.filter(([k]) => bits & P[k]).map(([, n])
 // may I approve / reject it? null, or why not (for the greyed buttons)
 function baDecideWhy(s, p) {
   if (isBotIn(s.g, s.me)) return "Bots can't approve or reject.";
-  const need = propNeed(p.acts), have = permsIn(s.g, s.me, null, Date.now());
+  const need = propNeed(p.acts), have = permsIn(s.g, s.me, null, baNow());
   return (have & need) === need ? null : `You need ${permNamesOf(need & ~have).join(" and ")} to approve or reject this.`;
 }
 menuAdd("server", "main", { id: "approvals", name: "Bot approvals", short: "Bots", icon: "bot", at: 30, make: ({ s }) => baCount(s) > 0 && { hint: "A bot asks to do something", badge: baCount(s), run: () => openServerSettings(s, "approvals") } });
 export const baCount = (s) => (s && !s.dm && s.g && s.g.secured ? baPending(s).filter((p) => !baDecideWhy(s, p)).length : 0);
-export const baShow = (s) => !s.dm && s.g.secured && (iCan(s, P.VIEW_AUDIT_LOG) || (permsIn(s.g, s.me, null, Date.now()) & BA_ANY) !== 0 || baPending(s).length > 0);
+export const baShow = (s) => !s.dm && s.g.secured && (iCan(s, P.VIEW_AUDIT_LOG) || (permsIn(s.g, s.me, null, baNow()) & BA_ANY) !== 0 || baPending(s).length > 0);
 // a channel's settings in words, those that are in a
 function baChanWords(a, role) {
   const p = [];

@@ -1,7 +1,7 @@
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
-import { signEvent } from "../core/identity.js";
+import { clockMissed, signEvent } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { PACK_KEYS } from "../ui/emoji-packs.js";
 import { enqueue } from "../server/lifecycle.js";
@@ -37,8 +37,9 @@ export async function sendEvent(s, chId, payload) {
   outExp(s, chId, null, body); // disappearing: exp (the channel's timer, a per-message one, or the message it is about)
   // plain JSON, or sealed with the current server key (again with a newer one if the key changes right now),
   // or a private channel's own key
-  const row = await sendSealed(s, c.room, await signEvent(s, c.room, body), c.plain ? "plain" : { c: chId });
+  const signed = await signEvent(s, c.room, body), row = await sendSealed(s, c.room, signed, c.plain ? "plain" : { c: chId });
   await enqueue(s, () => handleRow(s, row, false));
+  if (clockMissed(signed, row)) return sendEvent(s, chId, payload);
   rowTaken(s, null, chId, row);
   return row; // (a forum post's thread points at it)
 }

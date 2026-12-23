@@ -20,6 +20,7 @@ import { canSee } from "../channels/private.js";
 import { cur } from "../render/render.js";
 import { sendEvent } from "../chat/actions.js";
 import { chanItems } from "../ui/choosers.js";
+import { nowSrv } from "../features/disappearing.js";
 
 // ---------- role picker (UI): Pick your roles, the join step, role picker messages ----------
 // The rules are in src/shared/gov-rules.js ("role picker"). Here: the chips people pick with (the server menu's "Pick your
@@ -38,7 +39,7 @@ function rpBlock(s) {
   const g = s.g, r = g.roster.get(s.me);
   if (!r || r.left) return "Join the server first";
   const to = g.timeouts.get(s.me);
-  if (to && Date.now() < to.until) return "You're timed out";
+  if (to && nowSrv() < to.until) return "You're timed out";
   return "";
 }
 // newcomers (joined after the groups were set up), once per server and browser, when they hold none of them

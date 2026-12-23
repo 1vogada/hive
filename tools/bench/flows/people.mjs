@@ -247,6 +247,16 @@ export const cases = {
     t.ok("then everything is there", made === "Bench 2 | 2 | general,design | true", made);
     meant(t, /Failed to fetch/);
   },
+  // its first row was refused, and there it was: a server that nobody owns
+  "a new server on a computer whose clock is an hour off": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", "const real = Date.now.bind(Date); Date.now = () => real() + 36e5; CLOCK.off = 0; createFlow(); return 0"); await t.wait(420);
+    await t.click("alice", "#dlgNewServer button.primary"); await t.wait(700);
+    const says = (await t.text("alice", "#dlgNewServer")).join();
+    t.ok("it says what is wrong, and there is no server yet", /Not created: the clock of this device is wrong/.test(says) && (await t.ev("alice", "return S.order.length")) === 1, says.slice(-200));
+    await t.click("alice", "#dlgNewServer button.primary").catch(() => {}); await t.until("alice", 'return !!document.querySelector("#dlgInvite")');
+    t.ok("again, and it is there and mine", (await t.ev("alice", "return S.order.length === 2 && cur().g.owner === cur().me && !!cur().g.prot")) === true, await t.ev("alice", "return cur().g.ignoredList"));
+  },
   "a badge's page while someone else changes the badge": async (t) => {
     await t.server({ people: ["carol"] }); await boss(t);
     const set = (e, n) => `await sendGov(s, { k: "server-setting", key: "badge", value: { id: "badge-one", e: "${e}", n: "${n}" } })`, is = () => t.ev("alice", `const b = s.g.badges.get("badge-one"); return b ? b.e + " " + b.n : "gone"`);

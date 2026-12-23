@@ -30,7 +30,7 @@ A click opens the [profile card](profile.md#the-profile-card); ⋯ or a right-cl
 
 Right-click a person, or ⋯ on their profile card or in Members. All three ask in the same window: for how long, why (with a few ready reasons to click; it shows in the audit log), and what they were warned for so far.
 
-- **Timeout**: a minute to a week, or until a day and time at most 8 days away. They can read, but not write, react or start threads. **Remove timeout** is in the same menu and on their card.
+- **Timeout**: a minute to a week, or until a day and time at most 8 days away. They can read, but not write, react or start threads. **Remove timeout** is in the same menu and on their card. The end goes by the database's time, also on a computer whose clock is wrong (Hive knows by how much as soon as that computer has sent something).
 - **Kick**: they leave, and can come back with an invite link.
 - **Ban**: they leave and can't come back, for good or [until it ends](ends.md). From then on what they send is hidden for everyone with an up-to-date Hive; their earlier messages stay.
 

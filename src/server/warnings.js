@@ -23,6 +23,7 @@ import { fmtWhen } from "../render/message.js";
 import { openServer } from "../ui/navigation.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { T } from "../threads/rules.js";
+import { nowSrv } from "../features/disappearing.js";
 
 // ---------- warnings: /warn, !warn, /warnings, /unwarn ----------
 // Discord-bot style warnings, kept in the server's signed settings log like kicks and timeouts (so every app checks
@@ -58,13 +59,13 @@ export function warnApply(s, e, actor) {
 }
 const warnsOf = (s, uid) => (s && s.g && s.g.warns.get(uid)) || [];
 // how many warnings of theirs I may see (mine always, others' as a moderator)
-export const warnCount = (s, uid) => (s && s.g && s.g.secured && !s.dm && (uid === s.me || !!(permsIn(s.g, s.me, null, Date.now()) & WARN_PERMS)) ? warnsOf(s, uid).length : 0);
+export const warnCount = (s, uid) => (s && s.g && s.g.secured && !s.dm && (uid === s.me || !!(permsIn(s.g, s.me, null, nowSrv()) & WARN_PERMS)) ? warnsOf(s, uid).length : 0);
 // the server a message box is in (the thread panel's own one)
 export const warnSrv = (k = "main") => (k === "thread" ? T.s : cur()) || null;
 // may I warn anyone at all here (the command list shows /warn and /unwarn)
-export const warnMayHere = (k = "main") => { const s = warnSrv(k); return !!s && !s.dm && !!s.g && s.g.secured && !!(permsIn(s.g, s.me, null, Date.now()) & WARN_PERMS); };
+export const warnMayHere = (k = "main") => { const s = warnSrv(k); return !!s && !s.dm && !!s.g && s.g.secured && !!(permsIn(s.g, s.me, null, nowSrv()) & WARN_PERMS); };
 // may I warn (or unwarn) this member: the same rules as checkMod
-const mayWarn = (s, uid) => !!s && !s.dm && !!s.g && s.g.secured && uid !== s.me && uid !== s.g.owner && !!(permsIn(s.g, s.me, null, Date.now()) & WARN_PERMS) && (isOwner(s) || topPos(s.g, uid) < topPos(s.g, s.me));
+const mayWarn = (s, uid) => !!s && !s.dm && !!s.g && s.g.secured && uid !== s.me && uid !== s.g.owner && !!(permsIn(s.g, s.me, null, nowSrv()) & WARN_PERMS) && (isOwner(s) || topPos(s.g, uid) < topPos(s.g, s.me));
 // "!warn @x spam" → "/warn @x spam" (the other bang commands too); anything else as it is
 const WARN_BANG = /^\s*!(warn|warnings|unwarn)(?=\s|$)/i;
 export const warnBang = (t) => (WARN_BANG.test(String(t || "")) ? String(t).replace(WARN_BANG, (_, c) => "/" + c.toLowerCase()) : t);
@@ -115,7 +116,7 @@ function warnRefusal(s, uid, name, verb = "warn") {
   if (!s || !s.g) return "Open a server first";
   if (s.dm) return "Warnings are for servers, not direct messages";
   if (!s.g.secured) return "Nobody owns this server yet, so there are no moderators here";
-  if (!(permsIn(s.g, s.me, null, Date.now()) & WARN_PERMS)) return `Only moderators can ${verb} members: you need Kick, Ban or Timeout members`;
+  if (!(permsIn(s.g, s.me, null, nowSrv()) & WARN_PERMS)) return `Only moderators can ${verb} members: you need Kick, Ban or Timeout members`;
   if (uid === s.me) return `You can't ${verb} yourself`;
   if (uid === s.g.owner) return `${name} owns this server: nobody can ${verb} them`;
   if (!isOwner(s) && topPos(s.g, uid) >= topPos(s.g, s.me)) return `${name}'s top role isn't below yours, so you can't ${verb} them`;
@@ -142,7 +143,7 @@ export function slashWarnings(k, arg) {
   if (!arg.trim()) return openWarnings(s, s.me);
   const tg = warnTarget(s, arg);
   if (!tg) return toast(`No member called "${clean(arg.replace(/^@/, ""), 40)}" here`);
-  if (tg.uid !== s.me && !(permsIn(s.g, s.me, null, Date.now()) & WARN_PERMS)) return toast("Only moderators can see other people's warnings. /warnings on its own shows yours");
+  if (tg.uid !== s.me && !(permsIn(s.g, s.me, null, nowSrv()) & WARN_PERMS)) return toast("Only moderators can see other people's warnings. /warnings on its own shows yours");
   openWarnings(s, tg.uid);
 }
 export function slashUnwarn(k, arg) {
@@ -163,7 +164,7 @@ async function unwarnSend(s, uid, name, wid) {
 menuAdd("member", "main", { id: "warnings", name: "Warnings", icon: "list", at: 90, make: ({ s, uid, me, signed }) => {
   if (!s.g || s.dm || !s.g.secured || !signed) return null;
   const n = warnsOf(s, uid).length;
-  return n > 0 && (me || !!(permsIn(s.g, s.me, null, Date.now()) & WARN_PERMS)) && { value: String(n), run: () => openWarnings(s, uid) };
+  return n > 0 && (me || !!(permsIn(s.g, s.me, null, nowSrv()) & WARN_PERMS)) && { value: String(n), run: () => openWarnings(s, uid) };
 } });
 menuAdd("member", "mod", { id: "warn", name: "Warn", icon: "warn", at: 40, make: ({ s, uid, shown, signed }) => !!s.g && !s.dm && s.g.secured && signed && mayWarn(s, uid) && { danger: true, run: () => warnFlow(s, uid, shown) } });
 async function warnFlow(s, uid, name) {

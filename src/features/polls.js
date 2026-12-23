@@ -2,7 +2,7 @@ import { clean } from "../shared/basics.js";
 import { POLL_GRACE, POLL_MAX } from "../shared/messages.js";
 import { toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
-import { anonVoteKey, signEvent } from "../core/identity.js";
+import { anonVoteKey, clockMissed, signEvent } from "../core/identity.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { fmField, fmGroup, fmPick, fmSwitch } from "../kit/form.js";
@@ -145,8 +145,9 @@ async function sendAnonVote(s, m, answers) {
   const key = await anonVoteKey(s.id, m.id);
   const body = { k: "vote", ref: m.id, answers, an: 1 }; // signEvent adds s = the poll key's id, never mine
   outExp(s, chId, t, body);
-  const row = await sendSealed(s, room, await signEvent(s, room, body, key), c.plain ? "plain" : { c: chId });
+  const signed = await signEvent(s, room, body, key), row = await sendSealed(s, room, signed, c.plain ? "plain" : { c: chId });
   await enqueue(s, () => handleRow(s, row, false));
+  if (clockMissed(signed, row)) await sendAnonVote(s, m, answers);
 }
 export function openPollDialog(k, question) {
   const chat = postTarget(k);

@@ -3,7 +3,7 @@ import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { fbText } from "../ui/save-bar.js";
-import { signEvent } from "../core/identity.js";
+import { clockMissed, signEvent } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { PACK_KEYS } from "../ui/emoji-packs.js";
 import { GIF_HOST } from "../features/gifs.js";
@@ -43,6 +43,7 @@ export async function sendThreadEvent(s, t, payload) {
   const signed = await signEvent(s, t.room, body);
   const row = await sendSealed(s, t.room, signed, c.plain ? "plain" : { c: t.chId });
   await enqueue(s, () => handleRow(s, row, false));
+  if (clockMissed(signed, row)) return sendThreadEvent(s, t, payload);
   rowTaken(s, t, t.chId, row);
   return row;
 }

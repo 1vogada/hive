@@ -9,6 +9,7 @@ import { aiMemberTag } from "./ai-modes.js";
 import { dispName } from "../people/profiles.js";
 import { paintName } from "../people/name-style.js";
 import { memberStatusClass, memberText } from "../settings/status.js";
+import { nowSrv } from "../features/disappearing.js";
 
 // --- member list (right side): hoisted roles, then Online, then Offline (the roster minus who's here)
 // keep(m): only these members (the member list tabs, renderMembers)
@@ -41,7 +42,7 @@ export function memberRow(s, m) {
   li.append(memberAvatar(shown, m.s, "avatar sm", s), m.offline ? n : memberText(m, n));
   if (s.g && s.g.secured && m.s === s.g.owner) li.append(mkEl("span", { class: "crown", title: "Server owner", ico: "crown" }));
   const to = s.g && s.g.secured && s.g.timeouts.get(m.s);
-  if (to && to.until > Date.now()) li.append(mkEl("span", { class: "crown", title: "Timed out until " + fmtUntilShort(to.until), ico: "timer" }));
+  if (to && to.until > nowSrv()) li.append(mkEl("span", { class: "crown", title: "Timed out until " + fmtUntilShort(to.until), ico: "timer" }));
   const bd = badgeMarks(s, m.s); if (bd) li.append(bd); // (badges)
   const bt = aiMemberTag(s, m.s); if (bt) li.append(bt); // an AI member (AI modes)
   if (m.s === s.me) li.append(mkEl("span", { class: "you", text: "(you)" }));

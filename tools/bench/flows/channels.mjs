@@ -483,6 +483,25 @@ export const cases = {
     t.ok("an hour behind: ten minutes are ten minutes", left > 9 && left < 11, left);
     meant(t, /signature stale/);
   },
+  // nobody takes a signature from another time, so the first thing such a computer sent was lost, a request to join for good
+  "joining and writing on a computer whose clock is an hour ahead": async (t) => {
+    await t.server({ protect: true, people: ["carol"] });
+    await t.ev("dave", "const real = Date.now.bind(Date); Date.now = () => real() + 36e5; return 0");
+    await joins(t).ask("dave", await t.ev("alice", "return createInvite(s, 864e3, 5)"));
+    t.ok("he gets in", (await t.until("dave", `const v = S.servers.get(${JSON.stringify(t.srv)}); return !!(v && v.g && v.current && hasKey(v, v.g.epoch))`)) === true, await t.text("dave", "dialog[open]"));
+    await t.ev("alice", "s.ckTry = new Map(); await ckTick(s); return 0"); await t.ev("dave", "CLOCK.off = 0; return 0"); // (the channel's key now, not in a few seconds; and as after a reload)
+    await t.p.dave.locator("#text").fill("hello", { timeout: 1500 }).catch(() => {}); await t.p.dave.keyboard.press("Enter");
+    t.ok("and the first thing he writes gets there, once", (await t.until("alice", `return boxFor(s, ${GEN}).rows.filter((m) => m.t === "hello").length`, 2500)) === 1, await t.text("dave", "#log"));
+  },
+  "a timeout on a computer whose clock is an hour off": async (t) => {
+    await t.server({ people: ["bob"] });
+    const clock = (h) => t.ev("bob", `const real = Date.now.bind(Date); Date.now = () => real() + ${h} * 36e5; await sendEvent(s, ${GEN}, { k: "msg", t: "hi" }).catch(() => {}); return 0`); // (his first message tells his Hive the time)
+    const out = (ms) => t.ev("alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: ${ms} && nowSrv() + ${ms} })`), box = (re) => t.until("bob", `const el = document.querySelector("#text"); return ${re}.test(el.placeholder) && (el.disabled ? "off" : "on")`, 2500);
+    await clock(1); await out(6e5);
+    t.ok("ahead: ten minutes aren't over at once", (await box("/timed out/")) === "off", await t.ev("bob", 'return document.querySelector("#text").placeholder'));
+    await out(0); await clock(-2); await out(1000); await box("/timed out/");
+    t.ok("behind: nor do they last an hour longer", (await box("/^Message/")) === "on", await t.ev("bob", 'return document.querySelector("#text").placeholder'));
+  },
   "two people ask to join, and are turned down": async (t) => {
     await t.server({ protect: true, people: ["carol"] });
     const { link, ask, waiting, isIn, invites } = joins(t);

@@ -163,9 +163,10 @@ export async function handleRow(s, row, live) {
 // --- permissions
 // the state a row is judged by; at: its time (ms), for bans and roles that end
 export const authAt = (s, rowId, at = null) => (s.g ? authPick(s.g, s.authHist, rowId, at) : LEGACY_AUTH);
-// may uid do perm? While a row is being handled: as of that row; otherwise now
-export function can(s, uid, perm, ch = null) { return !s || !s.g ? true : (permsIn(authAt(s, s.evalAt, s.evalTs), uid, ch, s.evalTs ?? Date.now()) & perm) === perm; }
-export const iCan = (s, perm, ch = null) => !!s && !!s.g && (permsIn(s.g, s.me, ch, Date.now()) & perm) === perm; // me, now (for the UI)
+// may uid do perm? While a row is being handled: as of that row; otherwise now. Now is always the database's time (nowSrv): the rules
+// go by it, and a computer whose clock is an hour off would end timeouts and roles an hour too soon or too late
+export function can(s, uid, perm, ch = null) { return !s || !s.g ? true : (permsIn(authAt(s, s.evalAt, s.evalTs), uid, ch, s.evalTs ?? nowSrv()) & perm) === perm; }
+export const iCan = (s, perm, ch = null) => !!s && !!s.g && (permsIn(s.g, s.me, ch, nowSrv()) & perm) === perm; // me, now (for the UI)
 // a rule that goes by can(), asked for the screen: as things are now, also when a row is being handled just then
 export function asNow(s, fn) { const at = s.evalAt, ts = s.evalTs; s.evalAt = s.evalTs = undefined; try { return fn(); } finally { s.evalAt = at; s.evalTs = ts; } }
 export const securedAt = (s) => !!s.g && authAt(s, s.evalAt).secured;
