@@ -140,3 +140,9 @@ notifications while Hive is closed.
   on a phone four times slower. That comes with the browser's own dialogs, which keep the keyboard inside the window.
 - A formula of nearly 5,000 braces inside each other takes over two seconds to draw.
 - The names under a poll's answers and reactions are the ones the voters' own apps sent, as before.
+- A single message can't be reached with the keyboard, only what is in it, and a screen reader isn't told when a new one comes.
+- A channel's name keeps only a to z, digits, - and _: one in Bulgarian becomes a row of dashes. `#` in the message box offers no
+  channels.
+- Whoever comes back after leaving, a kick or a ban has all their roles again. A kick or a ban leaves their messages.
+- A reminder set on another device rings here only once the list was loaded again: at the next start, or when Saved is opened.
+- A browser that still runs an older Hive can put an old name back in a server that is new to it.
