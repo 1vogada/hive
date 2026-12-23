@@ -17,7 +17,6 @@ import { putIn } from "./table-maths.js";
 //   t 20:00 · T 20:00:30 · d 22/12/2026 · D 22 December 2026 · f (or nothing) date and time · F with the weekday · R in 3 hours
 // Written with the 🕒 button (timeDialog) or "/time tomorrow 20:00 Game night". Hooks: fillInline / fillPlain
 // (timeEl), snippet (timePlain: replies, notifications, search, pins).
-const TIME_TAG = "<t:-?\\d{1,12}(?::[tTdDfFR])?>";
 const TIME_RE = /<t:(-?\d{1,12})(?::([tTdDfFR]))?>/g, TIME_ONE = /^<t:(-?\d{1,12})(?::([tTdDfFR]))?>$/;
 const TIME_MAX = 253402300799; // the year 9999
 const TIME_STYLES = [["F", "With the weekday"], ["f", "Day and time"], ["D", "Day"], ["d", "Day, short"], ["t", "Time"], ["R", "Counts down by itself"]];
