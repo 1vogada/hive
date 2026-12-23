@@ -34,6 +34,7 @@ import { srvViewOnce } from "../features/view-once.js";
 import { srvEditHist } from "../features/edit-history.js";
 import { pageBase } from "../chat/message-links.js";
 import { callsUrl } from "../calls/core.js";
+import { ownOrder } from "./own-list.js";
 import { emojiTools, srvEmoji } from "./emoji.js";
 import { soundTools, srvSounds } from "./sounds.js";
 import { srvPlugins } from "../plugins/server-plugins.js";
@@ -96,7 +97,7 @@ export function rosterAll(s) { // everyone known: the roster plus whoever is onl
   const out = new Map();
   for (const r of s.g.roster.values()) if (!r.left) out.set(r.uid, { ...r });
   for (const m of s.members) if (UID_RE.test(m.s) && !out.has(m.s)) out.set(m.s, { uid: m.s, name: m.n, joined: null });
-  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return [...out.values()].sort((a, b) => ownOrder(a.name, b.name));
 }
 
 // tab: open that page; without it the first one (on a phone: the list of pages). sub: a page inside it
