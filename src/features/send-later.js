@@ -36,7 +36,7 @@ import { countMention, keywordHit } from "../settings/notify-levels.js";
 import { cbAnchor } from "../composer/drawer.js";
 import { DIS, goneSet, nowSrv, outExp } from "./disappearing.js";
 import { voArrived } from "./view-once.js";
-import { CMP } from "../chat/extras.js";
+import { boxShut, CMP } from "../chat/extras.js";
 import { inboxSoon } from "../chat/inbox.js";
 import { dmTitle } from "../dm/names.js";
 import { clearedId } from "../channels/clear.js";
@@ -368,12 +368,13 @@ const laterPickItems = (title, pick, { at = 0, quote, ok } = {}) => [
   ...laterPicks().map(([label, when]) => ({ label, value: fmtTime(laterLocal(when())), icon: "clock", run: () => pick(when()) })),
   { label: "Pick a date and time…", icon: "calendar", run: async () => { const v = await laterCustom(title, { at, quote, ok }); if (v) pick(v); } },
 ];
+const laterSet = (k, at) => { LATER.next[k] = at; laterDraw(k); $(CMP[k].ta).focus(); }; // the next message from box k goes out then (0: right away)
+const laterWords = (k) => { const text = $(CMP[k].ta).value.trim(); return text && fmQuote({ icon: "chat", text }); }; // what is in the box already
 function laterMenu(k, b) {
   const now = LATER.next[k], s = laterSrv(k), n = laterMine(s, k).length;
-  const set = (at) => { LATER.next[k] = at; laterDraw(k); $(CMP[k].ta).focus(); };
   openMenu(cbAnchor(b), [ // (composer drawer: from ^ when it's in there)
-    ...laterPickItems("Send the next message later", set, { at: now, quote: () => { const text = $(CMP[k].ta).value.trim(); return text && fmQuote({ icon: "chat", text }); } }),
-    now > 0 && { label: "Send right away", icon: "x", hint: "Not scheduled any more", run: () => set(0) },
+    ...laterPickItems("Send the next message later", (at) => laterSet(k, at), { at: now, quote: () => laterWords(k) }),
+    now > 0 && { label: "Send right away", icon: "x", hint: "Not scheduled any more", run: () => laterSet(k, 0) },
     "-", { label: "Scheduled messages…", icon: "list", value: n ? String(n) : "", run: () => laterList(k) },
   ], { kind: "later", side: "top", head: { title: "Send the next message later", sub: now ? "Set for " + laterFmt(now) : "Hive sends it by itself", icon: "clock" } });
 }
@@ -415,11 +416,13 @@ function laterList(k) {
     return { id: m.id, cls: "later-row", title: fmtTime(laterLocal(m.lat)), badges: [mkEl("span", { class: "ls-s" }, "in " + fmtIn(m.lat - nowSrv())), st && !st.bad && st.text], menu: menu(x, m),
       body: [mkEl("p", {}, snippet(m, 300)), where && mkEl("span", { class: "ls-s" }, th && !t && icon("thread"), where), st && st.bad && mkEl("p", { class: "fm-say bad" }, st.text)] };
   };
+  // the first one: a time for what is written next in this box
+  const first = async () => { const at = await laterCustom("Send the next message later", { at: LATER.next[k], quote: () => laterWords(k) }); if (at) { w.close(); laterSet(k, at); } };
   const draw = () => {
     const list = all ? laterAll() : laterMine(s, k).map((m) => ({ s, m })), days = new Map(), spot = focusSpot(box);
     for (const x of list) { const day = dayValue(laterLocal(x.m.lat)); if (!days.has(day)) days.set(day, []); days.get(day).push(x); }
     box.replaceChildren(...[...days].map(([day, l]) => fmGroup({ title: dayText(day) }, l.map((x) => lsRow(row(x))))),
-      ...(list.length ? [] : box._scan ? [lsWait(2)] : [lsEmpty({ icon: "alarm", title: all ? "Nothing scheduled" : `Nothing scheduled in ${here}`, text: "The alarm clock by the message box sends your next message at a time you pick. Or type /later 3h and the message." })]),
+      ...(list.length ? [] : box._scan ? [lsWait(2)] : [lsEmpty({ icon: "alarm", title: all ? "Nothing scheduled" : `Nothing scheduled in ${here}`, text: "Pick when your next message goes out, or type /later 3h and the message.", act: !boxShut($(CMP[k].ta)) && { label: "Pick a time…", primary: true, run: first } })]),
       ...(all && !box._scan && moreToScan() ? [scanMore(() => boxScan(box, 5, () => false, draw, draw))] : []));
     emojify(box);
     if (spot) focusBack(box, spot);

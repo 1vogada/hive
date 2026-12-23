@@ -201,4 +201,13 @@ export const cases = {
     const at = await t.text("alice", ".mn-v");
     t.ok("Remind me: every time is whole", at.length > 3 && !(await t.ev("alice", `return ${cut}`)).length, [at, await t.ev("alice", `return ${cut}`)]);
   },
+  "the empty list of scheduled messages makes the first one": async (t) => {
+    await t.server({ people: [] });
+    const page = await t.page("alice");
+    await t.ev("alice", `laterList("main")`);
+    await page.locator("#dlgLaterList .ls-empty button").click(); await page.locator("#dlgLaterOk").click();
+    t.ok("both windows are closed and the message box is ready", await t.until("alice", `return !document.querySelector("dialog[open]") && document.activeElement === $("text")`, 1500));
+    await page.keyboard.type("for later"); await page.keyboard.press("Enter");
+    t.ok("what is sent next waits", await t.until("alice", `return laterMine(s, "main").some((m) => m.t === "for later")`));
+  },
 };

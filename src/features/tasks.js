@@ -179,7 +179,7 @@ const taskWhen = (d) => (!d ? 5 : d < dayStr() ? 0 : d === dayStr() ? 1 : d === 
 function drawTasks(p) {
   const all = myTasks(), open = all.filter((x) => !x.done), done = all.filter((x) => x.done), out = [];
   if (p._scan) out.push(mkEl("p", { class: "pn-say" }, "Checking all your channels…"));
-  if (!open.length) out.push(p._scan ? lsWait(2) : lsEmpty({ icon: "checklist", title: done.length ? "All done" : "Nothing for you yet", text: done.length ? "" : "Point at a checklist item and click the person icon to give it to someone. Issues have it in their status menu." }));
+  if (!open.length) out.push(p._scan ? lsWait(2) : lsEmpty({ icon: "checklist", title: done.length ? "All done" : "Nothing for you yet", text: done.length ? "" : `${isTouch ? "Tap the person icon beside a checklist item" : "Point at a checklist item and click the person icon"} to give it to someone. Issues have it in their status menu.` }));
   TASK_WHEN.forEach((label, i) => {
     const l = open.filter((x) => taskWhen(x.task.d) === i);
     if (l.length) out.push(pnHead(label, String(l.length)), ...l.map(taskItem));
