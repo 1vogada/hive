@@ -65,7 +65,7 @@ const WHY_ACCOUNT = [
   { icon: "lock", title: "A username and a password, no email", text: "Your password never leaves this device." },
 ];
 function accountPart() {
-  if (!account.token) return fmGroup({ title: "Hive account", desc: GUEST ? "You're a guest: everything is gone when you close this tab. An account keeps it." : "You can chat without one. This is what it does for you.", cls: "acc-none" }, fmPoints(WHY_ACCOUNT),
+  if (!account.token) return fmGroup({ title: "Hive account", desc: GUEST ? "You're a guest: everything is gone when you close this tab. An account keeps it." : "You can chat without one. This is what it does for you." }, fmPoints(WHY_ACCOUNT),
     GUEST ? fmBtns(fmBtn({ label: "Keep it: make an account", primary: true, run: () => { guestKeep().then(() => usRefresh({ nav: true })); } }), fmBtn({ label: "Sign in", tip: "Only in this tab", run: () => accountFlow("signin") }), fmBtn({ label: "Leave guest mode…", ghost: true, run: () => { guestLeave(); } }))
       : fmBtns(fmBtn({ label: "Create an account", primary: true, run: () => accountFlow("signup") }), fmBtn({ label: "Sign in", run: () => accountFlow("signin") }), fmBtn({ label: "Forgot your password?", ghost: true, run: () => accountFlow("recover") })));
   const byName = prefs.frFrom === "everyone" || prefs.frFrom === "fof"; // (the friend directory gives my card out then)

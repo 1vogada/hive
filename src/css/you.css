@@ -6,6 +6,7 @@
 .me-card-in { display: flex; align-items: flex-end; gap: 14px; padding: 0 var(--sp-4) var(--sp-4); margin-top: -28px; }
 .me-card .av-wrap { flex: none; } .me-card .avatar { width: 76px; height: 76px; font-size: 26px; box-shadow: 0 0 0 5px var(--card, var(--panel)); } .me-card .st-dot { width: 20px; height: 20px; right: 0; bottom: 0; border-width: 4px; border-color: var(--card, var(--panel)); }
 .me-card-t { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; padding-top: 36px; } .me-card-n { font-size: var(--fs-sec); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; } .me-card-s { font-size: var(--fs-help); color: var(--muted); }
+@media (max-width: 480px) { .me-card-in { flex-wrap: wrap; } .me-card-t { flex-basis: calc(100% - 90px); } .us-content .me-card-in > button { flex: 1 1 100%; } } /* (the button on a line of its own: the name needs the width) */
 
 /* Edit profile (people/edit-profile.js): what can be changed, and beside it the card as people will see it */
 .pf-page, .pf-box .dlg-body { container-type: inline-size; } .pf { display: grid; grid-template-columns: minmax(0, 1fr) 272px; gap: 24px; align-items: start; }

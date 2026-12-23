@@ -113,5 +113,5 @@ function placesPart() {
   const row = (x) => ({ title: x.name, sub: x.sub, pic: x.pic(), cls: x.chId && "lv-in", acts: [levelButton({ s: x.s, chId: x.chId }, x.name)] });
   const list = lsLong({ label: "Every server and chat", items: all, row, group: servers.length && dms.length ? (x) => x.grp : null, empty: () => (all.length ? { icon: "search", title: "Nothing by that name", small: true } : { icon: "bell", title: "No servers or chats yet", text: "Each one you join or start shows up here.", small: true }) });
   const find = all.length > 9 && lsFind({ label: "Search servers and chats", input: (q) => { const w = q.trim().toLowerCase(); list.items(all.filter((x) => (x.name + " " + (x.sub || "")).toLowerCase().includes(w))); } });
-  return fmGroup({ title: "Every server and chat", desc: `${isTouch ? "Hold" : "Right-click"} a channel → Notify me gives it a level of its own. It is listed under its server then.`, more: "Nothing still lets /important messages through, and unread counts still show.", bare: true }, find, list);
+  return fmGroup({ title: "Every server and chat", desc: servers.length ? `${isTouch ? "Hold" : "Right-click"} a channel → Notify me gives it a level of its own. It is listed under its server then.` : "", more: "Nothing still lets /important messages through, and unread counts still show.", bare: true }, find, list);
 }

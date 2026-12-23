@@ -60,7 +60,7 @@ export function profileEditor({ srv = null, changed = null } = {}) {
   const form = mkEl("div", { class: "pf-form" }), memo = mkEl("input", { type: "hidden" }), card = mkEl("div", { class: "pf-card", inert: true }), live = mkEl("div", { class: "pf-live", role: "group", "aria-label": "How people see you" });
   const draw = () => {
     const x = view === "one" && one ? mine(one) : null, sv = x ? x.srv : any;
-    card.replaceChildren(profileCardEl(sv, { uid: sv ? sv.me : ID.uid, name: d.name || "you", nick: x && x.nick && x.nick !== d.name ? x.nick : "", pr: d.pr, about: d.about, tz: d.tz, bd: d.bd, ns: d.ns,
+    card.replaceChildren(profileCardEl(sv, { uid: sv ? sv.me : ID.uid, name: shown(), nick: x && x.nick && x.nick !== d.name ? x.nick : "", pr: d.pr, about: d.about, tz: d.tz, bd: d.bd, ns: d.ns,
       badges: x ? badgesOf(sv, sv.me) : [], av: (x && x.sav) || d.av, bn: d.bn, ac: d.ac, cs: prefs.custom, you: true, st: myStatus() }));
     form.style.setProperty("--pf-bn", d.ac || colorFor(ID.uid || S.name || "?")); // (the banner's small picture)
     memo.value = dirty() ? "changed" : "";
@@ -68,12 +68,12 @@ export function profileEditor({ srv = null, changed = null } = {}) {
   };
   const see = (v) => { view = v; live.replaceChildren(...[one && lsTabs({ look: "seg", label: "How people see you", on: v, set: (id) => see(id), tabs: [{ id: "all", label: "Everywhere" }, { id: "one", label: one.name }] }), card].filter(Boolean)); draw(); };
 
-  const noPic = !any && "Join or create a server first: pictures are stored with your servers.";
-  const picture = (x, key, o) => fmLive((again) => (faces[key] = again, fmPicture({ ...o, on: !!x[key], off: noPic, hint: noPic || o.hint, make: () => { const el = o.empty(); paintImg(el, any, x[key]); return el; },
+  const noPic = !any && "Join or create a server first: pictures are stored with your servers.", shown = () => d.name || "you";
+  const picture = (x, key, o) => fmLive((again) => (faces[key] = again, fmPicture({ ...o, on: !!x[key], off: noPic, make: () => { const el = o.empty(); paintImg(el, any, x[key]); return el; },
     pick: async () => { const f = await pickImage(), blob = f && (await cropImage(f, o.crop)); if (!blob) return; x[key] = URL.createObjectURL(blob); x[key + "Blob"] = blob; again(); if (key === "av") redrawFaces(); draw(); },
     clear: () => { x[key] = null; again(); if (key === "av") redrawFaces(); draw(); } })));
   // my initials, or my usual picture where a server has none of its own: drawn again with another name or picture
-  const faces = {}, face = () => memberAvatar(d.name || S.name || "?", ID.uid, "avatar", null), redrawFaces = () => { for (const k of ["av", "sav"]) if (faces[k]) faces[k](); };
+  const faces = {}, face = () => memberAvatar(shown(), ID.uid, "avatar", null), redrawFaces = () => { for (const k of ["av", "sav"]) if (faces[k]) faces[k](); };
   const name = fmField({ label: "Display name", value: d.name, max: 30, input: (v) => { d.name = clean(v, 30); draw(); }, set: () => redrawFaces(), check: (v) => (clean(v, 30) ? "" : "Your name can't be empty.") });
   const pr = fmField({ label: "Pronouns", optional: true, value: d.pr, max: PRONOUNS_MAX, placeholder: "they/them", input: (v) => { d.pr = clean(v, PRONOUNS_MAX); draw(); } });
   const about = fmField({ label: "About me", rows: 4, value: d.about, max: ABOUT_MAX, count: true, placeholder: "A little about you", input: (v) => { d.about = normAbout(v); draw(); } });
@@ -92,7 +92,7 @@ export function profileEditor({ srv = null, changed = null } = {}) {
   });
   form.append(
     fmGroup({ title: "Name" }, name, pr, nsPart(d, draw)),
-    fmGroup({ title: "Pictures" }, picture(d, "av", { label: "Profile picture", hint: "Shown beside everything you write.", crop: { w: 256, h: 256, round: true, title: "Your profile picture" }, empty: face }), banner, bnCol),
+    fmGroup({ title: "Pictures", desc: noPic || "" }, picture(d, "av", { label: "Profile picture", hint: "Shown beside everything you write.", crop: { w: 256, h: 256, round: true, title: "Your profile picture" }, empty: face }), banner, bnCol),
     fmGroup({ title: "About you", desc: "Only what you fill in is shown." }, about, ...timePart(d, draw)), ...[onePart].filter(Boolean), memo);
   // what is being changed is what the card shows
   form.addEventListener("focusin", (e) => { const v = onePart && e.target.closest(".pf-one") ? "one" : "all"; if (one && v !== view) see(v); });
