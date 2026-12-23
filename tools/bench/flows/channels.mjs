@@ -564,4 +564,9 @@ export const cases = {
     await at("Goes away", "5 min").click(); await at("At the latest", "1 day").click();
     t.ok("two quick ones are both saved", await t.until("alice", "return s.vo.grace === 300 && s.vo.max === 86400"), await t.ev("alice", "return s.vo"));
   },
+  "a new channel on the smallest phones: every kind's name stays in its tile (phone)": async (t) => {
+    await t.server({ people: [] }); await (await t.page("alice")).setViewportSize({ width: 320, height: 568 }); await t.ev("alice", `addChannelFlow(s)`); await t.wait(250);
+    const r = await t.ev("alice", `const g = document.createRange(); return [...document.querySelectorAll("dialog[open] .nc-kinds .fm-opt")].map((o) => { g.selectNodeContents(o.querySelector(".fm-t")); return Math.round(o.getBoundingClientRect().right - g.getBoundingClientRect().right); })`);
+    t.ok("with room beside it", r.length === 4 && r.every((n) => n >= 6), r);
+  },
 };
