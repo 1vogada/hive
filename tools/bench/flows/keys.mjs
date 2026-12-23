@@ -214,6 +214,18 @@ export const cases = {
     t.ok("in a poll's question, a checklist and an event as well, not on a button", inCards === "1,0,1,1,1,1", inCards);
     await run(t, "alice", `$("text").value = "**see** #design"; if (!mdPreview.on) togglePreview(); updatePreview("main"); return 0`); t.ok("the preview under the box shows it the same way", (await t.text("alice", ".md-preview .chan-link, #mdPreview .chan-link, .composer .chan-link")).length > 0 || await run(t, "alice", `return !!document.querySelector(".md-preview-label")?.parentElement.querySelector(".chan-link")`));
   },
+  "a name with nothing in it isn't #channel": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    await run(t, "alice", `await sendGov(s, { k: "channel", id: "chchannel001", name: "channel" }); for (let i = 0; i < 60; i++) await sendEvent(s, "chchannel001", { k: "msg", t: "keep " + i }); await openChannel(s, chan("general").id); return 0`, 30000);
+    await says(t, "alice", "one #\u3164 two"); t.ok("# and a letter that can't be seen: no link", !(await t.text("alice", "#log .chan-link")).length, await run(t, "alice", `return document.querySelectorAll("#log .chan-link").length`));
+    await run(t, "alice", `openSearchPanel(""); return 0`); const q = p.locator("#mfPanel .ls-find input"), found = async (x) => { await q.fill(x); await t.wait(400); return (await t.text("alice", "#mfPanel .pn-say")).join(); };
+    for (const x of ["in:🎉 two", "in:# two", "in: two", 'in:"" two']) t.ok(`search ${x}: in every channel`, (await found(x)) === "1 result", await found(x));
+    t.ok("in:#general still means that one", (await found("in:#general two")) === "1 result" && (await found("in:#design two")) === "", [await found("in:#general two"), await found("in:#design two")]);
+    t.ok('and "in:" the word', (await found('"in:"')) === "", await found('"in:"'));
+    await run(t, "alice", `closePanel(); await openChannel(s, "chchannel001"); clearChannelFlow(s, "chchannel001").catch(console.error); return 0`); await t.until("alice", `return !!document.querySelector("dialog[open] input")`);
+    await p.locator("dialog[open] input").fill("!!!"); await p.keyboard.press("Enter"); await t.wait(500); t.ok("signs aren't the name that clears #channel", (await run(t, "alice", `return boxFor(s, "chchannel001").rows.length`)) === 60 && /type channel/i.test((await t.text("alice", "dialog[open]")).join()), await t.text("alice", "dialog[open]"));
+    await p.locator("dialog[open] input").fill("#Channel"); await p.keyboard.press("Enter"); await t.until("alice", `return !document.querySelector("dialog[open]")`); t.ok("its name does", (await run(t, "alice", `return boxFor(s, "chchannel001").rows.length`)) === 0);
+  },
   "a chat without messages, posts, an age gate": async (t) => {
     await t.server({ people: [] }); const p = await t.page("alice");
     const tab = async (n) => { const out = []; for (let i = 0; i < n; i++) { const h = await press(t, "alice", "Tab"); out.push(h.at || h.row.slice(0, 20) + "|" + h.in); } return out; };

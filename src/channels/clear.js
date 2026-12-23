@@ -160,7 +160,7 @@ export async function clearChannelFlow(s, chId) {
   const run = () => clearChannel(s, chId);
   if (box.more || n >= CLEAR_TYPE_AT) {
     await ask({ title: `Clear #${c.name}?`, hint: text, label: `Type ${c.name} to confirm`, extra: points(), placeholder: c.name, ok: "Clear channel", max: 40, danger: true, fb,
-      run: async (v) => { if (channelSlug(String(v || "").replace(/^#/, "")) !== c.name) throw quietError(`type ${c.name} to confirm`); return run(); } });
+      run: async (v) => { if (channelSlug(String(v || "").replace(/^#/, ""), "") !== c.name) throw quietError(`type ${c.name} to confirm`); return run(); } });
   } else await confirmBox({ title: `Clear #${c.name}?`, text, extra: points, ok: "Clear channel", run, fb });
 }
 // the event, then the real delete where the database can do it

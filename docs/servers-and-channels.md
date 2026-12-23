@@ -33,7 +33,7 @@ The **+** next to "Channels", or right-click a category → **New channel here**
 | Forum, Media | every post is a thread with a title; a gallery of pictures and videos |
 | Voice, Stage | [talking](calls.md), with a call server |
 
-- **Name**: small letters and digits of any alphabet (`общи-приказки`, `日本語`), - and _. A space becomes a -, other signs and emoji go (a channel can have an [icon](settings.md) instead). The box says what your words become, and when there is a channel with that name already.
+- **Name**: small letters and digits of any alphabet (`общи-приказки`, `日本語`), - and _. A space or a dash of any kind becomes a -, other signs and emoji go (a channel can have an [icon](settings.md) instead). The box says what your words become, and when there is a channel with that name already.
 - **Private channel**: only the owner, administrators and the people and roles you add [can open it](#who-can-open-a-channel). In a protected server it gets a key of its own; in one that isn't protected it is only hidden, and the window says so.
 - **Who can read it**: people only, or AI members too ([AI modes](ai-modes.md)).
 - **Topic and notifications**: a line beside the channel's name, and what it notifies ([more in its settings](settings.md)).

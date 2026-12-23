@@ -45,7 +45,7 @@ export function chanLinks(el, s) {
     const out = [];
     let at = 0;
     for (const m of n.data.matchAll(CHAN_IN)) {
-      const name = channelSlug(m[1]), id = s.chOrder.find((x) => s.channels.get(x)?.name === name && canSee(s, x));
+      const name = channelSlug(m[1], ""), id = name && s.chOrder.find((x) => s.channels.get(x)?.name === name && canSee(s, x));
       if (!id) continue;
       out.push(n.data.slice(at, m.index), chanLink(s, id, m[0]));
       at = m.index + m[0].length;
