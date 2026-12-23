@@ -231,7 +231,7 @@ export const cases = {
   },
 
   "signing in: an account from before November 2026, and a new one": async (t) => {
-    await kim(t); await t.ev("alice", `await signOut(); await demoAccountRpc("hive_signup", { p_username: "oldanna", p_password: "purple monkey dishwasher" });`);
+    await kim(t); await t.ev("alice", `await signOutRun()(); await demoAccountRpc("hive_signup", { p_username: "oldanna", p_password: "purple monkey dishwasher" });`);
     const p = await t.page("alice"), words = () => t.ev("alice", `const x = document.querySelector("#dlgAccount .dlg-say"); return x && !x.hidden ? x.textContent : ""`);
     const fill = async (user) => { await t.ev("alice", `accountDialog("signin");`); await p.locator("#dlgAccount input").first().fill(user); await p.locator("#dlgAccount input[type=password]").first().fill("purple monkey dishwasher"); await t.click("alice", "#dlgAccountOk"); };
     await fill("oldanna"); const q = await t.until("alice", `const d = $("dlgConfirm"); return d && d.innerText`), a = await words();

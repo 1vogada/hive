@@ -4,6 +4,7 @@ import { menuAdd } from "../kit/menu-parts.js";
 import { fmGroup, fmLabel, fmPick, fmRow, fmSwitch } from "../kit/form.js";
 import { fmChoose } from "../kit/choose.js";
 import { prefs, savePrefs } from "../settings/prefs.js";
+import { editList } from "../settings/merge.js";
 import { closeUserSettings, openUserSettings } from "../settings/page.js";
 import { friendsList, peerOf } from "./friends.js";
 import { dmOpenWith } from "./direct.js";
@@ -52,13 +53,14 @@ menuAdd(["member", "friend", "dm"], "notify", { id: "online", name: "Tell me whe
 } });
 // Settings → Notifications & Sounds
 export function friendOnlinePart(again) {
-  const f = prefs.fon, save = () => { savePrefs(); again(); };
+  const f = prefs.fon, save = (o) => { Object.assign(prefs.fon, o); savePrefs(); again(); };
   const list = friendsList().map((r) => ({ value: r.uid, label: peerName(r.uid), pic: () => peerAvatarEl(r.uid) })).sort((a, b) => a.label.localeCompare(b.label));
-  const known = new Set(list.map((x) => x.value)), others = f.f.filter((u) => !known.has(u)); // (no friend just now, or still loading: they stay picked)
+  const known = new Set(list.map((x) => x.value));
+  let shown = f.f.filter((u) => known.has(u)); // (the others are no friends just now, or still loading: they stay picked)
   return fmGroup({ title: "When a friend comes online" },
-    fmSwitch({ title: "Tell me when a friend comes online", icon: "users", desc: "A popup and a sound, not on Do not disturb.", more: "At most once in 10 minutes for each friend, and not when they were only gone for a moment. Friends who are Invisible never show up.", on: f.on, set: (on) => { f.on = on; save(); },
+    fmSwitch({ title: "Tell me when a friend comes online", icon: "users", desc: "A popup and a sound, not on Do not disturb.", more: "At most once in 10 minutes for each friend, and not when they were only gone for a moment. Friends who are Invisible never show up.", on: f.on, set: (on) => { save({ on }); },
       sub: f.on && [
-        fmRow({ title: "Which friends", ctl: fmPick({ look: "seg", label: "Which friends", value: f.all ? "all" : "pick", options: [["all", "All of them"], ["pick", "Only some"]], set: (v) => { f.all = v === "all"; save(); } }) }),
-        !f.all && (list.length ? fmLabel({ label: "Only these", hint: "Also in the menu of each friend." }, fmChoose({ many: true, items: list, value: f.f.filter((u) => known.has(u)), add: "Add a friend", set: (l) => { f.f = [...l, ...others]; savePrefs(); } }))
+        fmRow({ title: "Which friends", ctl: fmPick({ look: "seg", label: "Which friends", value: f.all ? "all" : "pick", options: [["all", "All of them"], ["pick", "Only some"]], set: (v) => { save({ all: v === "all" }); } }) }),
+        !f.all && (list.length ? fmLabel({ label: "Only these", hint: "Also in the menu of each friend." }, fmChoose({ many: true, items: list, value: shown, add: "Add a friend", set: (l) => { prefs.fon.f = editList(shown, l, prefs.fon.f); shown = l; savePrefs(); } }))
           : fmRow({ title: "No friends yet", desc: "Add someone on the Friends page first.", go: () => { closeUserSettings(); openFriends("add"); } }))] }));
 }

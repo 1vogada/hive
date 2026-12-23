@@ -207,9 +207,9 @@ function themeCards(pick) {
     const all = apThemes(), list = all.filter(SHOWS[showing][1]);
     const grid = list.length ? fmPick({ look: "pics", size: [124, 58], label: "Theme", value: HiveTheme.known(S.theme, prefs.themes) ? S.theme : "system", set: (id) => { pick(id); },
       options: list.map((x) => ({ value: x.id, label: x.name, tip: x.tip, pic: x.pic, badge: x.fx ? (HiveTheme.fxCardsOnly(x.fx) ? "cards" : "effects") : null, menu: x.own && (() => themeMenu(x.own)) })) })
-      : lsEmpty({ icon: "palette", title: "No themes of your own yet", text: noTheme, act: [{ label: "New theme", icon: "plus", primary: true, run: () => openThemeEditor() }, { label: "Add a code", run: () => addThemeCode() }] });
+      : lsEmpty({ icon: "palette", title: "No themes of your own yet", text: noTheme, act: newTheme() });
     for (const r of grid.querySelectorAll('input[value^="c:"]')) r.dataset.sub = r.value.slice(2); // (back from the editor: the focus goes to that theme)
-    return fmGroup({ title: "Theme", bare: true }, lsTabs({ look: "seg", cls: "ap-shows", label: "Which themes", on: showing, tabs: Object.entries(SHOWS).map(([id, [label]]) => ({ id, label })), set: (id) => { showing = id; again(); } }), grid);
+    return fmGroup({ title: "Theme", bare: true }, lsTabs({ look: "seg", cls: "ap-shows", label: "Which themes", on: showing, tabs: Object.entries(SHOWS).map(([id, [label]]) => ({ id, label })), set: (id) => { showing = id; again(); headAgain(); } }), grid);
   });
 }
 // a theme from a code: what it looks like before it is added. Its name and colours are someone else's: only ever text
@@ -251,7 +251,7 @@ function background(redraw, taken) {
           menu: () => [{ label: "Remove this picture", icon: "trash", danger: true, run: () => remove(im.id) }] }))] });
     const gone = w.k === "img" && pictures && !pictures.some((x) => x.id === w.img);
     return mkEl("div", { class: "fm-group" }, fmGroup({ title: "Background", desc: "Behind your messages, with a layer of the theme's own colour over it so text stays readable.", bare: true },
-      grid, mkEl("div", { class: "ap-add" }, fmBtns(fmBtn({ label: "Add a picture…", icon: "image", small: true, run: () => file.click() }), fmBtn({ label: "Paste", icon: "copy", small: true, tip: "The picture on your clipboard (Ctrl+V works here too)", run: () => pasteWall() })), file,
+      grid, mkEl("div", { class: "ap-add" }, fmBtns(fmBtn({ label: "Add a picture…", icon: "image", run: () => file.click() }), fmBtn({ label: "Paste", icon: "copy", tip: "The picture on your clipboard (Ctrl+V works here too)", run: async () => { await pasteWall(); return false; } })), file,
         mkEl("p", { class: "fm-hint" }, HiveTheme.guest ? "Pictures stay in this tab only: they're gone when you close or reload it." : `Up to ${HiveTheme.MAX_IMGS} pictures. They stay on this device: never uploaded, never synced.`)),
       gone && fmNote({ text: "The picture you picked is on another device. Pictures stay where they were added, so nothing shows here." })),
     w.k !== "none" && fmGroup({ cls: "ap-wall" },
@@ -264,10 +264,11 @@ function background(redraw, taken) {
 }
 
 // --- the page. What is behind the cards goes with the theme: the dim it needs, which one can be edited
+// the button that makes a theme stands beside the page's title, or in the middle of "Mine" while that is empty
+const newTheme = () => { const b = fmBtn({ label: "New theme", icon: "plus", primary: true, tip: "Starts as the theme you use now", run: () => openThemeEditor() }); b.dataset.sub = "new"; return b; };
+let headAgain = () => {};
 export function usAppearanceTools() {
-  const b = fmBtn({ label: "New theme", icon: "plus", primary: true, tip: "Starts as the theme you use now", run: () => openThemeEditor() });
-  b.dataset.sub = "new";
-  return [b];
+  return [fmLive((again) => { headAgain = again; return showing === "mine" && !prefs.themes.length ? mkEl("span", { hidden: true }) : newTheme(); })];
 }
 export function usAppearance(el, sub) {
   if (sub && usThemeSub(sub)) { usThemeEditor(el, sub); return; }

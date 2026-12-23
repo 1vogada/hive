@@ -96,7 +96,7 @@ function cbLayEditor(reset) {
   return wrap;
 }
 function buttonsCard() {
-  const reset = fmBtn({ label: "Reset", icon: "undo", small: true, tip: "Every button back where Hive puts it", run: () => { setChat("cbLay", ""); toast("Message box buttons are back to the default"); } }), lay = cbLayEditor(reset);
+  const reset = fmBtn({ label: "Reset", icon: "undo", small: true, tip: "Every button back where Hive puts it", run: () => { setChat("cbLay", ""); const t = lay.querySelector(".cb-tile"); if (t) t.focus({ preventScroll: true }); toast("Message box buttons are back to the default"); } }), lay = cbLayEditor(reset); // (nothing to reset now: the focus goes to the first button)
   return fmGroup({ title: "Message box buttons", act: reset, desc: "Drag a button into the box or up into the drawer, or click it.",
     more: "The ^ button opens the drawer: a small panel of icons above the box, like the hidden icons next to the Windows clock. A dot on ^ means that something in there is on, like a timer. What doesn't fit in a narrow window goes into the drawer by itself. You can drag the buttons in the message box itself too, and threads use the same layout. With the keyboard: Ctrl + Shift + arrow keys move a button, on a touch screen hold it first." },
   lay,

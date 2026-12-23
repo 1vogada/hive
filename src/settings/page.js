@@ -29,7 +29,7 @@ import { usAi } from "../plugins/ai-provider.js";
 // nav grouped like Discord's: User settings, App settings, then Log out and the version.
 // Every control calls the same setters as the quick menus and the small dialogs (setName via the
 // profile editor, setTheme, setEmojiStyle, setEmojiMine, setLook, setStatus, setCustom, setSound*,
-// setKeywords, setLevel, setDefaultLevel, setClock, accountDialog, signOut...), so localStorage and
+// setKeywords, setLevel, setDefaultLevel, setClock, accountDialog, signOutRun...), so localStorage and
 // the account's settings sync see exactly the same changes as before.
 // Phones (≤ 680 px): the nav is the first screen and a section opens over it with a back button.
 const US_TAB_KEY = "hive-us-tab"; // the last section, this browser only

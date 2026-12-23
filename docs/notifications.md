@@ -11,7 +11,7 @@ Settings → **Notifications & Sounds** has everything in one page, and each cha
 - **On this device**: whether the browser lets popups through. When it blocks them, the page says where to allow them and changes by itself once you did. **Show me one** sends a sample popup with your sound: when nothing comes up, the system hides them.
 - **Number on the app icon** (on): the installed app shows how many @mentions, words that alert you and unread direct
   messages (not muted ones) are waiting. Chrome and Edge on a computer and iPhones can show it; other systems show nothing.
-- **Sounds**: on or off, which one (a click plays it), how loud, or a short file of your own that stays in this browser.
+- **Sounds**: on or off, which one (its play button lets you hear it before you choose it), how loud, or a short file of your own that stays in this browser.
 - **Words that alert you**: up to 50 words or phrases that notify you like an @mention and are marked in the chat, except where the level is Nothing.
 - **Servers you join**: the level a new server starts with.
 - **Let /important through Do not disturb** (off): messages sent with `/important` and channels marked as important come anyway.

@@ -166,13 +166,15 @@ export function frameFocus(dlg) {
 // phones: into the page or back to the nav, nothing drawn again
 export function frameSection(dlg, inSection) { const f = FRAMES.get(dlg); if (f) f.wrap.classList.toggle("in-section", inSection); }
 // something changed elsewhere: draw() draws the page again. Not under someone's fingers (a text box with the focus, a list to
-// pick from that is open) and not over what they haven't saved: then it waits until they are done
+// pick from that is open, something being pressed: a button that is gone when the mouse lets go was never clicked) and not over
+// what they haven't saved: then it waits until they are done
 export function frameNews(dlg, draw) {
   if (!dlg || !dlg.open) return;
-  if (!menuEl && !typingIn(dlg) && !unsaved(dlg)) { draw(); return; }
+  const busy = menuEl || dlg.matches(":active");
+  if (!busy && !typingIn(dlg) && !unsaved(dlg)) { draw(); return; }
   dlg._news = draw;
   clearTimeout(dlg._newsT);
-  if (menuEl) dlg._newsT = setTimeout(() => { if (dlg._news) frameNews(dlg, dlg._news); }, 300); // (a menu that closes tells nobody)
+  if (busy) dlg._newsT = setTimeout(() => { if (dlg._news) frameNews(dlg, dlg._news); }, 300); // (a menu that closes tells nobody)
 }
 function typingIn(dlg) {
   const a = document.activeElement;

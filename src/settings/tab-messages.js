@@ -22,7 +22,7 @@ import { CEMO_ONE, cemoGlyph, cemoTok } from "../server/emoji.js";
 // prefs.look (compact, font, spacing), prefs.chat (md, jumbo, embeds...) and prefs.qr, by the same setters as everywhere.
 
 // the two layouts as small pictures: groups with a picture beside them, or a line each
-const layoutPic = (tight) => mkEl("span", { class: "ms-pic" + (tight ? " tight" : "") }, (tight ? [58, 74, 42, 66] : [58, 74]).map((w, i) => mkEl("span", {}, !tight && mkEl("i", { class: "av" }), mkEl("i", { class: "who" }), mkEl("i", { style: `width:${w}%` }), !tight && !i && mkEl("i", { style: "width:46%" }))));
+const layoutPic = (tight) => mkEl("span", { class: "ms-pic" + (tight ? " tight" : "") }, (tight ? [58, 74, 42, 66] : [58, 74]).map((w, i) => mkEl("span", {}, !tight && mkEl("i", { class: "av" }), mkEl("i", { class: "nm" }), mkEl("i", { style: `width:${w}%` }), !tight && !i && mkEl("i", { style: "width:46%" }))));
 
 export function usMessages(el) {
   const pv = usPreviewBox(true);
@@ -45,7 +45,7 @@ export function usMessages(el) {
     greentext(), quickCard(),
     fmGroup({ foot: keptWhere() },
       fmRow({ title: "Reset layout and text size", desc: "Layout, the space between groups, text size and Animations go back to how Hive starts.",
-        ctl: fmBtn({ label: "Reset", small: true, run: () => { resetLook(); usRenderSection({ keepScroll: true }); toast("Layout and text size reset"); } }) })));
+        ctl: fmBtn({ label: "Reset", aria: "Reset layout and text size", run: () => { resetLook(); usRenderSection({ keepScroll: true }); toast("Layout and text size reset"); } }) })));
 }
 
 // where the settings of a page are kept (sync.js). but: what of it stays on this device
@@ -88,7 +88,7 @@ function quickCard() {
         desc: { hive: "The same for everyone.", used: "What you react with most, counted on this device.", mine: "Click one to change it, drag it to move it." }[mode],
         more: { used: "Counted from the reactions you add on this device only, not synced with your account. Older ones slowly count less, so the row follows what you use now. Until you have used six, Hive's own fill the rest.",
           mine: "Any emoji, in your skin tone, or a server's own. One that is in the row already swaps places. A server's own emoji shows only in that server: elsewhere one of Hive's takes its place." }[mode] }),
-      mode === "used" && fmRow({ title: "Start counting again", desc: "Forgets what was counted on this device.", ctl: fmBtn({ label: "Forget", small: true, run: () => { qrForget(); again(); toast("Reaction counts forgotten on this device"); } }) }),
+      mode === "used" && fmRow({ title: "Start counting again", desc: "Forgets what was counted on this device.", ctl: fmBtn({ label: "Forget", aria: "Forget what was counted", run: () => { qrForget(); again(); toast("Reaction counts forgotten on this device"); } }) }),
       fmSwitch({ title: "Swipe to reply", desc: "On a touch screen: drag a message to the left.", on: prefs.chat.swipe, set: (on) => { setChat("swipe", on); } }));
   });
 }

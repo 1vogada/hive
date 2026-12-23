@@ -1,6 +1,6 @@
 # Deleting your account
 
-Settings → My Account → **Delete my account** → **Delete…**. The window has two steps: what goes and what stays, then your
+Settings → My Account → **Delete my account…**, the last row. The window has two steps: what goes and what stays, then your
 password. It also offers to make an [encrypted backup](backup.md) first.
 
 **Gone for good:** the username, your identity and server list, friends, settings, read markers, Notes to self, the

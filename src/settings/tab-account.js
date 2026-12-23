@@ -87,8 +87,8 @@ export function usAccount(el) {
   if (account.token) el.append(devicesPart());
   el.append(identityPart(), fmGroup({ title: account.token ? "Setup and signing out" : "Setup" },
     fmRow({ title: "Setup wizard", desc: "The first steps again: account, name, light or dark, joining a server.", ctl: fmBtn({ label: "Start", aria: "Start the setup wizard", run: () => { closeUserSettings(); setupWizard({ again: true }); } }) }),
-    account.token && fmRow({ title: "Sign out of this device", desc: "Your account keeps what is in it.", ctl: fmBtn({ label: "Sign out", icon: "logout", run: () => { usLogout(); } }) }),
-    account.token && fmRow({ title: "Delete my account", tone: "danger", desc: "Your username, identity and everything saved in the account, for good.", ctl: fmBtn({ label: "Delete…", aria: "Delete my account", danger: true, run: () => { deleteAccountFlow(); } }) })));
+    account.token && fmRow({ title: "Sign out of this device", desc: "Your account keeps what is in it.", ctl: fmBtn({ label: "Sign out…", icon: "logout", run: () => { usLogout(); } }) })));
+  if (account.token) el.append(fmGroup({}, fmRow({ icon: "trash", tone: "danger", title: "Delete my account…", desc: "Your username, identity and everything saved in the account, for good.", go: () => { deleteAccountFlow(); } })));
 }
 
 // --- Profile: the same form as the Edit profile window, with a save bar
@@ -99,7 +99,9 @@ export function usProfile(el) {
   const form = mkEl("form", { noValidate: true, class: "pf-page" }, ed.el, bar = saveBar(save, { dirty: ed.dirty, discard: again }));
   form.onsubmit = async (e) => {
     e.preventDefault();
-    if (ed.ok() && (await withFeedback(save, ed.save, ed.fb))) setTimeout(again, 700); // (the check shows first)
+    if (!ed.ok() || !(await withFeedback(save, ed.save, ed.fb))) return;
+    bar.saveCheck(); // (what was typed meanwhile isn't saved yet)
+    setTimeout(() => { if (form.isConnected) usRefresh({ nav: true }); }, 700); // (the check shows first; not under someone's fingers)
   };
   el.append(form);
 }
