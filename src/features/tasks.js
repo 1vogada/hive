@@ -30,6 +30,7 @@ import { isBlocked } from "../dm/friends.js";
 import { dmTitle } from "../dm/names.js";
 import { issueMay, issueMode, issueOf } from "./issues.js";
 import { openCalendar } from "./events.js";
+import { topBarNum } from "../ui/top-bar.js";
 
 // ---------- tasks: a checklist item or an issue given to someone, with a day ----------
 // A field on the events that were there already, so an app from before this ignores it:
@@ -117,10 +118,8 @@ export function myTasks() {
 let taskTimer = 0;
 const taskSoon = () => { clearTimeout(taskTimer); taskTimer = setTimeout(renderTasks, 500); };
 function renderTasks() {
-  const today = dayStr(), open = myTasks().filter((x) => !x.done), n = open.filter((x) => x.task.d && x.task.d <= today).length, b = $("tasksBadge");
-  b.hidden = !n;
-  b.textContent = n > 99 ? "99+" : String(n);
-  $("tasksBtn").title = "My tasks" + (n ? `: ${n} due today or late` : "");
+  const today = dayStr(), open = myTasks().filter((x) => !x.done);
+  topBarNum("tasks", open.filter((x) => x.task.d && x.task.d <= today).length);
   const p = panelOf("tasks");
   if (p) p.draw();
 }

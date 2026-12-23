@@ -11,7 +11,6 @@ import { openGifs } from "./features/gif-picker.js";
 import { addServer } from "./server/lifecycle.js";
 import { myMaxLen, tooLongText } from "./server/row-gate.js";
 import { claimFlow } from "./server/legacy-claim.js";
-import { openInviteDialog } from "./protected/invite-dialog.js";
 import { inviteAsk, inviteHold, inviteNorm, inviteTake, pendingJoins, startJoin } from "./protected/joins.js";
 import { welcomeDraw } from "./server/new-server.js";
 import { wireProfiles } from "./people/profile-card.js";
@@ -24,12 +23,12 @@ import { askNotify, away, updateTitle } from "./chat/notifications.js";
 import { pushStart } from "./chat/push.js";
 import { closeViewer } from "./chat/files.js";
 import { addFiles, clearAttach } from "./composer/attachments.js";
-import { jumpState, markSeen, pinsMenu, readSync, searchFlow } from "./chat/read-markers.js";
+import { jumpState, markSeen, readSync } from "./chat/read-markers.js";
 import { applyTheme, unlockAudio } from "./settings/sound-theme.js";
 import { insertAtCaret } from "./composer/mentions.js";
 import { cur, curChannel, renderAll, unreadDrawn } from "./render/render.js";
 import { wireSideDrag } from "./render/sidebar.js";
-import { applyPaneWidths, toggleSide, updateSideBtn, wireSideLayout } from "./render/panes.js";
+import { toggleSide, updateSideBtn, wireSideLayout } from "./render/panes.js";
 import { renderHead } from "./render/log.js";
 import { renderMe } from "./render/members.js";
 import { navBootPlace, navStart, openServer, wireNav } from "./ui/navigation.js";
@@ -37,7 +36,7 @@ import { openEmojiPicker } from "./ui/emoji-picker.js";
 import { loadShortcodes, shortcodes, shortcodesWanted } from "./ui/shortcodes.js";
 import { newChannelMenu } from "./menus/channel.js";
 import { addMenu, serverMenuAt } from "./menus/server.js";
-import { dmMenu, homeMenu } from "./menus/dm.js";
+import { homeMenu } from "./menus/dm.js";
 import { wireMe } from "./menus/me.js";
 import { wireContext } from "./menus/context.js";
 import { cancelCompose, deleteMessage, startEdit } from "./chat/actions.js";
@@ -71,10 +70,12 @@ import { resetBoot, resetRecheck } from "./account/resets.js";
 import { devicesStart } from "./account/devices.js";
 import { exportsStart } from "./account/backup.js";
 import { splitBoot, splitSeen, wireSplit } from "./features/split.js";
+import { topBarDraw, wireTopBar } from "./ui/top-bar.js";
 import { wireInstall } from "./ui/install-app.js";
 
 // ---------- boot ----------
 export async function main() {
+  wireTopBar(); // (the buttons beside a channel's name, before anything says something about one)
   iconsRefresh(); // the icons in index.html (UI icons)
   renderMe();
   if (!window.crypto || !crypto.subtle) {
@@ -122,9 +123,7 @@ export async function main() {
   $("addServer").onclick = () => addMenu($("addServer"));
   $("serverMenu").onclick = () => { const s = cur(); if (S.home) homeMenu($("serverMenu")); else if (s) serverMenuAt(s, $("serverMenu")); };
   $("addChannel").onclick = () => { if (S.home) return groupCreateFlow(); const s = cur(); if (s) newChannelMenu(s, $("addChannel")); };
-  $("dmMenuBtn").onclick = () => { const s = cur(); if (s && s.dm) dmMenu(s, $("dmMenuBtn")); };
   wireSideDrag();
-  $("invite").onclick = () => { const s = cur(); if (s) openInviteDialog(s); }; // the invite dialog
   $("bell").onclick = askNotify;
   // ⚙ and your name open Settings; your picture opens your menu, and so does a right-click anywhere there (menus/me.js)
   $("editMe").onclick = () => openUserSettings();
@@ -134,8 +133,6 @@ export async function main() {
   $("meText").setAttribute("aria-label", "User settings");
   $("meText").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openUserSettings(); } };
   $("composeBarCancel").onclick = () => { cancelCompose(); $("text").focus(); };
-  $("searchBtn").onclick = searchFlow;
-  $("pinsBtn").onclick = pinsMenu;
   $("claimBtn").onclick = () => { const s = cur(); if (s) claimFlow(s); };
   $("claimLater").onclick = () => { const s = cur(); if (s) { store.set("hive-claim-later-" + s.id, "1"); renderHead(); toast("You can still claim it in Server settings"); } };
   $("jump").onclick = () => { const log = $("log"); log.scrollTop = log.scrollHeight; S.jumpNew = 0; jumpState(); };
@@ -181,10 +178,6 @@ export async function main() {
   wireReceipts();
   wireCalls();
   wireProfiles();
-  $("toggleMembers").onclick = () => {
-    if (matchMedia("(max-width: 1000px)").matches) app.classList.toggle("show-members");
-    else { app.classList.toggle("no-members"); store.set("hive-members", app.classList.contains("no-members") ? "0" : "1"); applyPaneWidths(); }
-  };
   $("openSide").onclick = toggleSide; // desktop: collapse/expand the channel list; phone: the drawer
   $("scrim").onclick = () => { app.classList.remove("show-side", "show-members"); updateSideBtn(); };
 
@@ -302,6 +295,7 @@ export async function main() {
   else if (last === "home" || (!S.order.length && DM.social && (dmList().length || friendsList().length))) openHome();
   else if (S.order.length) await openServer(S.order[0]);
   else renderAll();
+  topBarDraw(true); // (its buttons came with the chat, or come now)
   if (dms) dms.then(splitBoot); else splitBoot(); // the chat beside, as it was
   await dms; // (the server opened early) before a message link, an invite or the account's servers come in
   if (askBoot) inviteAsk(bootLink).catch((e) => console.error(e));

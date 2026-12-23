@@ -253,7 +253,7 @@ dialog input.us-switch:disabled { opacity: .45; cursor: not-allowed; }
 
 /* Settings → Menus: one menu's entries, and what it looks like beside them (settings/tab-menus.js) */
 .mnu { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 28px; align-items: start; }
-.mnu-rows { min-width: 0; } .mnu .ls-row.gone :is(.ls-pic, .ls-text) { opacity: .45; } .mnu .ls-row.gone .ls-t { text-decoration: line-through; }
+.mnu-rows { min-width: 0; } .mnu-rows .ls-row.gone :is(.ls-pic, .ls-text), .mnu-rows .ls-row.away :is(.ls-pic, .ls-t) { opacity: .45; } .mnu-rows .ls-row.gone .ls-t { text-decoration: line-through; } /* (gone: hidden; away: somewhere else) */
 .mnu-side { position: sticky; top: 24px; }
 .ctx.mnu-pv { position: static; min-width: 0; max-width: none; max-height: calc(100dvh - 120px); box-shadow: none; margin-top: 8px; pointer-events: none; }
 @media (max-width: 1100px) { .mnu { grid-template-columns: minmax(0, 1fr); } .mnu-side { display: none; } }

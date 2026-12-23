@@ -53,5 +53,3 @@ button.post-tag { cursor: pointer; }
 .info-desc { font-size: var(--fs-row); }
 .info .ls-stats { grid-template-columns: repeat(3, 1fr); gap: 8px; } .info .ls-stat { padding: 9px 11px; }
 @media (max-width: 680px) { .chan-guide.banner { margin: 4px 6px 0; } .chan-guide.banner > summary { min-height: 44px; } }
-.chan-head .info-link { cursor: pointer; }
-.chan-head h1.info-link:hover, .chan-head .topic.info-link:hover { text-decoration: underline; }

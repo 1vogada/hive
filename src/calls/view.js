@@ -25,12 +25,13 @@ import {
 import { sbDraw, sbOpen, sbToggle } from "./board.js";
 import { stageCrowd, stageHand } from "./stage.js";
 import { canPop, popDraw, popOpen, popTalking, popToggle, popWire } from "./popout.js";
+import { topBarDraw } from "../ui/top-bar.js";
 
 // ---------- calls: what you see ----------
 // The panel above the messages of a voice channel (and of a DM or group while there is a call in it): who is in the call,
 // cameras and shared screens, the buttons. The bar at the bottom of the channel list, wherever you are in Hive, while
-// you're in a call (on phones: a strip at the top). Under a voice channel in the list: who is in it. A DM's 📞 and 📹
-// buttons in its header, and the card that rings when someone calls.
+// you're in a call (on phones: a strip at the top). Under a voice channel in the list: who is in it. What a DM's Call and
+// Video call on top of it do, and the card that rings when someone calls.
 const RING_MS = 45000;
 const V = { big: null, tick: 0, slow: 0, rung: new Set(), ring: null };
 
@@ -41,7 +42,7 @@ export const btn = (ico, title, run, cls = "", on = null) => mkEl("button", { ty
 export function callsDrawn(s) {
   if (S.current === s.id && !s.dm) renderSide();
   else if (s.dm) homeSoon();
-  callPanel(); callBar(); popDraw(); callHeadBtns(cur(), curChannel()); ringCheck(s);
+  callPanel(); callBar(); popDraw(); topBarDraw(); ringCheck(s);
 }
 
 // --- the channel list: who is in a voice channel, under its row
@@ -62,17 +63,9 @@ const personMenu = (s, p, at) => memberMenu(s, { s: p.uid, n: p.n }, at, { calle
 menuAdd("member", "main", { id: "volume", name: "Volume in a call", short: "Volume", icon: "volume", at: 5, make: ({ caller, uid }) => caller && CALL.me && caller.id !== CALL.me.id
   && { label: "Volume, only for you", range: { min: 0, max: 100, step: 5, value: volumeOf(uid), def: 100, fmt: (v) => (v ? v + "%" : "Muted"), input: (v) => setVolume(uid, v) } } });
 
-// --- a DM's header: call, video call
-function callHeadBtns(s, c) {
-  let box = $("callHead");
-  const show = !!(callsUrl() && s && s.dm && c && callAllowed(s, s.me, c.id) && !inHere(s, c.id) && dmShown(s));
-  if (!box) {
-    if (!show) return;
-    box = mkEl("span", { id: "callHead", class: "call-head" }, btn("phone", "Call", () => { const x = cur(); if (x && x.current) joinCall(x, x.current); }), btn("camera", "Video call", () => { const x = cur(); if (x && x.current) joinCall(x, x.current, { cam: true }); }));
-    $("searchBtn").before(box);
-  }
-  box.hidden = !show;
-}
+// --- on top of a DM: Call and Video call (ui/top-bar.js)
+export const callOffered = (s, c) => !!(callsUrl() && s && s.dm && c && callAllowed(s, s.me, c.id) && !inHere(s, c.id) && dmShown(s));
+export function callHere(o) { const s = cur(); if (s && s.current) joinCall(s, s.current, o); }
 const inHere = (s, ch) => !!((CALL.me && CALL.me.s === s && CALL.me.ch === ch) || (CALL.wait && CALL.wait.s === s && CALL.wait.ch === ch));
 
 // --- the panel
@@ -183,13 +176,15 @@ function controls(c, all, cam = all) {
   ].filter(Boolean);
 }
 
-// --- the bar over my name in the channel list, and on phones a strip at the top of the page
+// --- the bar over my name in the channel list, and on phones a strip at the top of the page (in the call's own channel its
+// panel is there: class here, calls.css)
 function callBar() {
-  const c = CALL.me || CALL.wait, where = callWhere;
+  const c = CALL.me || CALL.wait, where = callWhere, s = cur(), here = !!c && c.s === s && c.ch === s.current;
   for (const [id, before] of [["callBar", document.querySelector("#side > .me")], ["callStrip", $("demo")]]) {
     let el = $(id);
     if (!c) { if (el) el.remove(); continue; }
     if (!el) { el = mkEl("div", { id, class: "call-bar", role: "status" }); before.before(el); }
+    el.classList.toggle("here", here);
     const mine = CALL.me, sig = JSON.stringify([c.s.id, c.ch, where(c.s, c.ch), mine && [mine.state, mine.muted, mine.deaf, mine.speaks]]);
     if (el.dataset.sig === sig) continue;
     el.dataset.sig = sig;
@@ -258,8 +253,8 @@ export function callTick() {
     if (Date.now() - V.slow > 2000) { V.slow = Date.now(); callCheck().catch((e) => console.error(e)); }
   }, 125);
 }
-// the head of a channel was drawn (renderHead): its panel, its buttons
-export function callHead(s, c) { callHeadBtns(s, c); callPanel(); const st = $("callStrip"); if (st) st.classList.toggle("here", !!(s && c && inHere(s, c.id))); }
+// the head of a channel was drawn (renderHead)
+export function callHead() { callPanel(); callBar(); }
 export function wireCalls() {
   pttWire(document);
   popWire(callPanel);

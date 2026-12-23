@@ -90,7 +90,7 @@ export const threadOf = (s, msgId) => { const t = s.thr && s.thr.byRef.get(msgId
 export const curThread = () => (T.s && T.id && T.s.thr ? T.s.thr.byId.get(T.id) || null : null);
 export const threadMsg = (id) => { const t = curThread(); return t ? t.box.byId.get(id) : null; };
 export function threadsIn(s, chId) { return s.thr ? [...s.thr.byId.values()].filter((t) => !t.stub && !t.lost && !t.gone && t.chId === chId) : []; }
-export function threadUnreadIn(s, chId) { if (s.thr) for (const t of s.thr.byId.values()) if (t.unread && !t.lost && !t.gone && t.chId === chId) return true; return false; }
+export function threadUnreadIn(s, chId) { let n = 0; if (s.thr) for (const t of s.thr.byId.values()) if (t.unread && !t.lost && !t.gone && t.chId === chId) n += t.unread; return n; }
 export function threadCount(t) { let n = 0; for (const m of t.box.rows) if (!m.deleted) n++; return n; }
 export function threadLastAt(t) { const r = t.box.rows; for (let i = r.length - 1; i >= 0; i--) if (!r[i].deleted) return r[i].at; return t.at; }
 export function fmtAgo(at) {

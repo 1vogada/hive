@@ -1,18 +1,19 @@
 import { UID_RE } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
 import { S } from "../core/state.js";
-import { menuJustOpened } from "../kit/menu.js";
+import { menuJustOpened, openMenu } from "../kit/menu.js";
 import { memberByName } from "../people/profiles.js";
 import { cur } from "../render/render.js";
 import { messageMenu } from "./message.js";
 import { memberMenu } from "./member.js";
 import { categoryMenu, channelMenu, newChannelMenu } from "./channel.js";
-import { addMenu, inviteMenu, serverMenuAt } from "./server.js";
+import { addMenu, serverMenuAt } from "./server.js";
 import { threadMenu } from "./thread.js";
 import { curThread, T } from "../threads/rules.js";
 import { folderMenu } from "../ui/server-folders.js";
 import { homeContextAt } from "../dm/home.js";
 import { rowMsg, splitView } from "../features/split.js";
+import { topBarMenu, topBarTune } from "../ui/top-bar.js";
 
 // ---------- what a right-click means ----------
 // One place decides which menu a right-click (or a long press on a phone) opens: the first of these that says yes. at:
@@ -35,9 +36,10 @@ function contextAt(target, at) {
   if (rb && rb.id === "addServer") return addMenu(at);
   if (mem && s) return memberMenu(s, { s: mem.dataset.member, n: mem.dataset.name }, at); // (not a heading like "Online — 3", or the empty list's note)
   if (near(".server-title") && s) return serverMenuAt(s, at);
-  if (near("#invite")) return inviteMenu(at);
+  if (near("#topBtns")) return topBarMenu(target, at); // (the buttons beside the channel's name)
   if (near(".thread-head") && T.s) return threadMenu(T.s, curThread(), at);
-  if (near(".chan-head") && !near("button")) { const v = near(".split-head") ? splitView() : s && { s, chId: s.current }; if (v && v.chId) return channelMenu(v.s, v.chId, at); }
+  if (near(".split-head") && !near("button")) { const v = splitView(); return v && channelMenu(v.s, v.chId, at); }
+  if (near("#topBar") && !near("button")) return s && s.current ? channelMenu(s, s.current, at, { last: topBarTune }) : openMenu(at, topBarTune(), { kind: "top", label: "The buttons up here" });
   return null;
 }
 

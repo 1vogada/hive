@@ -102,7 +102,6 @@ button.task-chip:hover { color: var(--text); border-color: var(--muted); }
 .files .vid { flex: 0 1 auto; }
 
 /* inbox badge */
-.inbox-btn { position: relative; }
 .mf-badge { position: absolute; right: 0; top: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-md); background: var(--badge); color: var(--on-bad); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
 
 /* forward: why it didn't go to a place, in full */

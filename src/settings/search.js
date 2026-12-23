@@ -5,6 +5,7 @@ import { isTouch } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
+import { menuKinds } from "../kit/menu-parts.js";
 import { lsEmpty, lsFind } from "../kit/list.js";
 import { ACCF } from "../account/trusted.js";
 import { iCan } from "../server/governance.js";
@@ -380,6 +381,8 @@ export function usFindEntries() {
     if (!title) { out[tabs.indexOf(t)].words += " " + words; continue; }
     out.push({ label: label || title.split("|")[0], icon: t.icon, path: t.label, words, run: () => usGo(id, title) });
   }
+  // each kind of menu, and the buttons on top of a channel, by its name: its own page (settings/tab-menus.js)
+  for (const k of menuKinds()) out.push({ label: k.title, icon: k.icon, path: usTabOf("menus").label, words: "customise customize change order hide " + (k.edit.words || ""), run: () => usGo("menus", "", k.kind) });
   const s = cur();
   if (s && s.g && !s.dm && !S.home) {
     out.push(...srvFindEntries(s, "Server settings (" + s.name + ") › "));

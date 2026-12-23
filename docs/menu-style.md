@@ -9,6 +9,7 @@ to be styled again. The comment at the top of each file lists every option; this
 |---|---|---|
 | An entry in the menu of a message, channel, server, person... | `menuAdd(kind, section, {id, name, icon, make})` | `kit/menu-parts.js` |
 | A menu under a button | `openMenu(button, () => [...])` | `kit/menu.js`, what it can hold: `kit/menu-rows.js` |
+| A button on top of a channel | `menuAdd("top", "main", {id, btn, name, icon, when, run})` | `ui/top-bar.js` |
 | A question ("Delete it?"), one text to type | `confirmBox({...})`, `ask({...})` | `ui/dialogs.js` |
 | Any other window | `dialogBox({title, icon, body, acts})` | `kit/dialog.js` |
 | Something to fill in or to set | `fmGroup`, `fmSwitch`, `fmSelect`, `fmField`, `fmPick`... | `kit/form.js` |
@@ -46,6 +47,21 @@ menuAdd(["channel", "dm"], "share", { id: "export", name: "Export messages…", 
   `picked` in a submenu, or `seg` when the words are short.
 - An entry says what it does: "Rename channel", "Delete channel". Nearly all of them open or ask something, so that needs no
   "…"; it is only there where the name alone sounds as if it happened at once ("Forward…", "Export messages…").
+
+### A button on top of a channel
+
+```js
+menuAdd("top", "main", { id: "notes", btn: "notesBtn", name: "Notes", icon: "file-text", at: 75, pop: "menu", when: ({ c }) => !!c, run: (b) => notesMenu(b) });
+```
+
+- Never put one there by hand: the row is one list (`src/ui/top-bar.js`, which lists every option). It measures what fits, and
+  what doesn't goes into the ⋯, also on a phone. People choose the order and what is only in the ⋯
+  ([menus.md](menus.md#the-buttons-on-top-of-a-channel)).
+- Its number: `count(x)`, or `topBarNum("notes", n)` whenever it is another one, with `mark: "count"` or `"dot"`. While the
+  button is in the ⋯ it shows there.
+- What the button opens gets the button (`openMenu(b, ...)`, `sidePanel("notes", { btn: b })`), and opens at the ⋯ by itself
+  while the button is in it (`spotOf`, kit/float.js). Never place something by the button's own box.
+- Code may click a button at any time, also one that isn't on the screen: `$("notesBtn").click()`.
 
 ## Windows
 

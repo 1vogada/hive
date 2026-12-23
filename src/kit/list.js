@@ -337,7 +337,7 @@ export function lsSlots(box, { done, item = ":scope > *", grip = "" }) {
 // ---- buttons in a row or in rows as one stop of Tab (a toolbar, symbols to pick): the arrows go to the next one that way,
 // Home and End to the first and the last. → again(): call it after what is in it changed, so that one of them can be reached
 export function lsKeys(el, sel = "button") {
-  const all = () => [...el.querySelectorAll(sel)], stop = (b) => { for (const x of all()) x.tabIndex = x === b ? 0 : -1; };
+  const all = () => [...el.querySelectorAll(sel)], stop = (b) => { for (const x of all()) if (x.tabIndex !== (x === b ? 0 : -1)) x.tabIndex = x === b ? 0 : -1; };
   const again = () => { const l = all().filter((x) => !x.disabled && !x.closest("[hidden]")); stop(l.find((x) => x.tabIndex === 0) || l[0]); };
   el.addEventListener("focusin", (e) => { const b = e.target.closest(sel); if (b && el.contains(b)) stop(b); });
   el.addEventListener("keydown", (e) => {

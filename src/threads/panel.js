@@ -23,7 +23,7 @@ import { openChannel, openServer } from "../ui/navigation.js";
 import { threadIcon, threadSub } from "../menus/thread.js";
 import {
   canCloseThread, canPostInThread, canRenameThread, curThread, fmtAgo, loadOlderThread, loadThread, T, threadCount,
-  threadLastAt, threadsIn, threadUnreadIn,
+  threadLastAt, threadsIn,
 } from "./rules.js";
 import { clearThreadAttach, setThreadCompose } from "./composer.js";
 import { readSoon } from "../chat/acks.js";
@@ -31,6 +31,7 @@ import { seenDraw, seenSoon } from "../chat/seen-heads.js";
 import { lenCount } from "../chat/extras.js";
 import { draftCtx, restoreDraft, stashDraft } from "../composer/drafts.js";
 import { voiceSync } from "../features/voice.js";
+import { topBarDraw } from "../ui/top-bar.js";
 
 // ---- panel
 export async function openThread(s, id) {
@@ -90,11 +91,8 @@ export function refreshThreadBar(s, t) {
   const old = $("log").querySelector(`.thread-bar[data-thread="${CSS.escape(t.id)}"]`);
   if (old) old.replaceWith(threadBar(s, t));
 }
-export function renderThreadsBtn(s) {
-  const c = cur() === s ? curChannel() : null;
-  $("threadsBtn").classList.toggle("has-new", !!(c && threadUnreadIn(s, c.id)));
-}
-// the 🧵 button in the channel header: the channel's threads, open ones first, then closed
+export function renderThreadsBtn(s) { if (cur() === s) topBarDraw(); } // (its dot)
+// the 🧵 button on top of the channel: the channel's threads, open ones first, then closed
 export function threadsMenu() {
   const s = cur(), c = curChannel();
   if (!s || !c) return null;

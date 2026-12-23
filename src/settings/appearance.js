@@ -1,4 +1,5 @@
 import { prefs, savePrefs } from "./prefs.js";
+import { topBarLook } from "../ui/top-bar.js";
 
 // ---------- appearance ----------
 // prefs.look: compact (no avatars, tighter rows), font (chat text, 12-20 px), spacing (px between
@@ -10,6 +11,7 @@ export function applyLook() {
   root.style.setProperty("--group-gap", L.spacing + "px");
   root.classList.toggle("compact", L.compact);
   root.classList.toggle("small-menus", prefs.menus.small);
+  topBarLook(); // (other fonts and icons; its order may have come from another device)
   root.classList.toggle("reduce-motion", L.motion === "reduce");
   root.classList.toggle("full-motion", L.motion === "full");
   HiveTheme.setFxMode(prefs.fx, L.motion); // effect themes move only when animations are allowed

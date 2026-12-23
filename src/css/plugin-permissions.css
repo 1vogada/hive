@@ -9,5 +9,4 @@
 .pl-privacy.ai .pl-privacy-dot { background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 @media (prefers-reduced-motion: no-preference) { .pl-privacy-dot { animation: plDot 1.6s ease-in-out infinite; } }
 @keyframes plDot { 50% { opacity: .45; } }
-@media (max-width: 560px) { .pl-privacy-text { display: none; } .pl-privacy { padding: 6px; } }
 @media (forced-colors: active) { .pl-privacy-dot { background: CanvasText; } }

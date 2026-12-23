@@ -320,13 +320,13 @@ const parts = {
       for (const x of wrong) console.log(`     ${w}: ${JSON.stringify(x)}`);
       check(`${w}: ${list.length} settings pages, nothing too wide or without a name`, wrong.length === 0, wrong.length + " have something");
       if (!phone) {
-        // every promise of the settings search: the heading or row it names is on that page
+        // every promise of the settings search: the heading or row it names is on that page, or it is a page of its own by that name
         const gone = [];
         await e(`openUserSettings("account")`);
         for (const [i, x] of (await e(`usFindEntries().map((x) => [x.label, x.path])`)).entries()) {
           if (/^(Server|Channel) settings/.test(x[1])) continue; // (they open in a window of their own)
           await e(`usFindEntries()[${i}].run()`); await p.waitForTimeout(25);
-          if (x[1] && !/^(User settings|App settings|Plugins & AI)$/.test(x[1]) && !(await e(`!!document.querySelector("#dlgUser .set-flash")`))) gone.push(x.join(" @ "));
+          if (x[1] && !/^(User settings|App settings|Plugins & AI)$/.test(x[1]) && !(await e(`!!document.querySelector("#dlgUser .set-flash") || document.querySelector("#dlgUser .us-head h2").textContent === ${JSON.stringify(x[0])}`))) gone.push(x.join(" @ "));
         }
         check("the settings search only promises what is there", gone.length === 0, gone);
         // the channel's too, in its own settings (a server's may name what only some servers have: then the page just opens)

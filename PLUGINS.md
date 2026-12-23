@@ -55,7 +55,7 @@ in Hive's CSP); styles in `src/css/plugins.css`, `plugin-gallery.css` and `plugi
   (the floating window, the panel, or a dialog on the page). The text is shown as plain text, and **Send**
   can't be pressed for the first 0.7 s, so a plugin can't time one of your clicks onto it (**Don't send** has the focus).
   "Ask me before each message it sends" on its page turns the question off; it can then post at most 10 messages a minute.
-- **Opening a window**: the puzzle button in the channel header lists the plugins that have a floating window or a panel, or
+- **Opening a window**: the puzzle button in the channel header (or **Plugins** in the ⋯ there, when it has no room) lists the plugins that have a floating window or a panel, or
   that draw on the chat, each with a switch, then **Your plugins** and **Browse plugins**. **Open** under "Where to find it"
   on a plugin's page and in Browse plugins does the same: the settings close, its window opens. For its first half second a
   window takes no clicks (nor for half a second after Hive's question in it is gone), so the second half of a double click
@@ -487,7 +487,8 @@ own page.
 request runs), has a floating window open, or (`activity:read`) has just been told a thinking beat from Hive's watch of
 your message box (in the last 15 s; the other activity events are timing only and don't light it, and drawing on the
 chat, `ui:overlay`, never does: Pip being visible is its own indicator), a small chip with a dot and its name shows in the
-channel header, next to the puzzle button (like a phone's camera / microphone dot). Click it: which plugin is doing what,
+channel header, in front of the buttons (like a phone's camera / microphone dot). With little room it is only the dot; it
+never goes into the ⋯, whatever the person chose for the buttons (`ui/top-bar.js`). Click it: which plugin is doing what,
 with **Stop** (it stops for this session; "Start it again" on its page) and the permission manager.
 
 ### Server plugins

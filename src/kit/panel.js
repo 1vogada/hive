@@ -3,7 +3,7 @@ import { isTouch } from "../core/helpers.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "./el.js";
-import { byKeys } from "./float.js";
+import { byKeys, spotOf } from "./float.js";
 import { openMenu } from "./menu.js";
 import { fmBtn, fmPill, focusBack, focusSpot } from "./form.js";
 import { lsEmpty } from "./list.js";
@@ -32,7 +32,7 @@ export function closePanel() {
   const p = $("mfPanel");
   if (!p) return;
   // back to its button, or when that is in a menu or gone, to what had the focus before (not into a text box on a touch screen: the keyboard would jump up)
-  const had = p.contains(document.activeElement), to = [p._btn, p._from].find((x) => visible(x) && !x.disabled && !(isTouch && x.matches("textarea, input")));
+  const had = p.contains(document.activeElement), to = [spotOf(p._btn), p._from].find((x) => visible(x) && !x.disabled && !(isTouch && x.matches("textarea, input")));
   p._off();
   if (p._btn) p._btn.setAttribute("aria-expanded", "false");
   motion.out(p);

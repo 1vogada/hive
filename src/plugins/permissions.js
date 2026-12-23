@@ -226,18 +226,17 @@ export function plActive(r) {
   return [...new Set(out)];
 }
 export function plPrivacySoon() { if (PL.privT) return; PL.privT = setTimeout(() => { PL.privT = 0; plPrivacyDraw(); }, 150); }
-// the dot in the channel header (like a phone's camera / microphone dot): which plugin is using what, click → Stop
+// the light on top of the channel (like a phone's camera / microphone dot): which plugin is using what, click → Stop. In
+// front of the buttons, so that none of them moves when it comes on
 export function plPrivacyDraw() {
   clearTimeout(PL.privT2);
   const live = [...PL.run.values()].map((r) => ({ r, act: plActive(r) })).filter((x) => x.act.length);
   let b = $("plPrivacyBtn");
   if (!b) {
     if (!live.length) return;
-    const anchor = $("plToolbarBtn") || $("dmMenuBtn");
-    if (!anchor) return;
     b = mkEl("button", { type: "button", class: "pl-privacy", id: "plPrivacyBtn" }, mkEl("span", { class: "pl-privacy-dot", "aria-hidden": "true" }), mkEl("span", { class: "pl-privacy-text" }));
     b.onclick = () => plPrivacyMenu(b);
-    anchor.before(b);
+    $("topBtns").prepend(b);
   }
   b.hidden = !live.length;
   if (!live.length) return;

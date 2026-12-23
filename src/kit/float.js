@@ -46,6 +46,8 @@ export function placeFloat(el, at, { side = "bottom", align = "start", gap = nul
   el.style.top = Math.round(top) + "px";
   return side;
 }
+// what stands on the screen for a button: itself, or the ⋯ of its bar while there is no room for it there (el._at: ui/top-bar.js)
+export const spotOf = (el) => (el && el._at && el._at()) || el;
 // where something new has to go to be seen and used: inside the open dialog on top (what is behind it takes no input), else the page
 export const floatHost = () => topDialog() || document.body;
 // the open windows in the order they were opened (settings/shortcuts.js keeps it), whatever their place in the page

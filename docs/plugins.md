@@ -10,7 +10,7 @@ Plugins add things to Hive without changing Hive itself: dice and games in the m
 | Turn one on or off, update it, remove it | **Settings → Plugins**: the switch beside it, and ⋯ for the rest |
 | Everything about one: where it shows up in Hive, what it may do, what it used lately | **Settings → Plugins** → click it, or the gear in the title bar of its window |
 | What all of them may do, in one list | **Settings → Plugins → Permissions** |
-| Open its window | **Open** under **Where to find it** on its page (and in Browse plugins), or the puzzle button at the top of a channel (there once a plugin that has a window or draws on the chat is on) |
+| Open its window | **Open** under **Where to find it** on its page (and in Browse plugins), or the puzzle button at the top of a channel (there once a plugin that has a window or draws on the chat is on; in the ⋯ there when the window is narrow) |
 | Hide it on the chat | the same puzzle button, or **Show on the chat** on its page |
 | A server's plugins, for everyone in it | **Server settings → Plugins** (changing them needs **Manage plugins**) |
 | A server's plugins, for yourself | click the server's name → **Plugins in this server**, or **Settings → Plugins → From your servers** |
@@ -47,7 +47,7 @@ Permissions work like an Android phone's (since 16 Nov 2026). **Required** ones 
 
 **Settings → Plugins → Permissions** shows all of them in one window, with four tabs: **Plugins** (each plugin with its permissions), **Permissions** ("Read the channel you have open": which plugins have it), **Recent use** (the last 50 sensitive uses of each plugin: what, when and in which channel, never what was written) and **Never** (what no plugin can get: keys, secrets, the account, raw data, the network).
 
-**A small light at the top of the channel** shows the name of a plugin while it reads messages, uses your AI key or has a floating window open. Click it to see what it does and to stop it.
+**A small light at the top of the channel**, in front of the buttons, shows the name of a plugin while it reads messages, uses your AI key or has a floating window open (only its dot when there is little room). It never goes into the ⋯. Click it to see what it does and to stop it.
 
 Everything a plugin shows says whose it is: its window has Hive's own title bar with "Plugin" and its name, the bar it can put above the messages begins with its icon and name, and its notices begin with its name. A plugin from outside Hive always has Hive's puzzle piece as its icon, and what it says about itself or why it wants a permission stands in quotes ("It says: …").
 

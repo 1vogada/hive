@@ -279,8 +279,8 @@ const uid = {}, ek = {};
 for (const n of ["alice", "bob"]) { uid[n] = await P[n].evaluate(() => hiveDm.ID.uid); ek[n] = await P[n].evaluate(() => hiveDm.ID.ek); }
 await bob.evaluate(([u, k]) => hiveDm.dmOpenWith(u, { ek: k, n: "Alice" }), [uid.alice, ek.alice]);
 await alice.evaluate(([u, k]) => hiveDm.dmOpenWith(u, { ek: k, n: "Bob" }), [uid.bob, ek.bob]);
-check("a DM has call buttons", await until(alice, () => { const x = document.getElementById("callHead"); return x && !x.hidden; }), "");
-await alice.click('#callHead [aria-label="Call"]');
+check("a DM has call buttons", await until(alice, () => { const x = document.getElementById("callBtn"); return x && !x.hidden && !document.getElementById("videoBtn").hidden; }), "");
+await alice.click("#callBtn");
 check("bob's Hive rings", await until(bob, () => !!document.getElementById("callRing"), null, 15000), await st(alice));
 await shot(bob, "4-ringing");
 await bob.click('#callRing [aria-label="Answer"]');
