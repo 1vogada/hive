@@ -172,7 +172,8 @@ export async function cloneChannelFlow(s, chId) {
     const patch = {}; // every setting the channel has (also ones added later), minus the overrides
     for (const [k, v] of Object.entries(x)) if (k !== "ow" && v != null && v !== false && !(Array.isArray(v) && !v.length) && v !== 0) patch[k] = v;
     delete patch.ann; delete patch.type; // came with the channel
-    delete patch.plain; delete patch.aiAt; delete patch.aiBy; // (AI modes: not settings; ai and aiHelper are copied)
+    delete patch.plain; delete patch.aiAt; delete patch.aiBy; delete patch.encAt; // (AI modes: not settings; ai and aiHelper are copied)
+    delete patch.spk; // (who was let speak on the stage: with them in it all of this would be refused)
     if (patch.sx && !(patch.sx = patch.sx.filter((r) => s.g.roles.has(r))).length) delete patch.sx; // (with a role that is gone all of them would be refused)
     if (patch.minRole && !s.g.roles.has(patch.minRole)) { delete patch.minRole; skipped++; }
     if (Object.keys(patch).length) await soft(sendGov(s, { k: "channel-settings", id, ...patch }));

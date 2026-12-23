@@ -336,6 +336,18 @@ export const cases = {
     await t.wait(300);
     t.ok("(she can)", (await t.ev("carol", 'return canSee(s, chan("design-copy").id)')) === true);
   },
+  // who may speak on a stage was sent along as a setting: refused, and all the others with it
+  "a copy of a stage with speakers, and of a channel whose lowest role was deleted": async (t) => {
+    await t.server({ people: ["bob", "carol"] });
+    await t.ev("alice", `const id = rand(12); await sendGov(s, { k: "channel", id, name: "talks", type: "stage" }); await sendGov(s, { k: "channel-settings", id, slow: 30, minRole: rid("Moderator") }); await sendGov(s, { k: "channel-settings", id, spk: { uid: uid("Bob"), on: true } });
+      await sendGov(s, { k: "channel-settings", id: ${D}, minRole: rid("Artist") }); await sendGov(s, { k: "role-delete", rid: rid("Artist") }); cloneChannelFlow(s, id); return 0`);
+    await t.click("alice", "dialog[open] button.primary", "Clone"); await t.until("alice", 'return !!chan("talks-copy") && !document.querySelector("dialog[open]")');
+    const is = await t.ev("alice", 'const id = chan("talks-copy").id, c = chanOf(s.g, id); return [canSee(s, id, uid("Carol")), canSee(s, id, uid("Bob")), c.slow, (c.spk || []).length]'), says = (await t.text("alice", "#toast")).join();
+    t.ok("the stage's copy: for moderators only, with its slowmode, and nobody may speak yet", is.join() === "false,true,30,0" && says === "#talks-copy made", [is, says]);
+    await t.ev("alice", "createFlow(s); return 0"); await t.click("alice", "#dlgNewServer button.primary"); await t.until("alice", 'return !!document.querySelector("#dlgInvite")');
+    const made = await t.ev("alice", 'const v = cur(), p = (n) => { const c = [...v.channels.values()].find((x) => x.name === n), x = chanOf(v.g, c.id); return [n, chanPrivate(v.g, c.id) ? "private" : "open", x.slow].join(" "); }; return [v.id !== s.id, p("talks"), p("design"), p("general")].join()');
+    t.ok("the server's copy: both are as private as they were", made === "true,talks private 30,design private 0,general open 0", made);
+  },
   "a copy that stops halfway": async (t) => {
     await t.server({ people: ["bob"] });
     await t.ev("alice", `${SHUT} await sendGov(s, { k: "channel-settings", id: ${D}, slow: 30 })`);
