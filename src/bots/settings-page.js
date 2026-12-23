@@ -85,10 +85,18 @@ export function srvBots(s, el, sub) {
       { icon: "shield", title: "It never reads a user-only channel", text: "Nobody's Hive gives a bot the key of one. Channel settings → AI says which channels a bot can read." }]),
     bots.length > 0 && inv && fmBtns(fmBtn({ ...inv, small: true }))));
 }
+// what it may do in a few words: does it read, write, change things here, and does it ask first (its page has every ability)
+const BOT_ASKS_FOR = { channels: "channels", roles: "roles", moderate: "members", server: "the settings", invites: "invites" };
+const botAnd = (l) => l.join(", ").replace(/, ([^,]*)$/, " and $1");
+function botGist(c) {
+  const on = (...ks) => ks.some((k) => c.abl[k]), does = botAnd([on("read") && "reads", on("post") ? "writes" : on("react") && "reacts", on("issues", "archive") && "handles issues"].filter(Boolean));
+  const asks = botAnd(Object.keys(BOT_ASKS_FOR).filter((k) => on(k)).map((k) => BOT_ASKS_FOR[k]));
+  return [does ? does[0].toUpperCase() + does.slice(1) : "Can't read or write", asks && (c.direct ? `changes ${asks} by itself` : `asks before it changes ${asks}`)].filter(Boolean).join(" · ");
+}
 function botRow(s, r, bots) {
   const uid = r.uid, name = botName(s, r), c = botCfgOf(s, uid), n = c ? BOT_CMD_INFO.filter((x) => c.cmd[x.k].on).length : 0, twin = botTwin(s, r, bots);
   const says = !c ? "Only its roles and the channels' AI modes limit it so far" : !c.on ? "It does nothing here"
-    : [`Can: ${BOT_ABL_INFO.filter((x) => c.abl[x.k]).map((x) => x.short).join(", ") || "nothing"}`, n ? `${n} command${n === 1 ? "" : "s"}` : "no commands", c.ch && `only in ${botChSay(s, c.ch)}`].filter(Boolean).join(" · ");
+    : [botGist(c), n ? `${n} command${n === 1 ? "" : "s"}` : "no commands", c.ch && `only in ${botChSay(s, c.ch)}`].filter(Boolean).join(" · ");
   return { id: uid, title: mkEl("span", { text: name }), pic: botFace(s, r), page: uid, run: () => srvGo("bots", uid), sub: [twin && uidTag(uid), botHere(s, uid).text, says].filter(Boolean).join(" · "),
     badges: [!c ? { text: "Not set up", tone: "warn" } : !c.on && { text: "Paused", tone: "warn" }, BD.drafts.has(botKey(s, uid)) && { text: "Not saved yet", tone: "warn" }, c && c.on && c.direct && botAsks(c) && { text: "Applies without approval", tone: "bad" }, twin && { text: "Same name as another", tone: "warn" }].filter(Boolean),
     menuAt: (at) => memberMenu(s, { s: uid, n: r.name }, at, { table: true }),

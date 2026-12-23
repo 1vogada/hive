@@ -1,5 +1,5 @@
 /* ---------- bots: Server settings → Bots, folded bot messages ---------- */
-.bot-rows .ls-s { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } /* (its page has all of it) */
+.bot-rows .ls-s { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } @media (max-width: 680px) { .bot-rows .ls-s { -webkit-line-clamp: 4; } } /* (its page has all of it) */
 .bot-use { font: 600 var(--fs-help)/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
 .bot-need { color: var(--warn); }
 .tag.bot-off-tag { background: transparent; color: var(--warn); border: 1px solid currentColor; font-weight: 600; cursor: help; }
