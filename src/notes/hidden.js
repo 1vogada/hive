@@ -34,43 +34,54 @@ const HID_PW_MIN = 8; // (for a new one; it was 6 until 22 Dec 2026)
 // a second password box for a new password, under ask()'s own; and what is wrong with the first one
 const hidAgainField = () => fmField({ label: "Type it again", type: "password", max: 200 });
 const hidShort = (pw) => ([...pw].length < HID_PW_MIN ? `At least ${HID_PW_MIN} characters` : "");
+// Making the key takes a moment. Who closes the window in it (Esc, because somebody comes in), leaves Notes to self or signs out
+// finds them locked. el: something in that window, which goes too
+const hidHere = (el) => { const token = account.token; return () => (el.isConnected && notesOn() && account.token === token) || (el.closest("dialog").close(), false); };
 export async function hidUnlock() {
   if (!notesOk()) return toast("Sign in to your Hive account first");
   if (NV.hk) { hidShow(true); return; }
+  const token = account.token;
   let rec;
   try { rec = await hidRecord(); } catch (e) { return toast("Couldn't check: " + e.message); }
+  if (!notesOn() || token !== account.token) return; // (left meanwhile: no window about them anywhere else)
   if (!rec) { // the first time: pick the password
-    const again = hidAgainField();
+    const again = hidAgainField(), here = hidHere(again);
     await ask({ title: "Set a password for hidden notes", icon: "lock", label: "Password", password: "new-password", max: 200, ok: "Set password", extra: again, valid: hidShort,
       hint: "Hidden notes are encrypted with this password and only appear after you type /unlock here. Nobody can reset it for you: if you forget it, your hidden notes are lost for good.",
       run: async (pw) => {
         if (pw !== again.value) { again.err("The two passwords don't match"); again.input.focus(); return false; }
         if ((await hidRecord())) throw new Error("A hidden notes password was just set on another device. Close this and try /unlock again.");
         const { key, rec } = await hidMake(pw);
+        if (!here()) return false; // (closed: there is none then)
         await hidSaveRec(rec);
-        await hidOpened(key);
+        return (await hidOpened(key, null, here)) || "Password set";
       }, fb: { busy: "Setting…", done: "Unlocked", fail: "Not set" } });
     again.value = "";
     return;
   }
   const it = Math.min(Math.max(rec.it | 0, 100000), 5000000);
-  const forgot = fmBtn({ label: "Forgot the password?", ghost: true, small: true, cls: "acc-forgot", fb: false, run: async (e, b) => { const d = b.closest("dialog"); if (await hidReset()) d.close(); } });
+  const forgot = fmBtn({ label: "Forgot the password?", ghost: true, small: true, cls: "acc-forgot", fb: false, run: async (e, b) => { const d = b.closest("dialog"); if (await hidReset()) d.close(); } }), here = hidHere(forgot);
   await ask({ title: "Unlock hidden notes", hint: "With the password you set for them.", label: "Password", password: "off", max: 200, ok: "Unlock", extra: forgot,
     run: async (pw) => {
       const key = await hidKey(pw, unb64u(rec.salt), it);
+      if (!here()) return false;
       try { await unseal(key, HID_CHK, rec.chk.iv, rec.chk.ct); } catch { throw quietError("Wrong password"); }
       // a password change that stopped halfway: the old key comes with the new password (hidFinish moves the rest)
       let old = null;
       if (rec.old) try { old = await crypto.subtle.importKey("raw", unb64u((await unseal(key, HID_OLD, rec.old.iv, rec.old.ct)).k), "AES-GCM", true, ["encrypt", "decrypt"]); } catch {}
-      await hidOpened(key, old);
+      if (!(await hidOpened(key, old, here))) return false;
       if (old) hidFinish(rec).catch((e) => console.error(e)); // (in the background; tried again at the next unlock)
     }, fb: { busy: "Unlocking…", done: "Unlocked", fail: "Not unlocked" } });
 }
-async function hidOpened(key, old = null) {
+// → are they open now? (here: hidHere's)
+async function hidOpened(key, old, here) {
+  if (!here()) return false;
   NV.hk = key; NV.hko = old;
   for (const r of NV.rows.values()) if (r.t == null) await noteOpen(r);
+  if (!here()) { if (NV.hk === key) hidLock(); return false; }
   hidArm();
   hidShow(true);
+  return true;
 }
 // moves every hidden note still under the old password (NV.hko) to the current one, then drops the old key from the
 // account's record rec. Only once every note is loaded: a note it didn't see would be left under a key nobody has.
@@ -129,6 +140,8 @@ export async function hidChangePw() {
       if (NV.hko) await hidFinish(prev); // an earlier change that stopped halfway: finish it first
       if (NV.hko) throw new Error("An earlier password change hasn't finished yet. Try again in a moment.");
       const { key, rec } = await hidMake(pw);
+      if (!again.isConnected) return false; // (closed: it stays the old one)
+      if (!NV.hk) throw new Error("They were locked meanwhile. Unlock them again first.");
       // the new record goes first and keeps the old key, sealed with the new one: from here on only the new password
       // opens anything, and if this stops halfway (tab closed, connection lost), the next unlock with the new password
       // still opens every note and finishes moving them (hidFinish). Before, the notes moved first under a key whose

@@ -23,6 +23,16 @@ const backup = async (t) => {
 const SLOW = `window.__chats ||= bkChats; bkChats = async (...a) => { await new Promise((r) => setTimeout(r, 500)); return window.__chats(...a); };`;
 const strip = (t) => t.ev("alice", `return !!$("exportBar")`);
 
+// ---- Notes to self of someone with hidden notes, one of them there. Making their key takes 300 ms longer than it does
+const HID_PW = "hidden hidden 77";
+const HID_REC = `const salt = crypto.getRandomValues(new Uint8Array(16)), key = await window.__key("${HID_PW}", salt, 100000); await hidSaveRec({ v: 1, salt: b64u(salt), it: 100000, chk: await seal(key, HID_CHK, { ok: 1 }) }); NV.hk = key; NV.hid = true; await notesSend("THE HIDDEN ONE"); hidLock();`;
+const hidden = async (t, set = true) => {
+  await t.server({ people: [] }); await kim(t);
+  await t.ev("alice", `window.__key = hidKey; hidKey = async (...a) => { const k = await window.__key(...a); await new Promise((r) => setTimeout(r, 300)); return k; }; openNotes(); await notesLoad(); ${set ? HID_REC : ""}`);
+  await hear(t, "alice");
+  return t.page("alice");
+};
+
 export const cases = {
   "backup: stopped while it is being made": async (t) => {
     await t.server({ people: [] }); await kim(t); await t.ev("alice", SLOW);
@@ -109,5 +119,30 @@ export const cases = {
     await t.click("alice", "#serverMenu"); await t.click("alice", ".mn-i", "Add a friend"); await t.wait(350);
     const v = await t.ev("alice", `const b = $("homePage").querySelector(".home-add input"), r = b && b.getBoundingClientRect(); return { view: DM.view, side: $("app").classList.contains("show-side"), box: !!r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b };`);
     t.ok("the page is in front of the list", v.view === "friends" && !v.side && v.box, v);
+  },
+
+  "hidden notes: closed or left while they unlock": async (t) => {
+    const p = await hidden(t), open = () => t.ev("alice", `return { open: !!NV.hk || NV.hid, shown: /THE HIDDEN ONE/.test($("homePage").innerText), text: [...NV.rows.values()].some((r) => r.t === "THE HIDDEN ONE") }`);
+    const none = (v) => !v.open && !v.shown && !v.text, unlock = async () => { await t.ev("alice", `openNotes(); hidUnlock();`); await t.until("alice", `return !!$("dlgInputField")`); await p.fill("#dlgInputField", HID_PW); await p.keyboard.press("Enter"); await t.wait(60); };
+    await unlock(); await p.keyboard.press("Escape"); await t.wait(500);
+    const a = await open();
+    t.ok("Esc: they stay locked", none(a) && (await said(t, "alice")).length === 0, a);
+    await unlock(); await p.keyboard.press("Escape"); await t.ev("alice", `openServer(s.id);`); await t.wait(400); await t.ev("alice", `openNotes();`);
+    const b = await open();
+    t.ok("Esc and off to a server: locked when I come back", none(b), b);
+    await unlock(); await t.ev("alice", `openServer(s.id);`); await t.wait(500);
+    const c = await t.ev("alice", `return [!!NV.hk, !!document.querySelector("dialog[open]")]`);
+    t.ok("left with the window open: locked, and the window is gone", !c[0] && !c[1], c);
+    await unlock(); await t.until("alice", `return !!NV.hk && !$("dlgInputField")`);
+    const d = await open();
+    t.ok("without all that they open", d.open && d.shown, d);
+  },
+  "hidden notes: closed while their password is set or changed": async (t) => {
+    const p = await hidden(t, false), rec = () => t.ev("alice", `const r = await hidRecord(); return r && r.salt`), type = async (pw) => { await t.until("alice", `return !!$("dlgInputField")`); await p.fill("#dlgInputField", pw); await p.locator("#dlgInput input[type=password]").nth(1).fill(pw); await p.keyboard.press("Enter"); await t.wait(60); };
+    await t.ev("alice", `hidUnlock();`); await type(HID_PW); await p.keyboard.press("Escape"); await t.wait(1200);
+    t.ok("Esc at the first password: none is set", !(await rec()) && !(await t.ev("alice", `return !!NV.hk`)));
+    await t.ev("alice", HID_REC); const was = await rec(); await t.ev("alice", `NV.hk = await window.__key("${HID_PW}", unb64u((await hidRecord()).salt), 100000); hidShow(true); hidChangePw();`);
+    await type("another password 5"); await p.keyboard.press("Escape"); await t.wait(1200);
+    t.ok("Esc at a new one: the old one counts", !!was && (await rec()) === was && (await said(t, "alice")).length === 0);
   },
 };
