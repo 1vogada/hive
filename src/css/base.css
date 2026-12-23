@@ -31,7 +31,7 @@
   --r-sm: 6px; --r-md: 8px; --r-lg: 12px;
   --fs-title: 22px; --fs-sec: 17px; --fs-body: 15px; --fs-row: 14px; --fs-help: 13px; --fs-cap: 12px;
   --ctl-h: 32px;
-  --ctl-line: light-dark(color-mix(in srgb, var(--text) 58%, var(--panel)), color-mix(in srgb, var(--text) 40%, var(--panel)));
+  --ctl-line: light-dark(color-mix(in srgb, var(--text) 58%, var(--panel)), color-mix(in srgb, var(--text) 45%, var(--panel))); /* (also on a card in a window) */
   --track: color-mix(in srgb, var(--text) 20%, var(--panel)); /* a slider's empty part */
   --ctl-w: 220px; /* the width of a drop-down or a slider in a settings row: one column */
   /* a plain button and a field, the same in every menu, dialog and settings page (docs/menu-style.md) */
@@ -41,6 +41,11 @@
      tile's own fill; the chosen part of a segmented control */
   --r-pop: 14px; --row-on: color-mix(in srgb, var(--text) 8%, transparent); --row-press: color-mix(in srgb, var(--text) 13%, transparent);
   --tile: color-mix(in srgb, var(--text) 5%, transparent); --seg-on: light-dark(var(--panel), color-mix(in srgb, var(--text) 20%, var(--panel)));
+  /* quiet and coloured words on a fill (a pill, a segment, the chosen row, the one under the mouse): a step toward the text, so
+     they keep 4.5:1 there in every theme. A part with a fill sets --muted: var(--muted-on): all that is quiet in it follows
+     (tools/bench/contrast.mjs measures it) */
+  --muted-on: color-mix(in srgb, var(--text) 34%, var(--muted)); --link-on: color-mix(in srgb, var(--text) 12%, var(--link));
+  --ok-on: color-mix(in srgb, var(--text) 32%, var(--ok)); --warn-on: color-mix(in srgb, var(--text) 26%, var(--warn)); --bad-on: color-mix(in srgb, var(--text) 30%, var(--bad));
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -69,6 +74,7 @@
 html, body { height: 100%; margin: 0; overflow: hidden; }
 body { background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; min-width: 0; }
 button, input, textarea { font: inherit; color: inherit; }
+::placeholder { color: var(--muted); opacity: 1; }
 button { border: 1px solid var(--btn-line); background: var(--btn); border-radius: var(--r-md); padding: 7px 14px; cursor: pointer; }
 button:hover { border-color: var(--muted); }
 :where(dialog, .home-page) button:not(.primary, .ghost, .danger-fill):hover { background: var(--btn-hover); }

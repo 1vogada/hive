@@ -70,7 +70,8 @@ function derive(b, over, scroll) {
   const t = { dark, bg: b.bg, panel: b.panel, text: b.text, accent: b.accent };
   t.rail = dark ? mix(b.bg, "#000000", 0.35) : mix(b.bg, b.text, 0.065);
   t.side = dark ? mix(b.bg, b.panel, 0.4) : mix(b.bg, b.text, 0.03);
-  const grounds = [b.bg, b.panel, t.side];
+  const card = mix(b.panel, b.text, 0.05); // (a card in a window: base.css --tile)
+  const grounds = [b.bg, b.panel, t.side, card];
   t.muted = ensure(mix(b.text, b.bg, 0.42), grounds, 4.5, b.text);
   t.line = mix(b.bg, b.text, dark ? 0.1 : 0.13);
   t.hover = rgba(b.text, dark ? 0.045 : 0.05);
@@ -78,12 +79,12 @@ function derive(b, over, scroll) {
   t.onAccent = isHex(b.on) ? b.on : ink(b.accent);
   t.accentSoft = rgba(b.accent, dark ? 0.16 : 0.14);
   t.link = ensure(b.accent, [b.bg, b.panel], 4.5, b.text);
-  t.ok = ensure(dark ? "#3fb871" : "#2f9e5b", [b.bg, b.panel], 4.5, b.text);
-  t.warn = ensure(dark ? "#e3a92b" : "#a8701c", [b.bg, b.panel], 4.5, b.text);
-  t.bad = ensure(dark ? "#e5605e" : "#d14b4b", [b.bg, b.panel], 4.5, b.text);
+  t.ok = ensure(dark ? "#3fb871" : "#2f9e5b", [b.bg, b.panel, card], 4.5, b.text);
+  t.warn = ensure(dark ? "#e3a92b" : "#a8701c", [b.bg, b.panel, card], 4.5, b.text);
+  t.bad = ensure(dark ? "#e5605e" : "#d14b4b", [b.bg, b.panel, card], 4.5, b.text);
   t.greentext = ensure(dark ? "#789922" : "#577510", [b.bg, b.panel], 4.5, b.text); // 4chan's green, darker on light grounds
   t.onOk = ink(t.ok);
-  t.onBad = contrast("#ffffff", t.bad) >= 3 ? "#ffffff" : "#111111"; // badges stay white on red where they can
+  t.onBad = ink(t.bad); // (a light red, as the dark themes have it, has dark words on it, like the accent)
   t.badge = t.bad;
   t.code = rgba(b.text, dark ? 0.08 : 0.06);
   t.shadow = dark ? "0 8px 24px rgba(0,0,0,.5)" : "0 8px 24px rgba(0,0,0,.18)";

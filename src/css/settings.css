@@ -249,7 +249,7 @@ dialog input.us-switch:disabled { opacity: .45; cursor: not-allowed; }
 /* Windows high contrast drops box shadows: the open settings page keeps a visible mark */
 @media (forced-colors: active) { .us-tab.on { outline: 2px solid Highlight; outline-offset: -2px; } }
 /* a time field in a row; rows that wait for the switch above them */
-.us-ver .us-news { align-self: flex-start; padding: 0; font-size: var(--fs-cap); }
+.us-ver .us-news { align-self: flex-start; padding: 0; font-size: var(--fs-cap); color: var(--link-on); }
 
 /* Settings → Menus: one menu's entries, and what it looks like beside them (settings/tab-menus.js) */
 .mnu { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 28px; align-items: start; }

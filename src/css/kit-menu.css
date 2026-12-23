@@ -38,13 +38,13 @@
 .mn-kbd { flex: none; margin-left: auto; padding-left: 14px; font: inherit; font-size: var(--fs-cap); color: var(--muted); letter-spacing: .01em; }
 .mn-badge { flex: none; margin-left: auto; min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--badge); color: var(--on-bad); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 /* where the mouse or the keyboard is: one quiet fill, and a ring while the keyboard is used */
-.mn:not([data-keys]) :is(.mn-i, .mn-fold, .mn-hd-main[role]):hover, .mn :is(.mn-i, .mn-fold, .mn-hd-main):focus, .mn .mn-i[aria-expanded="true"] { background: var(--row-on); outline: none; }
+.mn:not([data-keys]) :is(.mn-i, .mn-fold, .mn-hd-main[role]):hover, .mn :is(.mn-i, .mn-fold, .mn-hd-main):focus, .mn .mn-i[aria-expanded="true"] { --muted: var(--muted-on); background: var(--row-on); outline: none; }
 .mn:not([data-keys]) .mn-i:hover > .mn-ico, .mn .mn-i:focus > .mn-ico, .mn .mn-i[aria-expanded="true"] > .mn-ico { color: var(--text); }
 .mn[data-keys] :is(.mn-i, .mn-x, .mn-fold, .mn-tile, .mn-segb, .mn-sws, .mn-e, .mn-hd-main, .mn-hd-b):focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 .mn :is(.mn-i, .mn-tile):active:not(.off) { background: var(--row-press); }
 .mn .mn-i.danger, .mn .mn-i.danger > .mn-ico, .mn .mn-fold.danger { color: var(--bad); }
-.mn:not([data-keys]) .mn-i.danger:hover, .mn .mn-i.danger:focus { background: color-mix(in srgb, var(--bad) 14%, transparent); }
-.mn:not([data-keys]) .mn-i.danger:hover > .mn-ico, .mn .mn-i.danger:focus > .mn-ico { color: var(--bad); }
+.mn:not([data-keys]) .mn-i.danger:hover, .mn .mn-i.danger:focus { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad-on); }
+.mn:not([data-keys]) .mn-i.danger:hover > .mn-ico, .mn .mn-i.danger:focus > .mn-ico { color: inherit; }
 .mn .mn-i.off { opacity: .5; cursor: default; }
 .mn .mn-i.busy { cursor: progress; }
 .mn-two { position: relative; }
@@ -72,7 +72,7 @@
 .mn:not([data-keys]) .mn-tile:hover, .mn .mn-tile:focus { background: var(--row-press); outline: none; }
 .mn:not([data-keys]) .mn-tile:hover > .mn-tt, .mn .mn-tile:focus > .mn-tt { color: var(--text); }
 .mn .mn-tile.on { background: color-mix(in srgb, var(--accent) 18%, transparent); }
-.mn .mn-tile.on > .mn-ico { color: var(--link); }
+.mn .mn-tile.on > .mn-ico { color: var(--link); } .mn .mn-tile.on > .mn-tt { color: var(--text); }
 .mn .mn-tile.danger { color: var(--bad); }
 .mn .mn-tile.off { opacity: .45; cursor: default; }
 .mn-tile > .mn-badge { position: absolute; top: 4px; right: 4px; margin: 0; }
@@ -93,7 +93,7 @@
 .mn-choice > .mn-rh { margin-bottom: 6px; }
 .mn input.mn-slide { width: 100%; height: 24px; margin: 2px 0 0; padding: 0; border: 0; background: none; display: block; }
 .mn[data-keys] .mn-slide:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--r-sm); }
-.mn-seg { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--tile); }
+.mn-seg { --muted: var(--muted-on); display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--tile); }
 .mn .mn-segb { flex: 1 1 0; min-width: 0; min-height: 28px; padding: 3px 8px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: var(--fs-help); white-space: nowrap; cursor: pointer; }
 .mn-segb > span:not(.ui-ico) { overflow: hidden; text-overflow: ellipsis; }
 .mn .mn-segb:hover, .mn .mn-segb:focus { color: var(--text); background: var(--row-on); outline: none; }
@@ -125,7 +125,7 @@ button.mn-hd-main { cursor: pointer; }
 .mn-hd-t { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mn-hd-s { font-size: var(--fs-cap); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mn-head .mn-hd-b { flex: none; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; }
-.mn-find { flex: none; position: relative; padding: 6px 6px 0; }
+.mn-find { --muted: var(--muted-on); flex: none; position: relative; padding: 6px 6px 0; }
 .mn-find > .ui-ico { position: absolute; left: 16px; top: 15px; color: var(--muted); font-size: var(--fs-row); pointer-events: none; }
 .mn .mn-find input.mn-q { width: 100%; height: 34px; margin: 0; padding: 0 10px 0 32px; border: 1px solid transparent; border-radius: var(--r-md); background: var(--tile); color: var(--text); font: inherit; font-size: var(--fs-row); }
 .mn .mn-find input.mn-q:focus { border-color: var(--accent); outline: none; }
@@ -133,7 +133,7 @@ button.mn-hd-main { cursor: pointer; }
 /* the way to the menu's own settings: quiet until it is looked for */
 .mn .mn-tune { color: var(--muted); }
 .mn .mn-i.mn-tune { min-height: 30px; font-size: var(--fs-help); }
-.mn-head .mn-hd-b.mn-tune { opacity: .6; } .mn-head .mn-hd-b.mn-tune:is(:hover, :focus) { opacity: 1; }
+.mn-head .mn-hd-b.mn-tune { opacity: .8; } .mn-head .mn-hd-b.mn-tune:is(:hover, :focus) { opacity: 1; }
 /* Settings → Menus → Smaller menus (a mouse only) */
 @media (hover: hover) {
   .small-menus .mn :is(.mn-i, .mn-fold) { min-height: 28px; padding-block: 3px; }
