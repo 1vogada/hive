@@ -133,7 +133,7 @@ function ovProtection(s) {
       stuck && fmRow({ icon: "lock", title: "This device doesn't have the current key", desc: `Someone in the server gives it to you as soon as they are online.${ownerKey ? " If nobody does, you can still reset it." : ""}` }),
       waiting.length > 0 && fmRow({ icon: "hourglass", title: "Waiting for the current key", desc: `${names(waiting)}. Anyone online gives it to them.` }), older,
       (stuck ? ownerKey : mod) && ovReset(s, stuck),
-      fmMore({ label: "What that means" }, fmPoints(OV_PROT)));
+      fmMore({ label: "What that means", icon: "info" }, fmPoints(OV_PROT)));
   }
   if (PROT.sql === false) return group(fmRow({ icon: "database", title: "Server setup needed", desc: "Protected servers (invites that expire, real kicks and bans) need setup-servers.sql in this Hive's database." }));
   if (PROT.sql == null) protAvailable().then(() => { if (SD.s === s) refreshServerSettings(); });
@@ -143,7 +143,7 @@ function ovProtection(s) {
       more: "Kicks and bans only work on honest apps, and the link can't expire or be revoked.",
       ctl: mine && fmBtn({ label: "Protect it…", primary: true, off: PROT.sql !== true && "One moment: asking this Hive's database", run: () => { protectServer(s); } }) }),
     mine && older,
-    fmMore({ label: "What protecting it changes" }, fmPoints([{ icon: "key", title: "A new key", text: "Only who is in the server now gets it. Old links stop letting new people in." }, ...OV_PROT])));
+    fmMore({ label: "What protecting it changes", icon: "info" }, fmPoints([{ icon: "key", title: "A new key", text: "Only who is in the server now gets it. Old links stop letting new people in." }, ...OV_PROT])));
 }
 // a new key for everyone in it. force: the owner without the current one (nobody gives it to them; a moderator may have
 // changed it and kept it to themselves): the owner's token still lets them make a new one
@@ -159,7 +159,7 @@ const ovReset = (s, force) => fmRow({ icon: "key", title: force ? "Reset server 
 // ---- how I look here, and what others can check me by
 const ovMe = (s) => fmGroup({ title: "You in this server" },
   fmRow({ pic: memberAvatar(dispName(s, s.me, S.name || "you"), s.me, "avatar", s), title: "Nickname and picture…", desc: [dispName(s, s.me, S.name || "you"), " ", mkEl("span", { class: "uid", text: uidTag(s.me) })], go: () => { editProfileDialog(s); } }),
-  fmMore({ label: "Your safety number" }, fmText("Everything you send is signed with a key that lives in this browser. Whoever compares this number with the one on your profile, in person or on a call, knows that it is you.", "muted"), fmCopy({ value: safetyNumber(s.me), say: "Safety number copied" })));
+  fmMore({ label: "Your safety number", icon: "shield" }, fmText("Everything you send is signed with a key that lives in this browser. Whoever compares this number with the one on your profile, in person or on a call, knows that it is you.", "muted"), fmCopy({ value: safetyNumber(s.me), say: "Safety number copied" })));
 
 // ---- another one like it (copy-layout.js)
 const ovCopy = (s) => (s.g.secured && !locked(s) ? fmGroup({}, fmRow({ icon: "copy", title: "New server like this one…", desc: "The same channels, roles and settings. No messages and no members.", go: async () => { const at = S.current; await createFlow(s); if (S.current !== at) closeServerSettings(); } })) : null);
