@@ -5,8 +5,8 @@ import { fbReset, withFeedback } from "../ui/feedback.js";
 import { refusalText, saveBar, sendGov } from "../ui/save-bar.js";
 import { mkEl } from "../kit/el.js";
 import {
-  fmBtn, fmBtns, fmDrop, fmFacts, fmField, fmFlip, fmGroup, fmLive, fmMore, fmNote, fmPick, fmPoints, fmRow, fmSlider,
-  fmSwitch, kitId,
+  fmBtn, fmDrop, fmFacts, fmField, fmFlip, fmGroup, fmLive, fmMore, fmNote, fmPick, fmPoints, fmRow, fmSlider, fmSwitch,
+  kitId,
 } from "../kit/form.js";
 import { lsBar, lsEmpty, lsFind, lsList } from "../kit/list.js";
 import { fmChoose, pickBox } from "../kit/choose.js";
@@ -17,7 +17,8 @@ import { canSee } from "../channels/private.js";
 import { openProfile } from "../people/profile-card.js";
 import { aiBots, chanAi } from "../server/ai-modes.js";
 import {
-  BOT_ABL_INFO, BOT_ASKS, BOT_AT, BOT_CMD_INFO, botAsks, botCfgOf, botClone, botDefaults, botEvent, botSame, botWordFor,
+  BOT_ABL_INFO, BOT_ASKS, BOT_AT, BOT_CMD_INFO, botAsks, botCfgOf, botClone, botDefaults, botEvent, botPut, botSame,
+  botWordFor,
 } from "./settings.js";
 import { changeRows, faceBy } from "./changes.js";
 import { baWaits } from "./approvals.js";
@@ -26,6 +27,7 @@ import { confirmBox } from "../ui/dialogs.js";
 import { memberMenu } from "../menus/member.js";
 import { STATUSES } from "../settings/prefs.js";
 import { chanItems } from "../ui/choosers.js";
+import { frameLive } from "../settings/frame.js";
 import { SLASH } from "../composer/slash.js";
 import { plCareful, plLines } from "../plugins/parts.js";
 
@@ -33,10 +35,17 @@ import { plCareful, plLines } from "../plugins/parts.js";
 // The bots here as rows, each with the switch that pauses it for everyone, at once. A click opens one: what it may do, its
 // commands, where and how much; all of that is saved together, as one signed event (bots/settings.js botEvent). Everyone can
 // look. Manage server changes a bot below the own top role; for anyone else its page says what to ask it and what it may do.
-// What isn't saved yet waits in BD.drafts while the page is drawn again, or while someone looks at another page.
-export const BD = { drafts: new Map(), q: "", of: "", log: false, rows: {} }; // drafts: "<server id>|<uid>" -> unsaved settings; q: the filter on the page of the bot "of"; log, rows: is its history open, and how much of it
+// What isn't saved yet waits in BD.drafts while the page is drawn again, or while someone looks at another page. Others may
+// change the bot meanwhile: only what was changed here goes on top of that (botNow).
+//   drafts: "<server id>|<uid>" -> {d, was}: the settings with what isn't saved, and as they were before that (was null: all of d
+//   is meant: "Reset to defaults"); q: the filter on the page of the bot "of"; log, rows: is its history open, and how much of it
+export const BD = { drafts: new Map(), q: "", of: "", log: false, rows: {} };
 const BOT_CH_MAX = 200; // (channels in one list: src/shared/bots.js botChOk)
 const botKey = (s, uid) => s.id + "|" + uid;
+// a draft as it would be saved now: in what is saved by now, and active or not as it is by now
+const botNow = (s, uid, { d, was }) => { const c = botCfgOf(s, uid) || botDefaults(); return { ...(was ? botPut(c, was, d) : d), on: c.on }; };
+// is there something on a bot's page that isn't saved?
+function botUnsaved(s, uid) { const x = BD.drafts.get(botKey(s, uid)), c = botCfgOf(s, uid); return !!x && !(c && botSame(botNow(s, uid, x), c)); }
 const botName = (s, r) => srvName(s, r.uid, r.name);
 const botAgain = (s) => { if (SD.s === s && SD.tab === "bots") renderServerSettings(); };
 // why I can't change this bot's settings, said to me ("" when I can)
@@ -64,9 +73,8 @@ function botChSay(s, ids) {
 }
 // paused, or on again, at once: what is saved stays as it is (nothing saved yet: the defaults)
 async function botActive(s, uid, on) {
-  const d = BD.drafts.get(botKey(s, uid)), had = botCfgOf(s, uid);
+  const had = botCfgOf(s, uid);
   await sendGov(s, botEvent(uid, { ...botClone(had || botDefaults()), on }));
-  if (d) d.on = on;
   if (!had) toast("Paused. What it may do is set to the defaults now: you can change that on its page.");
   setTimeout(() => botAgain(s), 50);
 }
@@ -75,16 +83,16 @@ async function botActive(s, uid, on) {
 export function srvBots(s, el, sub) {
   const bots = aiBots(s).sort((a, b) => botName(s, a).localeCompare(botName(s, b)));
   if (sub) return el.append(...botPage(s, bots.find((r) => r.uid === sub), bots));
-  const may = bots.some((r) => !botCant(s, r.uid)), inv = iCan(s, P.CREATE_INVITE) && { label: "Go to Invites", icon: "link", run: () => srvGo("invites") };
+  const may = bots.some((r) => !botCant(s, r.uid)), inv = iCan(s, P.CREATE_INVITE) && { label: "Go to Invites", icon: "link", primary: true, run: () => srvGo("invites") };
   return el.append(
     fmGroup({ bare: true, foot: bots.length > 0 && (may ? "The switch pauses a bot for everyone here, at once. Click a bot to choose what it may do." : "Click a bot to see what you can ask it and what it may do. Changing that needs Manage server.") },
       lsList({ label: "Bots", cls: "bot-rows", rows: bots.map((r) => botRow(s, r, bots)),
-        empty: { icon: "bot", title: "No bots here yet", text: "A bot is a member that is a program, like Claude. It shows up here once it joins, or when someone marks a member as one (right-click them → Mark as bot).", act: inv } })),
+        empty: { icon: "bot", title: "No bots here yet", text: "A bot is a member that is a program, like Claude. It shows up here once it joins.", act: inv } })),
     fmMore({ label: "How a bot gets here", icon: "user-plus" }, fmPoints([
       { icon: "link", title: "It joins like anyone else", text: "With an invite. Claude comes in through Hive's MCP server, which runs on someone's computer." },
       { icon: "bot", title: "It says that it is a bot", text: "Claude does. One that doesn't can be marked: right-click the member → Mark as bot." },
       { icon: "shield", title: "It never reads a user-only channel", text: "Nobody's Hive gives a bot the key of one. Channel settings → AI says which channels a bot can read." }]),
-    bots.length > 0 && inv && fmBtns(fmBtn({ ...inv, small: true }))));
+    bots.length > 0 && inv && fmRow({ icon: "link", title: "Go to Invites", desc: "Make a link for one to join with.", go: inv.run })));
 }
 // what it may do in a few words: does it read, write, change things here, and does it ask first (its page has every ability)
 const BOT_ASKS_FOR = { channels: "channels", roles: "roles", moderate: "members", server: "the settings", invites: "invites" };
@@ -99,7 +107,7 @@ function botRow(s, r, bots) {
   const says = !c ? "Only its roles and the channels' AI modes limit it so far" : !c.on ? "It does nothing here"
     : [botGist(c), n ? `${n} command${n === 1 ? "" : "s"}` : "no commands", c.ch && `only in ${botChSay(s, c.ch)}`].filter(Boolean).join(" · ");
   return { id: uid, title: mkEl("span", { text: name }), pic: botFace(s, r), page: uid, run: () => srvGo("bots", uid), sub: [twin && uidTag(uid), botHere(s, uid).text, says].filter(Boolean).join(" · "),
-    badges: [!c ? { text: "Not set up", tone: "warn" } : !c.on && { text: "Paused", tone: "warn" }, BD.drafts.has(botKey(s, uid)) && { text: "Not saved yet", tone: "warn" }, c && c.on && c.direct && botAsks(c) && { text: "Applies without approval", tone: "bad" }, twin && { text: "Same name as another", tone: "warn" }].filter(Boolean),
+    badges: [!c ? { text: "Not set up", tone: "warn" } : !c.on && { text: "Paused", tone: "warn" }, botUnsaved(s, uid) && { text: "Not saved yet", tone: "warn" }, c && c.on && c.direct && botAsks(c) && { text: "Applies without approval", tone: "bad" }, twin && { text: "Same name as another", tone: "warn" }].filter(Boolean),
     menuAt: (at) => memberMenu(s, { s: uid, n: r.name }, at, { table: true }),
     acts: [fmFlip({ on: c ? c.on : true, off: botCant(s, uid), label: `${name} is active`, set: (v) => botActive(s, uid, v) })] };
 }
@@ -110,7 +118,7 @@ export function srvBotsSub(s, uid) {
   if (!r) return null;
   const reset = () => {
     const key = botKey(s, uid), c = botCfgOf(s, uid), d = { ...botDefaults(), on: c ? c.on : true }, same = c ? botSame(d, c) : !BD.drafts.has(key);
-    if (same) BD.drafts.delete(key); else BD.drafts.set(key, d);
+    if (same) BD.drafts.delete(key); else BD.drafts.set(key, { d, was: null });
     botAgain(s);
     toast(same ? "These are the defaults" : "The defaults are back. Save to keep them.");
   };
@@ -146,7 +154,7 @@ function botEnd(s, r, c) {
 
 // ---- its page for someone who can't change it: what to ask it, what it may do, and who can change that
 function botLook(s, r, c, cant, bots) {
-  const name = botName(s, r), word = botWordFor(s, r.uid), used = !c || c.on ? BOT_CMD_INFO.filter((x) => !c || (c.cmd[x.k].on && c.abl[x.needs] && x.k !== "every")) : [];
+  const name = botName(s, r), word = botWordFor(s, r.uid), used = BOT_CMD_INFO.filter((x) => x.k !== "every" && (!c || (c.on && c.cmd[x.k].on && c.abl[x.needs]))); // (every: nothing one asks it, it says when the bot speaks by itself)
   const row = (x) => fmRow({ icon: x.ico, title: x.label, badge: botRisk(x), desc: x.desc, more: botMore(x) }), may = c ? BOT_ABL_INFO.filter((x) => c.abl[x.k]) : [], not = c ? BOT_ABL_INFO.filter((x) => !c.abl[x.k]) : [];
   return [fmNote({ icon: "lock", text: cant }), ...botNotes(s, r, c, bots, false),
     c && !c.on && fmNote({ tone: "warn", icon: "moon", title: "Paused", text: "It does nothing here until someone turns it on again. What it posts is folded away." }),
@@ -185,9 +193,10 @@ function botDirect(d, name, touch) {
 function botPage(s, r, bots) {
   const uid = r.uid, key = botKey(s, uid), saved = botCfgOf(s, uid), cant = botCant(s, uid), name = botName(s, r), fid = "bot-" + uid.replace(/[^\w-]/g, "");
   if (cant) return botLook(s, r, saved, cant, bots);
-  const d = BD.drafts.get(key) || botClone(saved || botDefaults()), word = () => d.word || botWordOf(r.name);
+  const old = BD.drafts.get(key), is = () => botClone(saved || botDefaults()), was = old && !old.was ? null : is(), d = old ? botNow(s, uid, old) : is(), word = () => d.word || botWordOf(r.name);
+  if (old) BD.drafts.set(key, { d, was }); // (with what others changed since)
   const live = [], paint = () => { for (const f of live) f(); }; // live: the parts that say something about another setting
-  const touch = () => { BD.drafts.set(key, d); paint(); bar.saveCheck(); };
+  const touch = () => { BD.drafts.set(key, { d, was }); paint(); bar.saveCheck(); };
   const found = (el, ...words) => { el.dataset.q = words.join(" ").toLowerCase(); return el; }; // (the box that filters)
 
   // what it may do, by theme
@@ -247,19 +256,19 @@ function botPage(s, r, bots) {
   live.push(filter);
 
   // saved together. Active is on its own: a draft never turns it on or off
-  const now = () => ({ ...d, on: saved ? saved.on : true });
+  const now = () => botNow(s, uid, { d, was }), cfg = () => botCfgOf(s, uid);
   const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": "bot-save-" + uid });
   save.onclick = () => withFeedback(save, async () => {
     if (!wordIn.ok()) throw new Error("the command word can't be used");
-    if (saved && botSame(now(), saved)) return "No change";
+    if (cfg() && botSame(now(), cfg())) return "No change";
     await sendGov(s, botEvent(uid, now()));
     BD.drafts.delete(key);
     setTimeout(() => botAgain(s), 50);
     return "Saved";
   }, { busy: "Saving…", fail: "Not saved" });
-  const bar = saveBar(save, { holds: () => BD.drafts.has(key), dirty: () => (!saved ? "Not saved yet" : !botSame(now(), saved) && "Unsaved changes"), discard: saved && (() => { BD.drafts.delete(key); fbReset(save.dataset.fb); botAgain(s); }) });
+  const bar = saveBar(save, { holds: () => BD.drafts.has(key), dirty: () => (!cfg() ? "Not saved yet" : !botSame(now(), cfg()) && "Unsaved changes"), discard: saved && (() => { BD.drafts.delete(key); fbReset(save.dataset.fb); botAgain(s); }) });
   paint();
   return [...botNotes(s, r, saved, bots, true),
-    fmGroup({}, fmSwitch({ id: fid + "-on", title: "Active", on: saved ? saved.on : true, desc: saved && !saved.on ? "Paused: it does nothing here. What it posts is folded away." : "Off pauses it for everyone here, at once. What you choose below stays as it is.", set: (v) => botActive(s, uid, v) }), botRoles(s, r)),
+    frameLive(() => { const on = !cfg() || cfg().on; return fmGroup({}, fmSwitch({ id: fid + "-on", title: "Active", on, desc: on ? "Off pauses it for everyone here, at once. What you choose below stays as it is." : "Paused: it does nothing here. What it posts is folded away.", set: (v) => botActive(s, uid, v) }), botRoles(s, r)); }),
     lsBar(lsFind({ label: "Find an ability or a command", value: BD.q, input: (v) => { BD.q = v; filter(); } })), ...parts, none, ...botEnd(s, r, saved), bar];
 }

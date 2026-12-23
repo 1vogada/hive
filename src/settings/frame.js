@@ -4,7 +4,7 @@ import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { menuEl } from "../kit/menu.js";
-import { fmBtns, focusBack, focusSpot } from "../kit/form.js";
+import { fmBtns, fmLive, focusBack, focusSpot } from "../kit/form.js";
 import { phoneLayout } from "../render/panes.js";
 import { setSearchBox } from "./search.js";
 import { motion } from "../ui/motion.js";
@@ -43,7 +43,7 @@ export function settingsDialog(id, label, onNew) {
     dlg = mkEl("dialog", { id, class: "srv-dlg us-dlg", "aria-label": label });
     if (onNew) onNew(dlg);
     dlg.addEventListener("cancel", (e) => { if (e.target === dlg && saveHolds(dlg)) e.preventDefault(); }); // (Esc)
-    const late = () => setTimeout(() => { if (dlg._news) frameNews(dlg, dlg._news); }, 0);
+    const late = () => setTimeout(() => { if (dlg._news) frameNews(dlg, dlg._news, true); }, 0);
     dlg.addEventListener("focusout", late); dlg.addEventListener("saveclean", late);
     dlg.addEventListener("close", () => { if (dlg._spot && !dlg.open && document.activeElement === document.body) focusBack(document.body, dlg._spot); });
     document.body.append(dlg);
@@ -167,15 +167,20 @@ export function frameFocus(dlg) {
 export function frameSection(dlg, inSection) { const f = FRAMES.get(dlg); if (f) f.wrap.classList.toggle("in-section", inSection); }
 // something changed elsewhere: draw() draws the page again. Not under someone's fingers (a text box with the focus, a list to
 // pick from that is open, something being pressed: a button that is gone when the mouse lets go was never clicked) and not over
-// what they haven't saved: then it waits until they are done
-export function frameNews(dlg, draw) {
+// what they haven't saved: then it waits until they are done, and only the parts that frameLive made are drawn again (late:
+// the same news, asked again)
+export function frameNews(dlg, draw, late = false) {
   if (!dlg || !dlg.open) return;
-  const busy = menuEl || dlg.matches(":active");
+  const press = dlg.matches(":active"), busy = menuEl || press;
   if (!busy && !typingIn(dlg) && !unsaved(dlg)) { draw(); return; }
   dlg._news = draw;
+  if (!late && !press) for (const el of dlg.querySelectorAll("[data-live]")) el.dispatchEvent(new Event("news"));
   clearTimeout(dlg._newsT);
-  if (busy) dlg._newsT = setTimeout(() => { if (dlg._news) frameNews(dlg, dlg._news); }, 300); // (a menu that closes tells nobody)
+  if (busy) dlg._newsT = setTimeout(() => { if (dlg._news) frameNews(dlg, dlg._news, late || !press); }, 300); // (a menu that closes tells nobody)
 }
+// a part of a page for what works at once (a switch that is on or off for everyone): it always shows how that is by now, also
+// while something else on the page isn't saved. Like fmLive; nothing that is saved with the page goes in it
+export const frameLive = (make) => fmLive((again) => { const el = make(again); el.dataset.live = ""; el.addEventListener("news", again); return el; });
 function typingIn(dlg) {
   const a = document.activeElement;
   return !!a && dlg.contains(a) && !a.closest(".us-nav") && a.matches("input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), textarea, select");

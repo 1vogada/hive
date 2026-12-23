@@ -17,5 +17,5 @@ export function faceBy(s, uid, name) { const el = memberAvatar(name, uid, "avata
 export function changeRows(s, list, { label = "Changes", kind = "", empty = null, seen } = {}) {
   const all = lsLong({ label, seen, items: list.slice().reverse(), empty: empty || { small: true, icon: "history", title: "Nothing was changed yet" }, group: (a) => dayText(dayValue(new Date(a.at))),
     row: (a) => { const name = a.actor ? nameOf(s, a.actor) : a.n; return { pic: faceBy(s, a.actor, name), title: mkEl("span", { text: name }), sub: a.desc, when: fmtTime(new Date(a.at)) }; } });
-  return [all, kind && list.length > 0 && iCan(s, P.VIEW_AUDIT_LOG) && fmBtns(fmBtn({ label: "Open the audit log", icon: "history", ghost: true, small: true, run: () => { SD.auditKind = kind; SD.auditUser = ""; srvGo("audit"); } }))].filter(Boolean);
+  return [all, kind && list.length > 0 && iCan(s, P.VIEW_AUDIT_LOG) && fmBtns(fmBtn({ label: "Open the audit log", icon: "history", run: () => { SD.auditKind = kind; SD.auditUser = ""; srvGo("audit"); } }))].filter(Boolean);
 }

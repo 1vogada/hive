@@ -28,6 +28,8 @@ import { openUserSettings } from "../settings/page.js";
 // The person can hide parts, put up to five in the quick row, and change their order (Settings → Menus, or the small
 // button at the top of the menu): prefs.menus.kinds. "Group long menus" there draws each section under a header that
 // folds (prefs.menus.grouped), "Smaller menus" makes the rows lower (prefs.menus.small).
+// What plugins add (the section "plugin") always stands together under its heading, also in a menu without sections, and is
+// never a quick button: nobody should take it for one of Hive's own entries.
 const MENU_GROUPS = [["main", "Actions"], ["notify", "Notifications"], ["org", "Organise"], ["edit", "Edit & settings"], ["share", "Copy & share"], ["plugin", "Plugins"], ["mod", "Moderation"], ["danger", "Danger zone"]];
 const GROUP_AT = new Map(MENU_GROUPS.map(([k], i) => [k, i]));
 const MENU_MIN = 6; // shorter menus are never put in sections
@@ -71,7 +73,8 @@ export function menuSections(kind) {
     return { sec, title, parts: ids.map((id) => list.find((p) => p.id === id)) };
   }).filter((g) => g.parts.length);
 }
-export const menuQuick = (kind) => mineOf(kind).quick || kindOf(kind).quick || [];
+const ofPlugins = (kind, id) => kindOf(kind).parts.some((p) => p.id === id && p.sec === "plugin");
+export const menuQuick = (kind) => (mineOf(kind).quick || kindOf(kind).quick || []).filter((id) => !ofPlugins(kind, id));
 export const menuHidden = (kind) => mineOf(kind).hide || [];
 export const menuChanged = (kind) => !!prefs.menus.kinds[kind];
 const partIds = (kind) => { const l = kindOf(kind).parts; return MENU_GROUPS.flatMap(([sec]) => l.filter((p) => p.sec === sec).sort(byPlace).map((p) => p.id)); };
@@ -115,12 +118,12 @@ export function menuFor(kind, c, { plain = false, skip = [], make = (p) => madeO
   const out = [...((!plain && c && K.top && K.top(c)) || [])];
   if (inRow.size) out.push({ tiles });
   const list = secs.map((g) => ({ ...g, items: g.items.filter((it) => !inRow.has(it)) })).filter((g) => g.items.some((it) => it !== "-"));
-  const n = list.reduce((k, g) => k + g.items.length, 0);
+  const n = list.reduce((k, g) => k + g.items.length, 0), lined = (g) => ["-", ...(g.sec === "plugin" ? [{ title: g.title }] : []), ...g.items];
   if (!plain && prefs.menus.grouped && n >= MENU_MIN && list.length > 1) {
     const st = menuOpenState(kind, list.map((g) => g.sec));
-    return [...out, ...list.flatMap((g) => (g.items.filter((it) => it !== "-").length < 2 ? ["-", ...g.items] : ["-", { fold: { title: g.title, open: st[g.sec], set: (on) => { prefs.menus.open[kind] = { ...(prefs.menus.open[kind] || {}), [g.sec]: on }; savePrefs(); } }, items: g.items, danger: g.sec === "danger" || g.sec === "mod" }]))];
+    return [...out, ...list.flatMap((g) => (g.items.filter((it) => it !== "-").length < 2 ? lined(g) : ["-", { fold: { title: g.title, open: st[g.sec], set: (on) => { prefs.menus.open[kind] = { ...(prefs.menus.open[kind] || {}), [g.sec]: on }; savePrefs(); } }, items: g.items, danger: g.sec === "danger" || g.sec === "mod" }]))];
   }
-  return [...out, ...list.flatMap((g) => ["-", ...g.items])];
+  return [...out, ...list.flatMap(lined)];
 }
 const menuHas = (items, id) => items.some((it) => it && (it.id === id || (it.tiles && menuHas(it.tiles, id)) || (it.fold && menuHas(it.items, id))));
 // which sections start open: as they were left; before that the kind's own (none of them here: the first)

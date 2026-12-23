@@ -1,3 +1,4 @@
+import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { cameUp } from "../kit/float.js";
 import { fmFacts, fmPoints, fmRow, fmSwitch, fmText, named } from "../kit/form.js";
@@ -13,7 +14,8 @@ import { splDescOf } from "./server-plugins.js";
 // A plugin, a permission and where the code comes from look the same everywhere: Settings → Plugins, a server's plugins,
 // Browse plugins, the review before one is added, the permission manager, Hive's questions.
 //   plWords(text)         a plugin's own text (its name, its reason...)
-//   plFace(id)            its icon                          plCareful()   the mark of a permission to think about
+//   plFace(id)            its icon (plFaceOf(r): of a running one)    plCareful()   the mark of a permission to think about
+//   plEntry(r, a, {...})  what it added to one of Hive's menus
 //   plPermRow({p, man})   one permission: what it is, why the plugin wants it, what it means, its control
 //   plFrom({...})         where its code comes from, to read
 //   plWays(man, list)     where in Hive it shows up once it is on
@@ -23,6 +25,11 @@ import { splDescOf } from "./server-plugins.js";
 // its start into Hive's own icon), its icon is a checked picture, and its reasons stand in quotes, as its words.
 export const plWords = (text, cls = "pl-w") => mkEl("span", { class: cls, text });
 export const plFace = (id, own = false) => plIconEl(own ? null : plRegEntry(id)); // (own: from a link or a file, never another one's icon)
+export const plFaceOf = (r) => plFace(r.man.id, !r.sid && r.rec.src !== "builtin");
+// Nobody may take it for one of Hive's own entries, whatever words the plugin gave it: it has the plugin's icon, and whose it
+// is stands under it (kit/menu-parts.js puts them all under the heading Plugins)
+export const plWhose = (r) => `Plugin: ${r.man.name}${r.sid ? " (server)" : ""}`;
+export const plEntry = (r, a, more) => ({ label: a.label, by: plWhose(r), pic: () => plFaceOf(r), ...more });
 export const plCareful = () => mkEl("span", { class: "fm-pill bad pl-risk r2", ico: "warn", text: "careful" });
 export const plSays = (text) => mkEl("span", { class: "pl-says" }, "It says: “", text, "”");
 // what it says about itself, in full, in "About it": the line under a page's title is cut on a phone (only shown there)
@@ -77,18 +84,36 @@ function plWays(man, entry = null, has = null, key = "") {
 }
 export const plWaysList = (...a) => { const l = plWays(...a); return l.length ? fmPoints(l) : null; };
 
+const PL_ASK_WAIT = 700; // for that long a button that says yes can't be pressed: the click may have been meant for what was there before
 // ---- a review: what it is about, what is in it, and one button that goes on. In the open window w it is the next step,
 // with a way back; without one it gets a window of its own. Gives back what run() gave (it may take a while: the button
-// shows that), or null for no: Cancel, the arrow, ✕. Nothing has the focus, so no key says yes by itself
+// shows that), or null for no: Cancel, the arrow, ✕. Once run() is under way there is no no any more: then they wait for what
+// comes of it. Nothing has the focus, so no key says yes by itself.
+// w.still() (gallery.js plgDo): false when the window shows something else by now: that stays there, and the answer is null
 export function plStep(w, { title, sub, pic, body, ok, run, fb, cls }) {
-  const inner = mkEl("div", { class: named("pl-step", cls) }, body);
-  if (!w) return dialogBox({ title, sub, pic, size: "md", cls: named("pl-dlg", cls), focus: "none", body: inner, acts: [{ label: "Cancel", close: true }, { label: ok, primary: true, run, fb }] }).done;
+  const inner = mkEl("div", { class: named("pl-step", cls) }, body), main = { label: ok, primary: true, fb };
+  if (!w) {
+    const box = dialogBox({ title, sub, pic, size: "md", cls: named("pl-dlg", cls), focus: "none", body: inner, acts: [{ label: "Cancel", close: true }, { ...main, run }] });
+    box.ready(false);
+    setTimeout(() => box.ready(true), PL_ASK_WAIT);
+    return box.done;
+  }
+  const still = w.still || (() => true);
+  if (!still()) return Promise.resolve(null);
   return new Promise((resolve) => {
-    let over = false;
+    let over = false, busy = false, left = false; // (busy: run() is under way; left: they said no meanwhile)
     const end = (v) => { if (over) return; over = true; resolve(v === undefined || v === false ? null : v); };
-    w.done.then(() => end(null));
-    w.set({ title, sub, pic, icon: null, tools: [], body: inner, focus: "none", back: () => end(null), dir: 1,
-      acts: [{ label: "Cancel", cls: "ghost", run: () => { end(null); return false; } }, { label: ok, primary: true, keep: true, fb, run: () => { const r = run(); if (!r || !r.then) { end(r); return false; } return r.then((v) => { if (v !== false) setTimeout(() => end(v), 0); return v; }); } }] });
+    const no = () => { if (!busy) return end(null); left = true; w.say("Too late to cancel: it is already on its way.", "note"); };
+    const yes = () => {
+      const r = run();
+      if (!r || !r.then) { end(r); return false; }
+      busy = true;
+      return r.then((v) => { busy = false; if (v !== false) setTimeout(() => end(v), 0); else if (left) end(null); return v; }, (e) => { busy = false; if (!left) throw e; end(null); return false; });
+    };
+    w.done.then(no);
+    w.set({ title, sub, pic, icon: null, tools: [], body: inner, focus: "none", back: () => { no(); }, dir: 1, acts: [{ label: "Cancel", cls: "ghost", run: () => { no(); return false; } }, { ...main, keep: true, run: yes }] });
+    w.ready(false);
+    setTimeout(() => { if (!over && still()) w.ready(true); }, PL_ASK_WAIT);
     cameUp();
   });
 }
@@ -101,19 +126,20 @@ export function plCalm(body) {
   body.calmT = setTimeout(() => { body.style.pointerEvents = ""; }, 500);
 }
 
+// who asks, under the title of a question of a running plugin: its name alone could be anything
+export const plAsker = (r) => (r.sid ? `Turned on for everyone in ${(S.servers.get(r.sid) || {}).name || "this server"}` : r.rec.src === "builtin" ? "A plugin you added, hosted with Hive" : r.rec.src === "url" ? "A plugin you added from a link" : "A plugin you added from a file");
 // ---- Hive's own question about what a plugin wants to do now: in the plugin's window when it came from there, else in a
 // window on the page. Who asks is always on it. A button with wait can't be pressed for the first 0.7 s and never has the
 // focus, so a plugin can't time one of your clicks or keys onto it.
 //   head, sub    what it wants, and who it is            body      elements
 //   acts         [{v, label, wait, focus}]: v is the answer    ends()   called the moment it is over
 // → {done: a promise of the answer (null: closed, or the plugin stopped), close(v), say(v, label): another word on a button}
-const PL_ASK_WAIT = 700;
 export function plQuestion(r, fr, { head, sub, body, acts, cls, ends }) {
   const surf = fr.surface === "pip" ? r.pip : fr.surface === "panel" ? r.panel : null, at = surf && surf.ask && surf.ask.hidden ? surf : null;
   let done = false, tidy = () => {}, answer = null;
   const q = { done: new Promise((res) => { answer = res; }), close: (v = null) => { if (done) return; done = true; if (ends) ends(); tidy(); answer(v); } };
   const btns = acts.map((a) => mkEl("button", { type: "button", "data-pl-ask": a.v, disabled: !!a.wait, text: a.label, onclick: () => q.close(a.v) }));
-  const first = btns[acts.findIndex((a) => a.focus)], face = () => plFace(r.man.id, !r.sid && r.rec.src !== "builtin");
+  const first = btns[acts.findIndex((a) => a.focus)], face = () => plFaceOf(r);
   q.say = (v, label) => { const b = btns[acts.findIndex((a) => a.v === v)]; if (b) b.textContent = label; };
   setTimeout(() => { for (const b of btns) b.disabled = false; }, PL_ASK_WAIT);
   if (at) {

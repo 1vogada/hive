@@ -11,7 +11,7 @@ import { confirmBox } from "../ui/dialogs.js";
 import { fmtAgo } from "../threads/rules.js";
 import { PL, plDeclared, plReg, plSave, PLUGIN_DATA, PLUGIN_MAX_DATA, PLUGIN_PERMS, PLUGIN_SDATA } from "./plugins.js";
 import { plSource } from "./source.js";
-import { plRegEntry } from "./pictures.js";
+import { plGone, plRegEntry } from "./pictures.js";
 import { plPermText, plStart, plStop } from "./runtime.js";
 import { plOvSetOff } from "./overlay.js";
 import { plAboutSay, plFrom, plWaysList, plWords } from "./parts.js";
@@ -34,6 +34,7 @@ export const plTargetBy = (key) => plTargets().find((t) => t.key === key) || nul
 const plRecOf = (t) => (t.sid ? null : plReg().list[t.id] || null);
 const plOutside = (t) => { const rec = plRecOf(t); return !!rec && rec.src !== "builtin"; };
 export const plAsleep = (t) => plOutside(t) && !plReg().dev; // (from a link or a file, and developer mode is off)
+export const PL_GONE = "It isn't on the plugin list any more";
 export function plStateBadge(t) {
   if (!t.on) return fmPill(t.sid ? "Off for you" : "Off");
   return PL.stopped.has(t.key) ? fmPill("Stopped", "bad") : null;
@@ -42,6 +43,7 @@ function plStateLine(t) {
   if (!t.on) return t.sid ? "Off for you: it doesn't run and gets nothing." : "Off: it doesn't run and gets nothing.";
   if (PL.stopped.has(t.key)) return "It was stopped.";
   if (plAsleep(t)) return "It waits for developer mode.";
+  if (!t.sid && plGone(plRecOf(t)) && !PL.run.has(t.key)) return "It doesn't run.";
   if (PL.run.has(t.key)) return t.sid ? "Running, and only sees this server." : "Running, wherever you are in Hive.";
   return t.sid && (S.home || S.current !== t.sid) ? "It runs while you have this server open." : "It starts in a moment.";
 }
@@ -64,7 +66,7 @@ export function plPage(t, again, { leave = () => {} } = {}) {
       !mine.length && !sends && fmRow({ icon: "check", title: not.length ? "Nothing for you to decide" : "It asks for no permissions", desc: not.length ? "The server lets it do nothing." : "It can't see or do anything of yours." })),
     fixed.length > 0 && fmGroup({ title: mine.length || sends ? "It can't work without" : "What it may do", desc: t.sid ? "Turn it off for you to take these away." : mine.length || sends ? "To take one of these away, turn it off." : "It can't work without these. To take one away, turn it off." }, fixed.map((x) => plPermLine(t, x, again, { mark: false }))),
     not.length > 0 && fmMore({ label: "What it doesn't get here", desc: `${not.length} more it asks for`, icon: "block" }, not.map((x) => plPermLine(t, x, again))),
-    used.length > 0 && fmMore({ label: "Recent use", desc: `Last use: ${fmtAgo(used[0].at)}`, icon: "history" }, plUseList(t.key), fmBtns(fmBtn({ label: "Clear", icon: "broom", small: true, aria: `Clear the recent use of ${t.name}`, run: () => { plUseForget((k) => k === t.key); again(); } }))),
+    used.length > 0 && fmMore({ label: "Recent use", desc: `Last use: ${fmtAgo(used[0].at)}`, icon: "history" }, plUseList(t.key), fmBtns(fmBtn({ label: "Clear", icon: "broom", aria: `Clear the recent use of ${t.name}`, run: () => { plUseForget((k) => k === t.key); again(); } }))),
     plAbout(t, again, { rec, b, entry }),
     t.sid && iCan(t.s, P.MANAGE_PLUGINS) && fmGroup({}, fmRow({ icon: "gear", title: "For everyone in this server", desc: "What it may do here, and turning it off for all.", go: forAll })),
     rec && fmGroup({}, fmRow({ icon: "trash", tone: "danger", title: "Remove it…", desc: "It stops. What it was allowed and what it saved here are deleted.", go: () => plRemove(t.id).then(again) })),
@@ -76,9 +78,10 @@ function plPageNotes(t, again, forAll) {
   const waiting = rec ? man.permissions.filter((p) => !(rec.seen || []).includes(p)) : [], neu = t.sid ? splNewPerms(t.s, t.id) : [];
   if (t.on && PL.stopped.has(t.key)) out.push(fmNote({ tone: "bad", icon: "stop", title: "It was stopped", text: PL.stopped.get(t.key), act: { label: "Start it again", run: () => { PL.stopped.delete(t.key); if (t.sid) splSync(); else plStart(t.id); again(); } } }));
   if (plAsleep(t)) out.push(fmNote({ icon: "moon", title: "It doesn't run", text: "It came from outside Hive, and developer mode is off.", act: { label: "Developer mode…", run: () => { plDevFlow(true); } } }));
+  if (rec && plGone(rec)) out.push(fmNote({ icon: "info", title: PL_GONE, text: typeof rec.code === "string" ? `You keep version ${man.version}, but no updates come for it. You can remove it at the end of this page.` : "Its code isn't on this device, so it doesn't run. You can remove it at the end of this page." }));
   if (up && !up.down) out.push(fmNote({ tone: up.newPerms.length ? "warn" : "", icon: "refresh", title: `${up.to} is out, you have ${up.from}`, text: up.changes, cls: "pl-up",
     body: [up.newPerms.length > 0 && mkEl("span", {}, "It asks for more: ", words(up.newPerms), ". You see that first."), up.gone.length > 0 && mkEl("span", {}, "No longer asks for: ", words(up.gone), ".")],
-    act: fmBtn({ label: up.newPerms.length ? "Update…" : "Update", small: true, primary: true, fbKey: "pl-up-" + t.id, fb: { busy: "Updating…", fail: "Not updated" }, run: () => plApplyUpdate(t.id) }) }));
+    act: { label: up.newPerms.length ? "Update…" : "Update", primary: true, fbKey: "pl-up-" + t.id, fb: { busy: "Updating…", fail: "Not updated" }, run: () => plApplyUpdate(t.id) } }));
   if (waiting.length) out.push(fmNote({ tone: "warn", icon: "shield", title: "It asks for more than before", text: `${words(waiting)}. Below you say yes or no.` }));
   if (neu.length) out.push(fmNote({ icon: "info", title: `Version ${man.version} could do more`, text: `${neu.map((p) => plPermText(t.id, p)).join(", ")}. ${t.s.name} doesn't allow that yet${iCan(t.s, P.MANAGE_PLUGINS) ? "." : ": someone with Manage plugins can."}`, act: iCan(t.s, P.MANAGE_PLUGINS) ? { label: "Settings", run: forAll } : null }));
   if (b && b.stale && !plOutside(t)) out.push(fmNote({ icon: "download", title: "A saved copy runs", text: `${b.stale}. This device keeps ${b.version || man.version}, the last version that was checked.` }));
@@ -97,8 +100,8 @@ function plAbout(t, again, { rec, b, entry }) {
   return fmMore({ label: "About it", desc: ["Version ", man.version, man.author && ", by ", man.author && plWords(man.author)], icon: "info", badge: rec && out && fmPill(rec.src === "url" ? "From a link" : "From a file", "warn") },
     plAboutSay(man, out), plFrom({ man, hash: rec ? rec.hash : b && b.hash, src: rec ? rec.src : "builtin", url: rec && out ? rec.url : src && src + t.id + "/", file: rec && rec.file,
       more: [e && { label: "Turned on by", value: `${e.by ? nameOf(t.s, e.by) : "someone"}${e.since ? ", " + fmtDate(e.since) : ""}` }, rec && rec.at && { label: "Added", value: fmtDate(rec.at) }] }),
-    plDeclared(man).includes("storage") && fmRow({ title: "What it saved on this device", desc: `${size > 2 ? fmtSize(size) : "Nothing yet"}, at most ${fmtSize(PLUGIN_MAX_DATA)}`, ctl: size > 2 && fmBtn({ label: "Clear…", small: true, run: () => { clear(); } }) }),
-    rec && rec.src === "url" && fmRow({ title: "Newer code at its link", desc: "It never updates by itself: new code shows you its fingerprint first.", ctl: fmBtn({ label: "Check", icon: "refresh", small: true, fbKey: "pl-chk-" + t.id, fb: { busy: "Checking…", fail: "Couldn't check" }, run: () => plCheckUpdate(t.id) }) }),
-    up && up.down && fmRow({ title: "The plugin list went back a version", desc: `It has ${up.to} now, you have ${up.from}. Yours stays unless you say otherwise.`, ctl: fmBtn({ label: `Go back to ${up.to}…`, small: true, fbKey: "pl-up-" + t.id, fb: { busy: "Updating…", fail: "Not updated" }, run: () => plApplyUpdate(t.id, { down: true }) }) }),
+    plDeclared(man).includes("storage") && fmRow({ title: "What it saved on this device", desc: `${size > 2 ? fmtSize(size) : "Nothing yet"}, at most ${fmtSize(PLUGIN_MAX_DATA)}`, ctl: size > 2 && fmBtn({ label: "Clear…", run: () => { clear(); } }) }),
+    rec && rec.src === "url" && fmRow({ title: "Newer code at its link", desc: "It never updates by itself: new code shows you its fingerprint first.", ctl: fmBtn({ label: "Check", icon: "refresh", fbKey: "pl-chk-" + t.id, fb: { busy: "Checking…", fail: "Couldn't check" }, run: () => plCheckUpdate(t.id) }) }),
+    up && up.down && fmRow({ title: "The plugin list went back a version", desc: `It has ${up.to} now, you have ${up.from}. Yours stays unless you say otherwise.`, ctl: fmBtn({ label: `Go back to ${up.to}…`, fbKey: "pl-up-" + t.id, fb: { busy: "Updating…", fail: "Not updated" }, run: () => plApplyUpdate(t.id, { down: true }) }) }),
     entry && fmRow({ icon: "search", title: "See it in Browse plugins", desc: "What's new, earlier versions, its home page.", go: () => { plGallery({ id: t.id, s: t.s }); } }));
 }

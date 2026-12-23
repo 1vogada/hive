@@ -2,16 +2,16 @@ import { clean } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
 import { DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
-import { sendGov } from "../ui/save-bar.js";
+import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { iCan } from "../server/governance.js";
-import { renderServerSettings, SD } from "../server/settings-dialog.js";
+import { refreshServerSettings, SD } from "../server/settings-dialog.js";
 import { cur } from "../render/render.js";
 import {
   PL, plDeclared, plIsOpt, plStateOk, PLUGIN_BUILTIN_REG, PLUGIN_PERMS, PLUGIN_SDATA, PLUGIN_SRV,
 } from "./plugins.js";
 import { hasOwn, plRefreshRegistry } from "./source.js";
-import { plLoadBuiltin, plName, plSandbox } from "./pictures.js";
+import { plForgetBuilt, plLoadMissing, plName, plSandbox } from "./pictures.js";
 import { plLaunch, plPermText, plSalt, plStop } from "./runtime.js";
 import { PL_USER_ONLY } from "./overlay.js";
 import { plUseForget } from "./permissions.js";
@@ -114,6 +114,8 @@ export function splMine(sid, id, make = false) {
 export function splSetMine(sid, id, patch) {
   Object.assign(splMine(sid, id, true), patch);
   splSavePrefs();
+  const b = PL.built.get(id);
+  if (patch.off === false && b && !b.man) plForgetBuilt(id); // (on again, and it couldn't be loaded before: that is tried again too)
   splSync();
 }
 // permissions a newer version of a plugin hosted with Hive added (PLUGIN_BUILTIN_REG since) that server s doesn't
@@ -126,15 +128,15 @@ export function splNewPerms(s, id) {
 // an admin's one click: the server's grant plus these (a signed settings event like Save in Server settings → Plugins)
 export async function splAllow(s, id, perms) {
   const e = splEntry(s, id);
-  if (!e || !iCan(s, P.MANAGE_PLUGINS)) { toast("You need Manage plugins to change this"); return false; }
+  if (!e || !iCan(s, P.MANAGE_PLUGINS)) { toast(e ? "You need Manage plugins to change this" : `${plName(id)} isn't on in ${s.name} any more`); return false; }
   let ok = true;
   try {
     await sendGov(s, { k: "server-plugin", id, on: true, perms: [...new Set([...e.perms, ...perms])], req: e.req || [] });
     splMarkSeen(s);
     splSetAsked(s, id, perms);
     toast(`${plName(id)} may now ${perms.map((p) => plPermText(id, p)).join(", ")} in ${s.name}`);
-  } catch (err) { ok = false; toast("Not saved: " + (err.refusal || err.message || err), { ms: 5000 }); }
-  if (SD.s === s && SD.tab === "plugins") setTimeout(() => renderServerSettings(), 50);
+  } catch (err) { ok = false; toast(fbText(err), { ms: 5000 }); }
+  if (SD.s === s && SD.tab === "plugins") setTimeout(refreshServerSettings, 50);
   return ok;
 }
 // admins (Manage plugins), once per server, plugin and permission on this device: "Dice now offers slash commands:
@@ -228,7 +230,7 @@ export function splSync() {
     if (PL.run.has(key) || PL.stopped.has(key)) continue;
     if (!PL.sandbox) { if (!PL.sandboxErr) plSandbox().then(splSoon, () => {}); continue; }
     const b = PL.built.get(e.id);
-    if (!b) { plLoadBuiltin(e.id).then(splSoon); continue; }
+    if (!b) { plLoadMissing([e.id], splSoon); continue; }
     const w = splWant(here, e.id);
     if (!w) continue;
     plLaunch({ key, sid: here.id, sig: w.sig, src: b, dataKey: PLUGIN_SDATA + here.id + ":" + e.id,

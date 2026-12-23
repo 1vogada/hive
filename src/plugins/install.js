@@ -8,7 +8,7 @@ import {
 } from "./plugins.js";
 import { plFail } from "./manifests.js";
 import { plSource } from "./source.js";
-import { plFromUrl, plLoadAsked, plLoadWhy } from "./pictures.js";
+import { plForgetBuilt, plFromUrl, plLoadAsked, plLoadWhy } from "./pictures.js";
 import { plMayRun, plSalt, plStart, plStop } from "./runtime.js";
 import { plByRisk, plFace, plFrom, plNamed, plPermRow, plSays, plStep } from "./parts.js";
 import { plPermManager, plUseForget } from "./permissions.js";
@@ -75,7 +75,14 @@ export async function plInstall(info, { w = null } = {}) {
 }
 // (permissions, Android-style) Permissions in a plugin's menu: the permission manager, on that plugin
 export function plPermsFlow(id) { plPermManager({ key: id }); }
-export function plRestart(id) { const was = PL.run.has(id); plStop(id); PL.stopped.delete(id); if (was || plMayRun(plReg().list[id])) plStart(id); usRefresh(); }
+export function plRestart(id) {
+  const rec = plReg().list[id], b = PL.built.get(id), was = PL.run.has(id);
+  plStop(id);
+  PL.stopped.delete(id);
+  if (rec && rec.src === "builtin" && typeof rec.code !== "string" && b && !b.man) plForgetBuilt(id); // (its code couldn't be loaded before: that is tried again too)
+  if (was || plMayRun(rec)) plStart(id);
+  usRefresh();
+}
 export async function plSetOn(id, on, { w = null } = {}) {
   const reg = plReg();
   let rec = reg.list[id];

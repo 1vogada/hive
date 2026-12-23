@@ -12,15 +12,16 @@ Hive itself keeps only **Settings → AI keys**:
 1. **Provider**: Anthropic, OpenAI or OpenRouter. One with a key says "Key saved".
 2. **API key**: paste your own and press **Save key** (the line under the box says where to make one, and to give it a
    spending limit there). After that the page shows only its first and last letters, with **Try it** (one very short
-   request, to see that it works) and **Remove…**.
+   request, to see that it works). **Remove your … key…**, at the very end of the page, takes it away.
 3. **Model**: for Anthropic Claude Haiku 5.5 unless you pick Sonnet 5.5 or Opus 5.5; for the others you type the model's
    exact id.
 
 **Plugins that may use it** lists every plugin of yours that asks for the key, whether you allow it and when it last did; a
 click opens that plugin's page. **What leaves this device, and where it works** says the rest in short.
 
-With a key and the plugin, press ✨ in the message box, or type `/ai give me a funny greentext` (also in threads). The ✨
-button is there only in channels and conversations that allow the AI helper (below), and comes the moment one does.
+With a key and the plugin, press **Write with AI** (✨) in the message box, or type `/ai give me a funny greentext` (also in
+threads). The button stands behind **^** in the message box until you drag it onto the bar. It is there only in channels and
+conversations that allow the AI helper (below), and comes the moment one does.
 
 ## What it does, and its limits
 
@@ -36,7 +37,7 @@ button is there only in channels and conversations that allow the AI helper (bel
   (the unread ones), `/catchup 50` (the last 50, 1–200) and **Catch up…** in the channel menu: 3–8 bullets in the panel,
   each with jump links, plus Mark as read and Stop. Not in threads any more (the old thread bar went with the core code).
   The panel's footer turns the bar off.
-- **Translate** (1.2.0): right-click a message (or its ⋯ menu) → **Translate · AI helper**. Only that message's text goes to
+- **Translate** (1.2.0): right-click a message (or its ⋯ menu) → **Translate**, under Plugins. Only that message's text goes to
   your provider; the translation appears under the message, small, marked "Translated from <language> · AI helper · Hide
   translation", only for you, on this device: never posted, never saved, gone on reload (cached for the session, so a
   second Translate is instant). Where the AI helper is off, or in a user-only channel, the entry is greyed out with the
@@ -47,7 +48,7 @@ button is there only in channels and conversations that allow the AI helper (bel
   "Translate and notes under messages"). Not the Claude bot's `/claude translate`, which posts in the channel.
 - **The key stays on this device.** It's in localStorage (`hive-ai`; in a guest tab only that tab), not in your settings,
   so it is never synced to your account, never in a settings export, never sent to Supabase and never logged.
-  **Remove…** and "Clear local data" delete it. Requests go straight from the browser to the provider
+  **Remove your … key…** and **Clear local data** delete it. Requests go straight from the browser to the provider
   (`index.html`'s CSP allows exactly `api.anthropic.com`, `api.openai.com` and `openrouter.ai`); Anthropic needs the
   `anthropic-dangerous-direct-browser-access` header for that. Anyone using the browser profile could read the key.
 - **Never sent by itself, shown as text:** the AI's answer is untrusted text. It reaches Hive only as text in your message

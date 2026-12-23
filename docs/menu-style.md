@@ -39,7 +39,8 @@ menuAdd(["channel", "dm"], "share", { id: "export", name: "Export messages…", 
   doesn't belong in the menu right now. Kinds: message, channel, category, thread, server, member, friend, me, and dm (also
   a group chat's: `make` gets `one: true` between two people).
 - Sections (in this order): `main`, `notify`, `org`, `edit`, `share`, `plugin`, `mod`, `danger`. Red entries go in
-  `danger`. `at` is the place in the section, in steps of ten.
+  `danger`. `at` is the place in the section, in steps of ten. `plugin` is only for what plugins add (`plEntry` in
+  plugins/parts.js): it always has its heading, and each entry says whose it is (`by`).
 - `short` is the name on a tile: one word, for the quick buttons on top.
 - It then shows up in Settings → Menus by itself, where people hide it, move it or make it a quick button
   ([menus.md](menus.md)).
@@ -126,6 +127,9 @@ const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", 
 - A page that is one list (roles, bans, bots, badges): the list first, "New ..." as a tool in the header, and each thing
   on a page of its own (`sub`) or in a window. No card that only says what the page is for: that is the lead line.
 - A part that changes with a switch is `fmLive((again) => fmGroup(...))`: call `again()`; the focus stays.
+- News from others draws a page again, but not while something on it isn't saved. A switch that works at once shows the news
+  then too when it is in a `frameLive((again) => fmGroup(...))` (settings/frame.js). Save puts only what was changed on the
+  page into what is saved by now, so that nobody's change is undone.
 - Nothing here yet: `lsEmpty` with an icon, what belongs here, and a button that makes the first one.
 - Every setting needs an entry in the settings search (`src/settings/search.js`), by its exact title, with `when` for what
   isn't there for everyone.

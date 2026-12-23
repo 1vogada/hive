@@ -39,6 +39,7 @@ dialog.dlg-top { margin-top: min(12vh, 110px); max-height: min(calc(100dvh - 24v
 .dlg-body[hidden] { display: none; }
 .dlg-body > * { flex-shrink: 0; margin: 0; }
 .dlg-body:has(+ .dlg-foot[hidden]) { padding-bottom: 20px; }
+.dlg-head:has(+ .dlg-body[hidden] + .dlg-foot[hidden]) { padding-bottom: 20px; } /* (only a title and a line: room under them too) */
 /* a list to pick from gives way, so what is under it (a note, a field, a bar) stays in view */
 .dlg-pick .dlg-body > .ls-pick { flex-shrink: 1; min-height: 120px; } .dlg-pick .dlg-body > .ls-pick:has(> .ls-find) { min-height: 172px; }
 .dlg-head:has(+ .dlg-body.up) { padding-bottom: 14px; margin-bottom: -15px; background: var(--panel); border-bottom-color: var(--line); z-index: 1; }

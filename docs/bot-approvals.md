@@ -7,8 +7,8 @@ but it never changes anything by itself: it **asks**, and a person approves. And
 **Where to find it**: click the server's name at the top of the channel list → **Server settings** → **Bot approvals**
 (at the end of the list, under "Bots & plugins"). When requests wait that you may approve, the server's name shows a red
 count, and its menu has **Bot approvals** with that number, which opens the page. The page is there for owned
-servers (not DMs or groups) when you have View audit log, or Manage server, Manage channels, Manage roles, Kick, Ban or
-Timeout members, or when requests are waiting; otherwise it is left out of the settings list.
+servers (not DMs or groups) when you have View audit log, or Manage server, Manage channels, Manage roles, Manage
+nicknames, Kick, Ban or Timeout members, or when requests are waiting; otherwise it is left out of the settings list.
 
 - **Waiting for approval**: a card per request, the ones you can decide first. It shows the bot, when it asked, when the
   request expires (after 7 days), its reason in quotes, and the steps in plain words ("Create channel #jira-updates in
@@ -19,7 +19,11 @@ Timeout members, or when requests are waiting; otherwise it is left out of the s
     you, and protected-server work (a new server key after a kick or ban, a new channel key after an AI mode change)
     happens in your app. With a careful step in it, it shows the steps and asks once more. If something is left to do
     after it (the server key didn't change, say), a note says so until you press **Got it**. For a moment after the list
-    has changed Approve does nothing, so a click can't land on another request than the one you read.
+    has changed Approve does nothing, so a click can't land on another request than the one you read. If someone else
+    decides before you press it, nothing is done and you read who did ("Alice turned it down a moment ago"); if they do
+    while your app is at it, it stops before the next step, and a note says which steps were done by then. If your
+    connection goes before the decision is saved, the request stays: pressing Approve again goes on from there, and no
+    step is done twice (as long as Hive stays open).
   - **Reject…** asks for a note, which the bot sees. You can leave it empty.
   - Without the permission every step needs (Manage channels, Manage roles, Kick / Ban / Timeout members, Manage
     nicknames, Manage server, Create invite) the card says which one is missing instead of the buttons. When a step would

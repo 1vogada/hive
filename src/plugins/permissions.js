@@ -18,12 +18,12 @@ import {
   plReg, plSave, plStateOk, PLUGIN_PERMS,
 } from "./plugins.js";
 import { hasOwn } from "./source.js";
-import { plLoadBuiltin } from "./pictures.js";
+import { plLoadMissing } from "./pictures.js";
 import { plPost, plStop } from "./runtime.js";
 import { plCurrent } from "./rpc.js";
 import { plSlashChanged } from "./commands.js";
 import { plComposerBtn, plToolbar } from "./surfaces.js";
-import { plByRisk, plCareful, plFace, plMeans, plNamed, plPermRow, plQuestion, plWords } from "./parts.js";
+import { plAsker, plByRisk, plCareful, plFace, plMeans, plNamed, plPermRow, plQuestion, plWords } from "./parts.js";
 import { plRestart, plSetOn } from "./install.js";
 import {
   plServerable, splCfg, splDescOf, splKey, splList, splMine, splSavePrefs, splSetMine, splSoon, splWant,
@@ -82,11 +82,11 @@ export async function plRequest(r, fr, a) {
 // what and where, the plugin's reasons in quotes, what the permission means. Two answers of the same weight, and one tick
 // that keeps the answer: without it a yes lasts until the plugin stops, and after a no it may ask again (PL_DENY_MAX times)
 function plAskPerm(r, fr, p, reason, denied) {
-  const d = PLUGIN_PERMS[p], why = (r.man.reasons && hasOwn(r.man.reasons, p) && r.man.reasons[p]) || "", last = denied + 1 >= PL_DENY_MAX, s = r.sid && S.servers.get(r.sid);
+  const d = PLUGIN_PERMS[p], why = (r.man.reasons && hasOwn(r.man.reasons, p) && r.man.reasons[p]) || "", last = denied + 1 >= PL_DENY_MAX;
   const keep = fmTick({ title: "Remember my answer", desc: `You can change it at any time in ${r.sid ? "the server's menu → Plugins in this server" : "Settings → Plugins"}.`, cls: "pl-ask-keep", set: (on) => { q.say("deny", on || last ? "Never" : "Not now"); q.say("allow", on ? "Always allow" : "Allow this time"); } });
   const q = plQuestion(r, fr, {
     head: `Allow ${r.man.name}${r.sid ? " (server plugin)" : ""} to ${plAskText(r, p)}?`,
-    sub: s ? `Turned on for everyone in ${s.name}` : r.rec.src === "builtin" ? "A plugin you added, hosted with Hive" : r.rec.src === "url" ? "A plugin you added from a link" : "A plugin you added from a file",
+    sub: plAsker(r),
     body: [
       (why || reason) && mkEl("div", { class: "pl-ask-says" }, mkEl("b", {}, r.man.name, " says"), [why, reason].filter(Boolean).map((x) => mkEl("p", {}, "“", x, "”"))),
       mkEl("p", { class: "pl-ask-means" + (d.risk >= 2 ? " careful" : ""), ico: d.risk >= 2 ? "warn" : "info" }, mkEl("span", {}, d.risk >= 2 && mkEl("b", {}, "Careful. "), r.sid ? splDescOf(p) : d.desc)),
@@ -113,7 +113,7 @@ export function plTargets() {
     for (const e of splList(s)) {
       if (!plServerable(e.id)) continue;
       const b = PL.built.get(e.id);
-      if (!b) { plLoadBuiltin(e.id).then(plmRedraw); continue; }
+      if (!b) { plLoadMissing([e.id], plmRedraw); continue; }
       if (b.man) out.push({ key: splKey(sid, e.id), id: e.id, sid, s, man: b.man, name: b.man.name, on: !splMine(sid, e.id).off, scope: "In " + s.name, face: () => plFace(e.id) });
     }
   }
@@ -338,7 +338,7 @@ function plmFold(t, o, ...rows) {
   return f;
 }
 function plmByPlugin(ts, draw) {
-  if (!ts.length) return [lsEmpty({ icon: "puzzle", title: "No plugins yet", text: "You have none, and none is on in your servers.", act: { label: "Browse plugins", icon: "search", run: () => { plGallery(); } } })];
+  if (!ts.length) return [lsEmpty({ icon: "puzzle", title: "No plugins yet", text: "You have none, and none is on in your servers.", act: { label: "Browse plugins", icon: "search", primary: true, run: () => { plGallery(); } } })];
   const list = mkEl("div", { class: "plm-folds" }), fill = () => {
     const q = PLM.q.trim().toLowerCase(), some = ts.filter((t) => !q || `${t.name} ${t.scope}`.toLowerCase().includes(q));
     list.replaceChildren(...some.map((t) => {
@@ -378,7 +378,7 @@ function plmRecent(ts, draw) {
   return [mkEl("div", { class: "plm-folds" }, used.map((t) => {
     const l = plUseLines(t.key);
     return plmFold(t, { desc: [t.scope, ` · used ${fmtAgo(l[0].at)}`] }, plUseList(t.key),
-      fmBtns(fmBtn({ label: "Clear", icon: "broom", small: true, aria: `Clear the recent use of ${t.name}`, run: () => { plUseForget((k) => k === t.key); draw(); } })));
+      fmBtns(fmBtn({ label: "Clear", icon: "broom", aria: `Clear the recent use of ${t.name}`, run: () => { plUseForget((k) => k === t.key); draw(); } })));
   })), mkEl("p", { class: "fm-foot" }, "Kept on this device only: the last 50 uses per plugin, never what was written.")];
 }
 const plmNever = () => [mkEl("p", { class: "fm-foot" }, "No plugin can ever get these, whatever you, an admin or the plugin say. So there is nothing to switch."), mkEl("div", { class: "plm-never fm-card" }, fmPoints(PL_NEVER.map(([title, text]) => ({ icon: "lock", title, text }))))];

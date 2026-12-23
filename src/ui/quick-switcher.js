@@ -71,7 +71,7 @@ function quickPlaces() {
 function menuActs(kind, c, group) {
   const flat = (items, path, ico, deep) => items.flatMap((x) => {
     if (!x || x === "-" || !x.label || x.off || x.range) return [];
-    const label = [...path, x.label.replace(/…$/, "")].join(" › "), at = x.icon || ico, base = { kind: "action", key: `a:${kind}:${label}`, label, name: label, icon: at, pic: x.dot && (() => mkEl("i", { class: "fm-ch-dot", style: `background:${x.dot}` })), path: kind === "me" ? "" : group, group, words: x.hint || "", kbd: x.kbd, inner: path.length > 0 };
+    const label = [...path, x.label.replace(/…$/, "")].join(" › "), at = x.icon || ico, base = { kind: "action", key: `a:${kind}:${label}`, label, name: label, icon: at, pic: (x.by && x.pic) || (x.dot && (() => mkEl("i", { class: "fm-ch-dot", style: `background:${x.dot}` }))), path: x.by || (kind === "me" ? "" : group), by: x.by, group, words: x.hint || "", kbd: x.kbd, inner: path.length > 0 };
     if (x.sub) { if (!deep || x.id === "pages") return []; let sub = []; try { sub = typeof x.sub === "function" ? x.sub() : x.sub; } catch (e) { console.error(e); } return Array.isArray(sub) ? flat(sub, [...path, x.label], at, false) : []; }
     if (x.set) return [{ ...base, say: x.on ? "On" : "Off", go: () => x.set(!x.on) }];
     return x.run ? [{ ...base, say: x.picked ? "Now" : "", go: () => x.run() }] : [];
@@ -132,7 +132,7 @@ function quickGroups(query, src, keep = null) {
   for (const it of places) { const sc = placeScore(it, q); if (sc >= 0) add(it.kind, it, sc); }
   if (!keep && (!only || only === "action")) {
     const words = q.split(/\s+/);
-    for (const it of setFind(src.acts(), words)) add("action", it, wordScore(it, q) - 50);
+    for (const it of setFind(src.acts(), words)) add("action", it, wordScore(it, q) - (it.by ? 200 : 50)); // (a plugin's after Hive's own that fits as well: Enter takes the first)
     if (q.length > 1 || only) for (const it of setFind(src.settings(), words)) add("setting", it, wordScore(it, q) - 100);
   }
   const groups = [...found].map(([kind, l]) => { l.sort((a, b) => b[1] - a[1]); return { group: QS_NAME[kind], items: l.map((x) => x[0]), best: l[0][1] }; }).sort((a, b) => b.best - a.best);

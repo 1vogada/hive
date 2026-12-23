@@ -6,6 +6,7 @@ import { ECDSA, signEvent, uidOf } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
+import { cameUp } from "../kit/float.js";
 import {
   fmBtn, fmDrop, fmFacts, fmGroup, fmMore, fmNote, fmPick, fmPill, fmPoints, fmRow, fmSwitch, fmText, fmTicks,
 } from "../kit/form.js";
@@ -14,7 +15,9 @@ import { dialogBox } from "../kit/dialog.js";
 import { enqueue, sendMeta } from "../server/lifecycle.js";
 import { handleRow, iCan } from "../server/governance.js";
 import { sendSealed } from "../protected/keys.js";
-import { fmtDate, openServerSettings, renderServerSettings, SD } from "../server/settings-dialog.js";
+import {
+  fmtDate, openServerSettings, refreshServerSettings, renderServerSettings, SD,
+} from "../server/settings-dialog.js";
 import { cur } from "../render/render.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { fmtAgo } from "../threads/rules.js";
@@ -66,7 +69,7 @@ function plgServer(s) { const x = s || (S.home ? null : cur()); return x && !x.d
 const plgRec = (id) => { const r = hasOwn(plReg().list, id) ? plReg().list[id] : null; return r && r.src === "builtin" ? r : null; };
 // s: opened for that server (its admins' page), so "Add" is for the server; list: a list of its own (tests); id: one of them open
 export function plGallery({ s = null, list = null, id = "" } = {}) {
-  const srv = plgServer(s), x = { srv, first: !!s && !!srv && iCan(srv, P.MANAGE_PLUGINS), w: null, find: null, entries: null, err: "", at: 0, open: "" };
+  const srv = plgServer(s), x = { srv, first: !!s && !!srv && iCan(srv, P.MANAGE_PLUGINS), w: null, find: null, entries: null, err: "", at: 0, open: "", asks: "", turn: 0 }; // (open, asks: whose page or review is there; turn: counts what the window showed)
   let scope = x.first ? "server" : PLG.scope; // (opened for a server: what it can have, to begin with)
   const count = mkEl("span", { class: "fm-hint", role: "status" }), grid = mkEl("div", { class: "pl-g-grid" }), src = mkEl("span", { class: "fm-hint" });
   const draw = () => {
@@ -96,14 +99,16 @@ export function plGallery({ s = null, list = null, id = "" } = {}) {
   const head = { title: "Browse plugins", sub: x.first ? `For everyone in ${srv.name}. Each runs in a sandbox and only gets what you allow.` : "Each runs in a sandbox and only gets what you allow.", icon: "puzzle", pic: null, back: null, tools: [], acts: [] };
   x.home = (dir = -1) => {
     const was = x.open;
-    x.open = "";
+    x.open = x.asks = ""; x.turn++;
     draw();
     x.w.set({ ...head, body: top, dir, focus: () => (was && grid.querySelector(`[data-plg="${CSS.escape(was)}"] .pl-g-open`)) || (isTouch ? null : find.input) });
-    x.w.body.scrollTop = x.at;
+    x.w.body.scrollTop = x.w.el.scrollTop = x.at;
+    cameUp();
   };
+  x.draw = draw;
   x.w = dialogBox({ ...head, id: "dlgPlugins", cls: "pl-gallery", size: "xl", body: top, focus: isTouch ? "none" : find.input });
   x.w.el.redraw = draw;
-  const use = (r) => { x.entries = r.list || x.entries; x.err = x.entries ? "" : r.err || "no list"; draw(); if (id && x.entries && hasOwn(x.entries, id)) { const e = x.entries[id]; id = ""; plgOpen(x, e); } };
+  const use = (r) => { x.entries = r.list || x.entries; x.err = x.entries ? "" : r.err || "no list"; draw(); if (id && !x.turn && x.entries && hasOwn(x.entries, id)) { const e = x.entries[id]; id = ""; plgOpen(x, e); } };
   if (list) use({ list });
   else {
     draw();
@@ -116,6 +121,7 @@ export function plGallery({ s = null, list = null, id = "" } = {}) {
   }
   return x.w.el;
 }
+const plgTop = (x) => x.w.body.scrollTop || x.w.el.scrollTop; // how far the list is scrolled (on a low screen all of the window scrolls)
 // how plugin e stands: mine (rec), an update for it, the server's entry (se, on or off), and what I may do there
 function plgState(x, e) {
   const { srv } = x, rec = plgRec(e.id), forUser = e.scopes.includes("user"), forSrv = e.scopes.includes("server"), ver = rec ? rec.ver || (rec.manifest && rec.manifest.version) || "" : "";
@@ -131,36 +137,45 @@ function plgCard(x, e) {
     mkEl("div", { class: "pl-g-top" }, plIconEl(e), mkEl("div", { class: "pl-g-title" }, mkEl("button", { type: "button", class: "pl-g-open", id: n, text: e.name, onclick: () => plgOpen(x, e) }), mkEl("span", { class: "pl-g-by" }, e.author ? plWords(e.author) : `Version ${e.version}`))),
     e.description && mkEl("p", { class: "pl-g-desc", text: e.description }),
     mkEl("div", { class: "pl-g-foot" }, mkEl("span", { class: "pl-g-pills" }, risky && plCareful(), !all.length && fmPill("Asks for nothing"), st.forSrv && !st.forUser && fmPill("For servers"), x.first && !st.forSrv && fmPill("Only for you")),
-      st.upd ? fmBtn({ label: "Update", icon: "refresh", small: true, primary: true, aria: `Update ${e.name} to ${e.version}`, fb: { busy: "Updating…" }, run: () => plgDo(x, e, () => plgUpdate(e.id, x.w)) })
+      st.upd ? fmBtn({ label: "Update", icon: "refresh", small: true, primary: true, aria: `Update ${e.name} to ${e.version}`, fbKey: "plg-do-" + e.id, fb: { busy: "Updating…" }, run: () => plgDo(x, e, (w) => plgUpdate(e.id, w)) })
         : done ? mkEl("span", { class: "pl-g-done", ico: "check", text: srvs ? "On" : st.rec.on ? "Added" : "Added, off" })
-          : (forSrv || !srvs) && fmBtn({ label: "Add", icon: "plus", small: true, aria: `Add ${e.name}${forSrv ? " for everyone in " + x.srv.name : ""}`, fb: { busy: "Loading…" }, run: () => plgDo(x, e, () => (forSrv ? splTurnOnFlow(x.srv, e.id, x.w) : plgAddMine(x, e))) })));
+          : (forSrv || !srvs) && fmBtn({ label: "Add", icon: "plus", small: true, aria: `Add ${e.name}${forSrv ? " for everyone in " + x.srv.name : ""}`, fbKey: "plg-do-" + e.id, fb: { busy: "Loading…" }, run: () => plgDo(x, e, (w) => (forSrv ? splTurnOnFlow(x.srv, e.id, w) : plgAddMine(e, w))) })));
 }
 // (a record under this id that isn't the hosted one, from a link or a file, is never what "Add" turns on)
-async function plgAddMine(x, e) {
+async function plgAddMine(e, w) {
   const other = hasOwn(plReg().list, e.id) && !plgRec(e.id);
   if (other) throw new Error(`Another plugin uses the id "${e.id}" here. Remove it in Settings → Plugins first`);
-  await plSetOn(e.id, true, { w: x.w });
+  await plSetOn(e.id, true, { w });
 }
-// do something about e (a review is a step of this window), then show where that left it: its details, or the list again
-// when it was said no to from there
+// do something about e: work(w), w the window that its review is a step of. Then show where that left it: its details, or the
+// list again when it was said no to from there. Gives back false, for the button: nothing to say on it.
+// It may take a while (its code is downloaded, the change is sent), and someone may be looking at something else by then:
+// that stays, and what became of e is said in a toast (w.still: parts.js plStep)
 async function plgDo(x, e, work) {
-  const from = x.open, was = JSON.stringify(plgSnap(x, e)), box = x.w.body;
-  if (!from) x.at = box.scrollTop;
-  let bad = "", said = "";
-  try { said = (await work()) || ""; } catch (err) { if (!err || !err.quiet) console.error(err); bad = fbText(err, err && err.plain ? "" : "Didn't work"); }
-  if (!x.w.el.isConnected) return;
-  const same = was === JSON.stringify(plgSnap(x, e));
-  if (same && !from && !bad) return void x.home();
-  plgOpen(x, e, -1);
-  if (bad) x.w.say(bad); else if (!same) x.w.say(typeof said === "string" && said ? said : plgSaid(x, e), "ok");
+  const from = x.open, was = JSON.stringify(plgSnap(x, e));
+  let turn = x.turn, said = "", err = null;
+  const w = Object.create(x.w, { still: { value: () => x.turn === turn }, set: { value: (p) => { turn = ++x.turn; x.asks = e.id; return x.w.set(p); } } });
+  if (!from) x.at = plgTop(x);
+  try { said = await work(w); } catch (bad) { if (!bad || !bad.quiet) console.error(bad); err = bad || new Error("something went wrong"); }
+  const did = was !== JSON.stringify(plgSnap(x, e)), what = typeof said === "string" ? said : "", why = (start) => fbText(err, err.plain ? "" : start);
+  const news = err ? why(`${e.name} didn't work`) : !did ? "" : what ? `${e.name}: ${what}` : plgSaid(x, e);
+  const show = (dir) => { plgOpen(x, e, dir); if (err) x.w.say(why("Didn't work")); else if (did) x.w.say(what || plgSaid(x, e), "ok"); };
+  if (!x.w.el.isConnected) { if (news) toast(news, { ms: 6000 }); }
+  else if (w.still()) { if (from || news) show(-1); else x.home(); }
+  else if (x.open === e.id && !x.asks) { if (news) show(0); }
+  else if (x.asks !== e.id) { // (the same: it was asked for twice, and its review is there)
+    if (!x.open && !x.asks) x.draw(); // (the list: its card says it too)
+    toast(news || `${e.name} waits for your yes`, news ? { ms: 6000 } : { ms: 10000, action: "Review…", run: () => { if (x.w.el.isConnected) { plgOpen(x, e); plgDo(x, e, work); } } });
+  }
+  return false;
 }
 const plgSnap = (x, e) => { const { rec, se } = plgState(x, e); return [rec && [rec.on, rec.ver, rec.hash], se && [se.on, se.at]]; };
 const plgSaid = (x, e) => { const { rec, srvOn } = plgState(x, e); return rec && rec.on ? `${e.name} is on` : srvOn ? `${e.name} is on for everyone in ${x.srv.name}` : `${e.name} is off`; };
 // all about one plugin, in the same window
 function plgOpen(x, e, dir = 1) {
   const st = plgState(x, e), { rec, srvOn, may } = st, srv = x.srv, close = () => x.w.close(), all = plByRisk([...e.permissions, ...(e.optional || [])]);
-  if (!x.open) x.at = x.w.body.scrollTop;
-  x.open = e.id;
+  if (!x.open && !x.asks) x.at = plgTop(x);
+  x.open = e.id; x.asks = ""; x.turn++;
   // what's new: this version's line, then the earlier ones
   const vers = Object.keys(e.changelog || {}).sort((a, b) => plVerCmp(b, a)), earlier = vers.filter((v) => v !== e.version);
   const latest = (e.changelog && hasOwn(e.changelog, e.version) && e.changelog[e.version]) || (!vers.length && e.changes) || "";
@@ -170,9 +185,9 @@ function plgOpen(x, e, dir = 1) {
     plAsset(e, f, { max: PLUGIN_MAX_SHOT }).then((url) => b.append(mkEl("img", { alt: "", src: url, draggable: "false", decoding: "async" })), () => b.remove());
     return b;
   }));
-  const on = [rec && fmSwitch({ icon: "user", title: "On for you", desc: rec.on ? "In every server and direct message." : "It is added, but doesn't run.", on: rec.on, set: async (v) => { await plSetOn(e.id, v); plgOpen(x, e, 0); } }),
+  const on = [rec && fmSwitch({ icon: "user", title: "On for you", desc: rec.on ? "In every server and direct message." : "It is added, but doesn't run.", on: rec.on, set: async (v) => { await plSetOn(e.id, v); if (x.open === e.id && !x.asks) plgOpen(x, e, 0); } }),
     rec && fmRow({ icon: "gear", title: "What it may do for you", desc: "And what it used lately, its data, removing it.", go: () => plgOpenUser(e.id, close) }),
-    st.se && may && fmSwitch({ icon: "users", title: `On for everyone in ${srv.name}`, desc: splMine(srv.id, e.id).off ? "Off for you." : null, on: srvOn, set: (v) => { plgDo(x, e, () => (v ? splTurnOnFlow(srv, e.id, x.w) : splTurnOffFlow(srv, e.id))); } }),
+    st.se && may && fmSwitch({ icon: "users", title: `On for everyone in ${srv.name}`, desc: splMine(srv.id, e.id).off ? "Off for you." : null, on: srvOn, set: (v) => { plgDo(x, e, (w) => (v ? splTurnOnFlow(srv, e.id, w) : splTurnOffFlow(srv, e.id))); } }),
     srvOn && may && fmRow({ icon: "gear", title: "What it may do in the server", go: () => { close(); openServerSettings(srv, "plugins", e.id); } }),
     srvOn && !may && fmRow({ icon: "users", title: `On in ${srv.name}`, desc: splMine(srv.id, e.id).off ? "Turned on by its admins, off for you." : "Turned on by its admins.", go: () => { splDialog(srv, e.id); } })].filter(Boolean);
   const ways = plWaysList(e, e, null, rec && rec.on ? e.id : srvOn ? splKey(srv.id, e.id) : "");
@@ -187,23 +202,27 @@ function plgOpen(x, e, dir = 1) {
       { label: "For", value: st.forUser && st.forSrv ? "You, or a whole server" : st.forSrv ? "A whole server" : "You" },
       e.tags.length > 0 && { label: "Tags", value: mkEl("span", { class: "pl-g-tags" }, e.tags.map((t) => mkEl("button", { type: "button", class: "pl-g-tag", text: t, title: "Show the plugins with this tag", onclick: () => { x.find.value = t; x.find.dispatchEvent(new Event("input")); x.at = 0; x.home(); } }))) }]))];
   const body = mkEl("div", { class: "pl-g-more", "data-plg": e.id }, mkEl("div", { class: "pl-g-main" }, main), mkEl("div", { class: "pl-g-side" }, side));
-  const mine = st.forUser && !rec && { label: st.may && !srvOn ? "Add for me" : "Add it", icon: "plus", keep: true, primary: !(x.first && may && !srvOn), fb: { busy: "Loading…" }, run: () => plgDo(x, e, () => plgAddMine(x, e)).then(() => false) };
-  const server = may && !srvOn && { label: `Add to ${srv.name}`, icon: "users", keep: true, primary: !mine || !mine.primary, fb: { busy: "Loading…" }, run: () => plgDo(x, e, () => splTurnOnFlow(srv, e.id, x.w)).then(() => false) };
-  const update = st.upd && { label: `Update to ${e.version}`, icon: "refresh", keep: true, primary: true, fb: { busy: "Updating…" }, run: () => plgDo(x, e, async () => { const r = await plgUpdate(e.id, x.w); if (/^No update/.test(r)) throw new Error(r); return /^Not/.test(r) ? "" : r; }).then(() => false) };
+  const mine = st.forUser && !rec && { label: st.may && !srvOn ? "Add for me" : "Add it", keep: true, primary: !(x.first && may && !srvOn), fb: { busy: "Loading…" }, run: () => plgDo(x, e, (w) => plgAddMine(e, w)) };
+  const server = may && !srvOn && { label: `Add to ${srv.name}`, keep: true, primary: !mine || !mine.primary, fb: { busy: "Loading…" }, run: () => plgDo(x, e, (w) => splTurnOnFlow(srv, e.id, w)) };
+  const update = st.upd && { label: `Update to ${e.version}`, keep: true, primary: true, fb: { busy: "Updating…" }, run: () => plgDo(x, e, (w) => plgUpdate(e.id, w)) };
   const acts = (update ? [server && { ...server, primary: false }, update] : [server && !server.primary && server, mine && !mine.primary && mine, server && server.primary && server, mine && mine.primary && mine]).filter(Boolean);
   x.w.set({ title: e.name, sub: mkEl("p", { class: "dlg-sub" }, plgBy(e)), icon: null, pic: plIconEl(e), tools: [], back: () => x.home(), acts, body, dir, focus: "none" });
+  cameUp(); // (the second half of a double click on "Add it" isn't for a button of this page)
 }
 // a user plugin's page in Settings → Plugins
 export function plgOpenUser(id, closeGallery) {
   closeGallery();
   openUserSettings("plugins", "", id);
 }
-// Update from the gallery: the list's version loaded (and checked) first, then the usual update (a review if it asks for more)
-async function plgUpdate(id, w = null) {
+// Update from the gallery: the list's version loaded (and checked) first, then the usual update (a review if it asks for more).
+// Gives back what was installed ("" when it was said no to)
+async function plgUpdate(id, w) {
   const e = plRegEntry(id), b = PL.built.get(id);
   if (e && (!b || !b.man || b.stale || b.version !== e.version)) plForgetBuilt(id);
   await plLoadBuiltin(id);
-  return plApplyUpdate(id, { w });
+  const now = PL.built.get(id), r = await plApplyUpdate(id, { w, quiet: true });
+  if (r === "No update") throw plFail(now && now.stale ? `The new version couldn't be loaded: ${now.stale}` : now && now.man ? "You have this version already" : plLoadWhy(id));
+  return /^Not/.test(r) ? "" : r;
 }
 // for everyone in a server: what it may do here (careful ones start off, as in Server settings), then the signed
 // server-plugin event (sendGov: the same checks and refusals as Save in Server settings → Plugins). w: the window the
@@ -220,14 +239,16 @@ export async function splTurnOnFlow(s, id, w = null) {
   });
   if (!ok) return false;
   if (!w) toast(`${b.man.name} is on for everyone in ${s.name}`);
-  if (SD.s === s && SD.tab === "plugins") setTimeout(() => renderServerSettings(), 50);
+  splShow(s, id);
   return true;
 }
+// the server's page under it: at once when it is about this plugin; what isn't saved about another one stays
+const splShow = (s, id) => { if (SD.s === s && SD.tab === "plugins") setTimeout(() => (SD.sub === id ? renderServerSettings : refreshServerSettings)(), 50); };
 export async function splTurnOffFlow(s, id) {
   const e = splEntry(s, id);
   if (!e) return false;
   const ok = await confirmBox({ title: `Turn ${plName(id)} off for everyone in ${s.name}?`, text: "It stops for every member at once. You can turn it on again at any time.", ok: "Turn off", fb: { busy: "Turning off…" }, run: () => sendGov(s, { k: "server-plugin", id, on: false, perms: e.perms, req: e.req || [] }) });
-  if (ok && SD.s === s && SD.tab === "plugins") setTimeout(() => renderServerSettings(), 50);
+  if (ok) splShow(s, id);
   return ok;
 }
 // the admin's review: a switch per permission, as each reads for a server plugin (what it had here before starts as it

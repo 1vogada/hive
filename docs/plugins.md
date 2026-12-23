@@ -6,7 +6,7 @@ Plugins add things to Hive without changing Hive itself: dice and games in the m
 
 | What for | Where |
 |---|---|
-| Find one and add it | **Settings → Plugins → Browse plugins** (the button at the top) |
+| Find one and add it | **Settings → Plugins → Browse plugins** |
 | Turn one on or off, update it, remove it | **Settings → Plugins**: the switch beside it, and ⋯ for the rest |
 | Everything about one: where it shows up in Hive, what it may do, what it used lately | **Settings → Plugins** → click it, or the gear in the title bar of its window |
 | What all of them may do, in one list | **Settings → Plugins → Permissions** |
@@ -43,17 +43,17 @@ Permissions work like an Android phone's (since 16 Nov 2026). **Required** ones 
 
 **When Hive asks.** A plugin can ask for an optional permission only right after you click something of its own, and only so often. The question is Hive's, with the plugin's icon and name on it: "Allow AI helper to read the messages in #general?", the plugin's reasons in quotes, and what the permission means. **Not now** and **Allow this time** (until the plugin stops) can't be pressed for the first 0.7 seconds, so no click that was meant for something else answers it. With **Remember my answer** ticked they are **Never** and **Always allow**. After you said no once, the next no is for good, and the button says so: **Never**. Closing the question counts as nothing. You can change every answer later.
 
-**Sending as you** needs your OK for each message too: the question shows the text exactly as it would be sent. "Ask me before each message it sends" on the plugin's page turns that off for one plugin; it can then post up to 10 messages a minute.
+**Sending as you** needs your OK for each message too: the question shows the text exactly as it would be sent, where to, and which plugin asks ("A plugin you added from a file"). "Ask me before each message it sends" on the plugin's page turns that off for one plugin; it can then post up to 10 messages a minute.
 
 **Settings → Plugins → Permissions** shows all of them in one window, with four tabs: **Plugins** (each plugin with its permissions), **Permissions** ("Read the channel you have open": which plugins have it), **Recent use** (the last 50 sensitive uses of each plugin: what, when and in which channel, never what was written) and **Never** (what no plugin can get: keys, secrets, the account, raw data, the network).
 
 **A small light at the top of the channel**, in front of the buttons, shows the name of a plugin while it reads messages, uses your AI key or has a floating window open (only its dot when there is little room). It never goes into the ⋯. Click it to see what it does and to stop it.
 
-Everything a plugin shows says whose it is: its window has Hive's own title bar with "Plugin" and its name, the bar it can put above the messages begins with its icon and name, and its notices begin with its name. A plugin from outside Hive always has Hive's puzzle piece as its icon, and what it says about itself or why it wants a permission stands in quotes ("It says: …").
+Everything a plugin shows says whose it is: its window has Hive's own title bar with "Plugin" and its name, the bar it can put above the messages begins with its icon and name, and its notices begin with its name. Its entries in the menus of messages and channels stand together under **Plugins**, each with the plugin's own icon and "Plugin:" and its name under it. A plugin from outside Hive always has Hive's puzzle piece as its icon, and what it says about itself or why it wants a permission stands in quotes ("It says: …").
 
 ## Updates
 
-Plugins hosted with Hive come from their own repo (1vogada/hive-plugins, published on Hive's own origin under `/hive-plugins/`), each file checked against the SHA-256 in its plugin list. A new version that asks for nothing new is installed by itself (**Settings → Plugins → Install updates automatically**); one that asks for more waits until you have seen what (**Update** opens the review). **Check now** looks for new versions right away, and **Restart all** starts every plugin again, for when one hangs. When the site can't be reached they keep running from the last checked copy.
+Plugins hosted with Hive come from their own repo (1vogada/hive-plugins, published on Hive's own origin under `/hive-plugins/`), each file checked against the SHA-256 in its plugin list. A new version that asks for nothing new is installed by itself (**Settings → Plugins → Install updates automatically**); one that asks for more waits until you have seen what (**Update** opens the review). **Check now** looks for new versions right away, and **Restart all** starts every plugin again, for when one hangs. When the site can't be reached they keep running from the last checked copy. A plugin of yours that is taken off the plugin list stays as it is and gets no more updates; its page says so, and you can remove it there.
 
 Plugins from a link (https, from this site or cdn.jsdelivr.net) or a file need **Settings → Plugins → Developer mode → Allow plugins from outside Hive**. They show their fingerprint and stay at the code you approved until you approve another one. With developer mode off they don't run.
 
@@ -63,7 +63,7 @@ Your plugins, what you allowed them and what they save stay on this device. Remo
 
 Someone with **Manage plugins** (owners and Administrators have it) adds a plugin hosted with Hive for a whole server: **Server settings → Plugins → Browse plugins → Add**. The review has a switch for each thing it may do there, with the careful ones off to begin with, and **Turn on for everyone** does what it says. Nobody installs anything.
 
-- **Server settings → Plugins** lists what is on, each with a switch for everyone. Click one for its page: **What it may do here** is the most it can get in this server, for anyone, and an optional permission can be made **Required here**, so members can't deny it for themselves. Changes on that page are saved together with **Save**. Plugins that were on before are under **Turned off** and start again with what they were allowed, and what was **Required here**, then. **What was changed** is the list from the audit log (View audit log).
+- **Server settings → Plugins** lists what is on, each with a switch for everyone. Click one for its page: **What it may do here** is the most it can get in this server, for anyone, and an optional permission can be made **Required here**, so members can't deny it for themselves. Changes on that page are saved together with **Save**. When someone else changes the plugin in the meantime, Save keeps that and adds only what you changed, and it never turns a plugin on again that someone turned off: it says who did. Plugins that were on before are under **Turned off** and start again with what they were allowed, and what was **Required here**, then. **What was changed** is the list from the audit log (View audit log).
 - **Members** see a notice the first time, and find them under the server's name → **Plugins in this server**. They can turn each one off for themselves and deny what is optional. "Careful" permissions (reading everything, sending as them) each member must allow themselves, whatever the admins chose.
 - It runs in every member's own sandbox, only while that server is open, and is fed only that server's channels and messages, with its own storage per server (deleted when you leave).
 - The setting is a signed, encrypted settings event (`{k:"server-plugin", id, on, perms, req?}`) like every other server setting, so forged ones are ignored.
