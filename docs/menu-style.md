@@ -101,6 +101,9 @@ const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", 
 - A page that is one list (roles, bans, bots, badges): the list first, "New ..." as a tool in the header, and each thing
   on a page of its own (`sub`) or in a window. No card that only says what the page is for: that is the lead line.
 - A part that changes with a switch is `fmLive((again) => fmGroup(...))`: call `again()`; the focus stays.
+- News from others draws a page again, but not while something on it isn't saved. A switch that works at once shows the news
+  then too when it is in a `frameLive((again) => fmGroup(...))` (settings/frame.js). Save puts only what was changed on the
+  page into what is saved by now, so that nobody's change is undone.
 - Nothing here yet: `lsEmpty` with an icon, what belongs here, and a button that makes the first one.
 - Every setting needs an entry in the settings search (`src/settings/search.js`), by its exact title.
 - New settings start off, or as Hive was before; nothing is picked for someone by their device.
