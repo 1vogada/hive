@@ -277,11 +277,11 @@ export async function rosterSync(s) {
     : (r.name !== S.name && store.get(nameKey) !== S.name) || (!sameProf(r, want) && store.get(profKey) !== mine)
       || (ID.ek && r.ek !== ID.ek) ? "profile" : null; // my ECDH key isn't a per-device choice: it must be the one there
   if (!k) return;
-  const sig = k + canon(want);
+  const name = S.name, sig = k + name + canon(want); // (name: it may change while this one is on its way)
   if (s.rosterTry && s.rosterTry.sig === sig && Date.now() - s.rosterTry.at < 60000) return;
   s.rosterTry = { sig, at: Date.now() };
   s.rosterBusy = true;
-  try { await sendMeta(s, { k, name: S.name, ...want }); store.set(nameKey, S.name); store.set(profKey, mine); } catch (e) { console.error(e); } finally { s.rosterBusy = false; }
+  try { await sendMeta(s, { k, name, ...want }); store.set(nameKey, name); store.set(profKey, mine); } catch (e) { console.error(e); } finally { s.rosterBusy = false; }
 }
 // kicked or banned: an honest client leaves the server here (a kick only counts if it came after my
 // latest join: joining again with the invite link is allowed after a kick, not after a ban)
