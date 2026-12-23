@@ -106,7 +106,7 @@ export async function unbanFlow(s, uid, name) {
     run: () => sendGov(s, { k: "unban", uid }), fb: { busy: "Lifting…", done: "Lifted", fail: "Still banned" } })) renderServerSettings();
 }
 export function srvBans(s, el) {
-  const g = s.g, all = [...g.bans].reverse().map(([uid, b]) => ({ uid, ...b, name: b.name || nameOf(s, uid) }));
+  const g = s.g, all = [...g.bans].map(([uid, b]) => ({ uid, ...b, name: b.name || nameOf(s, uid) })).sort((a, b) => new Date(b.at) - new Date(a.at));
   const row = (b) => lsRow({
     id: b.uid, cls: "ban-row", title: b.name, pic: memberAvatar(b.name, b.uid, "avatar", s), badges: [b.until ? `Ends ${whenText(b.until)}` : ""].filter(Boolean),
     sub: [b.reason && mkEl("div", { class: "ban-why", text: b.reason }), `${b.until ? "" : "For good · "}by ${nameOf(s, b.by)}, ${fmtDate(b.at)} · ${uidTag(b.uid)}`],

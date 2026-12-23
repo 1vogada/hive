@@ -117,7 +117,7 @@ function rolePerms(s, d, may, again) {
   const g = s.g, owner = isOwner(s), mine = permsIn(g, s.me), scope = nickScope(g, s.me), every = d.id === "everyone", all = g.roles.get("everyone").perms;
   const rows = []; // [row, words] for the search box
   // Manage nicknames' reach (nickSame, nickHigher): part of that permission, and of Administrator
-  const reach = () => [["nickSame", scope.same, "Also nicknames of people with the same top role"], ["nickHigher", scope.higher, "Also nicknames of people with a higher role"]]
+  const reach = () => [["nickSame", scope.same, "Also rename people with the same top role"], ["nickHigher", scope.higher, "Also rename people with a higher role"]]
     .map(([k, ok, title]) => fmSwitch({ title, on: d[k], off: may && !ok && !d.was[k] ? LACK : !may, set: (on) => { d[k] = on; } }));
   const perm = (key) => {
     const [, title, desc, more] = PERM_INFO.find((x) => x[0] === key), bit = P[key], on = !!(d.perms & bit), wide = key === "ADMIN" || key === "MANAGE_NICKNAMES";

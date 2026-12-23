@@ -63,7 +63,7 @@ function memRow(s, m, on) {
 export function srvMembers(s, el) {
   const g = s.g, all = rosterAll(s).filter((m) => !g.bans.has(m.uid)), on = new Map(s.members.map((m) => [m.s, m])), named = new Map(all.map((m) => [m.uid, srvName(s, m.uid, m.name)]));
   if (memSeen.s !== s) { memSeen = { s, n: 0 }; memOnly = ""; }
-  const filters = memFilters(s, all), at = (m) => (m.joined ? Date.parse(m.joined) : 0), rank = (m) => (g.secured ? (m.uid === g.owner ? Infinity : topPos(g, m.uid)) : 0), by = (a, b) => named.get(a.uid).localeCompare(named.get(b.uid));
+  const filters = memFilters(s, all), at = (m) => (m.joined ? Date.parse(m.joined) : 0), rank = (m) => (g.secured ? (m.uid === g.owner ? Infinity : topPos(g, m.uid)) : 0), by = (a, b) => named.get(a.uid).localeCompare(named.get(b.uid), undefined, { numeric: true });
   if (memOnly && !filters.some((x) => x.value === memOnly)) memOnly = "";
   const order = { name: by, new: (a, b) => at(b) - at(a) || by(a, b), old: (a, b) => (at(a) || Infinity) - (at(b) || Infinity) || by(a, b), rank: (a, b) => rank(b) - rank(a) || by(a, b) };
   const shown = () => {
