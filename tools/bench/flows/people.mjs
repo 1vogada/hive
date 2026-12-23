@@ -102,4 +102,11 @@ export const cases = {
     await t.ev("bob", `await setName("Bob")`); await t.until("alice", `return !!uid("Bob")`); await t.wait(150);
     await look("the audit log, after they did it again", "bob", n + 1);
   },
+  "someone who has a role for a while, on its page (phone)": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("bob", `await setName("Bartholomew Longname")`); await t.until("alice", `return !!uid("Bartholomew Longname")`);
+    await t.ev("alice", `await sendGov(s, { k: "member-roles", uid: uid("Bartholomew Longname"), roles: [rid("Artist")], ends: { [rid("Artist")]: Math.round(nowSrv()) + 40 * 864e5 } }); roleTabGo("people"); openServerSettings(s, "roles", rid("Artist"))`);
+    const h = await t.ev("alice", `const r = document.querySelector("#dlgServer .role-part .ls-row"); return [r.querySelector(".ls-t").getClientRects()[0].height, r.offsetHeight]`);
+    t.ok("their name has its room", h[0] < 45 && h[1] < 120, h);
+  },
 };

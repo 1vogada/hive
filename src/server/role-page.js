@@ -159,6 +159,6 @@ function rolePeople(s, d) {
   };
   const give = { label: "Give it to…", icon: "user-plus", off: no, run: () => { giveRole(s, rid); } };
   const shown = () => { const q = at.q.trim().toLowerCase(); return all.filter((m) => !q || `${m.name} ${srvName(s, m.uid, m.name)}`.toLowerCase().includes(q)); };
-  const list = lsLong({ label: `People with the role ${r.name}`, items: shown(), seen: at, row, empty: () => (at.q.trim() ? { small: true, icon: "search", title: "Nobody found", text: "Try another name." } : { icon: "users", title: "Nobody has this role yet", text: no || "Give it to the people it is for.", act: no ? null : { ...give, primary: true } }) });
+  const list = lsLong({ label: `People with the role ${r.name}`, items: shown(), seen: at, cls: "mem-list", row, empty: () => (at.q.trim() ? { small: true, icon: "search", title: "Nobody found", text: "Try another name." } : { icon: "users", title: "Nobody has this role yet", text: no || "Give it to the people it is for.", act: no ? null : { ...give, primary: true } }) });
   return [(all.length > 0 || no) && lsBar(all.length > 10 || at.q ? lsFind({ label: "Search these people", value: at.q, input: (v) => { at.q = v; list.items(shown()); } }) : mkEl("span", { class: "role-n", text: peopleN(all.length) }), all.length > 0 && !roleLockWhy(s, rid) && fmBtn(give)), list].filter(Boolean);
 }

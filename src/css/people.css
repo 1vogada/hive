@@ -16,12 +16,13 @@
 .role-msg > div:last-child { min-width: 0; } .role-msg b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } dialog .role-msg p { margin: 0; color: var(--text); }
 .role-n { flex: 1 1 auto; color: var(--muted); font-size: var(--fs-help); }
 
-/* people in a list: the status on their picture, their first roles at the end (under the name where there is no room) */
+/* people in a list: the status on their picture, and at the end their first roles, or until when they have this one (under the name where there is no room) */
 .ls-pic > .avatar[data-st]::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border: 2.5px solid var(--card, var(--panel)); border-radius: 50%; background: var(--ok); }
 .ls-pic > .avatar[data-st="idle"]::after { background: var(--warn); } .ls-pic > .avatar[data-st="dnd"]::after { background: var(--bad); } .ls-pic > .avatar:is([data-st="invisible"], [data-st="offline"])::after { background: var(--muted); }
 .mem-you { font-weight: 400; color: var(--muted); }
-.mem-roles { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; } .mem-roles > .role-chip { flex: 0 1 auto; min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@container (max-width: 560px) { .mem-list > .ls-row { flex-wrap: wrap; } .mem-list > .ls-row > .ls-v { order: 1; flex: 1 1 100%; max-width: none; margin-top: -4px; padding-left: 48px; } .mem-roles { justify-content: flex-start; } }
+.mem-roles { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; } .mem-roles > .role-chip { flex: 0 1 auto; min-width: 0; max-width: 150px; } .role-chip > .rc-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mem-list > .ls-row > .ls-v { max-width: 55%; }
+@container (max-width: 560px) { .mem-list > .ls-row { flex-wrap: wrap; } .mem-list > .ls-row > .ls-v { order: 1; flex: 1 1 100%; max-width: none; margin-top: -4px; padding-left: 48px; text-align: left; } .mem-roles { flex-wrap: wrap; justify-content: flex-start; } }
 .ban-why { color: var(--text); }
 @container (max-width: 480px) { .ban-row.ls-row { flex-wrap: wrap; } .ban-row > .ls-text { flex-basis: calc(100% - 60px); } .ban-row > .ls-acts { flex: 1 1 100%; margin: -2px 0 2px; padding-left: 44px; } }
 
