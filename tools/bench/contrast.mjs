@@ -44,7 +44,7 @@ function scan(root) {
     return go(0, page);
   };
   const shows = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getClientRects().length > 0;
-  const idle = (el) => !!el.closest(":disabled, .off, [aria-disabled=true], [inert], .busy, .us-mini, .emo, img, canvas, .avatar, .msg, .thm-p, .fm-top, .wf, .dlg-pic, .fm-pic, .dr-empty"); // (pictures, words on a white board, previews of other themes and greyed things)
+  const idle = (el) => !!el.closest(":disabled, .off, [aria-disabled=true], [inert], .busy, .us-mini, .emo, img, canvas, .avatar, .msg, .thm-p, .fm-top, .wf, .dlg-pic, .fm-pic, .dr-empty, .role-msg"); // (pictures, words on a white board, previews of other themes, a role's colour being tried out, which says itself when it is hard to read, and greyed things)
   const name = (el) => { const c = (x) => (x.className && x.className.baseVal === undefined ? "." + String(x.className).trim().split(/\s+/).slice(0, 3).join(".") : ""); let up = el.parentElement; while (up && !c(up).slice(1)) up = up.parentElement; return `${up ? c(up) + " > " : ""}${el.tagName.toLowerCase()}${c(el)}`.replace(/\.(?=\s|$)/g, ""); };
   const out = [], put = (kind, el, words, r, need) => { if (r < need - 0.005) out.push([kind, name(el), words.trim().replace(/\s+/g, " ").slice(0, 40), Math.round(r * 100) / 100, need]); };
   let n = 0;
