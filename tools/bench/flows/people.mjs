@@ -123,6 +123,14 @@ export const cases = {
     t.ok("not any more once it is over", !/Timed out/.test(await bob()), await bob());
     t.ok("a group has no invite links to offer", (await t.ev("alice", "return memberTools(s).length + memberTools(Object.assign(Object.create(s), { dm: { kind: 'group' } })).length")) === 1);
   },
+  "Members on a device whose clock is a month behind": async (t) => {
+    await t.server({ people: ["bob"] });
+    await t.ev("alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: Date.now() + 36e5 }); window.clockNow = Date.now; const now = Date.now.bind(Date); Date.now = () => now() - 30 * 864e5;
+      window.drawn = 0; openServerSettings(s, "members"); new MutationObserver(() => { window.drawn++; }).observe(document.querySelector("#dlgServer"), { childList: true, subtree: true })`);
+    await t.wait(500);
+    const n = await t.ev("alice", `Date.now = window.clockNow; return window.drawn`);
+    t.ok("the page isn't drawn again and again (a wait that long is over at once)", n < 5, n);
+  },
   "times in Server settings go by the 24-hour setting": async (t) => {
     await t.server({ people: ["bob"] });
     await t.ev("alice", `prefs.clock = "24"; await sendGov(s, { k: "member-roles", uid: uid("Bob"), roles: [rid("Artist")], ends: { [rid("Artist")]: Math.round(nowSrv()) + 864e5 } }); openServerSettings(s, "members")`);

@@ -82,7 +82,7 @@ export function srvMembers(s, el) {
   // the next timeout that runs out: the page says so then
   clearTimeout(memSoon);
   const next = Math.min(...all.map((m) => timedOut(s, m.uid) || Infinity));
-  if (next < Infinity) memSoon = setTimeout(() => { if (list.isConnected) refreshServerSettings(); }, next - Date.now() + 300);
+  if (next < Infinity) memSoon = setTimeout(() => { if (list.isConnected) refreshServerSettings(); }, Math.min(2 ** 31 - 1, next - Date.now() + 300));
   el.append(...[(all.length > 5 || SD.memberQ || memOnly) && lsBar(find, only, fmDrop({ label: "Order", options: g.secured ? MEM_SORTS : MEM_SORTS.slice(0, 3), value: memSort, set: (v) => { memSort = v; show(); } })),
     fmGroup({ title: count, more: "Everyone who joined with this version of Hive, online or not. People with an older version only show while they're online.", bare: true }, list)].filter(Boolean));
 }
