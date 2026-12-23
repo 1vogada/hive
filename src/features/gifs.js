@@ -183,10 +183,16 @@ export const muted = {
   channel: (id) => muteOn(store.get("hive-mute-c-" + id)),
 };
 
+let savedServers = new Set(); // the secrets of the servers this tab saved last
 export function saveServers() {
-  store.set("hive-servers", JSON.stringify(S.order.map((id) => {
+  const mine = S.order.map((id) => {
     const s = S.servers.get(id);
     return { secret: s.secret, name: s.name, at: s.joinedAt };
-  })));
+  });
+  const here = new Set(mine.map((x) => x.secret));
+  // one that was joined in another tab of this browser stays in the list: without an account its key is nowhere else
+  const others = store.json("hive-servers", []).filter((x) => x && x.secret && !here.has(x.secret) && !savedServers.has(x.secret));
+  savedServers = here;
+  store.set("hive-servers", JSON.stringify([...mine, ...others]));
   serverSync.touch(); // the server list on my account
 }

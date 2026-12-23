@@ -430,6 +430,13 @@ export const cases = {
     const n = await posts(t, "alice"); await quit(t, "bob"); await gone(t, "bob"); await t.wait(600);
     t.ok("the other tab doesn't join again", (await seen(t, "alice")).left && (await posts(t, "alice")) === n + 1 && !(await p.evaluate((id) => __e(`S.servers.has("${id}")`), t.srv)), [await seen(t, "alice"), n, await posts(t, "alice")]);
   },
+  "servers: one made in each of two tabs, without an account": async (t) => {
+    await t.server({ people: [] }); await t.ev("alice", `await hiveGov.createServer("To leave");`); const p = await tab(t, "alice");
+    const names = `return S.order.map((id) => S.servers.get(id).name).sort().join()`, all = (await t.ev("alice", names)).split(","), one = all.find((x) => x !== "To leave");
+    await p.evaluate(() => __e(`hiveGov.createServer("There")`)); await t.ev("alice", `await hiveGov.createServer("Here"); leaveServer([...S.servers.values()].find((v) => v.name === "To leave"));`);
+    await p.close(); await anew(t, "alice");
+    t.ok("both are there after a restart, and the one that was left isn't", (await t.ev("alice", names)) === [one, "Here", "There"].sort().join(), await t.ev("alice", names));
+  },
   "leaving: and the page closes in the middle": async (t) => {
     await t.server({ people: ["bob"] }); await mark(t, "bob", "alice");
     const n = await posts(t, "alice"); await t.ev("bob", "leaveServer = () => {};"); await quit(t, "bob"); await t.wait(300);
