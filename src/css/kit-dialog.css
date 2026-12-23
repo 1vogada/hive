@@ -43,7 +43,7 @@ dialog.dlg-top { margin-top: min(12vh, 110px); max-height: min(calc(100dvh - 24v
 .dlg-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 16px 20px 18px; border-top: 1px solid transparent; }
 .dlg-foot[hidden] { display: none; }
 .dlg-body.down + .dlg-foot { border-top-color: var(--line); } /* (only its colour: another height here could make room for all of it, which takes the line away again, and so on) */
-dialog.dlg .dlg-foot > button { min-height: 36px; padding: 6px 16px; font-size: var(--fs-row); }
+dialog.dlg .dlg-foot > button { min-height: 36px; padding: 6px 16px; font-size: var(--fs-row); } dialog.dlg .dlg-foot > button.us-danger { color: var(--bad); }
 .dlg-foot > .dlg-l { margin-right: auto; } .dlg-foot > .dlg-l:empty { position: absolute; } /* (words that come later take no room yet) */
 .dlg .dlg-say { flex: 1 1 100%; margin: 0; font-size: var(--fs-help); font-weight: 600; line-height: 1.4; color: var(--bad); }
 .dlg-say[data-tone="warn"] { color: var(--warn); } .dlg-say[data-tone="ok"] { color: var(--ok); } .dlg-say[data-tone="note"] { color: var(--muted); font-weight: 400; }
@@ -72,7 +72,7 @@ dialog.dlg-at::backdrop { background: transparent; }
   .dlg-foot { padding: 14px 18px calc(14px + env(safe-area-inset-bottom)); }
   dialog.dlg .dlg-foot > button { flex: 1 1 min(130px, 100%); min-width: fit-content; min-height: 46px; font-size: 16px; border-radius: var(--r-lg); } /* (side by side, but words too long for that get a line of their own) */
   .dlg-foot > .dlg-l { margin-right: 0; }
-  dialog.dlg .dlg-foot > button.ghost { background: var(--btn); color: var(--text); }
+  dialog.dlg .dlg-foot > button.ghost { background: var(--btn); } dialog.dlg .dlg-foot > button.ghost:not(.us-danger) { color: var(--text); }
 }
 /* a phone on its side: the whole height for what is in it */
 @media (max-height: 420px) { dialog.dlg:not(.dlg-at) { max-height: 100dvh; } dialog.dlg:not(.dlg-at, .dlg-xl, .dlg-full) { overflow-y: auto; } .dlg:not(.dlg-at, .dlg-xl, .dlg-full) > .dlg-form { flex: none; } .dlg:not(.dlg-at, .dlg-xl, .dlg-full) .dlg-body { overflow: visible; } .dlg-head { padding-top: 10px; } .dlg-body { padding-top: 10px; } .dlg-foot { padding-block: 8px; } }

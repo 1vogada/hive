@@ -6,15 +6,17 @@ import { closeMenu } from "../kit/menu.js";
 import { account } from "../account/accounts.js";
 import { phoneLayout } from "../render/panes.js";
 import { customText, mePic } from "../menus/me.js";
-import { usKeybinds } from "./shortcuts.js";
+import { usKeybinds, usKeybindsTools } from "./shortcuts.js";
 import { drawFrame, frameFocus, frameNews, frameSection, settingsDialog } from "./frame.js";
 import { setFlash, usFindEntries } from "./search.js";
 import { usAccount, usLogout, usProfile } from "./tab-account.js";
 import { usPrivacy } from "./tab-privacy.js";
 import { usData } from "./tab-data.js";
-import { usAccessibility, usAppearance } from "./tab-appearance.js";
+import { usAppearance, usAppearanceTools } from "./tab-appearance.js";
+import { usAccessibility } from "./tab-accessibility.js";
 import { usMenus, usMenusSub } from "./tab-menus.js";
 import { usMessages } from "./tab-messages.js";
+import { usThemeSub } from "./theme-editor.js";
 import { usNotifications } from "./tab-notifications.js";
 import { usLanguage, usStatus, usVersion } from "./tab-more.js";
 import { usChatbox } from "./chatbox-layout.js";
@@ -42,7 +44,7 @@ export const US_TABS = [
   { id: "privacy", label: "Privacy & Safety", icon: "shield", render: usPrivacy, lead: "Who can reach you, what others can see, and which channels aren't encrypted." },
   { id: "data", label: "Devices & Data", icon: "database", render: usData, lead: "What Hive keeps in this browser: export, import, install, or clear it." },
   { group: "App settings" },
-  { id: "appearance", label: "Appearance", icon: "palette", render: usAppearance, lead: "Theme, background, icons and emoji style." },
+  { id: "appearance", label: "Appearance", icon: "palette", render: usAppearance, sub: usThemeSub, tools: usAppearanceTools, lead: "Theme, background, icons and emoji style." },
   { id: "menus", label: "Menus", icon: "list", render: usMenus, sub: usMenusSub, lead: "What is in the menus you open with a right-click, a long press or a ⋯ button." },
   { id: "accessibility", label: "Accessibility", icon: "access", render: usAccessibility, lead: "Motion, theme effects, text size and contrast, in one place." },
   { id: "messages", label: "Messages", icon: "chat", render: usMessages, lead: "How messages look for you: layout, formatting, embeds, file previews and greentext." },
@@ -50,7 +52,7 @@ export const US_TABS = [
   { id: "notifications", label: "Notifications & Sounds", icon: "bell", render: usNotifications, lead: "Popups, sounds, keyword alerts and how much each server notifies you." },
   { id: "calls", label: "Voice & Video", icon: "mic", render: usCalls, lead: "Microphone, camera and speakers for calls, and what rings." },
   { id: "language", label: "Language & Time", icon: "globe", render: usLanguage, lead: "How times and dates are written." },
-  { id: "keybinds", label: "Keybinds", icon: "keyboard", render: usKeybinds, lead: "Click a shortcut, then press the new keys. They are the same on every device you're signed in on." },
+  { id: "keybinds", label: "Keybinds", icon: "keyboard", render: usKeybinds, tools: usKeybindsTools, lead: "Click a shortcut, then press the new keys. They are the same on every device you're signed in on." },
   { group: "Plugins & AI" },
   { id: "plugins", label: "Plugins", icon: "puzzle", render: usPlugins, sub: usPluginsSub, tools: usPluginsTools, lead: "More features, each walled off in a sandbox: none of them sees your keys." }, // (plugins)
   { id: "ai", label: "AI keys", icon: "sparkle", render: usAi, lead: "Your own key for an AI provider, for the plugins you let use it." }, // (AI provider for plugins)
@@ -130,7 +132,7 @@ export function usRow({ title, desc = "", ctl = null, id = "", cls = "" }) {
   if (did) { const c = row.querySelector("#" + id); if (c) c.setAttribute("aria-describedby", did); }
   return row;
 }
-export function usSwitch(id, on, onchange) {
+function usSwitch(id, on, onchange) {
   const c = mkEl("input", { type: "checkbox", id, class: "us-switch", role: "switch" });
   c.checked = !!on;
   c.onchange = () => onchange(c.checked);
@@ -151,7 +153,7 @@ export function usRadios(legend, opts, value, onpick, cls = "") {
   fs.addEventListener("change", () => { for (const el of fs.querySelectorAll(".us-radio")) el.classList.toggle("on", el.querySelector("input").checked); });
   return fs;
 }
-export function usRange(id, min, max, value, unit, oninput, onchange) {
+function usRange(id, min, max, value, unit, oninput, onchange) {
   const out = mkEl("output", { class: "us-out", for: id, text: value + unit });
   const r = mkEl("input", { type: "range", id, min, max, step: 1, class: "us-range" });
   r.value = value;
@@ -161,7 +163,7 @@ export function usRange(id, min, max, value, unit, oninput, onchange) {
   rangeFill(r);
   return mkEl("div", { class: "us-range-wrap" }, r, out);
 }
-export function usSelect(id, opts, value, onchange) {
+function usSelect(id, opts, value, onchange) {
   const s = mkEl("select", { id, class: "us-select" });
   for (const [v, label] of opts) s.append(mkEl("option", { value: v, text: label }));
   s.value = value;
@@ -172,4 +174,4 @@ export const usBtn = (text, onclick, cls = "") => mkEl("button", { type: "button
 function usCopyVal(value, msg, cls = "") {
   return mkEl("div", { class: "us-copy" }, mkEl("code", { class: cls, text: value || "…" }), usBtn("Copy", () => copy(value, msg)));
 }
-export function usPill(text, kind = "") { return mkEl("span", { class: "us-pill" + (kind ? " " + kind : ""), text }); }
+function usPill(text, kind = "") { return mkEl("span", { class: "us-pill" + (kind ? " " + kind : ""), text }); }

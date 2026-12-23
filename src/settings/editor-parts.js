@@ -1,75 +1,48 @@
-import { mkEl } from "../kit/el.js";
-import { usBtn, usId, usRange, usSelect, usSwitch } from "./page.js";
+import { store } from "../core/helpers.js";
+import {
+  fmColor, fmMore, fmPick, fmRow, fmSelect, fmSlider, fmSwitch, fmText, fmTicks, focusBack, focusSpot,
+} from "../kit/form.js";
 
-// --- the theme editor's rows: one builder for each kind of control, so every section (Colours, Scrollbars, Effects,
-// the gradient editor, Bubbles, Message cards, Message text style) looks and works the same (docs/menu-style.md "The
-// theme editor"). A row: its name, with a short line under it, on the left; one control on the right, in a column of one
-// width. key: a fixed name for the control (data-k): a section that redraws itself gives the focus back to it.
+// ---------- the theme editor's rows ----------
+// The kit's own rows (kit/form.js) with an editor's habits: set(v) runs while something moves, a colour shows its #code. Every
+// part of the editor (theme-editor.js, effects-editor.js, message-style.js) is a list of these calls, so all of it looks and
+// works the same (docs/menu-style.md "The theme editor"). o: a row's other words (desc, more, off: what it waits for, sub...).
+export const tedSwitch = (title, on, set, o = {}) => fmSwitch({ ...o, title, on, set: (v) => { set(v); } });
+export const tedSelect = (title, options, value, set, o = {}) => fmSelect({ ...o, title, options, value, set: (v) => { set(v); } });
+// two or three short words: all of them in view
+export const tedSeg = (title, options, value, set, o = {}) => fmRow({ ...o, title, cls: "wide", ctl: fmPick({ look: "seg", label: title, options, value, off: !!o.off, set: (v) => { set(v); } }) });
+// def: where a small ↺ puts it back to
+export const tedRange = (title, min, max, value, unit, set, o = {}) => fmSlider({ ...o, title, min, max, value, unit, live: set });
+// a colour. "" is one that follows another: auto says which ("Same as the accent"), shown() gives it, .sync() shows it again
+// after that one changed. Picking a colour makes it one's own, ↺ gives it back (set(""))
+export const tedColor = (title, value, set, o = {}) => fmColor({ ...o, title, value, hex: true, live: (c) => { set(c || ""); } });
+// several that can be on together, as chips in one row ("Glow on": Names, Headings...). has(key), set(key, on)
+export const tedTicks = (title, options, has, set, o = {}) => fmRow({ ...o, title, stack: true, ctl: fmTicks({ look: "chips", label: title, options, on: options.map(([k]) => k).filter(has), set: (k, on) => { set(k, on); } }) });
+// one short note at the end of a part
+export const tedNote = (text) => fmText(text, "ted-note");
 
-// title + control; desc: a short line under the title
-export function tedRow(title, ctl, { id = "", desc = "", key = "", cls = "" } = {}) {
-  if (key) { const c = ctl.matches("input, select, button") ? ctl : ctl.querySelector("input, select"); if (c) c.dataset.k = key; }
-  return mkEl("div", { class: "us-ted-row" + (cls ? " " + cls : "") },
-    mkEl("div", { class: "us-ted-l" }, id ? mkEl("label", { class: "us-row-title", for: id, text: title }) : mkEl("span", { class: "us-row-title", text: title }),
-      desc && mkEl("span", { class: "us-ted-desc", text: desc })),
-    ctl);
+// The editor's layout on this device (not synced: a big screen and a laptop want different ones): split = the settings
+// column's share of the width, h = the preview's height, float = the preview as a window over the editor at x, y with
+// width w, open = which folded parts are open.
+const TED_LAY = "hive-ted-layout";
+export const TED_H = 250; // the preview's usual height
+export function tedLay() {
+  const o = store.json(TED_LAY, {}) || {}, num = (v, lo, hi, d) => (Number.isFinite(+v) && v !== null && v !== "" ? Math.min(hi, Math.max(lo, +v)) : d);
+  return { split: num(o.split, 0.25, 0.75, 0.55), h: Math.round(num(o.h, 160, 640, TED_H)), float: o.float === true,
+    x: Math.round(num(o.x, -1, 4000, -1)), y: Math.round(num(o.y, -1, 4000, -1)), w: Math.round(num(o.w, 280, 1400, 460)), // x, y -1: not placed yet
+    open: o.open && typeof o.open === "object" ? Object.fromEntries(Object.entries(o.open).filter(([k, v]) => /^[a-z]{1,12}$/.test(k) && typeof v === "boolean")) : {} };
 }
-// a row whose setting depends on another: dimmed and its controls disabled, with the reason under its label (why = "" or
-// false: usable again). Nothing is hidden, so the row doesn't jump in or out of the list.
-export function tedOff(row, why) {
-  row.classList.toggle("off", !!why);
-  for (const c of row.querySelectorAll("input, select, button")) c.disabled = !!why;
-  let w = row.querySelector(".us-ted-why");
-  if (why && !w) row.querySelector(".us-ted-l").append(w = mkEl("span", { class: "us-ted-why" }));
-  if (w) { w.textContent = why || ""; w.hidden = !why; }
-  return row;
+export const tedLaySave = (patch) => store.set(TED_LAY, JSON.stringify({ ...tedLay(), ...patch }));
+const tedOpen = (key, on) => { const { open } = tedLay(); if ((open[key] === true) !== on) tedLaySave({ open: { ...open, [key]: on } }); };
+
+// a part that folds away: its name, what is set in it now (.say(text)), and rows made by make() the first time it is open.
+// .again() draws them again, the focus stays on the same control. Whether it was open is kept (tedLay)
+export function tedSec(key, label, make, o = {}) {
+  const d = fmMore({ ...o, label, open: tedLay().open[key] === true, toggle: (on) => tedOpen(key, on) }), box = d.querySelector(".fm-fold-in");
+  let made = false;
+  const draw = () => { const spot = focusSpot(box); made = true; box.replaceChildren(...[make()].flat(3).filter(Boolean)); if (spot) focusBack(box, spot); };
+  d.again = () => { if (d.open) draw(); else made = false; };
+  d.querySelector("summary").addEventListener("click", () => { if (!made) draw(); }); // (before it opens: never an empty moment)
+  d.again();
+  return d;
 }
-// on or off: always a switch. off: why it can't be used now
-export function tedSwitch(title, on, set, { off = "", ...o } = {}) {
-  const id = usId();
-  return tedOff(tedRow(title, usSwitch(id, on, set), { id, ...o }), off);
-}
-export function tedSelect(title, opts, value, set, o = {}) {
-  const id = usId();
-  return tedRow(title, usSelect(id, opts, value, set), { id, ...o });
-}
-// set: while it moves; done: when it is let go
-export function tedRange(title, min, max, value, unit, set, { done = null, ...o } = {}) {
-  const id = usId();
-  return tedRow(title, usRange(id, min, max, value, unit, set, done), { id, ...o });
-}
-// a colour: the picker and its #hex, kept in step. value: "#rrggbb", or "" = automatic for a colour that can follow the
-// theme: auto is what it follows ("Same as the accent") and shown() gives that colour. Picking one makes it your own,
-// Reset puts it back to automatic (set("")). row.sync() shows the automatic colour again after the theme changed.
-export function tedColor(title, value, set, { auto = "", shown = null, ...o } = {}) {
-  const id = usId();
-  const pick = mkEl("input", { type: "color", id, class: "us-color" });
-  const hex = mkEl("input", { class: "us-hex", maxLength: 7, autocomplete: "off", spellcheck: false, "aria-label": title + " as a hex code" });
-  const reset = auto && usBtn("Reset", () => { value = ""; set(""); row.sync(); pick.focus(); }, "us-ted-reset");
-  if (reset) { reset.title = "Back to: " + auto; reset.setAttribute("aria-label", `Reset ${title}: ${auto}`); }
-  const row = tedRow(title, mkEl("div", { class: "us-ted-ctl" }, reset, pick, hex), { id, desc: auto, ...o });
-  const desc = auto && row.querySelector(".us-ted-desc");
-  row.sync = () => {
-    const c = value || (shown && shown()) || "#000000";
-    pick.value = c;
-    if (document.activeElement !== hex) { hex.value = c; hex.classList.remove("bad"); }
-    if (auto) { reset.hidden = !value; desc.textContent = value ? "Your own colour" : auto; row.classList.toggle("auto", !value); }
-  };
-  const own = (c) => { value = c; set(c); row.sync(); };
-  pick.oninput = () => own(pick.value);
-  hex.oninput = () => {
-    const m = /^#?([0-9a-f]{6})$/.exec(hex.value.trim().toLowerCase());
-    hex.classList.toggle("bad", !m);
-    if (m) own("#" + m[1]);
-  };
-  hex.onblur = () => row.sync();
-  row.sync();
-  return row;
-}
-// a few rows that need a common name to make sense ("Glow on": Names, Message text...)
-export const tedGroup = (label, ...rows) => mkEl("div", { class: "us-ted-group", role: "group", "aria-label": label },
-  mkEl("span", { class: "us-ted-cap", "aria-hidden": "true", text: label }), ...rows);
-// the small print at the end of a section
-export const tedNote = (text) => mkEl("p", { class: "us-desc us-fx-note", text });
-// the heading of one part of the editor (Colours, Effects, Messages): a title and one line about it
-export const tedHead = (title, desc) => mkEl("div", { class: "us-ted-head" }, mkEl("h3", { class: "us-h", text: title }), desc && mkEl("p", { class: "us-desc", text: desc }));

@@ -198,4 +198,4 @@ export function cfDialog(id) {
   dlg.textContent = "";
   return dlg;
 }
-export const elt = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null)); return n; };
+const elt = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null)); return n; };

@@ -387,7 +387,7 @@ export const fmText = (text, cls = "") => mkEl("p", { class: named("fm-p", cls) 
 // what something does, point by point, each with its icon: instead of a paragraph. [{icon, title, text, tone}]
 export const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter(Boolean).map((x) => mkEl("li", {}, mkEl("span", { class: named("fm-point-i", x.tone) }, icon(x.icon)), mkEl("div", { class: "fm-text" }, x.title && mkEl("b", {}, x.title), x.text && mkEl("span", {}, x.text)), x.ctl)));
 // keys to press together, as key caps
-const fmKeys = (keys) => mkEl("span", { class: "fm-keys" }, keys.map((k) => mkEl("kbd", {}, k)));
+export const fmKeys = (keys) => mkEl("span", { class: "fm-keys" }, keys.map((k) => mkEl("kbd", {}, k)));
 // how far something is: .set(part, text, tone), part 0 to 1, or null while nobody knows how much there is; tone "bad" |
 // "warn" | "ok": the bar's colour (how full, how strong)
 export function fmProgress({ label, text = "" } = {}) {

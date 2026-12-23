@@ -16,27 +16,15 @@
 .input-box.silent .pv-chip-txt, .input-box.important .pv-chip-txt, .input-box.disappear .pv-chip-txt { display: none; } /* room for the other tag */
 .thread-pane .pv-chip-txt { display: none; }
 @media (max-width: 680px) { .pv-chip-txt { display: none; } }
-dialog.pv-dlg { width: min(580px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
-.pv-dlg .pv-where { margin-bottom: 10px; }
-.pv-log { flex: none; max-height: min(50dvh, 440px); overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); padding: 2px 0 10px; margin: 0 0 12px; }
+.pv-log { flex: none; max-height: min(50dvh, 440px); overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); padding: 2px 0 10px; }
 .pv-log .msg { cursor: default; }
 .pv-log .msg:hover { background: transparent; }
-.pv-notes { list-style: none; margin: 0 0 10px; padding: 0; font-size: var(--fs-help); display: grid; gap: 4px; }
-.pv-notes li { display: flex; gap: 8px; align-items: baseline; overflow-wrap: anywhere; }
-.pv-ico { flex: none; width: 18px; text-align: center; }
 .pv-files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .pv-file { display: flex; flex-direction: column; gap: 2px; width: 124px; border: 1px solid var(--line); border-radius: var(--r-md); padding: 6px; font-size: var(--fs-cap); background: var(--panel); min-width: 0; }
 .pv-file img { width: 100%; height: 80px; object-fit: cover; border-radius: var(--r-sm); }
 .pv-file-ico { font-size: 30px; text-align: center; line-height: 80px; }
 .pv-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pv-file-size { color: var(--muted); }
-.pv-dlg p.pv-keys { font-size: var(--fs-cap); margin-bottom: 10px; }
-.pv-btns .pv-off { margin-right: auto; font-size: var(--fs-help); }
-button.pv-discard { color: var(--bad); }
-.cb-samples { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 6px; }
-@media (max-width: 500px) { .cb-samples { grid-template-columns: 1fr; } }
-.us-card.cb-sample { display: block; margin: 0; padding: 8px 12px; }
-.cb-sample-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 2px; }
 
 /* messages from someone you blocked: one folded line per run (appendMessage) */
 .msg.blocked-msg { display: flex; align-items: center; gap: 8px; padding: 4px 16px 4px 68px; color: var(--muted); font-size: var(--fs-help); }

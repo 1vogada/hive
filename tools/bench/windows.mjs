@@ -44,6 +44,8 @@ export const WINDOWS = {
   "Hive was reset": "resetNotice({ at: Date.now(), note: 'Moved to a new database.', scope: 'all', user: 'alice', servers: 3 })",
 "a backup's contents": "backupInside(BK)", "restore a backup": "backupRestore(BK)", "read a backup": "backupRead(BK)",
   "cut a picture": "(async () => { const cv = document.createElement('canvas'); cv.width = 900; cv.height = 600; cv.getContext('2d').fillRect(0, 0, 900, 600); cropImage(await new Promise((r) => cv.toBlob(r)), { w: 256, h: 256, round: true, title: 'Your profile picture' }); })()",
+  // how Hive looks
+  "theme code": "addThemeCode()",
   // plugins
   "plugin gallery": "plGallery()", "plugin in the gallery": "plGallery({ s, id: 'dice' })", "plugin permissions": "plPermManager({})", "server plugins": "splDialog(s)",
   "add a plugin": "plSetOn('ai-helper', true)", "add a plugin to a server": "splTurnOnFlow(s, 'dice')", "plugins from outside": "plDevFlow(true)", "plugin from a link": "plUrlFlow()",

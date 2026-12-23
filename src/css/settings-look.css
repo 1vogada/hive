@@ -1,0 +1,83 @@
+/* ===== the settings pages about how Hive looks and works for you: Appearance with the theme editor, Accessibility, Messages, Chat box, Keybinds. Their rows, cards and choices are the kit's (kit-form.css, kit-list.css); here is only what no part has ===== */
+
+/* the small Hive on top of Appearance, Accessibility and Messages stays in view while the page scrolls under it */
+.us-preview-wrap { position: sticky; top: 0; z-index: 3; margin: calc(-1 * var(--sp-3)) 0 var(--sp-4); padding: var(--sp-3) 0; background: linear-gradient(var(--bg) calc(100% - 12px), transparent); }
+.us-preview-wrap, .te-side { box-shadow: -5px 0 var(--bg), 5px 0 var(--bg); } /* (what is picked has an edge a little wider than the page) */
+.us-preview-wrap > .us-mini { height: 208px; } .us-preview-wrap .us-mini-head { padding-block: 5px; } .us-preview-wrap .us-mini-cmp { margin: 0 8px 8px; padding-block: 5px; }
+@media (max-width: 680px) { .us-preview-wrap { top: calc(57px + env(safe-area-inset-top)); margin: -14px 0 6px; padding: 12px 0; } .us-preview-wrap > .us-mini { height: 168px; } }
+@media (max-height: 560px) { .us-preview-wrap { position: static; } }
+
+/* (as in a chat: the newest message is above the message box, what doesn't fit goes out at the top) */
+.us-mini .log.us-preview { display: flex; flex-direction: column; justify-content: flex-end; } .us-mini .log.us-preview > * { flex: none; }
+
+/* Appearance: which themes (on a phone all six in one line, as wide as the cards under them), what a row of icons or emoji
+   looks like, a theme from a code, the buttons under the backgrounds */
+@media (max-width: 680px) { .us-dlg .ls-tabs.ap-shows { align-self: stretch; } .us-dlg .ls-tabs.ap-shows > .ls-tab { flex: 1 0 auto; justify-content: center; padding-inline: 5px; } }
+.ap-tile { display: block; }
+.ap-row { display: flex; align-items: center; justify-content: center; gap: 10px; height: 100%; color: var(--text); font-size: 18px; } .ap-row.emo { gap: 6px; font-size: 21px; line-height: 1; } .ap-row.emo img { width: 22px; height: 22px; margin: 0; } @media (max-width: 680px) { .ap-row:not(.emo) > :nth-child(n + 5) { display: none; } }
+.ap-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; } .ap-add > .fm-hint { flex: 1 1 240px; margin: 0; }
+.ap-code { display: flex; flex-direction: column; gap: 10px; } .ap-code[hidden] { display: none; } .ap-code > .us-mini { height: 210px; }
+
+/* the theme editor (settings/theme-editor.js): its rows | a line to drag | the preview. --te-l, --te-r: their shares */
+.te { display: grid; grid-template-columns: minmax(0, var(--te-l, 1fr)) 12px minmax(0, var(--te-r, 1fr)); gap: 0 6px; align-items: start; }
+.te-main { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-4); } .te-page { min-width: 0; } .te-page > .fm-group { margin-bottom: var(--sp-6); } .te-page > .fm-group:last-child { margin-bottom: 0; } .te-page > .fm-note { margin-bottom: var(--sp-5); }
+.te-div { position: relative; align-self: stretch; cursor: col-resize; touch-action: none; border-radius: var(--r-sm); }
+.te-div::before { content: ""; position: sticky; display: block; top: 45vh; margin: 100px 0 0 4px; width: 4px; height: 44px; border-radius: 2px; background: var(--track); } .te-div:is(:hover, .on, :focus-visible)::before { background: var(--accent); }
+.te-side { min-width: 0; align-self: stretch; }
+.te-pv { position: relative; display: flex; flex-direction: column; gap: var(--sp-3); padding: 0 var(--sp-3) var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); }
+@media (min-width: 861px) { .te-pv:not(.float) { position: sticky; top: 12px; z-index: 2; } }
+.te-pvh { display: flex; align-items: center; gap: 2px; margin: 0 -6px calc(-1 * var(--sp-2)) 0; padding-top: 6px; }
+.te-pvt { flex: 1; min-width: 0; padding: 2px 0; border-radius: var(--r-sm); font-size: var(--fs-row); font-weight: 600; }
+.us-dlg button.te-pvb { width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border-radius: var(--r-md); font-size: 16px; } .us-dlg button.te-pvb[aria-pressed="true"] { background: var(--row-press); color: var(--text); }
+.te-mini > .us-mini { height: var(--te-h, 210px); }
+.te-warn:empty { display: none; }
+.te-pv .fm-fold { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; margin: 0 calc(-1 * var(--sp-3)) calc(-1 * var(--sp-4)); } .te-pv .fm-fold-in { max-height: min(34vh, 300px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.us-dlg button.te-grip { position: absolute; right: 2px; bottom: 2px; z-index: 1; width: 16px; height: 16px; min-height: 0; padding: 0; border: 0; border-radius: 0 0 10px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 45%, var(--muted) 45% 54%, transparent 54% 68%, var(--muted) 68% 77%, transparent 77%); }
+/* over the settings, a small window of its own: the settings are one column, as wide as on other pages */
+.te-pv.float { position: fixed; z-index: 60; box-shadow: var(--menu-shadow); } .te-pv.float .te-pvt { cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
+.te.alone { grid-template-columns: minmax(0, 620px); } .te.alone > .te-div { display: none; }
+.us-dlg button.te-tool { width: 36px; padding: 0; } .te-tool .ui-ico { font-size: var(--fs-sec); }
+/* one column: the preview first, shorter, in view while the settings scroll under it, so a change shows where it is made */
+@media (max-width: 860px) {
+  .te { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); } .te-div, .us-dlg button.te-pvb, .us-dlg button.te-grip { display: none; }
+  .te-side { order: -1; position: sticky; top: 0; z-index: 3; padding-bottom: 6px; background: linear-gradient(var(--bg) calc(100% - 10px), transparent); } .te-mini > .us-mini { height: min(var(--te-h, 210px), 22vh); }
+  .te-pvh { display: none; } .te-pv { padding-top: var(--sp-3); } .te-pv .fm-fold-in { max-height: 22vh; }
+}
+@media (max-width: 680px) { .te-side { top: calc(57px + env(safe-area-inset-top)); margin: -14px 0 0; padding: 12px 0 8px; } .us-dlg button.te-tool { width: 44px; border: 0; background: none; } }
+@media (max-height: 560px) { .te-side { position: static; } }
+
+/* a gradient (settings/effects-editor.js tedGrad): a bar with a handle for each colour, the colours, ready-made ones */
+.fm-fold-in > .tg.tg { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); }
+.tg-bar { --r: 9px; --in: calc(var(--r) + 8px); position: relative; isolation: isolate; height: 32px; margin: 0 -8px 14px; padding: 0 var(--in); } .tg-strip { height: 100%; border-radius: var(--r-sm); } .tg-handles { display: contents; }
+/* (a handle is the button, a little bigger than the dot in it: --r is half the dot) */
+.us-dlg button.tg-h { position: absolute; top: calc(100% - var(--in)); left: calc(var(--in) + (100% - 2 * var(--in)) * var(--at) / 100); width: calc(2 * var(--in)); height: calc(2 * var(--in)); min-height: 0; margin: 0 0 0 calc(-1 * var(--in)); padding: 0; border: 0; background: none; cursor: ew-resize; touch-action: none; }
+.us-dlg button.tg-h::after { content: ""; position: absolute; inset: 8px; border: 2px solid var(--text); border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--panel); } .us-dlg button.tg-h:focus-visible { outline: none; } .us-dlg button.tg-h:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tg-stops.ls-slots { gap: 8px; } .tg-stop { display: inline-flex; align-items: center; gap: 6px; padding: 4px 4px 4px 2px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--field); }
+.us-dlg button.tg-grip { width: 22px; height: 28px; min-height: 0; padding: 0; display: grid; place-items: center; cursor: grab; touch-action: none; } .us-dlg button.tg-x { width: 24px; height: 28px; min-height: 0; padding: 0; display: grid; place-items: center; font-size: var(--fs-help); }
+.tg-at { width: 62px; } .us-dlg .tg-at .fm-box { min-height: 28px; border-color: transparent; background: none; } .us-dlg .tg-at .fm-box:is(:hover, :focus-within) { border-color: var(--ctl-line); } .us-dlg .tg-at .fm-box .fm-in.fm-in { min-height: 26px; padding: 2px 2px 2px 6px; font-size: var(--fs-help); text-align: right; } .tg-at .fm-in-t { margin: 0 6px 0 0 !important; font-size: var(--fs-cap); }
+.tg-presets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; width: var(--ctl-w); max-width: 100%; } .us-dlg button.tg-preset { height: 24px; min-height: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-sm); } .us-dlg button.tg-preset:hover { box-shadow: 0 0 0 2px var(--muted); } @container (max-width: 460px) { .tg-presets { width: 100%; } }
+/* a backdrop pattern's tile: the pattern alone, in the theme's colours */
+.tg-sky { display: block; background: var(--bg); } .tg-sky.fx-bgl { background: var(--fx-sky-pv, var(--fx-sky2, none)), var(--fx-veil); }
+.fm-fold-in > div:has(> .fm-pick) > .fm-pick { margin: 0; }
+.ted-note { color: var(--muted); } .fm-fold-in > .ted-note.ted-note { font-size: var(--fs-help); }
+@media (hover: none) { .tg-bar { --r: 13px; margin-bottom: 20px; } .us-dlg button.tg-grip { width: 32px; height: 40px; } .us-dlg button.tg-x { width: 36px; height: 40px; } .us-dlg button.tg-preset { height: 36px; } .us-dlg .tg-at .fm-box .fm-in.fm-in { min-height: 38px; } .tg-at { width: 72px; } }
+
+/* Messages: the two layouts as pictures, a quote and greentext, the six quick reactions (settings/tab-messages.js) */
+.us-preview-wrap:has(.jumbo) > .us-mini { height: 228px; } .us-preview .jumbo { padding-top: 3px; }
+.ms-pic { display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 0 16% 0 14%; } .ms-pic.tight { gap: 7px; }
+.ms-pic > span { position: relative; display: flex; flex-direction: column; gap: 4px; padding-left: 24px; } .ms-pic i { height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--muted) 55%, transparent); } .ms-pic i.who { width: 26%; background: var(--accent); }
+.ms-pic i.av { position: absolute; left: 0; top: 0; width: 16px; height: 16px; border-radius: 50%; background: color-mix(in srgb, var(--text) 38%, transparent); } .ms-pic.tight > span { flex-direction: row; align-items: center; gap: 7px; padding: 0; } .ms-pic.tight i.who { width: 13%; }
+.gt-pic { display: flex; align-items: center; justify-content: flex-start; padding: 0 16px 0 34px; } .us-dlg .gt-pic .text { font-size: var(--fs-help); line-height: 1.5; color: var(--text); }
+.qr.ls-slots, .qr { display: flex; flex-wrap: wrap; gap: 6px; } .us-dlg .qr-t { width: 38px; height: 38px; min-height: 0; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); color: var(--text); font-size: 21px; line-height: 1; } .qr-t img { width: 23px; height: 23px; margin: 0; pointer-events: none; }
+.us-dlg button.qr-t { border-color: var(--ctl-line); background: var(--field); cursor: grab; } .us-dlg button.qr-t:hover { border-color: var(--text); } .us-dlg button.qr-t.drop { border-color: var(--accent); }
+
+/* Chat box: which keys send */
+.pv-list .st-dot { display: none; } /* (who it is, not whether they are there) */
+.cb-keys { display: grid; place-items: center; } .cb-keys kbd { min-width: 34px; padding: 5px 12px; font-size: var(--fs-help); }
+
+/* Keybinds and the shortcut sheet (settings/shortcuts.js) */
+.kb-list { margin-top: var(--sp-5); }
+.us-dlg button.kb-key { min-width: 112px; min-height: 36px; padding: 4px 10px; display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-help); color: var(--muted); } .us-dlg button.kb-key.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-soft); color: var(--text); }
+.us-dlg button.kb-act { width: 30px; height: 30px; min-height: 0; padding: 0; display: grid; place-items: center; font-size: var(--fs-body); } @media (hover: hover) { .kb-row:not(:hover, :focus-within) .kb-act { opacity: 0; } } @media (hover: none) { .us-dlg button.kb-act { width: 40px; height: 40px; } }
+.us-dlg .kb-say { color: var(--link); }
+.kb-sheet { columns: 2 300px; column-gap: var(--sp-5); } .kb-sheet > .fm-group { break-inside: avoid; margin: 0 0 var(--sp-5); } .kb-sheet .fm-row { min-height: 42px; padding-block: 7px; }

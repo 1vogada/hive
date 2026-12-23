@@ -23,8 +23,8 @@ import { motion } from "../ui/motion.js";
 //   tabs:     [{id, label, icon, grp, lead, badge, tools, sub}] in order; a new grp starts a group; badge: a count next to
 //             the label; lead: the line under the page's title; tools: () => buttons beside it (kit/form.js fmBtn)
 //             sub(id) → {label, lead, icon, pic, tools, wide} for a page inside the page (one menu, one role...): it gets a way
-//             back. pic: () => an element in place of the icon (a person, a role's colour); wide: it may use more of a big
-//             screen (an editor with its preview beside it)
+//             back, to where you were (the focus goes to the element with data-sub="id"). pic: () => an element in place of the
+//             icon (a person, a role's colour); wide: it may use more of a big screen (an editor with its preview beside it)
 //   sub, up():  which of those is open ("": none), and out of it again
 //   on:       the open tab's id; inSection: phones: the page is open (else the nav)
 //   render:   (content) => draws the page
@@ -113,8 +113,9 @@ export function drawFrame(dlg, o) {
   // the page, or one inside it
   const inner = (o.sub && tab.sub && tab.sub(o.sub)) || null, show = { ...tab, tools: null, ...(inner || { tools: tab.tools }) }, face = show.pic ? show.pic() : show.icon && icon(show.icon), at = tab.id + (inner ? "/" + o.sub : "");
   const old = f.body.querySelector(".us-scroll"), again = !!old && o.keepScroll && f.on === at && f.key === o.key;
-  const top = again ? old.scrollTop : 0, spot = again ? focusSpot(old) : null;
-  const from = f.on;
+  const from = f.on, out = !inner && !!from && from.startsWith(tab.id + "/");
+  if (inner && old && from === tab.id) f.outTop = old.scrollTop; // (back out of the page inside it: where you were)
+  const top = again ? old.scrollTop : out ? f.outTop || 0 : 0, spot = again ? focusSpot(old) : null;
   f.on = at; f.key = o.key;
   const back = mkEl("button", { type: "button", class: "icon-btn us-back" + (inner ? " on" : ""), title: "Back", "aria-label": inner ? "Back to " + tab.label : "Back to all settings", ico: "back", onclick: () => {
     if (saveHolds(dlg)) return null;
@@ -137,7 +138,7 @@ export function drawFrame(dlg, o) {
   // into a page inside the page or out of it: it comes from that side, and the focus goes along
   else if (!again && from && from !== at && from.split("/")[0] === tab.id) {
     motion.in(content, inner ? "from-right" : "from-left");
-    const b = inner ? back : content.querySelector(`[data-sub="${CSS.escape(from.slice(tab.id.length + 1))}"]`) || scroller.querySelector(".us-head-b button, .us-content button"); // (its row is gone: the first button there is)
+    const b = inner ? back : scroller.querySelector(`[data-sub="${CSS.escape(from.slice(tab.id.length + 1))}"]`) || scroller.querySelector(".us-head-b button, .us-content button"); // (in the page or among the buttons beside its title; gone: the first button there is)
     if (b) b.focus({ preventScroll: true });
   }
 }
