@@ -27,7 +27,7 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   page   run opens that page inside a settings page (its sub): the way back puts the focus on this row again
 const clsOf = (...a) => a.filter(Boolean).join(" ");
 const some = (...x) => x.flat(3).filter((n) => n != null && n !== false && n !== "");
-export function lsRow(o) {
+function lsRow(o) {
   const name = typeof o.title === "string" ? o.title : (o.title && o.title.textContent) || "";
   const acts = some(o.acts || []).map((a) => (a.nodeType ? a : a.words ? fmBtn({ small: true, ...a }) : mkEl("button", { type: "button", class: clsOf("icon-btn ls-act", a.danger && "danger"), ico: a.icon, title: (typeof a.off === "string" && a.off) || a.label, "aria-label": `${a.name || a.label}${name && ": " + name}`, "aria-pressed": a.on === undefined ? null : String(!!a.on), disabled: !!a.off, onclick: (e) => { e.stopPropagation(); a.run(e); } })));
   const row = mkEl("div", { class: clsOf("ls-row", o.run && "can", o.on && "on", o.tone, o.off && "off", o.cls), "data-id": o.id, title: typeof o.off === "string" ? o.off : o.tip });
@@ -186,7 +186,7 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
 }
 
 // ---- rows in an order of your own: drag one by its grip, or focus the grip and press ↑ ↓. done(ids) after each move
-export function lsSort(box, { done, row = ":scope > .ls-row", grip = ".ls-grip" }) {
+function lsSort(box, { done, row = ":scope > .ls-row", grip = ".ls-grip" }) {
   let d = null;
   const rows = () => [...box.querySelectorAll(row)];
   const place = (el, all, to) => { const rest = all.filter((x) => x !== el); if (rest[to]) rest[to].before(el); else rest[rest.length - 1].after(el); };

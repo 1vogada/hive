@@ -3,6 +3,7 @@
 .ls.plain { display: flex; flex-direction: column; gap: 2px; } .ls.plain > .ls-row { padding: 7px 8px 7px 10px; border-radius: var(--r-md); }
 .ls-row.can { cursor: pointer; } .ls-row.can:hover, .ls-row:has(> .ls-tick):hover { background: color-mix(in srgb, var(--text) 4%, transparent); } .ls-row.on { background: color-mix(in srgb, var(--accent) 12%, transparent); } .ls-row.off { opacity: .55; }
 .ls-row.menu-open { background: var(--row-on); }
+.ls > .ls-end { border-top: 0; } /* (where the next rows of a long list come in: no line after the last one) */
 .ls-pic { flex: none; position: relative; display: grid; place-items: center; width: 36px; height: 36px; } .ls-pic:not(.sym) > *, .ls-pic .avatar { width: 36px; height: 36px; } .ls-pic.sym { border-radius: 10px; background: var(--row-on); color: var(--muted); font-size: 18px; }
 .ls-row.bad > .ls-pic.sym, .ls-row.danger > .ls-pic.sym { background: color-mix(in srgb, var(--bad) 13%, transparent); color: var(--bad); } .ls-row.ok > .ls-pic.sym { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); } .ls-row.warn > .ls-pic.sym { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
 .ls-text { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; } .ls-th { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
