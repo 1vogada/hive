@@ -15,7 +15,7 @@ A click opens a role on a page of its own:
 
 - **Look**: the name, the colour (with how a name in it reads in a dark and in a light theme), whether it is a group of its own in the member list, whether anyone can @mention it, and **Delete…**.
 - **Permissions**: by subject, with a search box. **Powerful** marks the ones that can do real damage in the wrong hands, **Everyone can** the ones everybody has anyway; the ? says more. You can't switch on what you don't have yourself.
-- **People**: who has it. **Give it to…** gives it to several people at once, for good or [for a while](ends.md). ⌛ changes until when, ✕ takes it away.
+- **People**: who has it. **Give it to…** gives it to several people at once, for good or [for a while](ends.md); for very many it takes a moment, the window says how far it is and closing it stops there. ⌛ changes until when, ✕ takes it away.
 - **Pick it yourself**: whether people can take the role themselves ([Role picker](role-picker.md)).
 
 What you change on Look, Permissions and Pick it yourself waits for **Save changes** at the bottom, over all three. Giving and taking a role works at once. Without Manage roles, or for a role that isn't below yours, the pages can be read and say why nothing can be changed.

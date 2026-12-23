@@ -6,13 +6,14 @@ import { sendGov } from "../ui/save-bar.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
-import { fmBtn, fmGroup, fmNote, fmPoints, fmTick } from "../kit/form.js";
+import { fmBtn, fmGroup, fmNote, fmPoints, fmProgress, fmTick } from "../kit/form.js";
 import { whenText } from "../kit/when.js";
 import { authAt, iCan } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { openJoins, protSoon } from "../protected/invite-dialog.js";
 import { quietError } from "./role-picker.js";
 import { renderServerSettings, SD, srvGo } from "./settings-dialog.js";
+import { sendManyIn } from "./send-many.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { setFlash } from "../settings/search.js";
 
@@ -42,13 +43,18 @@ async function panicOff(s, btn = null) {
   const lift = () => sendGov(s, { k: "server-setting", key: "panic", value: "off" });
   const fb = { busy: "Lifting…", done: btn && !n ? "Lifted" : "Lifted: the server works as before", fail: "Not lifted" };
   if (!n) { if (await withFeedback(btn, lift, fb)) protSoon(s, 0); return; }
-  const deny = fmTick({ title: n === 1 ? "Turn them down" : `Turn all ${n} down`, desc: "Otherwise they get in the usual way.", on: true });
+  const deny = fmTick({ title: n === 1 ? "Turn them down" : `Turn all ${n} down`, desc: "Otherwise they get in the usual way.", on: true }), bar = fmProgress({ label: "Turning them down" });
+  bar.hidden = true;
   await confirmBox({ title: "Lift the panic button?", ok: "Lift it", icon: "shield",
     text: `${n === 1 ? "One person" : n + " people"} asked to join while it was on: ${wait.slice(0, 5).map((r) => r.n).join(", ")}${n > 5 ? ` and ${n - 5} more` : ""}.`,
-    extra: () => deny,
+    extra: () => [deny, bar],
     run: async () => {
-      if (deny.input.checked) for (const r of wait) await sendGov(s, { k: "join-deny", req: r.req, u: r.uid }); // first, or the lift lets them in
+      fb.fail = ""; // (sendManyIn has words of its own)
+      // first, or the lift lets them in. Who asks while this goes on is turned down too
+      for (let l; deny.input.checked && (l = panicJoins(s)).length;) if (!(await sendManyIn(bar, s, l, (r) => sendGov(s, { k: "join-deny", req: r.req, u: r.uid }), { say: "Turned down", fail: "Not lifted", left: "The panic button is still on" }))) return false;
+      fb.fail = "Not lifted";
       await lift();
+      return true;
     }, fb });
   protSoon(s, 0);
 }

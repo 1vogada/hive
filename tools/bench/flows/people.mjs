@@ -6,6 +6,9 @@ const boss = (t) => t.ev("alice", `const r = rand(9); await sendGov(s, { k: "rol
 // n people more, on Alice's side alone (nobody has to open so many apps)
 const crowd = (t, n, more) => t.ev("alice", `const a = s.g.roster.get(s.me); for (let i = 1; i <= ${n}; i++) { const u = s.me.slice(0, -4) + String(1000 + i), name = "Person " + i; s.g.roster.set(u, { ...a, uid: u, name }); ${more} }`);
 const page = "#dlgServer .us-content", title = "#dlgServer .us-head h2", save = "#dlgServer .save-bar button.primary", bar = "#dlgServer .save-bar.dirty .save-note";
+// the database takes only so many at once: here n in every ms, the rest is refused as it does it (Hive's own waits are shorter then)
+const brake = (t, n, ms) => t.ev("alice", `if (typeof MANY === "object") MANY.again = MANY.again.map(() => 150);
+  const real = s.conn.send; let win = 0, k = 0; s.conn.send = async (...a) => { const w = Math.floor(Date.now() / ${ms}); if (w !== win) { win = w; k = 0; } if (++k > ${n}) throw new Error("Too many messages from your network. Wait a few minutes and try again."); return real.apply(s.conn, a); };`);
 // failures that a case makes on purpose are written to the console: not a fault then
 const meant = (t, re) => { for (let i = t.errors.length; i--;) if (re.test(t.errors[i])) t.errors.splice(i, 1); };
 
@@ -126,5 +129,68 @@ export const cases = {
     await t.ev("alice", `srvGo("audit")`);
     const log = await t.ev("alice", `return [...document.querySelectorAll("#dlgServer .aud")].slice(0, 2).map((x) => x.textContent + " " + x.querySelector("time").title)`);
     t.ok("no am or pm", [chip, ...log].every((x) => /\d\d:\d\d/.test(x) && !/[ap]\.?m\b/i.test(x)), [chip, ...log]);
+  },
+  "giving a role works with the server as it is now, not as it was when the window opened": async (t) => {
+    await t.server({ people: ["bob", "carol"] }); await boss(t);
+    await t.ev("alice", `await sendGov(s, { k: "role", rid: rand(9), name: "Helper", color: null, perms: 0, pv: 1, pn: 1, hoist: false, mentionable: false })`);
+    await t.until("carol", `return (s.g.memberRoles.get(s.me) || []).length > 0 && !!rid("Helper")`);
+    const roles = `(s.g.memberRoles.get(uid("Bob")) || []).map((r) => s.g.roles.get(r).name).sort().join()`;
+    for (const [id, open] of [["#dlgGiveRole", `giveRole(s, rid("Helper"))`], ["#dlgRoleFor", `roleForDialog(s, uid("Bob"), rid("Helper"))`]]) {
+      await t.ev("alice", `await sendGov(s, { k: "member-roles", uid: uid("Bob"), roles: [rid("Artist"), rid("Moderator")] }); ${open}; await rebuildMeta(s)`); // (as when a settings event comes in late)
+      await t.until("carol", `return ${roles} === "Artist,Moderator"`);
+      await t.ev("carol", `await sendGov(s, { k: "member-roles", uid: uid("Bob"), roles: [rid("Artist")] })`);
+      await t.until("alice", `return ${roles} === "Artist"`);
+      if (id === "#dlgGiveRole") await t.click("alice", `${id} .ls-o`, "Bob");
+      await t.click("alice", `${id} button.primary`); await t.until("alice", `return !document.querySelector("${id}")`);
+      t.ok(`${id}: Bob doesn't get back what was taken from him`, (await t.ev("alice", `return ${roles}`)) === "Artist,Helper", await t.ev("alice", `return ${roles}`));
+      await t.wait(420); // (a click on the same spot any sooner is the second half of a double click)
+    }
+    for (const [id, name, open] of [["#dlgGiveRole", "Moderator", `giveRole(s, rid("Moderator"))`], ["#dlgRoleFor", "Helper", `roleForDialog(s, uid("Bob"), rid("Helper"))`]]) {
+      await t.ev("alice", `${open}`);
+      if (id === "#dlgGiveRole") await t.click("alice", `${id} .ls-o`, "Bob");
+      await t.ev("carol", `await sendGov(s, { k: "role-delete", rid: rid("${name}") })`); await t.until("alice", `return !rid("${name}")`);
+      await t.click("alice", `${id} button.primary`); await t.wait(250);
+      t.ok(`${id}: it says that the role is gone`, /Not given: the role was deleted meanwhile/.test(await t.text("alice", id)), await t.text("alice", id));
+      await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close()`);
+    }
+  },
+  "a badge or a role for more people than the database takes at once": async (t) => {
+    await t.server({ people: [] }); await crowd(t, 11, "");
+    await t.ev("alice", `await sendGov(s, { k: "server-setting", key: "badge", value: { id: "badge-many", e: "🌱", n: "From the start" } })`); await brake(t, 5, 600);
+    for (const [id, open, have] of [["#dlgBadgeGive", `badgeGive(s, s.g.badges.get("badge-many"))`, `badgeHas(s, "badge-many").length`], ["#dlgGiveRole", `giveRole(s, rid("Artist"))`, `roleHolders(s, rid("Artist")).length`]]) {
+      await t.ev("alice", `${open}; const said = window.__said = [], look = () => { const d = document.querySelector("${id}"); if (d) { said.push(d.innerText.replace(/\\s+/g, " ")); setTimeout(look, 60); } }; for (const o of document.querySelectorAll("${id} .ls-o")) o.click(); look();`);
+      await t.click("alice", `${id} button.primary`);
+      await t.until("alice", `return !document.querySelector("${id}") || !!document.querySelector("${id} .fb-status.err")`, 9000);
+      const said = await t.ev("alice", "return window.__said");
+      t.ok(`${id}: all twelve have it`, (await t.ev("alice", `return ${have}`)) === 12, [await t.ev("alice", `return ${have}`), said.slice(-1)]);
+      t.ok(`${id}: it said how far it was`, said.some((x) => /Given to \d+ of 12/.test(x)), said.slice(-2));
+    }
+    meant(t, /Too many messages/);
+  },
+  "giving a badge to many can be stopped": async (t) => {
+    await t.server({ people: [] }); await crowd(t, 11, "");
+    await t.ev("alice", `await sendGov(s, { k: "server-setting", key: "badge", value: { id: "badge-many", e: "🌱", n: "From the start" } })`); await brake(t, 4, 700);
+    await t.ev("alice", `badgeGive(s, s.g.badges.get("badge-many")); for (const o of document.querySelectorAll("#dlgBadgeGive .ls-o")) o.click();`);
+    await t.click("alice", "#dlgBadgeGive button.primary"); await t.until("alice", `return badgeHas(s, "badge-many").length >= 3`);
+    await t.click("alice", "#dlgBadgeGive button", "Cancel"); await t.wait(300);
+    const n = await t.ev("alice", `return badgeHas(s, "badge-many").length`), says = await t.text("alice", "#toast.show");
+    t.ok("it says what is done", says.join() === `Stopped: given to ${n} of 12`, [n, says]);
+    await t.wait(900);
+    t.ok("and nobody gets it after that", (await t.ev("alice", `return badgeHas(s, "badge-many").length`)) === n);
+    meant(t, /Too many messages/);
+  },
+  "many settings go out no faster than the database takes them": async (t) => {
+    await t.ev("alice", "return 1");
+    const at = await t.ev("alice", `MANY.open = [[3, 400], [100, 6e4]]; const at = [], fake = { g: {} }; await sendMany(fake, [1, 2, 3, 4, 5, 6, 7, 8], (x) => x !== 5 && Promise.resolve(at.push(Date.now()))); return at`);
+    t.ok("three at once, then a wait", at.length === 7 && at.slice(3).every((x, i) => x - at[i] >= 395) && at[2] - at[0] < 200, at);
+  },
+  "lifting the panic button turns down everyone who asked, however many": async (t) => {
+    await t.server({ protect: true, people: [] });
+    await t.ev("alice", `await sendGov(s, { k: "server-setting", key: "panic", value: "on" }); for (let i = 1; i <= 9; i++) s.joinReqs.set("req-raider-" + i, { req: "req-raider-" + i, uid: s.me.slice(0, -4) + String(1000 + i), n: "Raider " + i, at: new Date(Date.now() + 1000).toISOString(), inv: "none", ek: ID.ek });`);
+    await brake(t, 5, 600);
+    await t.ev("alice", "panicOff(s)"); await t.click("alice", "#dlgConfirm button.primary");
+    await t.until("alice", `return !document.querySelector("#dlgConfirm") || !!document.querySelector("#dlgConfirm .fb-status.err")`, 9000);
+    t.ok("nobody waits any more, and it is lifted", (await t.ev("alice", "return [openJoins(s).length, !!s.g.panic].join()")) === "0,false", [await t.ev("alice", "return [openJoins(s).length, !!s.g.panic]"), await t.text("alice", "#dlgConfirm")]);
+    meant(t, /Too many messages/);
   },
 };

@@ -13,7 +13,9 @@ import { fmChoose, fmEmoji, pickBox } from "../kit/choose.js";
 import { dialogBox } from "../kit/dialog.js";
 import { iCan } from "./governance.js";
 import { nameOf } from "./rekey.js";
+import { quietError } from "./role-picker.js";
 import { memberAvatar, refreshServerSettings, renderServerSettings, srvGo } from "./settings-dialog.js";
+import { sendManyIn } from "./send-many.js";
 import { openProfile } from "../people/profile-card.js";
 import { dispName } from "../people/profiles.js";
 import { personItems } from "../ui/choosers.js";
@@ -130,32 +132,34 @@ async function badgeTake(s, b, x, btn) {
 }
 // who could still get it
 const badgeFree = (s, b) => personItems(s, { only: (r) => UID_RE.test(r.uid) && !badgesOf(s, r.uid).some((x) => x.id === b.id) });
-const badgeGiveAll = async (s, b, uids, step) => { let n = 0; for (const u of uids) { if (!badgesOf(s, u).some((x) => x.id === b.id)) await badgeSend(s, "badge-give", { id: b.id, u, on: true }); step(++n / uids.length, `${n} of ${uids.length}`); } };
+const badgeGiveAll = (s, b, uids, bar) => sendManyIn(bar, s, uids, (u) => {
+  if (!s.g.badges || !s.g.badges.has(b.id)) throw quietError("The badge was deleted meanwhile");
+  return !badgesOf(s, u).some((x) => x.id === b.id) && badgeSend(s, "badge-give", { id: b.id, u, on: true });
+}, { say: "Given to", fail: "Not given" });
 async function badgeGive(s, b) {
   const bar = fmProgress({ label: "Giving it" });
   bar.hidden = true;
   const got = await pickBox({ id: "dlgBadgeGive", title: `Give ${b.n} to`, sub: "One person, or many at once", pic: mkEl("span", { class: "bdg-pic" }, b.e), items: badgeFree(s, b), many: true, ok: "Give it", search: "Search members", empty: { icon: "search", title: "Nobody found", text: "Try another name.", small: true }, extra: bar,
-    fb: { busy: "Giving it…", fail: "Not given" }, run: async (uids) => { bar.hidden = uids.length < 4; await badgeGiveAll(s, b, uids, bar.set); return uids.length === 1 ? `Given to ${dispName(s, uids[0])}` : `Given to ${uids.length} people`; } });
+    fb: { busy: "Giving it…", fail: "" }, run: async (uids) => (await badgeGiveAll(s, b, uids, bar)) && (uids.length === 1 ? `Given to ${dispName(s, uids[0])}` : `Given to ${uids.length} people`) });
   if (got && ownHere(s, BADGE_PAGE)) renderServerSettings();
 }
 // a new one: its emoji, its name, and who gets it straight away
 function badgeEdit(s) {
   const bar = fmProgress({ label: "Giving it" }), id = rand(9);
   bar.hidden = true;
-  let made = false;
+  const fb = { busy: "Making it…", fail: "Not made" };
+  let made = "";
   const pic = fmEmoji({ label: "Emoji of the badge", title: "Badge", value: "🏆", set: badgeStd });
   const name = fmField({ label: "Emoji and name", front: pic, max: BADGE_NAME, placeholder: "Winner 2026", check: (v) => (clean(v, BADGE_NAME) ? "" : "Give it a name") });
   const who = fmChoose({ label: "Who gets it", many: true, value: [], add: "Add people", items: () => personItems(s, { only: (r) => UID_RE.test(r.uid) }) });
   const w = dialogBox({ id: "dlgBadge", title: "New badge", sub: "A small mark behind someone's name. It gives no rights.", icon: "medal", size: "md", focus: name.input,
     body: [name, fmLabel({ label: "Who gets it", optional: true }, who), bar],
-    acts: [{ label: "Cancel", close: true }, { label: "Make badge", primary: true, fb: { busy: "Making it…", fail: "Not made" }, run: async () => {
+    acts: [{ label: "Cancel", close: true }, { label: "Make badge", primary: true, fb, run: async () => {
       if (!name.ok()) return false;
-      const b = { id, e: oneEmoji(pic.value), n: clean(name.value, BADGE_NAME) };
-      await badgeSend(s, "badge", b);
-      made = true;
-      bar.hidden = who.value.length < 4;
-      await badgeGiveAll(s, b, who.value, bar.set);
-      return "Made";
+      const b = { id, e: oneEmoji(pic.value), n: clean(name.value, BADGE_NAME) }, now = JSON.stringify(b);
+      if (made !== now) await badgeSend(s, "badge", b); // (it is there already when giving it stopped half-way and this is the second try)
+      made = now; fb.fail = ""; // (sendManyIn has words of its own)
+      return (await badgeGiveAll(s, b, who.value, bar)) && "Made";
     } }] });
   w.done.then(() => { if (made && ownHere(s, BADGE_PAGE)) srvGo("badges", id); });
 }

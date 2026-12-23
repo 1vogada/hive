@@ -2,7 +2,7 @@
 
 For when a server is raided or spammed. The owner and everyone with **Manage server** can press it: right-click the server → Panic button, or Server settings → Moderation → Panic button. Until someone lifts it:
 
-- **Nobody new gets in.** Requests to join wait. Lifting it shows who asked meanwhile and turns them down unless you untick "Turn them down"; then they get in the usual way.
+- **Nobody new gets in.** Requests to join wait. Lifting it shows who asked meanwhile and turns them down unless you untick "Turn them down"; then they get in the usual way. After a big raid turning everyone down takes a while; closing the window stops it, and the panic button stays on.
 - **Everyone can send one message every 30 seconds**, in every channel and thread.
 - **Links and GIFs are off**, also in polls, forwarded messages and edits.
 

@@ -8,7 +8,7 @@ Everything is in Server settings → **Badges**. Making and giving them needs Ma
 
 - **Make one**: **New badge** at the top: an emoji, a name (up to 30 characters) and, if you like, who gets it. Up to 40 per server.
 - **Change it**: click it in the list. Its page shows how it looks in a message and on a profile while you change the emoji or the name; **Save** comes up at the bottom.
-- **Give it**: **Give it to…** on its page (or in its ⋯ menu): one person or many at once. Or right-click a member → **Badges** (also in the ⋯ menu on their profile card).
+- **Give it**: **Give it to…** on its page (or in its ⋯ menu): one person or many at once. The database takes only so many changes a minute from one network, so a badge for a whole big server takes a while: the window says how far it is, and closing it stops there. Or right-click a member → **Badges** (also in the ⋯ menu on their profile card).
 - **Take it back**: ✕ behind the person on the badge's page, or the same member menu. People who left the server are listed there too, marked "Left the server".
 - **Delete it**: at the end of its page, or in its ⋯ menu. It says how many people lose it.
 - **Where it shows**: the first three after the name in messages and the member list (hover for the names), all of them with their names on the profile card. Not in DMs.
