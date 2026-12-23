@@ -421,18 +421,23 @@ export const fmFacts = (list) => mkEl("dl", { class: "fm-facts" }, list.filter(B
 export const fmPreview = (...kids) => { const p = mkEl("div", { class: "fm-preview", inert: true }, nodes(kids)); emojify(p); return p; };
 
 // ---- drawn again: the control that has the focus in what is about to be replaced, and the same one afterwards (the nth of
-// its kind, if it still says the same: ids are new on every draw)
+// its kind, if it still says the same: ids are new on every draw). What the settings search just pointed at (.set-flash)
+// stays marked too
 const CTL_SEL = "button, input, select, textarea, summary, a[href]";
 const ctlSays = (el) => { // (its name alone: what stands under it may say "on" now)
   const l = el.labels && el.labels[0];
   return el.tagName + "|" + (el.type || "") + "|" + (el.getAttribute("aria-label") || (l && (l.querySelector(".fm-t") || l).textContent) || el.textContent);
 };
 export function focusSpot(content) {
-  const a = document.activeElement;
-  if (!content || !a || !content.contains(a) || !a.matches(CTL_SEL)) return null;
-  return { i: [...content.querySelectorAll(CTL_SEL)].indexOf(a), says: ctlSays(a) };
+  if (!content) return null;
+  const a = document.activeElement, lit = content.querySelector(".set-flash"), on = !!a && content.contains(a) && a.matches(CTL_SEL);
+  if (!on && !lit) return null;
+  return { i: on ? [...content.querySelectorAll(CTL_SEL)].indexOf(a) : -1, says: on ? ctlSays(a) : null, lit: lit && { tag: lit.tagName, i: [...content.querySelectorAll(lit.tagName)].indexOf(lit), on: lit === a } };
 }
 export function focusBack(content, spot) {
+  const l = spot.lit, x = l && content.querySelectorAll(l.tag)[l.i];
+  if (x) { x.classList.add("set-flash"); setTimeout(() => x.classList.remove("set-flash"), 1500); if (l.on) { x.tabIndex = -1; x.focus({ preventScroll: true }); } }
+  if (spot.says === null) return;
   const list = content.querySelectorAll(CTL_SEL), at = list[spot.i];
   const el = at && ctlSays(at) === spot.says ? at : [...list].find((x) => ctlSays(x) === spot.says);
   if (el && !el.disabled) el.focus({ preventScroll: true });
@@ -441,10 +446,9 @@ export function focusBack(content, spot) {
 export function fmLive(make) {
   let el = null;
   const again = () => {
-    const old = el, spot = old && focusSpot(old), lit = old && old.querySelector(".set-flash"), nth = lit && [...old.querySelectorAll(lit.tagName)].indexOf(lit);
+    const old = el, spot = old && focusSpot(old);
     el = make(again);
     if (old) { old.replaceWith(el); if (spot) focusBack(el, spot); }
-    if (lit) { const x = el.querySelectorAll(lit.tagName)[nth]; if (x) { x.classList.add("set-flash"); setTimeout(() => x.classList.remove("set-flash"), 1500); } } // (what the settings search just pointed at)
     return el;
   };
   return again();
