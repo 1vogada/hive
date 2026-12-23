@@ -247,10 +247,10 @@ export function dmUnload(s) {
   if (S.current === s.id) openHome(); else homeSoon();
 }
 // leaveServer's hook for DM and group servers (instead of the account's server list)
-export function dmLeft(s) {
+export function dmLeft(s, at = nowMs()) {
   if (s.dm && s.dm.kind === "group" && DM.social) {
     const g = DM.social.g[s.id];
-    if (g && groupOn(g)) { g.gone = nowMs(); socialSave(); }
+    if (g && groupOn(g)) { g.gone = at; socialSave(); }
   }
   if (s.dm && s.dm.uid) DM.byUid.delete(s.dm.uid);
 }

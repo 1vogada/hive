@@ -3,7 +3,7 @@ import { EK_RE, HEX64 } from "../shared/keys.js";
 import { secretFrom, store } from "../core/helpers.js";
 import { canon, CLOCK, ID } from "../core/identity.js";
 import { S } from "../core/state.js";
-import { account, accountRpc } from "../account/accounts.js";
+import { account, accountRpc, worked } from "../account/accounts.js";
 import { idVault } from "../account/vault.js";
 import { cur } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
@@ -129,9 +129,10 @@ export const socialSync = {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.sync(), 2000);
   },
+  flush() { return this.timer ? this.sync() : this.busy; },
   sync() {
     clearTimeout(this.timer); this.timer = 0;
-    this.busy = this.busy.then(() => this.run()).catch((e) => console.error(e));
+    this.busy = worked(this.busy.then(() => this.run()));
     return this.busy;
   },
   async run() {

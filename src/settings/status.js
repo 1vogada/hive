@@ -19,6 +19,7 @@ import { fmtTime } from "../render/message.js";
 import { renderMe } from "../render/members.js";
 import { quietEnd } from "./quiet-hours.js";
 import { normCustom, prefs, savePrefs, STATUSES } from "./prefs.js";
+import { settingsSync } from "./sync.js";
 import { usGo } from "./page.js";
 
 // ---------- your status: online / idle / do not disturb / invisible ----------
@@ -40,13 +41,15 @@ export function presenceExtra() {
   return out;
 }
 function retrackAll() { for (const s of S.servers.values()) trackMe(s).catch((e) => console.error(e)); }
+const customOver = () => !!prefs.custom && !!prefs.custom.until && prefs.custom.until <= Date.now();
 // rechecks auto-idle and the custom status expiry; republishes presence when something changed
 export function refreshStatus(force) {
   const auto = Date.now() - activity.last >= IDLE_MS;
   const quiet = !!quietEnd(prefs.quiet);
-  let changed = auto !== activity.auto || quiet !== activity.quiet;
+  const changed = auto !== activity.auto || quiet !== activity.quiet;
   activity.auto = auto; activity.quiet = quiet;
-  if (prefs.custom && prefs.custom.until && prefs.custom.until <= Date.now()) { prefs.custom = null; savePrefs(); changed = true; }
+  // a custom status that ran out: like a mute, only once the newest settings are here (endMutes)
+  if (customOver()) settingsSync.newest().then((ok) => { if (ok && customOver()) { prefs.custom = null; savePrefs(); refreshStatus(true); } });
   if (changed || force) { retrackAll(); renderMe(); }
   else for (const s of S.servers.values()) if (s.ready && s.trackedAt && Date.now() - s.trackedAt >= PRES_RESIGN) trackMe(s).catch((e) => console.error(e)); // (bot presence) a fresh signature
 }

@@ -1,12 +1,13 @@
 import { clean, enc, UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { INV_LABEL, normOrder, normRole, normRoleList, selfable, setChan } from "../shared/gov-rules.js";
+import { INV_LABEL, normOrder, normRole, normRoleList, panicJoinNo, selfable, setChan } from "../shared/gov-rules.js";
 import { b64u, channelSlug, store, toast, unb64u } from "../core/helpers.js";
 import { canon, ECDSA_SIG, ID, importPk } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { redrawMenu } from "../kit/menu.js";
+import { account } from "../account/accounts.js";
 import { prevIdentities } from "../account/vault.js";
-import { catName, leaveServer, sendMeta } from "./lifecycle.js";
+import { catName, enqueue, leaveServer, sendMeta } from "./lifecycle.js";
 import { endSoon, modReason, PERM_INFO } from "./governance.js";
 import { OW_INFO } from "./gov-apply.js";
 import { fmtSlow, renderGovHead } from "./legacy-claim.js";
@@ -23,14 +24,16 @@ import { badgeText } from "./badges.js";
 import { warnFind } from "./warnings.js";
 import { botCfgDesc } from "../bots/settings.js";
 import { baBadge, baDesc } from "../bots/approvals.js";
-import { myProfile, profSig, sameProf } from "../people/profiles.js";
+import { myCopy, myCopySave, myProfile, normImg, profileKeep, profileLocal, sameProf } from "../people/profiles.js";
 import { NICK_MAX } from "../people/nicknames.js";
 import { curChannel } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
 import { renderMe, renderMembers } from "../render/members.js";
+import { nameIs } from "../chat/flows.js";
 import { MODE_INFO } from "../channels/notify-types.js";
 import { fmtTtl } from "../features/disappearing.js";
 import { voNorm, voRecheck } from "../features/view-once.js";
+import { DM } from "../dm/friends.js";
 import { dmGovChanged } from "../dm/groups.js";
 import { clearPurge } from "../channels/clear.js";
 import { encPurge } from "../channels/encrypt.js";
@@ -71,7 +74,8 @@ export function rekeyState(g, from, rk) {
   const r = g.roster.get(from);
   // not the old ECDH key: keys wrapped to it would only open on the device that moved, not on the new
   // identity's others. No key until the new identity's profile event brings its own (rosterSync).
-  if (r) { g.roster.delete(from); g.roster.set(to, { ...r, uid: to, ek: null }); }
+  // nameId, profId 0: what the old key said is no news about the new one (rosterLearn)
+  if (r) { g.roster.delete(from); g.roster.set(to, { ...r, uid: to, ek: null, nameId: 0, profId: 0 }); }
   const roles = g.memberRoles.get(from);
   if (roles) { g.memberRoles.delete(from); g.memberRoles.set(to, roles); }
   if (g.roleEnds.has(from)) { g.roleEnds.set(to, g.roleEnds.get(from)); g.roleEnds.delete(from); }
@@ -215,7 +219,7 @@ export function describeMeta(s, m) {
     case "warn": return `warned ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : ""); // (warnings)
     case "unwarn": return m.wid === "*" ? `cleared ${nameOf(s, m.uid)}'s warnings` : `removed a warning from ${nameOf(s, m.uid)}` + (warnFind(g, m.uid, m.wid) ? `: ${warnFind(g, m.uid, m.wid).reason || "no reason"}` : "");
     case "timeout": return typeof m.until === "number" && m.until > (m.ts || 0)
-      ? `timed out ${nameOf(s, m.uid)} until ${new Date(m.until).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` + (modReason(m) ? `: ${modReason(m)}` : "")
+      ? `timed out ${nameOf(s, m.uid)} until ${fmtEnd(m.until)}` + (modReason(m) ? `: ${modReason(m)}` : "")
       : `removed ${nameOf(s, m.uid)}'s timeout`;
     case "nick": { const n = clean(m.nick, NICK_MAX), self = m.uid === m.s; return n ? (self ? `set their nickname to ${n}` : `set ${nameOf(s, m.uid)}'s nickname to ${n}`) : self ? "reset their nickname" : `reset ${nameOf(s, m.uid)}'s nickname`; }
     case "owner": return `transferred ownership to ${nameOf(s, m.uid)}`;
@@ -245,7 +249,7 @@ export function describeMeta(s, m) {
       if (m.admit && UID_RE.test(m.admit.u || "")) return `let ${nameOf(s, m.admit.u)} in with an invite` + (g.invites.get(m.admit.inv) && g.invites.get(m.admit.inv).label ? ` (${g.invites.get(m.admit.inv).label})` : "");
       return `shared the server key with ${n === 1 && Array.isArray(m.w) ? nameOf(s, m.w[0].u) : n + " members"}`;
     }
-    case "invite": return "created an invite" + (m.exp ? ` (expires ${new Date(m.exp).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })})` : "") + (m.max ? `, ${m.max} use${m.max === 1 ? "" : "s"}` : "") + (typeof m.role === "string" ? `, gives ${role(m.role)}` : "") + (clean(m.label, INV_LABEL) ? `: ${clean(m.label, INV_LABEL)}` : "");
+    case "invite": return "created an invite" + (m.exp ? ` (expires ${fmtEnd(m.exp)})` : "") + (m.max ? `, ${m.max} use${m.max === 1 ? "" : "s"}` : "") + (typeof m.role === "string" ? `, gives ${role(m.role)}` : "") + (clean(m.label, INV_LABEL) ? `: ${clean(m.label, INV_LABEL)}` : "");
     case "invite-revoke": return "revoked an invite";
     case "join-deny": return `turned down ${UID_RE.test(m.u || "") ? nameOf(s, m.u) + "'s" : "a"} join request`;
     case "chan-keys": return m.rot ? `changed the key of ${ch(m.id)} (version ${m.cv})` : `shared the key of ${ch(m.id)} with ${Array.isArray(m.w) && m.w.length === 1 ? nameOf(s, m.w[0].u) : (Array.isArray(m.w) ? m.w.length : 0) + " members"}`;
@@ -276,26 +280,100 @@ export function serverGone(s) {
   leaveServer(s);
   toast(`"${s.name}" was deleted by its owner`);
 }
-// my own roster entry: join once, then post a profile event when my name or profile changed ON THIS
-// DEVICE since it last posted here (see myProfile). Several devices share one identity (account sync),
-// each with its own name and maybe its own local profile: answering every other device's profile
-// event with mine would ping-pong forever, so the last one posted wins. The same unchanged profile
-// isn't re-sent within a minute either (a refused one would otherwise go out on every settings event).
-export async function rosterSync(s) {
-  if (!s.ready || s.gone || !S.servers.has(s.id) || !s.g.seen || s.g.deleted || s.rosterBusy || s.rekeyBusy || !S.name) return;
-  if (selfRemoved(s)) return; // kicked or banned: leaves instead
-  if (locked(s)) return; // protected, and I don't have its key (yet): nothing I post would count
-  const r = s.g.roster.get(s.me), want = myProfile(s), mine = profSig(want);
-  const nameKey = "hive-roster-name-" + s.id + "-" + s.me, profKey = "hive-roster-prof-" + s.id + "-" + s.me;
-  const k = !r || r.left ? "member"
-    : (r.name !== S.name && store.get(nameKey) !== S.name) || (!sameProf(r, want) && store.get(profKey) !== mine)
-      || (ID.ek && r.ek !== ID.ek) ? "profile" : null; // my ECDH key isn't a per-device choice: it must be the one there
-  if (!k) return;
-  const name = S.name, sig = k + name + canon(want); // (name: it may change while this one is on its way)
-  if (s.rosterTry && s.rosterTry.sig === sig && Date.now() - s.rosterTry.at < 60000) return;
-  s.rosterTry = { sig, at: Date.now() };
-  s.rosterBusy = true;
-  try { await sendMeta(s, { k, name, ...want }); store.set(nameKey, name); store.set(profKey, mine); } catch (e) { console.error(e); } finally { s.rosterBusy = false; }
+// ---- my own entry in a server's roster: what everyone there sees of me
+// My name and profile are the same everywhere (but for a nickname and one picture per server), yet every server has a copy of
+// its own, in the entry that my signed member and profile events make, and so has each of my devices (myCopy in profiles.js):
+// - what I change on a device goes to every server, and what couldn't be posted goes out later (catchUp);
+// - what another device of mine changed comes in from the servers: the newest row that changed it counts. Row ids are one
+//   count for all servers, so no clock is needed, and only rows signed by me make an entry;
+// - a device that changed nothing posts nothing but its ECDH key, whatever its own copy says. So signing in on a new device
+//   changes nothing for anybody, and two devices never answer each other.
+let rosterHeard = false; // this start: every server that my account knows had its chance to say who I am (rosterStart)
+export function rosterStart() { rosterHeard = true; rosterToAll(); }
+export function rosterToAll() { for (const s of S.servers.values()) { s.rosterTry = null; rosterSync(s); } }
+// how new a row is. A join isn't a change: it says what the device had just then, maybe a new one that knew only the account's
+// username. So any change counts before it, and of two joins the first
+const rowNews = (r, id) => (!id ? 0 : id === r.joinedId ? 0.5 / id : id);
+// my entry against this device's copy
+function rosterLearn(s, r) {
+  const m = myCopy(), was = canon(m), mine = profileLocal();
+  const look = (x, same, id, take) => {
+    const news = rowNews(r, id);
+    if (same) {
+      const there = x.own === 2 && (rosterHeard || id > x.at); // what I changed here is in a server now. (Not while others still load: one of them may say the same from long ago)
+      if (there) x.own = 1;
+      x.at = Math.max(x.at, there ? id || 0 : news);
+    } else if (x.own < 2 && news > x.at) { x.at = news; x.own = 0; take(); }
+  };
+  look(m.n, r.name === clean(S.name, 30), r.nameId, () => nameIs(r.name));
+  look(m.p, sameProf(r, mine), r.profId, () => { profileKeep(r); renderMe(); });
+  const key = "hive-sav-" + s.id, there = r.sav || null; // the picture for this server only
+  if (canon(normImg(store.json(key, null))) === canon(there)) delete m.sav[s.id];
+  else if (!m.sav[s.id]) { if (there) store.set(key, JSON.stringify(there)); else store.del(key); }
+  if (canon(m) !== was) myCopySave();
+}
+// I left with another device of mine (or this page was reloaded in the middle of leaving), and didn't come back since. This page
+// saw me in it before (s.wasIn), or it goes by the time I joined; for a group, the time I was added (friends.js)
+function rosterLeft(s, r) {
+  if (!r || !r.left || !r.leftAt || s.joining || (s.dm && s.dm.kind === "dm")) return false;
+  return s.wasIn || Date.parse(r.leftAt) > (s.dm ? DM.social?.g[s.id]?.at || 0 : s.joinedAt);
+}
+// what to post about me in s now; null: nothing. Runs between two rows (enqueue), so it never sees half of a change
+function rosterNext(s) {
+  const g = s.g, me = myCopy();
+  if (!s.ready || !s.metaRead || s.catching || s.gone || s.leaving || !S.servers.has(s.id) || !g.seen || g.deleted || s.rekeyBusy) return null; // (s.metaRead: the log couldn't be read yet)
+  if (selfRemoved(s) || g.moved.has(s.me)) return null; // kicked or banned: leaves instead; an old key of mine: it counts for nothing any more
+  const r = g.roster.get(s.me);
+  if (r) rosterLearn(s, r);
+  if (r && !r.left) s.wasIn = true;
+  if (rosterLeft(s, r)) { // off the member list, so off this device too: it would only join me again
+    s.gone = true;
+    if (SD.s === s) closeServerSettings();
+    leaveServer(s, Date.parse(r.leftAt)); // (then, not now: I may have come back since, or been added to the group again, without having said so there yet)
+    toast(`You left "${s.name}"`);
+    return null;
+  }
+  if (locked(s)) return null; // protected, and I don't have its key (yet): nothing I post would count. (After rosterLeft: a key from after I left is one that nobody gave me)
+  const name = clean(S.name, 30), mine = myProfile(s), heard = (x) => x.at || x.own;
+  if (!name) return null;
+  if (!r || r.left) {
+    if (panicJoinNo(g, "member", s.me)) return null; // nobody can join just now
+    if (account.token && !rosterHeard && !(heard(me.n) && heard(me.p))) return null; // (a new device: not with an empty profile when another server may know mine)
+    return { k: "member", name, ...mine };
+  }
+  // said on this device, or still what an old key of mine said here (rekeyState)
+  const due = (x, id) => x.own || (id === 0 && x.at);
+  const n = r.name !== name && due(me.n, r.nameId), p = !sameProf(r, mine) && due(me.p, r.profId), sav = !!me.sav[s.id];
+  if (!n && !p && !sav && (!ID.ek || r.ek === ID.ek)) return null; // (my ECDH key isn't a per-device choice: it must be the one there)
+  // only what is due: a field that is left out stays as it is there (the name is always in it)
+  const { sav: pic, ...all } = mine;
+  return { k: "profile", name: n ? name : r.name, ...(p ? all : { ek: mine.ek }), ...(sav ? { sav: pic } : {}) };
+}
+// Posts it, and looks again after every post: what I changed meanwhile goes out too. The same content isn't sent again within a
+// minute (one that is refused would otherwise go out on every settings event)
+export function rosterSync(s) {
+  s.rosterMore = true;
+  return s.rosterRun || (s.rosterRun = rosterPost(s));
+}
+async function rosterPost(s) {
+  try {
+    while (s.rosterMore) {
+      s.rosterMore = false;
+      const ev = await enqueue(s, () => rosterNext(s)), sig = ev && canon(ev);
+      if (!ev) s.rosterTry = null;
+      else if (!s.rosterTry || s.rosterTry.sig !== sig || Date.now() - s.rosterTry.at >= 60000) {
+        s.rosterTry = { sig, at: Date.now() };
+        await sendMeta(s, ev);
+        s.rosterMore = true;
+      }
+    }
+  } catch (e) { console.error(e); } finally { s.rosterRun = null; }
+}
+// Off the member list, for good: nothing of mine puts me back while I'm on my way out (s.leaving), and what is just being posted
+// about me has to be in first
+export async function sendLeave(s) {
+  s.leaving = true;
+  try { await s.rosterRun; await sendMeta(s, { k: "leave" }); } catch (e) { s.leaving = false; throw e; }
 }
 // kicked or banned: an honest client leaves the server here (a kick only counts if it came after my
 // latest join: joining again with the invite link is allowed after a kick, not after a ban)

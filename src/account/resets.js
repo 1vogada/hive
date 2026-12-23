@@ -46,7 +46,8 @@ const RESET_WIPE = {
       "hive-social", "hive-dmk", "hive-inbox-cur", "hive-dir-pub"], // friends and direct messages: friends, DMs, groups, blocks; the inbox cursor; the directory card
     // per server, channel or thread: <prefix><id>... (hive-draft- also covers hive-draft-t-, and
     // hive-mute- the server and channel mute flags)
-    prefixes: ["hive-me-", "hive-chan-", "hive-keys-", "hive-knock-", "hive-roster-name-", "hive-roster-prof-", "hive-claim-later-",
+    prefixes: ["hive-me-", "hive-chan-", "hive-keys-", "hive-knock-", "hive-claim-later-",
+      "hive-roster-", // hive-roster-mine: the row that my name and profile here are from (myCopy); -name-, -prof- and a server's id: the same until December 2026
       "hive-rules-ok-", "hive-sav-", "hive-cats-closed-", "hive-threads-", "hive-read-", "hive-draft-", "hive-mute-",
       "hive-nsfw-ok-", "hive-guide-closed-", // (channel features: age-restriction click-through, folded guidelines; private channels' keys are in hive-keys-)
       "hive-seen-", // how far people have read (seen heads)

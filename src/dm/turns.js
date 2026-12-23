@@ -4,7 +4,7 @@ import { b64u, store, toast, unb64u } from "../core/helpers.js";
 import { aesKey, hkdfRaw } from "../core/crypto.js";
 import { canon, ECDH, ID } from "../core/identity.js";
 import { S } from "../core/state.js";
-import { account, accountRpc } from "../account/accounts.js";
+import { account, accountRpc, worked } from "../account/accounts.js";
 import { accOwnsDevice, idVault } from "../account/vault.js";
 import { enqueue, sendMeta } from "../server/lifecycle.js";
 import { sleep } from "../protected/keys.js";
@@ -97,11 +97,10 @@ export function dmkForget() { DMK.d = {}; DMK.keys.clear(); clearTimeout(DMK.tim
 function dmkTouch() { clearTimeout(DMK.timer); DMK.timer = setTimeout(() => dmkSync(), 2000); }
 const dmkAcct = () => !!account.token && !!idVault.key && accOwnsDevice();
 export function dmkSync() {
-  clearTimeout(DMK.timer);
-  const job = DMK.busy.then(dmkSync1);
-  DMK.busy = job.catch((e) => console.error(e));
-  return DMK.busy;
+  clearTimeout(DMK.timer); DMK.timer = 0;
+  return (DMK.busy = worked(DMK.busy.then(dmkSync1)));
 }
+export const dmkFlush = () => (DMK.timer ? dmkSync() : DMK.busy);
 async function dmkAccount(token) {
   const blob = await accountRpc("hive_get", { p_token: token, p_key: "dmkeys" });
   return dmkNorm(blob ? await idVault.unseal("dmkeys", blob) : null); // (throws, and writes nothing, when it doesn't open)

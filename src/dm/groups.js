@@ -9,7 +9,7 @@ import { lsPick, nameOrder } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
 import { addServer, leaveServer, sendMeta } from "../server/lifecycle.js";
 import { isOwner } from "../server/governance.js";
-import { joiningNow, nameOf, rosterSync } from "../server/rekey.js";
+import { joiningNow, nameOf, rosterSync, sendLeave } from "../server/rekey.js";
 import { hasKey, PROT, serverRpc } from "../protected/keys.js";
 import { postKeyRows, rotateKey } from "../protected/wraps.js";
 import { grantMember } from "../protected/invite-dialog.js";
@@ -122,8 +122,7 @@ export async function groupLeave(s) {
         if (s.g.prot) await protTransfer(s, to);
         await sendGov(s, { k: "owner", uid: to });
       }
-      s.rosterBusy = true; // rosterSync must not join me again before I'm gone
-      try { await sendMeta(s, { k: "leave" }); } catch (e) { s.rosterBusy = false; throw e; }
+      await sendLeave(s);
       setTimeout(() => leaveServer(s), 650); // after the dialog showed it worked
     },
   });

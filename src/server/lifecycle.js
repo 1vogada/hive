@@ -132,7 +132,7 @@ export async function createServer(name, prot = false, from = null, step = () =>
   return { s, part };
 }
 
-export function leaveServer(s) {
+export function leaveServer(s, at) { // at: when I left it (another device of mine did); now, if not given
   if (T.s === s) closeThread();
   callServerLeft(s); // out of its call (calls)
   store.del(rememberKey(s));
@@ -140,7 +140,7 @@ export function leaveServer(s) {
   s.conn.close();
   S.servers.delete(s.id);
   S.order = S.order.filter((id) => id !== s.id);
-  if (s.dm) dmLeft(s); else noteLeft(s.id); // off my account's server list too (DMs: off the DM list)
+  if (s.dm) dmLeft(s, at); else noteLeft(s.id, at); // off my account's server list too (DMs: off the DM list)
   saveServers();
   store.del("hive-chan-" + s.id);
   store.del(closedKey(s));

@@ -12,7 +12,7 @@ import { dayText, dayValue, whenText } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { account, accountRpc } from "./accounts.js";
 import { idVault } from "./vault.js";
-import { accountDialog, pwWeak, signOut } from "./server-list.js";
+import { accountDialog, pwWeak, signOutRun } from "./server-list.js";
 import { enqueue } from "../server/lifecycle.js";
 import { handleRow } from "../server/governance.js";
 import { canSee } from "../channels/private.js";
@@ -262,13 +262,14 @@ function backupInside(o) {
 }
 async function backupRestore(o) {
   const has = !!store.get("hive-identity") && (S.servers.size > 0 || !!account.token);
-  if (!(await confirmBox({ title: "Restore this backup?", ok: "Restore", danger: has, text: "The page reloads afterwards. If you have a Hive account, sign in again then.",
+  if (!(await confirmBox({ title: "Restore this backup?", ok: "Restore", danger: has, run: account.token ? signOutRun(() => true) : null, fb: { busy: "Signing out…", done: "Signed out", fail: "Not restored" }, text: "The page reloads afterwards. If you have a Hive account, sign in again then.",
     extra: () => has && fmNote({ tone: "bad", title: "It takes the place of what is here now", text: account.token && idVault.key ? "You're signed out too. Signing in again brings back what you have here now." : "What is here now is gone, unless you back it up first." }) }))) return;
   await pushOff();
-  if (account.token) await signOut();
   for (const k of usLocalKeys()) if (!/^hive-(reset-|demo|kdf2)/.test(k)) store.del(k); // (which resets this browser knows of stays: an older backup isn't from before the last one)
   try { if (window.indexedDB && !DEMO_USER) indexedDB.deleteDatabase("hive-meta"); } catch {}
   for (const [k, v] of Object.entries(o.keys)) if (/^hive-[\w-]/.test(k) && typeof v === "string" && !BK_SKIP.test(k)) store.set(k, v);
+  const back = store.json("hive-servers", []); // joined now, not then: one that I left since the backup takes me back in (rosterLeft)
+  if (Array.isArray(back)) store.set("hive-servers", JSON.stringify(back.map((x) => ({ ...x, at: Date.now() }))));
   const id = store.json("hive-identity", null);
   if (id && id.acct) { delete id.acct; store.set("hive-identity", JSON.stringify(id)); } // no account has it here yet: the next sign-in decides
   store.set(SETUP_DONE, "1");

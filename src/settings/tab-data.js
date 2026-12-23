@@ -4,7 +4,7 @@ import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { fmBtn, fmFacts, fmGroup, fmNote, fmPoints, fmRow } from "../kit/form.js";
 import { account } from "../account/accounts.js";
-import { accountDialog, signOut } from "../account/server-list.js";
+import { accountDialog, signOutRun } from "../account/server-list.js";
 import { pushOff } from "../chat/push.js";
 import { fmtSize } from "../chat/files.js";
 import { soundPref, SOUNDS } from "./sound-theme.js";
@@ -74,7 +74,7 @@ function herePart() {
 // --- settings as a file
 const IMP = { name: "", before: null }; // the file that was just read, and the settings from before it
 function usSettingsFile() {
-  return { kind: "hive-settings", ...settingsSync.snapshot(), sound: S.sound, soundName: soundPref.name === "custom" ? undefined : soundPref.name, soundVol: soundPref.vol };
+  return { kind: "hive-settings", at: Date.now(), ...settingsSync.snapshot(), sound: S.sound, soundName: soundPref.name === "custom" ? undefined : soundPref.name, soundVol: soundPref.vol };
 }
 function usExport() {
   const url = URL.createObjectURL(new Blob([JSON.stringify(usSettingsFile(), null, 2)], { type: "application/json" }));
@@ -111,6 +111,7 @@ async function clearLocalFlow() {
   const synced = inAccount();
   const ok = await confirmBox({ title: "Clear local data?", ok: "Clear and reload", icon: "trash", size: "md",
     text: "Everything Hive keeps in this browser for you goes" + (account.token ? ", and you're signed out." : "."),
+    run: account.token ? signOutRun(() => true) : null, fb: { busy: "Signing out…", done: "Signed out", fail: "Not cleared" },
     extra: (box) => [
       !synced && fmNote({ tone: "bad", title: GUEST ? "This guest is gone for good" : "Your identity is only here", text: GUEST ? "Its identity isn't in an account." : "It is gone for good, and you need the invite links to get back into your servers.",
         act: { label: "Back up first…", run: () => { box._w.close(); backupFlow(); } } }),
@@ -119,7 +120,6 @@ async function clearLocalFlow() {
         synced && { icon: "refresh", tone: "ok", title: "Comes back when you sign in again", text: "Your identity, servers, friends and settings. Unsent drafts, your own sound and pictures, plugins and AI keys don't." },
         { icon: "users", title: "Stays", text: "What you wrote, for everyone who can read it. Your other devices don't change." }])] });
   if (!ok) return;
-  if (account.token) { try { await signOut(); } catch (e) { console.error(e); } }
   if (GUEST) return guestWipe(); // a guest's data is all in this tab: same as leaving guest mode
   await wipeDevice();
 }

@@ -2,6 +2,7 @@ import { cfg, DEMO, MAX_PAGES, PAGE } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { enqueue } from "./lifecycle.js";
 import { handleRow } from "./governance.js";
+import { rosterSync } from "./rekey.js";
 import { keyPrepass } from "../protected/wraps.js";
 import { lobbyCatchUp, protSoon } from "../protected/invite-dialog.js";
 import { readForward } from "../chat/incoming.js";
@@ -66,6 +67,7 @@ export async function readMeta(s, live) {
     await enqueue(s, async () => { for (const r of all) { try { await handleRow(s, r, false); } catch (e) { console.error(e); } } });
   } else ({ last, capped } = await readForward(s, s.metaRoom, s.metaLastId, live));
   s.metaLastId = last;
+  if (!capped) s.metaRead = true; // (rosterNext: not before the whole log was read)
   if (capped && !s.metaCapped) {
     s.metaCapped = true;
     console.warn("settings log of", s.id, "has more than", MAX_PAGES * PAGE, "rows, reading the rest later");
@@ -90,5 +92,7 @@ export async function catchUp(s) {
     }
   } catch (e) { console.error(e); }
   finally { s.catching = false; }
+  if (s.rosterTry) s.rosterTry.at = 0; // my name or profile that couldn't be posted meanwhile: now
+  rosterSync(s);
   if (s.g.prot) lobbyCatchUp(s).then(() => protSoon(s)); // join requests and knocks from while I was away
 }

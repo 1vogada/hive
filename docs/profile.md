@@ -1,6 +1,6 @@
 # Your profile
 
-Your name, pronouns, picture, banner and About me show on your profile card in every server you're in: Settings → Profile, or **Edit profile** on your own card. Both are the same form, with your card beside it as people will see it while you change things (on a phone above it). Nothing is saved before you press Save, and leaving with changes asks first.
+Your name, pronouns, picture, banner and About me show on your profile card in every server you're in: Settings → Profile, or **Edit profile** on your own card. Both are the same form, with your card beside it as people will see it while you change things (on a phone above it). Nothing is saved before you press Save, and leaving with changes asks first. With an account it is the same [on all your devices](accounts.md#your-name-and-profile-on-several-devices).
 
 **Name style** (colours and an effect for your name) is described in [Badges and name styles](badges.md).
 

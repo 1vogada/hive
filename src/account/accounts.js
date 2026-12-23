@@ -64,3 +64,5 @@ export async function accountRpc(fn, args) {
   if (data && typeof data === "object" && typeof data.error === "string") throw new Error(data.error);
   return data;
 }
+// a save that runs by itself: what went wrong is only in the console, and who waits for it hears false (accountSave)
+export const worked = (job) => job.then(() => true, (e) => { console.error(e); return false; });

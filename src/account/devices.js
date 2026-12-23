@@ -9,8 +9,8 @@ import { dialogBox } from "../kit/dialog.js";
 import { account, accountRpc } from "./accounts.js";
 import { idVault, pwKeys } from "./vault.js";
 import { accountDialog } from "./server-list.js";
-import { sendMeta } from "../server/lifecycle.js";
 import { isOwner } from "../server/governance.js";
+import { sendLeave } from "../server/rekey.js";
 import { sleep } from "../protected/keys.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { usRefresh } from "../settings/page.js";
@@ -191,7 +191,7 @@ async function outAllFlow() {
 export function deleteAccountFlow() {
   const servers = [...S.servers.values()].filter((s) => !s.dm), own = servers.filter((s) => isOwner(s)), them = own.length > 1 ? "them" : "it";
   const names = own.slice(0, 5).map((s) => s.name).join(", ") + (own.length > 5 ? ` and ${own.length - 5} more` : "");
-  const leave = servers.length > own.length ? fmTick({ id: "delLeave", title: "Leave my servers too", desc: "So you're off their member lists.", on: true }) : null;
+  const leave = servers.length > own.length ? fmTick({ id: "delLeave", title: "Leave my servers too", desc: "So you're off their member lists. Your other devices leave them too.", on: true }) : null;
   const pw = fmField({ id: "delPw", label: "Your password", type: "password", max: 200, autocomplete: "current-password" });
   const what = [
     own.length > 0 && fmNote({ tone: "bad", title: `You own ${names}`, text: `Nobody else can become the owner once you're gone. Hand ${them} over or delete ${them} first.` }),
@@ -212,7 +212,7 @@ export function deleteAccountFlow() {
     account.clear();
     if (leave && leave.input.checked) {
       w.say("Leaving your servers…", "ok");
-      await Promise.race([sleep(8000), Promise.allSettled(servers.filter((s) => !isOwner(s)).map((s) => sendMeta(s, { k: "leave" })))]);
+      await Promise.race([sleep(8000), Promise.allSettled(servers.filter((s) => !isOwner(s)).map(sendLeave))]);
     }
     return true;
   };

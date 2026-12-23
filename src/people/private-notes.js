@@ -2,7 +2,7 @@ import { UID_RE } from "../shared/basics.js";
 import { store } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
 import { fmField } from "../kit/form.js";
-import { account, accountRpc } from "../account/accounts.js";
+import { account, accountRpc, worked } from "../account/accounts.js";
 import { accOwnsDevice, idVault } from "../account/vault.js";
 import { nowMs } from "../dm/friends.js";
 
@@ -46,7 +46,7 @@ export const pnoteSync = {
   flush() { return this.timer ? this.sync() : this.busy; },
   sync() {
     this.reset();
-    this.busy = this.busy.then(() => this.run()).catch((e) => console.error(e));
+    this.busy = worked(this.busy.then(() => this.run()));
     return this.busy;
   },
   async run() {

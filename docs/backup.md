@@ -31,7 +31,8 @@ and says whose it is, when it was made and what is in it. Then:
 
 - **Read the chats** shows them from the file, offline: the chats on the left, with a search through all of them.
 - **Restore on this device…** replaces the Hive in this browser with the one in the file and reloads. Chats load from the
-  database again with the restored keys. Sign in to your account afterwards.
+  database again with the restored keys. You're in its servers again, also in one you left since. Sign in to your account
+  afterwards.
 
 It doesn't bring back a deleted account, or messages into a database they're gone from. A forgotten file password can't be
 recovered.

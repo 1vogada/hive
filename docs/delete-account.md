@@ -17,7 +17,7 @@ erased as well.
   them.
 
 "Leave my servers too" (on unless you untick it) posts a leave in every server you don't own, so you're off the
-member lists.
+member lists. Your other devices leave those servers too, the next time Hive is open there.
 
 The username is free again: someone else can take it later. Friends who had you before won't mix the two up, because Hive knows people by
 their key and not by the name.
