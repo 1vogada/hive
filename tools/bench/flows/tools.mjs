@@ -198,6 +198,20 @@ export const cases = {
     const l = await t.text("alice", "#dlgEvent .evt-line");
     t.ok("is tomorrow, not in 2 days", /tomorrow$/.test(l[0] || ""), l);
   },
+  "a poll and a checklist, written with the keyboard alone": async (t) => {
+    await t.server({ people: [] });
+    const p = await t.page("alice"), write = async (open, title, lines) => { await t.ev("alice", `${open}; 0`); await t.wait(150); await p.keyboard.type(title); for (const x of lines) { await p.keyboard.press("Enter"); await p.keyboard.type(x); } };
+    await write(`openPollDialog("main", "")`, "Where do we eat?", ["Pizza", "Sushi"]);
+    t.ok("Enter goes on from the question to the answers", (await t.ev("alice", `return [...document.querySelectorAll("#dlgPoll .fm-in")].map((x) => x.value).join("|")`)) === "Where do we eat?|Pizza|Sushi", await t.ev("alice", `return [...document.querySelectorAll("#dlgPoll .fm-in")].map((x) => x.value).join("|")`));
+    await t.ev("alice", `for (const d of document.querySelectorAll("dialog[open]")) d.close()`);
+    await write(`openChecklistDialog("main", "")`, "For the trip", []);
+    await p.keyboard.press("Enter"); await t.wait(100);
+    t.ok("and from a checklist's title to its items, without a red line", !(await t.text("alice", "#dlgChecklist .bad")).length && /Items 1/.test(await t.ev("alice", `return document.activeElement.getAttribute("aria-label") || ""`)), await t.text("alice", "#dlgChecklist .bad"));
+    await p.keyboard.type("Tent"); await p.keyboard.press("Enter"); await p.keyboard.type("Map"); await p.keyboard.press("Control+Enter");
+    await t.until("alice", `return boxFor(s, s.current).rows.some((m) => m.cl)`, 3000);
+    const cl = await t.ev("alice", `const m = boxFor(s, s.current).rows.find((m) => m.cl); return m && [m.cl.t, ...m.cl.i.map((x) => x.t || x)].join("|")`);
+    t.ok("Ctrl+Enter posts it", cl === "For the trip|Tent|Map", cl);
+  },
   "a poll, a checklist and an event where I may not write": async (t) => {
     await t.server({ people: ["bob"] });
     await t.ev("alice", `await sendGov(s, { k: "channel", id: rand(12), name: "news", ann: true })`);

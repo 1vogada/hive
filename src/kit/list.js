@@ -363,9 +363,10 @@ export function lsKeys(el, sel = "button") {
 // ---- short texts in a list, a box each: Enter goes to the next one (or adds it), ⌫ in an empty one takes it away, and
 // several lines pasted into one become several. {label, values, min, max, letters, placeholder, add: the button's words,
 // each(i): something in front of a box (a colour, a number), fix(line): what a pasted line becomes (its bullet taken off),
-// hint: a line under them, or (n) => one for n filled in}
+// hint: a line under them, or (n) => one for n filled in, from: the text box over them (a title, a question): Enter in it goes
+// on to the first empty line}
 // → .values() (the ones with something in them), .focus(), .err(text): what is wrong, in place of the hint until it changes
-export function lsLines({ label, values = [], min = 1, max = 20, letters = 100, placeholder = "", add = "Add another", hint, each, fix = (x) => x.trim(), input }) {
+export function lsLines({ label, values = [], min = 1, max = 20, letters = 100, placeholder = "", add = "Add another", hint, each, fix = (x) => x.trim(), input, from }) {
   const box = mkEl("div", { class: "ls-lines", role: "group", "aria-label": label }), rows = () => [...box.children], inOf = (r) => r.querySelector("input"), under = mkEl("span", { class: "fm-hint" });
   const plus = fmBtn({ label: add, icon: "plus", ghost: true, small: true, run: () => { line("").focus(); tidy(); } });
   const say = (why) => { under.classList.toggle("bad", !!why); under.setAttribute("role", why ? "alert" : "none"); under.replaceChildren(...(why ? [icon("alert"), " ", why] : [(typeof hint === "function" ? hint(el.values().length) : hint) || ""])); };
@@ -414,5 +415,9 @@ export function lsLines({ label, values = [], min = 1, max = 20, letters = 100, 
   while (rows().length < min) line("");
   tidy();
   lsSort(box, { done: tidy, row: ":scope > .ls-line" });
+  if (from) {
+    from.setAttribute("enterkeyhint", "next");
+    from.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.isComposing && (from.matches("textarea") || rows().some((r) => !inOf(r).value))) { e.preventDefault(); el.focus(); } });
+  }
   return el;
 }

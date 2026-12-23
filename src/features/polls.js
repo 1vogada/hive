@@ -151,7 +151,7 @@ export function openPollDialog(k, question) {
   if (!chat) return;
   const { s } = chat;
   const q = fmField({ label: "Question", placeholder: "Ask a question", value: question || "", max: 300, rows: 1 });
-  const answers = lsLines({ label: "Answers", min: 2, max: POLL_MAX, letters: 100, placeholder: "Answer", add: "Add an answer", hint: `2 to ${POLL_MAX}` });
+  const answers = lsLines({ label: "Answers", min: 2, max: POLL_MAX, letters: 100, placeholder: "Answer", add: "Add an answer", hint: `2 to ${POLL_MAX}`, from: q.input });
   const opt = { hours: 24, multi: false, anon: false };
   dialogBox({ id: "dlgPoll", title: "New poll", icon: "poll", size: "md", guard: true, focus: () => (question ? answers.querySelector("input") : q.input),
     body: [q, answers,
