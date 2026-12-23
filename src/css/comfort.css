@@ -102,10 +102,6 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; }
 .rail-btn.drop-before::before { top: -6px; }
 .rail-btn.drop-after::after { bottom: -6px; }
 .server-list.drop-end::after { content: ""; width: 40px; height: 3px; border-radius: 2px; background: var(--accent); }
-.swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 16px; }
-.swatches .sw { width: 28px; height: 28px; border-radius: 50%; padding: 0; border: 2px solid transparent; }
-.swatches .sw.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--panel) inset; }
-.cf-dlg .swatches input.sw-custom { width: 36px; height: 30px; padding: 0 2px; margin: 0; border-radius: var(--r-md); cursor: pointer; }
 
 /* ===== hide the chat when you look away (settings/look-away.js): no transition, so a window switcher's picture is blurred too ===== */
 html.look-away :is(.log, .home-page, .mf-panel, .viewer, .tray, .md-preview, .typing, .compose-bar, .wb-stage, #text, #tText, #splitText, #dmBubbles, #chanName, #chanTopic, .thread-title,
