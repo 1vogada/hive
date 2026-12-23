@@ -21,6 +21,7 @@ import { closeThread, refreshThreadBar, renderThreadsBtn, threadBar } from "./pa
 import { prefs } from "../settings/prefs.js";
 import { cbOut, sendKey } from "../settings/chatbox.js";
 import { cbAnchor } from "../composer/drawer.js";
+import { laterDraw } from "../features/send-later.js";
 import { EH_EDIT_NOTE } from "../features/edit-history.js";
 import { growTa } from "../composer/box.js";
 import { sgWire } from "../composer/suggest.js";
@@ -28,6 +29,7 @@ import { sgWire } from "../composer/suggest.js";
 // ---- the panel's composer
 export function setThreadCompose(state) {
   T.compose = state;
+  laterDraw("thread");
   const bar = $("tComposeBar"), txt = $("tComposeBarText");
   if (!state) { bar.hidden = true; return; }
   bar.hidden = false;

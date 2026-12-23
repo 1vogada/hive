@@ -36,7 +36,7 @@ import { countMention, keywordHit } from "../settings/notify-levels.js";
 import { cbAnchor } from "../composer/drawer.js";
 import { DIS, goneSet, nowSrv, outExp } from "./disappearing.js";
 import { voArrived } from "./view-once.js";
-import { boxShut, CMP } from "../chat/extras.js";
+import { boxShut, CMP, editingIn } from "../chat/extras.js";
 import { inboxSoon } from "../chat/inbox.js";
 import { dmTitle } from "../dm/names.js";
 import { clearedId } from "../channels/clear.js";
@@ -344,10 +344,14 @@ async function laterRepost(s, m, at, text = m.t) {
 
 // ---- the ⏰ button in both composers: the next message goes out later
 const laterBtn = (k) => $(k === "thread" ? "tLaterBtn" : "laterBtn");
-function laterDraw(k) {
+export function laterDraw(k) {
   const b = laterBtn(k), at = LATER.next[k];
-  const ta = $(CMP[k].ta), box = ta && ta.closest(".input-box");
-  if (box) box.classList.toggle("later", !!at || LATER_RE.test(ta.value));
+  const ta = $(CMP[k].ta), box = ta && ta.closest(".input-box"), on = !!ta && !editingIn(k) && (!!at || LATER_RE.test(ta.value));
+  if (box) box.classList.toggle("later", on);
+  // the button beside the box says that it doesn't go out now (the ⏰ is often behind the ^, where nobody sees its time)
+  const go = ta && ta.form && ta.form.querySelector(".send"), word = on ? "Schedule" : "Send";
+  if (go && go.getAttribute("aria-label") !== word) { go.setAttribute("aria-label", word); go.querySelector(".send-txt").textContent = word; go.querySelector(".send-ico").replaceChildren(icon(on ? "alarm" : "send")); }
+  if (go) go.title = on && at ? "Goes out " + laterFmt(at) : "";
   if (!b) return;
   b.classList.toggle("on", !!at);
   b.setAttribute("aria-pressed", String(!!at));

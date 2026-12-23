@@ -21,6 +21,7 @@ import { T } from "../threads/rules.js";
 import { sendFor } from "../threads/sending.js";
 import { setThreadCompose, threadStartEdit, threadStartReply } from "../threads/composer.js";
 import { outExp } from "../features/disappearing.js";
+import { laterDraw } from "../features/send-later.js";
 import { EH_EDIT_NOTE } from "../features/edit-history.js";
 import { answerBox, boxOff } from "./extras.js";
 import { inSplit, SP, splitCompose, splitEdit, splitReply } from "../features/split.js";
@@ -91,6 +92,7 @@ export function insertMention(name, intoThread = false) {
 
 export function setCompose(state) {
   S.compose = state;
+  laterDraw("main"); // (an edit goes out at once, also with a time set for the next message)
   const bar = $("composeBar"), txt = $("composeBarText");
   if (!state) { bar.hidden = true; return; }
   bar.hidden = false;

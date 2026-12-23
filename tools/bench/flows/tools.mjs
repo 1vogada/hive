@@ -76,6 +76,22 @@ export const cases = {
     await t.click("alice", "#dlgLaterList .later-row button"); await t.click("alice", ".ctx button, .ctx [role^=menuitem]", "Delete"); await t.wait(200);
     t.ok("Delete says when it has gone out already", /has gone out already/.test((await t.text("alice", "#dlgLaterList")).join()) && (await t.ev("alice", `return ${all}.length`)) === 1, await t.text("alice", "#dlgLaterList .later-row"));
   },
+  "a time for the next message: the button beside the box says that it doesn't go out now": async (t) => {
+    await t.server({ people: [] });
+    const { alice } = t.p, says = async () => (await t.text("alice", "#composer .send")).join();
+    await t.ev("alice", `await sendEvent(s, s.current, { k: "msg", t: "an old one" })`);
+    await alice.locator("#text").fill("Happy birthday");
+    await t.click("alice", "#cbChev"); await t.click("alice", "#laterBtn"); await t.click("alice", ".mn .mn-i", "In 1 hour"); await t.wait(80);
+    t.ok("Schedule, not Send", await says() === "Schedule", await says());
+    await t.ev("alice", `startEdit(boxFor(s, s.current).rows.find((m) => m.t === "an old one"))`);
+    t.ok("an edit goes out at once", await says() === "Send", await says());
+    await alice.keyboard.press("Escape"); await t.wait(80);
+    t.ok("and after it the time is still set", await says() === "Schedule", await says());
+    await t.click("alice", "#composer .send"); await t.until("alice", `return laterMine(s, "main").length`);
+    t.ok("it is scheduled, and the next one goes out at once", await says() === "Send" && (await t.ev("alice", `return laterMine(s, "main")[0].t`)) === "Happy birthday", await says());
+    await alice.locator("#text").fill("/later 3h see you"); await t.wait(50);
+    t.ok("also with a time that was typed", await says() === "Schedule", await says());
+  },
   "a text that is there already is written on, not wiped by the first key": async (t) => {
     await t.server({ people: [] });
     const page = await t.page("alice");
