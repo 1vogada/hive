@@ -3,7 +3,7 @@ import { P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
 import { ckCur } from "../shared/keys.js";
 import { $ } from "../core/constants.js";
-import { isTouch, rand, store, toast } from "../core/helpers.js";
+import { rand, store, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { CLOCK } from "../core/identity.js";
 import { S } from "../core/state.js";
@@ -27,11 +27,10 @@ import { typeInfo } from "./options-tab.js";
 import { CH_TYPES, isPostChan, isVoiceChan } from "./forums.js";
 import { aiInfoLines } from "../server/ai-modes.js";
 import { dispName } from "../people/profiles.js";
-import { boxFor, loadChannel } from "../chat/incoming.js";
+import { boxFor } from "../chat/incoming.js";
 import { pinsMenu, pinsOf } from "../chat/read-markers.js";
 import { cur, curChannel } from "../render/render.js";
 import { shutDrawers } from "../render/panes.js";
-import { renderHead, renderLog } from "../render/log.js";
 import { fillText } from "../render/highlight.js";
 import { fmtWhen } from "../render/message.js";
 import { openChannel } from "../ui/navigation.js";
@@ -58,11 +57,13 @@ export function threadArchived(s, t) {
 // age-restricted: a click-through once per channel (this browser)
 const nsfwKey = (s, chId) => "hive-nsfw-ok-" + s.id + "-" + chId;
 export const nsfwBlocked = (s, c) => !!(s && s.g && c && (chanOf(s.g, c.id) || {}).nsfw && !store.get(nsfwKey(s, c.id)));
+// is it the open channel, with its messages on screen? Behind that warning nothing of it is drawn, and nothing counts as read
+export const chanInView = (s, chId) => S.current === s.id && s.current === chId && !nsfwBlocked(s, s.channels.get(chId));
 export function renderNsfwGate(s, c, log) {
   const other = s.dm ? null : sideGroups(s).flatMap((g) => g.chs).find((x) => x !== c.id && !nsfwBlocked(s, s.channels.get(x)));
   log.append(lsEmpty({ icon: "age", title: s.dm ? "Age-restricted group" : "Age-restricted channel", text: `${s.dm ? "This group" : "#" + c.name} may contain content that isn't suitable for everyone. You must be 18 or older to continue.`,
     act: [other && { label: "Go back", run: () => { openChannel(s, other); } },
-      { label: "Continue", primary: true, run: () => { store.set(nsfwKey(s, c.id), "1"); renderHead(); renderLog(); if (!isTouch) $("text").focus(); loadChannel(s, c.id).then(() => { if (curChannel() === c) renderLog(); }); } }] }));
+      { label: "Continue", primary: true, run: () => { store.set(nsfwKey(s, c.id), "1"); openChannel(s, c.id); } }] }));
   emojify(log);
 }
 // a channel's default notification level (the person's own choice for the channel wins; a muted server stays muted)

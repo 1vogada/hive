@@ -18,6 +18,7 @@ import { lobbyRow } from "../protected/invite-dialog.js";
 import { canSee } from "../channels/private.js";
 import { slowDrop } from "../channels/slowmode.js";
 import { absorbChanKeys, ckHold, ckMissing, walkChanPrev } from "../channels/keys.js";
+import { chanInView } from "../channels/options.js";
 import { panicDrop } from "../server/panic.js";
 import { botMsgMark } from "../bots/settings.js";
 import { nickOf } from "../people/nicknames.js";
@@ -187,7 +188,7 @@ export async function handleRowInner(s, row, live) {
   if (!gate) return rowLost(s, id);
   const kind = p.k || "msg";
   if (s.dm && !dmRowOk(s, p, live, kind)) return; // DMs: blocked people, only the two of us
-  const viewing = S.current === s.id && s.current === chId;
+  const viewing = chanInView(s, chId);
   // disappearing: gone already (or about a message that is) → as if it never came
   const exp = rowExp(s, row, p, chId, null);
   if (expGoneOnArrival(s, id, kind, p, exp)) return;

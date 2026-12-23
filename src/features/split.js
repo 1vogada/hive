@@ -68,7 +68,7 @@ const splitIs = (s, chId) => !!s && !!SP.sid && SP.sid === s.id && SP.chId === c
 const splitSame = () => { const s = cur(); return !!s && splitIs(s, s.current); };
 const splitShown = () => !!SP.sid && !$("splitPane").hidden;
 // is a new message in this chat on screen here?
-export const splitSees = (s, chId) => splitIs(s, chId) && splitShown();
+export const splitSees = (s, chId) => splitIs(s, chId) && splitShown() && !nsfwBlocked(s, s.channels.get(chId));
 // what the pane shows right now, for the read acks and the lines under messages: {s, chId, box, log} or null
 export function splitView() { const s = splitS(); return s && splitShown() ? { s, chId: SP.chId, box: boxFor(s, SP.chId), log: $("splitLog") } : null; }
 // message m belongs to the pane (its reply, edit and mention go to the pane's box)
@@ -258,7 +258,7 @@ function splitSoon(full = false) {
     const v = splitView();
     if (!v || v.box.batch) return;
     const { s, box, log } = v, rows = box.rows, m = rows[rows.length - 1];
-    if (SP.full || rows.length !== SP.n + 1 || !m || log.querySelector(`:scope > .msg[data-id="${CSS.escape(m.id)}"]`)) return renderSplit(true);
+    if (SP.full || rows.length !== SP.n + 1 || !m || !splitSees(s, v.chId) || log.querySelector(`:scope > .msg[data-id="${CSS.escape(m.id)}"]`)) return renderSplit(true);
     const near = log.scrollHeight - log.scrollTop - log.clientHeight < 150;
     SP.n = rows.length;
     appendMessage(s, box, m, log);
@@ -284,7 +284,7 @@ export function splitDirty() {
 // what's in the pane is read now (it opened, or I came back to the window)
 export function splitSeen() {
   const v = splitView();
-  if (!v || away()) return;
+  if (!v || away() || !splitSees(v.s, v.chId)) return;
   if (v.s.unread.has(v.chId)) { v.s.unread.delete(v.chId); unreadDrawn(v.s, v.chId); updateTitle(); }
   markSeen(v.s, v.chId);
 }

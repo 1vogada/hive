@@ -13,6 +13,7 @@ import { addServer } from "./server/lifecycle.js";
 import { myMaxLen, tooLongText } from "./server/row-gate.js";
 import { claimFlow } from "./server/legacy-claim.js";
 import { inviteAsk, inviteHold, inviteNorm, inviteTake, pendingJoins, startJoin } from "./protected/joins.js";
+import { chanInView } from "./channels/options.js";
 import { welcomeDraw } from "./server/new-server.js";
 import { wireProfiles } from "./people/profile-card.js";
 import { pnoteSync } from "./people/private-notes.js";
@@ -235,7 +236,7 @@ export async function main() {
   const back = (ev) => {
     if (document.hidden) return;
     const s = cur();
-    if (!away() && s && s.current) {
+    if (!away() && s && s.current && chanInView(s, s.current)) {
       if (s.unread.has(s.current)) { s.unread.delete(s.current); unreadDrawn(s, s.current); }
       markSeen(s, s.current);
     }

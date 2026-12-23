@@ -58,11 +58,12 @@ export async function openChannel(s, chId, to = "box") {
   if (t && (T.s !== s || t.chId !== chId)) closeThread(); // the thread panel belongs to its channel
   if (s.current !== chId) setCompose(null);
   s.current = chId;
+  const shut = nsfwBlocked(s, s.channels.get(chId)); // (age-restricted: its warning first. Continue there opens it again)
   navNote(); // (before the first await: a click during loading is its own step)
   splitMain(s, chId); // (two chats side by side)
   restoreDraft("main"); // this channel's unsent text and reply
   store.set("hive-chan-" + s.id, chId);
-  s.unread.delete(chId);
+  if (!shut) s.unread.delete(chId);
   S.marker = { chId, at: readAt(chId) };
   S.jumpNew = 0;
   renderRail(); renderSide(); renderHead(); renderTyping(); renderMembers(); // (member list tabs follow the channel)
@@ -72,7 +73,7 @@ export async function openChannel(s, chId, to = "box") {
   // switch used to build every row twice
   const had = boxFor(s, chId).loaded;
   renderLog();
-  if (!nsfwBlocked(s, s.channels.get(chId))) await loadChannel(s, chId); // (age-restricted: after the click-through)
+  if (!shut) await loadChannel(s, chId);
   const here = () => S.current === s.id && s.current === chId;
   if (!had) await pastSilent(s, chId, boxFor(s, chId), () => here() && loadOlder(s, chId));
   if (here()) {
@@ -80,7 +81,7 @@ export async function openChannel(s, chId, to = "box") {
     renderHead();
     const line = $("log").querySelector(".new-line");
     if (line) line.scrollIntoView({ block: "center" });
-    if (!away()) markSeen(s, chId);
+    if (!shut && !away()) markSeen(s, chId);
     if (again) again();
   }
   jumpState();

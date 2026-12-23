@@ -8,23 +8,26 @@ import { logFor, rowMsg } from "../features/split.js";
 // What a screen reader says when the keys come to a message (row-keys.js), and when a new one comes into a chat that is open: what
 // stands there, from top to bottom. Not its buttons, the Tab key finds those; but the answers of a poll with their votes, and the
 // items of a checklist with what is done.
+const STOP = "\u0001"; // where a part ends: a full stop, unless its words have one or nothing comes after it
 const listed = (...l) => l.filter(Boolean).join(", ");
-const part = (el, q) => { const x = el.querySelector(q); return x ? saidOf(x).trim() : ""; };
-const kids = (el) => [...el.children].map((x) => nodeSays(x).trim()).filter(Boolean);
+const bare = (t) => t.replace(/^[\s\u0001]+|[\s\u0001]+$/g, "");
+const part = (el, q) => { const x = el.querySelector(q); return x ? bare(saidOf(x)) : ""; };
+const kids = (el) => [...el.children].map((x) => bare(nodeSays(x))).filter(Boolean);
 // what isn't said as it stands there: [what, its words]
 const SAID = [
   [".spoiler:not(.shown)", () => "(spoiler)"],
-  [".reply-line", (el) => `in reply to ${kids(el).join(": ")}. `],
+  [".reply-line", (el) => `in reply to ${kids(el).join(": ")}${STOP}`],
   [".tex", (el) => ` ${el.title} `],
-  [".md-table", (el) => `Table: ${[...el.querySelectorAll("tr")].map((r) => [...r.cells].map((c) => saidOf(c).trim() || "empty").join(", ")).join(". ")}. `],
-  [".poll-opt", (el) => { const [n] = part(el, ".poll-num").split(" · "); return `${listed(part(el, ".poll-label"), n === "1" ? "1 vote" : n + " votes", el.matches(".mine") && "with yours")}. `; }],
-  [".evt-btn", (el) => { const n = part(el, ".evt-n"); return `${listed(`${el.firstChild.textContent} ${n}`, el.matches(".mine") && "with you")}. `; }],
-  [".cl-item", (el) => { const by = part(el, ".cl-by-name"); return `${listed(part(el, ".cl-label"), !el.matches(".done") ? "not done" : by ? "done by " + by : "done", part(el, ".task-who"), part(el, ".task-day"))}. `; }],
-  [".voice", (el) => `${listed("Voice message", part(el, ".voice-dur"))}. `],
+  [".md-table", (el) => `Table: ${[...el.querySelectorAll("tr")].map((r) => [...r.cells].map((c) => bare(saidOf(c)) || "empty").join(", ") + STOP).join("")}`],
+  [".poll-opt", (el) => { const [n] = part(el, ".poll-num").split(" · "); return `${listed(part(el, ".poll-label"), n === "1" ? "1 vote" : n + " votes", el.matches(".mine") && "with yours")}${STOP}`; }],
+  [".evt-btn", (el) => { const n = part(el, ".evt-n"); return `${listed(`${el.firstChild.textContent} ${n}`, el.matches(".mine") && "with you")}${STOP}`; }],
+  [".cl-item", (el) => { const by = part(el, ".cl-by-name"); return `${listed(part(el, ".cl-label"), !el.matches(".done") ? "not done" : by ? "done by " + by : "done", part(el, ".task-who"), part(el, ".task-day"))}${STOP}`; }],
+  [".voice", (el) => `${listed("Voice message", part(el, ".voice-dur"))}${STOP}`],
+  [".vm", (el) => `${listed("Video message", part(el, ".vm-len"))}${STOP}`],
   [".react", (el) => ` ${kids(el).join(" ")}, `],
-  [".thread-bar", (el) => `Thread: ${kids(el).join(", ")}. `],
+  [".thread-bar", (el) => `Thread: ${kids(el).join(", ")}${STOP}`],
 ];
-const SILENT = ".meta, .actions, .codeblock-bar, .yt-play, .msg, style, script, input, [aria-hidden=true]", INLINE = "span, b, i, s, u, a, em, code, strong, bdi, sub, sup, time";
+const SILENT = ".meta, .actions, .codeblock-bar, .yt-play, .fp-hint, .msg, style, script, input, [aria-hidden=true]", INLINE = "span, b, i, s, u, a, em, code, strong, bdi, sub, sup, time";
 const DOES = ".show-more, .cl-add, .fp-open, .call-back, .game-foot button"; // buttons that have words, but only about what they do
 function nodeSays(n) {
   if (n.hidden || n.matches(SILENT)) return "";
@@ -34,14 +37,14 @@ function nodeSays(n) {
   const words = saidOf(n), label = n.getAttribute("aria-label");
   if (n.matches("button") && (!words.trim() || n.matches(DOES))) return "";
   const all = !label ? words : n.matches("[role=group]") ? `${label} ${words}` : label;
-  return n.matches(INLINE) ? (n.matches(".edited, .time") ? " " : "") + all : ` ${all}. `;
+  return n.matches(INLINE) ? (n.matches(".edited, .time") ? " " : "") + all : ` ${all}${STOP}`;
 }
 function saidOf(el) {
   let out = "";
   for (const n of el.childNodes) out += n.nodeType === 3 ? n.data : n.nodeType === 1 ? nodeSays(n) : "";
   return out;
 }
-const saidTidy = (t) => t.replace(/↪/g, "").replace(/\s+/g, " ").replace(/\s+([.,:])/g, "$1").replace(/(\s*·)+(?=\s*(\.|$))|,+(?=[.,:]|\s*$)/g, "").replace(/([.:!?…])(\s*\.)+/g, "$1").trim();
+const saidTidy = (t) => t.replace(/↪/g, "").replace(/\s+/g, " ").replace(/[\s·,]*\u0001[\s\u0001]*/g, STOP).replace(/^\u0001|[\s·,]*\u0001?$/g, "").replace(/([.:!?…])\u0001/g, "$1 ").replaceAll(STOP, ". ").trim();
 // "Yesterday. Bob, 07:46 PM: see you there. 🎉 2". news: one that just came, so without the day and the time
 export function rowSays(row, news = false) {
   const { m, s } = rowMsg(row), meta = row.querySelector(":scope > .body > .meta"), before = [], max = news ? 300 : 1500;

@@ -160,16 +160,17 @@ export async function toggleGifFav(g) {
 // favourites stay in sync when the tab is closed or hidden soon after a change
 addEventListener("pagehide", () => gifFavs.flush());
 document.addEventListener("visibilitychange", () => { if (document.hidden) gifFavs.flush(); });
-// GIF links in a message become inline GIFs; a message that is only a GIF link hides the link
+// GIF links in a message become inline GIFs; a message that is only a GIF link hides the link, unless the GIF can't be loaded
 export function renderGifs(m, body, textEl) {
   const urls = gifUrlsIn(m.t);
   if (!urls.length) return;
-  if (textEl && gifOnly(m)) textEl.remove();
+  const only = textEl && gifOnly(m);
+  if (only) textEl.remove();
   const wrap = document.createElement("div"); wrap.className = "files";
   for (const u of urls) {
     const b = document.createElement("div"); b.className = "gif";
     const img = document.createElement("img"); img.src = u; img.alt = "GIF"; img.referrerPolicy = "no-referrer";
-    img.onerror = () => b.remove();
+    img.onerror = () => { b.remove(); if (only) wrap.before(textEl); };
     b.append(img);
     wrap.append(b);
   }

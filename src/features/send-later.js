@@ -19,6 +19,7 @@ import { canSee } from "../channels/private.js";
 import { threadSlowLeft } from "../channels/slowmode.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { isPostChan } from "../channels/forums.js";
+import { chanInView } from "../channels/options.js";
 import { boxFor, fxCame, insertSorted, mentionsMe } from "../chat/incoming.js";
 import { alertFor, away, updateTitle } from "../chat/notifications.js";
 import { snippet } from "../chat/files.js";
@@ -243,7 +244,7 @@ function laterLand(s, box, chId, t, m) {
   inboxSoon();
   const mine = m.s === s.me, see = canSee(s, chId);
   if (!t) {
-    const viewing = S.current === s.id && s.current === chId;
+    const viewing = chanInView(s, chId);
     if (viewing) renderMessage(s, chId, m);
     splitChat(s, chId); // (two chats side by side)
     if (see) pluginMsgLive(s, chId, m); // (plugins)
