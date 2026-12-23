@@ -1,5 +1,5 @@
 import { clean, UID_RE } from "../shared/basics.js";
-import { P } from "../shared/governance.js";
+import { P, permsIn } from "../shared/governance.js";
 import { INV_LABEL, invRoleable } from "../shared/gov-rules.js";
 import { B64K, EK_RE, layerOf } from "../shared/keys.js";
 import { inviteUrl, store, unb64u } from "../core/helpers.js";
@@ -70,18 +70,29 @@ export function openInviteDialog(s, opt = {}) {
 
   // ---- what a new link allows
   const more = fmMore({ label: "Channel, role and name", icon: "sliders", open: false });
-  const said = () => more.say([invChName(s, st.ch), st.role && invRoleName(s, st.role), clean(st.label, INV_LABEL)].filter(Boolean).join(", "));
+  let look = () => {};
+  const said = () => { look(); more.say([invChName(s, st.ch), st.role && invRoleName(s, st.role), clean(st.label, INV_LABEL)].filter(Boolean).join(", ")); };
   const terms = prot && (() => {
     const say = (v) => { const u = invUntil(v ? Date.now() + v * 1000 : null); return u[0].toUpperCase() + u.slice(1); };
     const chans = chanItems(s).map((x) => ({ ...x, sub: chanPrivate(s.g, x.value) ? "Private" : "" })), rids = s.g.roleOrder.filter((rid) => invRoleable(s.g, s.me, rid));
+    const roles = rids.length > 0 && fmChoose({ items: roleItems(s, rids), value: "", none: "No role", set: (v) => { st.role = v; said(); } });
     more.querySelector(".fm-fold-in").append(...[
       chans.length > 1 && fmRow({ icon: "hash", title: "Opens", desc: "What they see first.", ctl: fmChoose({ items: chans, value: st.ch, none: "The usual channel", set: (v) => { st.ch = v; said(); } }) }),
-      rids.length > 0 ? fmRow({ icon: "tag", title: "Gives the role", desc: "To everyone who joins with it.", more: "Only roles without moderation or management permissions can come with an invite: every member's Hive can let people in with it.", ctl: fmChoose({ items: roleItems(s, rids), value: "", none: "No role", set: (v) => { st.role = v; said(); } }) })
+      roles ? fmRow({ icon: "tag", title: "Gives the role", desc: "To everyone who joins with it.", more: "Only roles without moderation or management permissions can come with an invite: every member's Hive can let people in with it.", ctl: roles })
         : iCan(s, P.MANAGE_ROLES) && s.g.roleOrder.length > 0 && fmRow({ icon: "tag", title: "Gives the role", off: "None of your roles can come with an invite. Only roles without moderation or management permissions can." }),
       fmField({ label: "Name", optional: true, max: INV_LABEL, placeholder: "Friends from school", hint: "To know your links apart. Members can see it, people who open the link can't.", input: (v) => { st.label = v; said(); } })].filter(Boolean));
     said();
+    // the channel may be one that a newcomer can't open: whoever makes the link would think that they are in it now
+    const opens = (rid) => !!(permsIn({ ...s.g, timeouts: null, memberRoles: new Map([["?", rid ? [rid] : []]]) }, "?", st.ch) & P.VIEW_CHANNEL);
+    const hint = fmLive((again) => {
+      look = again;
+      if (!st.ch || opens(st.role)) return mkEl("div", { hidden: true });
+      const can = rids.filter(opens), one = can.length === 1;
+      return fmNote({ icon: "lock", tone: "warn", title: `They won't see ${invChName(s, st.ch)} yet`, text: "It is private. " + (can.length ? `${one ? "The role" : "Roles like"} ${invRoleName(s, can[0])} can open it.` : "Someone lets them in afterwards: Channel settings, Access."),
+        act: can.length > 0 && { label: one ? "Give it" : "Pick a role", run: () => { more.open = true; if (one) { roles.put(can[0]); st.role = can[0]; said(); } else roles.click(); } } });
+    });
     return [fmAmount({ title: "Works for", options: INV_EXP, value: st.exp, own: { unit: "days", min: 1, max: 30, start: 3, each: 86400 }, say, set: (v) => { st.exp = v; } }),
-      fmAmount({ title: "For how many people", options: INV_MAX, value: st.max, own: { unit: "people", min: 1, max: 1000, start: 3 }, set: (v) => { st.max = v; } }), more];
+      fmAmount({ title: "For how many people", options: INV_MAX, value: st.max, own: { unit: "people", min: 1, max: 1000, start: 3 }, set: (v) => { st.max = v; } }), more, hint];
   })();
   const create = async () => {
     if (!terms[0].ok() || !terms[1].ok()) throw quietError("pick a number that fits");
