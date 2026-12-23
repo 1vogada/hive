@@ -64,9 +64,10 @@ function botChSay(s, ids) {
 }
 // paused, or on again, at once: what is saved stays as it is (nothing saved yet: the defaults)
 async function botActive(s, uid, on) {
-  const d = BD.drafts.get(botKey(s, uid));
-  await sendGov(s, botEvent(uid, { ...botClone(botCfgOf(s, uid) || botDefaults()), on }));
+  const d = BD.drafts.get(botKey(s, uid)), had = botCfgOf(s, uid);
+  await sendGov(s, botEvent(uid, { ...botClone(had || botDefaults()), on }));
   if (d) d.on = on;
+  if (!had) toast("Paused. What it may do is set to the defaults now: you can change that on its page.");
   setTimeout(() => botAgain(s), 50);
 }
 
