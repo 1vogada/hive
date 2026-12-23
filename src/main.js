@@ -228,6 +228,7 @@ import "./features/issues.js";
 import "./features/issue-board.js";
 import "./features/tasks.js";
 import "./features/events.js";
+import "./features/stat-charts.js";
 import "./features/stats.js";
 import "./features/dice.js";
 import "./account/resets.js";

@@ -41,3 +41,24 @@ dialog .scmd-in.scmd-in textarea.fm-in.fm-in { min-height: 4lh; }
 dialog .wel-about { font-size: var(--fs-body); line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
 dialog .wel-in.wel-in textarea.fm-in.fm-in { min-height: 9lh; }
 .wel-rules { padding: 14px var(--sp-4); font-size: var(--fs-body); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; } .wel-rules .md-list { margin: 0; padding-left: 22px; } .wel-rules .md-list > li + li { margin-top: 5px; } .wel-rules > :first-child { margin-top: 0; }
+
+/* charts (features/stat-charts.js): a line of words over the column it is about, numbers beside the plot, hairlines, columns; the busiest one, or the one pointed at, in the full accent */
+.stc { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; --stc-gap: 2px; } .stc.many { --stc-gap: 1px; }
+.stc-say { grid-column: 2; height: 20px; margin-bottom: 10px; font-size: var(--fs-help); line-height: 20px; color: var(--muted); } .stc-tip { position: relative; display: inline-block; white-space: nowrap; } .stc-tip b { font-weight: 650; color: var(--text); } .stc-tip b + span { margin-left: 6px; }
+.stc-y { display: flex; flex-direction: column; justify-content: space-between; height: 128px; font-size: var(--fs-cap); line-height: 0; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.stc-plot { position: relative; display: flex; height: 128px; border-bottom: 1px solid var(--btn-line); touch-action: pan-y; outline-offset: 3px; } .stc-plot:focus-visible { outline: 2px solid var(--accent); }
+.stc-line { position: absolute; inset-inline: 0; border-top: 1px solid var(--line); }
+.stc-col { position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; justify-content: center; padding: 0 calc(var(--stc-gap) / 2); } .stc-col > i { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--accent) 72%, var(--card, var(--panel))); } .stc-col.at > i { background: var(--accent); }
+.stc.on .stc-col.at { background: var(--row-on); } html.m-ready .stc-col > i { transition: height var(--m-in-big) var(--m-ease); }
+.stc-x { grid-column: 2; position: relative; height: 24px; font-size: var(--fs-cap); color: var(--muted); } .stc-x > span { position: absolute; top: 6px; line-height: 18px; white-space: nowrap; }
+.stc-table { max-height: 336px; overflow: auto; scrollbar-width: thin; } .stc-table table { width: 100%; border-collapse: collapse; font-size: var(--fs-row); } .stc-table :is(th, td) { padding: 7px var(--sp-4); text-align: left; font-weight: 400; } .stc-table tr > :last-child { text-align: right; font-variant-numeric: tabular-nums; } .stc-table thead th { position: sticky; top: 0; background: var(--card, var(--panel)); font-size: var(--fs-cap); color: var(--muted); box-shadow: 0 1px 0 var(--line); } .stc-table tbody tr + tr > * { border-top: 1px solid var(--line); }
+@media (forced-colors: active) { .stc-col > i, .st-bar > i { background: CanvasText; forced-color-adjust: none; } .stc-col.at > i { background: Highlight; } }
+
+/* statistics (features/stats.js) */
+.st-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: var(--sp-4); } .st-top > .fm-pick { margin: 0; }
+.st-run { display: grid; grid-template-rows: 1fr; margin-bottom: var(--sp-4); transition: grid-template-rows var(--m-in-big) .9s var(--m-ease), opacity var(--m-in) .9s, margin var(--m-in-big) .9s var(--m-ease), visibility 0s 1.2s; } .st-run.done { grid-template-rows: 0fr; margin-bottom: 0; opacity: 0; visibility: hidden; }
+.st-run > .fm-card { display: flex; align-items: center; gap: var(--sp-4); min-height: 0; overflow: hidden; } .st-run .fm-progress { flex: 1; padding: 14px 0 14px var(--sp-4); } .st-run .fm-btn { margin-right: var(--sp-4); }
+.st-note:not(:empty), .st-tiles { margin-bottom: var(--sp-4); } .st-body { margin-top: var(--sp-8); } .st-tiles:has(+ .st-body) { margin-bottom: 0; }
+.st-in { min-width: 0; } .st-in > .stc { padding: 14px var(--sp-4) 10px; } .st-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); } .st-two > .st-in + .st-in:has(> .stc-table) { box-shadow: -1px -1px 0 var(--line); }
+.st-bar { display: block; margin: 5px 0 3px; } .st-bar > i { display: block; height: 6px; min-width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+.st-chans .ls-v { min-width: var(--st-n); } .st-chans .ls-pic > .ch-pic { border-radius: 10px; background: var(--row-on); font-size: 18px; }

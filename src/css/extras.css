@@ -151,26 +151,6 @@ button.task-chip:hover { color: var(--text); border-color: var(--muted); }
 .evt-dlg input, .evt-dlg textarea { width: 100%; box-sizing: border-box; }
 .evt-dlg .acc-field { margin-bottom: 10px; }
 
-/* server statistics (src/features/stats.js) */
-.st-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; }
-.st-tile b { display: block; font-size: 24px; line-height: 1.2; }
-.st-tile span { font-size: var(--fs-help); color: var(--muted); }
-.st-chart > p { margin: 0 0 8px; }
-.st-wrap { position: relative; }
-.st-plot { display: flex; gap: 2px; height: 120px; border-bottom: 1px solid var(--line); }
-.st-col { flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; justify-content: center; }
-.st-col i { width: 100%; max-width: 28px; border-radius: 4px 4px 0 0; background: var(--accent); }
-.st-col:hover i, .st-col:focus i { filter: brightness(1.15); }
-.st-col:hover, .st-col:focus { background: var(--accent-soft); outline: none; }
-.st-axis { display: flex; gap: 2px; margin-top: 4px; font-size: 11px; color: var(--muted); }
-.st-axis span { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; white-space: nowrap; }
-.st-tip { position: absolute; bottom: 100%; z-index: 1; transform: translateX(-50%); padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); font-size: var(--fs-help); white-space: nowrap; pointer-events: none; }
-.st-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 7px; }
-.st-list li { display: grid; grid-template-columns: minmax(80px, 30%) 1fr auto; align-items: center; gap: 10px; font-size: var(--fs-row); }
-.st-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-track i { display: block; height: 12px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--accent); }
-.st-n { font-variant-numeric: tabular-nums; }
-
 /* ---------- name styles and badges (people/name-style.js, server/badges.js) ---------- */
 .ns { color: var(--ns-a); }
 /* readable on any theme: a dark color gets lighter on a dark theme, a light one darker on a light theme */

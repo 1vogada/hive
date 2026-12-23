@@ -138,7 +138,7 @@ export const SRV_FIND = [
   ["panic", "", "panic button raid spam lockdown lock links slowmode stop joins emergency"],
   ["commands", "Commands", "custom commands slash fixed answer wifi rules autoreply new command"],
   ["badges", "Badges", "badge award medal emoji mark after behind name winner trophy give take back who has it people new"],
-  ["stats", "Statistics", "statistics stats busy hours active channels messages per day insights"],
+  ["stats", "Statistics", "statistics stats analytics insights numbers count charts table busy hours weekdays active quiet channels messages per day week month year growth joined"],
   ["bans", "", "ban unban banned"],
   ["audit", "", "audit log history who changed"],
   ["receipts", "Read receipts", "receipts read seen delivered"],
