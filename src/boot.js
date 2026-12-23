@@ -12,7 +12,7 @@ import { myMaxLen, tooLongText } from "./server/row-gate.js";
 import { claimFlow } from "./server/legacy-claim.js";
 import { openInviteDialog } from "./protected/invite-dialog.js";
 import { inviteAsk, inviteHold, inviteNorm, inviteTake, pendingJoins, startJoin } from "./protected/joins.js";
-import { createFlow, joinFlow } from "./server/new-server.js";
+import { welcomeDraw } from "./server/new-server.js";
 import { wireProfiles } from "./people/profile-card.js";
 import { pnoteSync } from "./people/private-notes.js";
 import { myNickSync } from "./people/nicknames.js";
@@ -78,9 +78,8 @@ export async function main() {
   iconsRefresh(); // the icons in index.html (UI icons)
   renderMe();
   if (!window.crypto || !crypto.subtle) {
+    welcomeDraw("This browser can't do the encryption. Open the page over https in a recent browser.");
     $("welcome").hidden = false;
-    $("welcome").querySelector("p").textContent = "This browser can't do the encryption. Open the page over https in a recent browser.";
-    $("welcome").querySelector(".row").hidden = true;
     return;
   }
   // was this Hive reset since the last visit? wipes the old account and servers here, tells the person
@@ -121,8 +120,6 @@ export async function main() {
   wireMe();
   wireComfort();
   $("addServer").onclick = () => addMenu($("addServer"));
-  $("welcomeCreate").onclick = createFlow;
-  $("welcomeJoin").onclick = joinFlow;
   $("serverMenu").onclick = () => { const s = cur(); if (S.home) homeMenu($("serverMenu")); else if (s) serverMenuAt(s, $("serverMenu")); };
   $("addChannel").onclick = () => { if (S.home) return groupCreateFlow(); const s = cur(); if (s) newChannelMenu(s, $("addChannel")); };
   $("dmMenuBtn").onclick = () => { const s = cur(); if (s && s.dm) dmMenu(s, $("dmMenuBtn")); };

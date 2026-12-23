@@ -12,6 +12,7 @@ import { joinDialog, pendingJoins } from "../protected/joins.js";
 import { renderServerBanner } from "../server/settings-dialog.js";
 import { chanIconEl } from "../channels/settings.js";
 import { chanPrivate } from "../channels/private.js";
+import { welcomeDraw } from "../server/new-server.js";
 import { aiBadge } from "../server/ai-modes.js";
 import { baBadge } from "../bots/approvals.js";
 import { paintImg } from "../people/pictures.js";
@@ -46,6 +47,7 @@ export function renderRail() {
     b.append(mkEl("span", { class: "badge wait", ico: "hourglass" }));
     list.append(b);
   }
+  if (!$("welcome").hidden) welcomeDraw(); // (it lists those too)
 }
 
 // a server's picture (or initials), for menus and lists

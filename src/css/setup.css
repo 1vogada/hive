@@ -46,6 +46,12 @@ dialog .setup-step > button.setup-quiet { align-self: center; margin: -10px 0; }
 .banner.guest span { flex: 1 1 180px; min-width: 0; font-weight: 600; }
 .banner.guest button { padding: 3px 10px; font-size: var(--fs-help); }
 /* ===== a new server, joining one, a new channel (server/new-server.js, channels/new-channel.js) ===== */
+/* the page while there is no server at all */
+.welcome:not([hidden]) { display: flex; flex-direction: column; }
+.wc-in { display: flex; flex-direction: column; gap: 22px; width: min(480px, 100%); margin: auto; padding: 32px 20px; }
+.wc-in > header { text-align: center; } .wc-in .hive-mark { width: 64px; height: 64px; margin: 0 auto; }
+.wc-in h2 { margin: 12px 0 0; font-size: var(--fs-title); } .welcome .wc-in header > p { margin: 6px 0 0; line-height: 1.5; color: var(--muted); text-wrap: balance; }
+.wc-in > :is(.fm-group, .fm-note) { margin: 0; }
 .ns-who { display: flex; align-items: flex-start; gap: 16px; } .ns-who > .fm-field { flex: 1 1 auto; min-width: 0; }
 .fm-pic > .ns-l { padding: 0 8px 8px 0; color: var(--on-accent); background: var(--accent); font-size: 23px; font-weight: 650; } /* (its letters beside the pencil) */
 .nc-kinds > .fm-opts { grid-template-columns: repeat(auto-fit, minmax(max(146px, 10em), 1fr)); gap: 8px; }

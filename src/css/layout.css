@@ -134,9 +134,6 @@ html.wall-glass .rail, html.wall-glass .side, html.wall-glass .members, html.wal
 .spacer { flex: 1; min-width: 0; }
 .banner { padding: 8px 16px; font-size: 13px; border-bottom: 1px solid var(--line); }
 .banner.warn { color: var(--warn); }
-.welcome { margin: auto; padding: 24px 16px; max-width: 460px; text-align: center; }
-.welcome h2 { margin: 0 0 8px; }
-.welcome p { color: var(--muted); }
 .row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 .row.end { justify-content: flex-end; }
 

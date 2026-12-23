@@ -225,7 +225,7 @@ function metView() {
     acts: [x.st === "out" ? { icon: "x", label: "Cancel request", run: () => { socialDo(null, () => friendDrop(x.uid, "cancel"), { fail: "Not cancelled" }); } }
       : x.st === "in" ? { words: true, label: "Accept", aria: `Accept ${x.name}`, primary: true, run: () => friendAccept(x.uid), fb: { busy: "Accepting…", fail: "Not accepted" } }
         : { words: true, icon: "user-plus", label: "Add", aria: `Add ${x.name}`, off: x.ek ? "" : "They have to open a newer Hive first", run: () => friendAdd(x.uid, x.ek, x.own || x.name, "server").then(() => false), fb: { busy: "Sending…", fail: "Not sent" } }] }); // (false: the row says that it was sent)
-  return fmGroup({ title: "From your servers", bare: true, desc: "This works without an account. Click someone to see their profile first." },
+  return fmGroup({ title: "From your servers", bare: true, desc: metPeople().length ? "This works without an account. Click someone to see their profile first." : "" },
     homePart(() => metPeople().length > 7, () => (metPeople().length > 7 ? find : null)),
     homePart(() => [HP.q, metPeople().map((x) => [x.uid, x.name, x.st, !!x.ek, x.s.map((s) => s.name), avatarRef(x.s[0], x.uid) || ""])], () => {
       const all = metPeople(), q = HP.q.trim().toLowerCase(), l = q ? all.filter((x) => (x.name + "\n" + x.own).toLowerCase().includes(q)) : all;

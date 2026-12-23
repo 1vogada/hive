@@ -1,6 +1,6 @@
 import { clean } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
-import { initials, isTouch, secretFrom, toast, unb64u } from "../core/helpers.js";
+import { GUEST, initials, isTouch, secretFrom, toast, unb64u } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
@@ -9,6 +9,8 @@ import { lsList } from "../kit/list.js";
 import { fmChoose } from "../kit/choose.js";
 import { whenText } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
+import { account } from "../account/accounts.js";
+import { accountDialog, hiveMark } from "../account/server-list.js";
 import { createServer } from "./lifecycle.js";
 import { PROT, protAvailable, sleep } from "../protected/keys.js";
 import { inviteFrom, inviteKeys } from "../protected/invites.js";
@@ -23,7 +25,9 @@ import { confirmBox } from "../ui/dialogs.js";
 import { ensureName, joinNow, joinSecret } from "../chat/flows.js";
 import { srvItems } from "../ui/choosers.js";
 import { MSG_HASH } from "../chat/message-links.js";
+import { DM } from "../dm/friends.js";
 import { isDmSecret } from "../dm/direct.js";
+import { openHome } from "../dm/home.js";
 
 // ---------- a new server, and joining one ----------
 // The window New server: its picture and name, what it starts with, and whether it is protected. It stays open until the
@@ -156,7 +160,28 @@ export function joinFlow() {
   const word = () => ({ mine: "Open it", asked: "Show the request" }[is.kind] || "Join");
   let was = word();
   const acts = () => [{ label: "Cancel", close: true }, { label: word(), primary: true, fb: { busy: "Joining…", fail: "Couldn't join" }, run: go }];
-  const asked = pendingJoins(), w = dialogBox({ id: "dlgJoinServer", title: "Join a server", sub: "With the invite link someone sent you.", icon: "link", focus: box.input, acts: acts(),
-    body: [box, said, asked.length > 0 && fmGroup({ title: "Waiting to be let in", bare: true }, lsList({ label: "Servers you asked to join", rows: asked.map((j) => ({ pic: serverPic({ name: j.n }, "avatar sm"), title: j.n, sub: `Asked ${whenText(j.at)}`, run: () => { w.close(); startJoin(j, true); } })) }))] });
+  const w = dialogBox({ id: "dlgJoinServer", title: "Join a server", sub: "With the invite link someone sent you.", icon: "link", focus: box.input, acts: acts(),
+    body: [box, said, askedFor(() => w.close())] });
   w.ready(false, "Paste the link first");
+}
+// the servers I asked to join that didn't answer yet; a click shows the request, which can be taken back there
+function askedFor(first = null) {
+  const l = pendingJoins();
+  return l.length > 0 && fmGroup({ title: "Waiting to be let in", bare: true }, lsList({ label: "Servers you asked to join", rows: l.map((j) => ({ pic: serverPic({ name: j.n }, "avatar sm"), title: j.n, sub: `Asked ${whenText(j.at)}`, go: true, run: () => { if (first) first(); startJoin(j, true); } })) }));
+}
+
+// ---- the page while there is no server: what one can do now (render/log.js). why: this browser can't (boot.js)
+let welcomeWas = "";
+export function welcomeDraw(why = "") {
+  const now = JSON.stringify([why, !!account.token, pendingJoins().map((j) => [j.pid, j.n])]);
+  if (welcomeWas === now) return;
+  welcomeWas = now;
+  const rows = [
+    { icon: "plus", title: "Create a server", sub: "With its own channels and roles. Then invite people.", run: () => createFlow() },
+    { icon: "link", title: "Join with an invite", sub: "Paste the link someone sent you.", run: () => joinFlow() },
+    account.token ? { icon: "user-plus", title: "Add a friend", sub: "By their Hive username, to write or call.", run: () => { DM.tab = "add"; openHome(); } }
+      : !GUEST && { icon: "key", title: "Sign in or create an account", sub: "Your servers and friends come with it.", run: () => { accountDialog("signin"); } }].filter(Boolean);
+  $("welcome").replaceChildren(mkEl("div", { class: "wc-in" },
+    mkEl("header", {}, hiveMark(), mkEl("h2", { text: "Welcome to Hive" }), mkEl("p", { text: "A server is where you and your friends talk. It is encrypted in your browser, so only the people in it can read it." })),
+    why ? fmNote({ tone: "bad", text: why }) : lsList({ label: "How to start", rows: rows.map((r) => ({ ...r, go: true })) }), !why && askedFor()));
 }

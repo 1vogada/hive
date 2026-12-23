@@ -1,4 +1,5 @@
 import { clean } from "../shared/basics.js";
+import { $ } from "../core/constants.js";
 import { copy, GUEST, secretFrom, store, toast } from "../core/helpers.js";
 import { canon, ID } from "../core/identity.js";
 import { S } from "../core/state.js";
@@ -14,6 +15,7 @@ import {
 import { gifFavs } from "../features/gifs.js";
 import { addServer } from "../server/lifecycle.js";
 import { uidTag } from "../server/settings-dialog.js";
+import { welcomeDraw } from "../server/new-server.js";
 import { pnoteSync } from "../people/private-notes.js";
 import { myNickSync } from "../people/nicknames.js";
 import { readSync } from "../chat/read-markers.js";
@@ -401,6 +403,7 @@ export function accountDialog(mode = "signin", { reason = "" } = {}) {
   return w.done.then(async () => {
     if (code) { late = dialogBox(codeLook()); await late.done; } // closed while the account was being made: its code still has to be seen
     if (inside && sync) queueMicrotask(afterSignIn);
+    if (!$("welcome").hidden) welcomeDraw(); // (it offers to sign in)
     return inside;
   });
 }

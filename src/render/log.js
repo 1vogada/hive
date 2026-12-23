@@ -5,6 +5,7 @@ import { renderGovHead } from "../server/legacy-claim.js";
 import { chanIcon, chanIconEl } from "../channels/settings.js";
 import { isPostChan, renderPosts } from "../channels/forums.js";
 import { nsfwBlocked, renderNsfwGate } from "../channels/options.js";
+import { welcomeDraw } from "../server/new-server.js";
 import { aiHead, aiIntro } from "../server/ai-modes.js";
 import { boxFor, loadOlder } from "../chat/incoming.js";
 import { updateTitle } from "../chat/notifications.js";
@@ -42,6 +43,7 @@ export function renderHead() {
   $("plainBanner").hidden = !(c && c.plain);
   encBanner(s, c); // "Encrypt it" for those who may (encrypting an open channel)
   $("welcome").hidden = !!s;
+  if (!s) welcomeDraw();
   $("log").hidden = !s;
   $("composer").hidden = !c;
   if (!c) setCompose(null);
