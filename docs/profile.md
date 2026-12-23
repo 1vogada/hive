@@ -10,7 +10,7 @@ Your name, pronouns, picture, banner and About me show on your profile card in e
 
 ## A different picture (and nickname) per server
 
-Click a server's name at the top left → **Your nickname and picture here…**. That opens the form at **Only in one server** (with one server it says its name), where you can also pick another server. A picture and a nickname set there show in that server instead of your usual ones: in messages, the member list and your card. You can change several servers before you press Save. Remove the picture or empty the nickname to go back. Above your card, **Everywhere** and the server's name switch between the two looks.
+Click a server's name at the top left → **Your nickname and picture here…**. That opens the form at **Only in one server** (with one server it says its name), where you can also pick another server. A picture and a nickname set there show in that server instead of your usual ones: in messages, the member list and your card. You can change several servers before you press Save. While a group or a direct message is open it is in that list as well, and Edit profile starts with it: a name and a picture for only that one. Remove the picture or empty the nickname to go back. Above your card, **Everywhere** and the server's name switch between the two looks.
 
 ## Local time and birthday
 

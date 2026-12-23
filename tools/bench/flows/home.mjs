@@ -145,4 +145,23 @@ export const cases = {
     await type("another password 5"); await p.keyboard.press("Escape"); await t.wait(1200);
     t.ok("Esc at a new one: the old one counts", !!was && (await rec()) === was && (await said(t, "alice")).length === 0);
   },
+
+  "profile: a nickname and a picture in the group or conversation that is open": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"), srv = t.srv;
+    const ids = { alice: await t.ev("alice", `return ID.uid`), bob: await t.ev("bob", `return ID.uid`) };
+    for (const [w, o] of [["alice", "bob"], ["bob", "alice"]]) await t.ev(w, `const ro = s.g.roster.get("${ids[o]}"); await friendAdd(ro.uid, ro.ek, ro.name);`);
+    await t.until("alice", `return friendsList().length`);
+    const group = await t.ev("alice", `const g = await groupCreate(["${ids.bob}"], "Weekend trip"); const v = [...S.servers.values()].find((x) => x.dm && x.dm.kind === "group"); await openServer(v.id); return v.id;`);
+    const one = () => t.text("alice", "#dlgProfileEdit .pf-one"), live = () => t.text("alice", "#dlgProfileEdit .pf-live .ls-tab");
+    await t.ev("alice", `editProfileDialog();`); const a = (await one())[0] || "";
+    t.ok("the group is there and picked", /^Only in one place/.test(a) && /Weekend trip/.test(a) && /For this group only/.test(a), a);
+    await p.locator("#dlgProfileEdit .pf-one input:not([type=hidden])").first().fill("Captain"); await t.click("alice", "#dlgProfileEdit .dlg-foot button", "Save");
+    t.ok("the nickname is there in the group, and nowhere else", await t.until("bob", `const g = S.servers.get("${group}"); return g && nickOf(g, "${ids.alice}") === "Captain" && !nickOf(S.servers.get("${srv}"), "${ids.alice}")`) === true, await t.ev("bob", `return [...S.servers.values()].map((x) => [x.name, nickOf(x, "${ids.alice}")])`));
+    await t.until("alice", `return !$("dlgProfileEdit")`);
+    await t.ev("alice", `await dmOpenWith("${ids.bob}");`); await t.until("alice", `return cur() && cur().dm && cur().dm.kind === "dm" && !!cur().g`);
+    await t.ev("alice", `editProfileDialog();`); const b = (await one())[0] || "";
+    t.ok("so are the direct messages that are open", /Bob/.test(b) && /For this conversation only/.test(b) && !/Weekend trip/.test(b), b);
+    await t.ev("alice", `$("dlgProfileEdit")._w.close(); openServer("${srv}"); editProfileDialog();`); const c = (await one())[0] || "";
+    t.ok("in a server only the servers", /^Only in Bench/.test(c) && /For this server only/.test(c), [c, await live()]);
+  },
 };
