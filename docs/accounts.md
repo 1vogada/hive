@@ -41,6 +41,8 @@ has a copy of your name, your profile and the picture you use in one server only
 - A device only posts what was changed on it. A tab that stayed open for days or a laptop that was offline doesn't bring an old
   name or picture back, and a profile you clear stays cleared.
 - What you change without a connection is posted once there is one again, also after a restart.
+- Until 23 December 2026, signing in on a new device put your username and an empty profile in every server. A device that still
+  has your name and profile keeps them and puts them back there, also when a device that still runs an older Hive does it again.
 
 Code: `rosterSync` and the rules above it in `src/server/rekey.js`, `myCopy` in `src/people/profiles.js`.
 

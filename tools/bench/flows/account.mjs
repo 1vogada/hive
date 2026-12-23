@@ -42,6 +42,10 @@ const typed = async (t, who, label, text) => {
 const mark = async (t, ...who) => { const uid = await t.ev(who[0], "return ID.uid"); for (const w of who) await t.ev(w, `window.__kim = "${uid}"`); };
 // Hive starts again there
 const anew = async (t, who) => { const p = await t.page(who); await p.reload(); await p.waitForFunction(READY); await t.ev(who, SETTLED); };
+// The Hive from before 23 December 2026. OLD: what its sign-in on a new device said in every server. older: that person's device ran it
+// until now: it has the notes of what it last posted in each server, and starts with today's Hive
+const OLD = `{ k: "profile", name: "kim", about: "", pr: "", av: null, bn: null, ac: null, sav: null, bot: false, tz: null, bd: null, ns: null, ek: ID.ek }`;
+const older = async (t, who, before = "", posted = "S.name, myProfile(v)") => { await t.ev(who, `for (const v of S.servers.values()) { const [name, prof] = [${posted}]; store.set("hive-roster-name-" + v.id + "-" + ID.uid, name); store.set("hive-roster-prof-" + v.id + "-" + ID.uid, canon(prof)); v.leaving = true; } ${before} store.del("hive-roster-mine");`); await anew(t, who); await mark(t, who); };
 // a line that takes its time, both ways; leaving through the window
 const SLOW = `for (const v of S.servers.values()) { const send = v.conn.send; v.conn.send = async (...a) => { await sleep(60); const r = await send(...a); await sleep(60); return r; }; }`;
 const quit = async (t, who, words = "Leave server") => { await t.ev(who, words === "Leave server" ? "leaveFlow(s); await sleep(50);" : "groupLeave(s); await sleep(50);"); await t.click(who, "dialog[open] button", words); };
@@ -286,6 +290,30 @@ export const cases = {
     await t.ev("alice", `setName("Kimberly"); await sleep(500);`); await t.ev("bob", `await sendMeta(s, { k: "profile", name: "Bobby" });`); await t.wait(600);
     const v = await seen(t, "bob"), n = await posts(t, "bob"), two = await p.evaluate(() => __e("S.name"));
     t.ok("the other tab doesn't put the old one back", v.name === "Kimberly" && two === "Kimberly", [v, n, two]);
+  },
+  "profile: a new device with an older Hive took it away, and then the first one is updated": async (t) => {
+    await t.server({ people: ["bob"] }); await mark(t, "alice", "bob");
+    await t.ev("alice", `await saveProfile({ ...profileLocal(), name: "Kim the Great", about: "I grow tomatoes", av: ${IMG(1)}, per: [{ srv: s, nick: "", sav: ${IMG(2)} }] }); await sleep(200);`);
+    await first(t, "alice"); const was = await seen(t, "bob");
+    await older(t, "alice", `await sendMeta(s, ${OLD}); await sleep(100);`);
+    t.ok("her name, profile and pictures are still there", same(await has(t, "alice"), was), [was, await has(t, "alice")]);
+    t.ok("and everybody sees them again", same(await seen(t, "bob"), was), await seen(t, "bob"));
+    const n = await posts(t, "bob"); await t.ev("alice", `await sendMeta(s, ${OLD}); await sleep(400);`);
+    t.ok("also when one with an older Hive says it once more", same(await seen(t, "bob"), was) && same(await has(t, "alice"), was) && (await posts(t, "bob")) === n + 2, [await seen(t, "bob"), n, await posts(t, "bob")]);
+    await t.ev("alice", `await saveProfile({ name: "kim", about: "", pr: "", av: null, bn: null, ac: null, per: [{ srv: s, nick: "", sav: null }] }); await sleep(300);`); await anew(t, "alice");
+    t.ok("and she can still clear it herself", same(await seen(t, "bob"), { name: "kim", about: "", pr: "", av: "", sav: "", left: false }), await seen(t, "bob"));
+  },
+  "profile: changed right before the update, and not posted yet": async (t) => {
+    await t.server({ people: ["bob"] }); await mark(t, "alice", "bob"); const bench = t.srv;
+    const two = await t.ev("alice", `await createServer("Attic"); await sleep(50); await saveProfile({ ...profileLocal(), name: "Kim", about: "one" }); await sleep(250); return [...S.servers.values()].pop().id;`);
+    const n = [await posts(t, "alice", bench), await posts(t, "alice", two)], now = (v) => [v.name, v.about], rows = async () => [await posts(t, "alice", bench), await posts(t, "alice", two)];
+    await older(t, "alice"); t.ok("the update itself posts nothing", same(await rows(), n), [n, await rows()]);
+    await older(t, "alice", `store.set("hive-name", "Kimberly"); profileKeep({ ...profileLocal(), about: "two" });`);
+    t.ok("goes out into every server", same([now(await has(t, "alice")), now(await seen(t, "alice", bench)), now(await seen(t, "alice", two))], [["Kimberly", "two"], ["Kimberly", "two"], ["Kimberly", "two"]]) && same(await rows(), n.map((x) => x + 1)), [await has(t, "alice"), await rows()]);
+    // (the Attic got the next change, the first server didn't)
+    await t.ev("alice", `await sendMeta(S.servers.get("${two}"), { k: "profile", name: "Kim K", ...myProfile(s) });`);
+    await older(t, "alice", `store.set("hive-name", "Kim K");`, `v.id === "${two}" ? "Kim K" : "Kimberly", myProfile(v)`);
+    t.ok("and into the one server that missed it", (await has(t, "alice")).name === "Kim K" && (await seen(t, "alice", bench)).name === "Kim K", [await has(t, "alice"), await seen(t, "alice", bench)]);
   },
   "profile: a second name while the first is on its way": async (t) => {
     await t.server({ people: ["bob"] });

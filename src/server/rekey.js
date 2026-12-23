@@ -24,7 +24,10 @@ import { badgeText } from "./badges.js";
 import { warnFind } from "./warnings.js";
 import { botCfgDesc } from "../bots/settings.js";
 import { baBadge, baDesc } from "../bots/approvals.js";
-import { myCopy, myCopySave, myProfile, normImg, profileKeep, profileLocal, sameProf } from "../people/profiles.js";
+import {
+  myCopy, myCopySave, myProfile, NO_PROF, normImg, normProf, profileKeep, profileLocal, saidBefore, sameProf,
+  signInName,
+} from "../people/profiles.js";
 import { NICK_MAX } from "../people/nicknames.js";
 import { curChannel } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
@@ -291,14 +294,20 @@ export function serverGone(s) {
 let rosterHeard = false; // this start: every server that my account knows had its chance to say who I am (rosterStart)
 export function rosterStart() { rosterHeard = true; rosterToAll(); }
 export function rosterToAll() { for (const s of S.servers.values()) { s.rosterTry = null; rosterSync(s); } }
+// What signing in on a new device said in every server until 23 December 2026, and what a device that still runs a Hive from then
+// says in a server it is new to: the account's username, with nothing beside it. (Its rows have every field, also sav)
+function signInRow(s, id) {
+  const m = (id && (s.metaLog.find((e) => e.id === id) || {}).m) || {}, name = signInName();
+  return m.k === "profile" && "about" in m && "sav" in m && !!name && clean(m.name, 30) === name && sameProf(normProf(m, {}), NO_PROF);
+}
 // how new a row is. A join isn't a change: it says what the device had just then, maybe a new one that knew only the account's
-// username. So any change counts before it, and of two joins the first
-const rowNews = (r, id) => (!id ? 0 : id === r.joinedId ? 0.5 / id : id);
+// username. So any change counts before it, and of two joins the first. A signInRow is no change either
+const rowNews = (s, r, id) => (!id ? 0 : id === r.joinedId || signInRow(s, id) ? 0.5 / id : id);
 // my entry against this device's copy
 function rosterLearn(s, r) {
   const m = myCopy(), was = canon(m), mine = profileLocal();
   const look = (x, same, id, take) => {
-    const news = rowNews(r, id);
+    const news = rowNews(s, r, id);
     if (same) {
       const there = x.own === 2 && (rosterHeard || id > x.at); // what I changed here is in a server now. (Not while others still load: one of them may say the same from long ago)
       if (there) x.own = 1;
@@ -309,7 +318,7 @@ function rosterLearn(s, r) {
   look(m.p, sameProf(r, mine), r.profId, () => { profileKeep(r); renderMe(); });
   const key = "hive-sav-" + s.id, there = r.sav || null; // the picture for this server only
   if (canon(normImg(store.json(key, null))) === canon(there)) delete m.sav[s.id];
-  else if (!m.sav[s.id]) { if (there) store.set(key, JSON.stringify(there)); else store.del(key); }
+  else if (!m.sav[s.id]) { if (there) store.set(key, JSON.stringify(there)); else if (signInRow(s, r.nameId) || signInRow(s, r.profId)) m.sav[s.id] = 1; else store.del(key); }
   if (canon(m) !== was) myCopySave();
 }
 // I left with another device of mine (or this page was reloaded in the middle of leaving), and didn't come back since. This page
@@ -341,9 +350,10 @@ function rosterNext(s) {
     if (account.token && !rosterHeard && !(heard(me.n) && heard(me.p))) return null; // (a new device: not with an empty profile when another server may know mine)
     return { k: "member", name, ...mine };
   }
-  // said on this device, or still what an old key of mine said here (rekeyState)
-  const due = (x, id) => x.own || (id === 0 && x.at);
-  const n = r.name !== name && due(me.n, r.nameId), p = !sameProf(r, mine) && due(me.p, r.profId), sav = !!me.sav[s.id];
+  // said on this device, or still what an old key of mine said here (rekeyState). And once every server was heard: what a signInRow
+  // took away comes back, and what this device didn't get in here before the update (saidBefore) follows
+  const was = saidBefore(s.id), due = (x, id, old) => x.own || (x.at && (id === 0 || (rosterHeard && ((old && id < x.at) || signInRow(s, id)))));
+  const n = r.name !== name && due(me.n, r.nameId, was && was.name === r.name), p = !sameProf(r, mine) && due(me.p, r.profId, was && sameProf(was, r)), sav = !!me.sav[s.id];
   if (!n && !p && !sav && (!ID.ek || r.ek === ID.ek)) return null; // (my ECDH key isn't a per-device choice: it must be the one there)
   // only what is due: a field that is left out stays as it is there (the name is always in it)
   const { sav: pic, ...all } = mine;

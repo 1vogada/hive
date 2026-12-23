@@ -3,6 +3,7 @@ import { EK_RE } from "../shared/keys.js";
 import { store } from "../core/helpers.js";
 import { canon, ID } from "../core/identity.js";
 import { S } from "../core/state.js";
+import { account } from "../account/accounts.js";
 import { normBd, normTz } from "./local-time.js";
 import { normNs } from "./name-style.js";
 import { myNick, nickOf } from "./nicknames.js";
@@ -74,10 +75,28 @@ export function myProfile(s) { const p = profileLocal(); return { ...p, sav: nor
 //   own: 2: changed here, in no server yet. 1: changed here. 0: it came from a server, or nobody ever changed it
 const MY_COPY = "hive-roster-mine";
 const COPY = { raw: null, v: null };
+// Until 23 December 2026 every device kept a copy of its own and noted what it had last posted in a server: hive-roster-name- and
+// hive-roster-prof-<server id>-<my uid>. saidBefore: that, or null
+export function saidBefore(sid) {
+  const k = sid + "-" + ID.uid, name = store.get("hive-roster-name-" + k);
+  return name == null ? null : { ...normProf(store.json("hive-roster-prof-" + k, null) || {}, {}), name };
+}
+// what a device has that has only signed in: the account's username (it is on my identity too, also after signing out), and nothing beside it
+export const signInName = () => clean(account.user || (store.json("hive-identity", null) || {}).acct, 30);
+export const NO_PROF = normProf({}, {});
+// The first start since then: what this device has counts more than what another one had when it joined, and less than any change
+// (at: BEFORE). What it had changed but never got into any server still goes out (own, sav)
+const BEFORE = 0.75;
+function copyBefore() {
+  const pre = "hive-roster-name-", end = "-" + ID.uid, ids = store.keys(pre).filter((k) => k.endsWith(end)).map((k) => k.slice(pre.length, -end.length)), said = ids.map(saidBefore), mine = profileLocal();
+  const part = (more, same) => (ids.length ? { at: more ? BEFORE : 0, own: said.some(same) ? 0 : 2 } : null); // (more: than one has that has only signed in)
+  return { n: part(S.name !== signInName(), (x) => x.name === S.name), p: part(!sameProf(mine, NO_PROF), (x) => sameProf(x, mine)),
+    sav: Object.fromEntries(ids.filter((id, i) => canon(said[i].sav) !== canon(normImg(store.json("hive-sav-" + id, null)))).map((id) => [id, 1])) };
+}
 export function myCopy() {
   const raw = store.get(MY_COPY);
   if (!COPY.v || raw !== COPY.raw || COPY.v.u !== ID.uid) {
-    const x = store.json(MY_COPY, null), ok = !!x && x.u === ID.uid, part = (p) => ({ at: Number(p && p.at) || 0, own: p && (p.own === 1 || p.own === 2) ? p.own : 0 });
+    const kept = store.json(MY_COPY, null), x = kept || copyBefore(), ok = !kept || kept.u === ID.uid, part = (p) => ({ at: Number(p && p.at) || 0, own: p && (p.own === 1 || p.own === 2) ? p.own : 0 });
     const n = COPY.v && ok ? store.get("hive-name") : ""; // (another tab of this browser changed it: my name may be another one by now)
     COPY.v = { u: ID.uid, n: part(ok && x.n), p: part(ok && x.p), sav: ok && x.sav && typeof x.sav === "object" ? x.sav : {} };
     COPY.raw = raw;
