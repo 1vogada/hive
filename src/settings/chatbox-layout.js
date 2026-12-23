@@ -10,6 +10,7 @@ import { prefs } from "./prefs.js";
 import { railOrder } from "../ui/server-folders.js";
 import { MOD_KEY } from "./shortcuts.js";
 import { usGo } from "./page.js";
+import { keptWhere } from "./tab-messages.js";
 import { pvOn, setChat, setPv } from "./chatbox.js";
 import {
   CB_SLOTS, CB_SW, CBD, cbDragWire, cbLay, cbLayMove, cbName, cbSlotEls, cbSlotItems,
@@ -148,7 +149,7 @@ export function usChatbox(el) {
       sw("drafts", "Keep drafts per channel", "Text you haven't sent waits in its channel or thread, in this browser.", "Off: the box empties when you switch, and saved drafts are deleted.",
         { after: (on) => { if (!on) for (const key of store.keys("hive-draft-")) store.del(key); } })),
     previewCard(),
-    fmGroup({ foot: "What is on this page follows your account to your other devices." },
+    fmGroup({ foot: keptWhere() },
       fmRow({ title: "How messages look", icon: "chat", desc: "Layout, bubbles, formatting, greentext and quick reactions", go: () => usGo("messages") }),
       fmRow({ title: "Text size in the message box", icon: "access", desc: "With the size of messages, in Accessibility", go: () => usGo("accessibility", "Text size in the message box") })));
 }

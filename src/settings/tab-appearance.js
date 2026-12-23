@@ -15,6 +15,7 @@ import { fillText } from "../render/highlight.js";
 import { fmtShort, fmtTime } from "../render/message.js";
 import { prefs, savePrefs, setIconMode } from "./prefs.js";
 import { US, usGo, usRenderSection } from "./page.js";
+import { keptWhere } from "./tab-messages.js";
 import { copyThemeCode, deleteTheme, openThemeEditor, usThemeEditor, usThemeSub } from "./theme-editor.js";
 
 // ---------- Settings → Appearance: themes, the background, icons and emoji ----------
@@ -291,7 +292,7 @@ export function usAppearance(el, sub) {
     fmPick({ title: "Emoji style", more: "The pictures of the iOS and Discord styles come from jsDelivr, a public file server. It sees your internet address and which emoji are loaded, never a message.", look: "pics", size: [200, 58], value: S.emoji, set: (k) => { setEmojiStyle(k); usRenderSection({ keepScroll: true }); },
       options: Object.entries(EMOJI_PACKS).map(([k, p]) => ({ value: k, label: k === "native" ? "Your device's" : p.label, desc: k === "native" ? "Whatever your system draws" : "The same on every device", pic: emo(k) })) }),
     fmGroup({}, fmSwitch({ title: "Use my emoji style for everyone's messages", desc: "Off: each message shows emoji in the style its sender picked, like Maya's in the preview.", on: S.emojiMine, set: (on) => { setEmojiMine(on); pv.redraw(); } })),
-    fmGroup({ title: "More about how Hive looks" },
+    fmGroup({ title: "More about how Hive looks", foot: keptWhere("your pictures") },
       fmRow({ title: "Messages", icon: "chat", desc: "Compact mode, bubbles and cards, the space between messages", go: () => usGo("messages") }),
       fmRow({ title: "Accessibility", icon: "access", desc: "Text size, animations and contrast", go: () => usGo("accessibility") }),
       fmRow({ title: "Menus", icon: "list", desc: "What is in the right-click menus, and how big they are", go: () => usGo("menus") })));

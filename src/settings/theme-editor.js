@@ -6,6 +6,7 @@ import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { fmBtn, fmFacts, fmField, fmGroup, fmMore, fmNote, fmPill, focusBack, focusSpot } from "../kit/form.js";
 import { lsTabs } from "../kit/list.js";
+import { account } from "../account/accounts.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { prefs, PREFS_KEY } from "./prefs.js";
 import { US, usGo, usIsOpen } from "./page.js";
@@ -48,7 +49,7 @@ export function copyThemeCode(th) {
 }
 export async function deleteTheme(id) {
   const th = own(id);
-  if (!th || !(await confirmBox({ title: `Delete "${th.name}"?`, text: "It goes on all your devices. Anyone you shared its code with keeps their copy.", ok: "Delete" }))) return false;
+  if (!th || !(await confirmBox({ title: `Delete "${th.name}"?`, text: (account.token ? "It goes on all your devices. " : "") + "Anyone you shared its code with keeps their copy.", ok: "Delete" }))) return false;
   deleteCustomTheme(id);
   toast("Theme deleted");
   return true;

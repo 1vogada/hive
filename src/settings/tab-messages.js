@@ -1,10 +1,11 @@
 import { QUICK } from "../core/constants.js";
-import { toast } from "../core/helpers.js";
+import { GUEST, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojiGlyph } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { fmBtn, fmGroup, fmLive, fmPick, fmRow, fmSelect, fmSlider, fmSwitch } from "../kit/form.js";
 import { lsSlots } from "../kit/list.js";
+import { account } from "../account/accounts.js";
 import { fillText } from "../render/highlight.js";
 import { emojiNames, openEmojiPicker, qrForget, quickRow, setQr } from "../ui/emoji-picker.js";
 import { prefs } from "./prefs.js";
@@ -40,10 +41,14 @@ export function usMessages(el) {
       sw("files", "File previews", "The first lines of text and code, a player for audio.", "Text, Markdown, code, JSON and CSV files show their first lines: small ones by themselves when you scroll to them, bigger ones on a click. PDFs get an Open button. Everything is decrypted in your browser and never run: code shows as plain text. Off: every file is a download card."),
       sw("mfx", "Message effects", "Confetti, fireworks and the others play when a message comes with one.", "Off: only when you press the button under it. They never play by themselves while Animations (Accessibility) is on Reduce motion.")),
     greentext(), quickCard(),
-    fmGroup({ foot: "What is on this page follows your account to your other devices." },
+    fmGroup({ foot: keptWhere() },
       fmRow({ title: "Reset layout and text size", desc: "Layout, the space between groups, text size and Animations go back to how Hive starts.",
         ctl: fmBtn({ label: "Reset", small: true, run: () => { resetLook(); usRenderSection({ keepScroll: true }); toast("Layout and text size reset"); } }) })));
 }
+
+// where the settings of a page are kept (sync.js). but: what of it stays on this device
+export const keptWhere = (but = "") => (account.token ? `What is on this page follows your account to your other devices${but && ", except " + but}.`
+  : GUEST ? "You're a guest: this lasts as long as this tab. With a Hive account it follows you to your other devices." : "Kept on this device. With a Hive account it follows you to your other devices.");
 
 // lines that start with >: what mine are for everyone, and how I see other people's
 function greentext() {
