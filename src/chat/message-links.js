@@ -2,6 +2,7 @@ import { $ } from "../core/constants.js";
 import { copy, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { canSee } from "../channels/private.js";
 import { boxFor, loadChannel, loadOlder } from "./incoming.js";
@@ -12,7 +13,6 @@ import { pinDrop } from "../render/message.js";
 import { openChannel, openServer } from "../ui/navigation.js";
 import { curThread, initThreads, loadOlderThread } from "../threads/rules.js";
 import { closeThread, openThread } from "../threads/panel.js";
-import { mfEl } from "./extras.js";
 import { boardJumpTo, issueBoardOn } from "../features/issue-board.js";
 
 // ---- 3. message links: <page>#msg=<first 16 hex of the server id>.<channel id>.<message id>[.<thread id>]
@@ -41,7 +41,7 @@ export function msgChip(href) {
   const l = parseMsgLink(href);
   if (!l) return null;
   const s = serverByPrefix(l.sv), c = s && s.channels.get(l.ch);
-  const a = mfEl("a", { className: "msg-chip", href });
+  const a = mkEl("a", { class: "msg-chip", href });
   let label;
   if (!s) label = "Message in a server you're not in";
   else {
@@ -50,7 +50,7 @@ export function msgChip(href) {
       : (s !== cur() ? s.name + " › " : "") + (c ? (c.plain ? "🔓" : "#") + c.name : "#unknown") + (l.th ? " › 🧵 " + (t && !t.stub ? t.name : "thread") : "") + " › message";
   }
   a.title = s ? "Jump to this message" : "You can only open links to servers you're in";
-  a.append(mfEl("span", { className: "msg-chip-ico" }, icon("chat")), mfEl("span", { textContent: label }));
+  a.append(mkEl("span", { class: "msg-chip-ico" }, icon("chat")), mkEl("span", { text: label }));
   return a;
 }
 // Opens the channel (or thread), loads older history until the message is there, then flashes it.

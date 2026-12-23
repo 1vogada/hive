@@ -25,11 +25,6 @@ import { sgClose } from "../composer/suggest.js";
 //   fillInline                   msgChip(...) for message links
 //   openServer/openChannel/openThread/closeThread   stashDraft / restoreDraft
 //   main                         wireMsgExtras() after the composers are wired, msgLinkFromHash() at boot
-export const mfEl = (tag, props = {}, ...kids) => {
-  const n = Object.assign(document.createElement(tag), props);
-  for (const k of kids) if (k != null && k !== false) n.append(k);
-  return n;
-};
 // the two composers: the channel's and the thread panel's
 export const CMP = {
   main: { ta: "text", form: "composer", prev: "mdPreview", btn: "previewBtn", poll: "pollBtn", evt: "eventBtn", cl: "checklistBtn" },
@@ -89,12 +84,12 @@ export function updatePreview(k) {
   const gt = prefs.chat.gt && /^>/m.test(text); // greentext: always a live preview, so you see how it goes out (chat box settings)
   cbChips();
   if (!(mdPreview.on || gt) || !text || $(c.form).hidden) { box.hidden = true; box.textContent = ""; return; }
-  const t = mfEl("div", { className: "text" });
+  const t = mkEl("div", { class: "text" });
   fillText(t, cbOut(text), { gt: prefs.chat.gt, md: prefs.chat.md });
   t.dataset.es = S.emoji;
   emojify(t);
   box.textContent = "";
-  box.append(mfEl("div", { className: "md-preview-label", textContent: mdPreview.on ? "Preview" : "Greentext preview" }), t);
+  box.append(mkEl("div", { class: "md-preview-label", text: mdPreview.on ? "Preview" : "Greentext preview" }), t);
   box.hidden = false;
 }
 export function togglePreview() {
