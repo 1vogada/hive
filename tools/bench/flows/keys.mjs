@@ -81,6 +81,22 @@ export const cases = {
     t.ok("Enter on the quote: the keys are on the message it answers", h.id === first && !h.in && h.ring === "solid", h);
     t.ok("which is on the screen", await run(t, "alice", `const a = document.activeElement.getBoundingClientRect(), l = $("log").getBoundingClientRect(); return a.top >= l.top && a.bottom <= l.bottom`));
   },
+  "a name in a poll, a checklist and an event opens who it is, like in a message": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"), BOB = "#dlgProfile[open]", shut = async () => { await p.keyboard.press("Escape"); await t.until("alice", `return !document.querySelector("dialog[open], .mn")`); await t.wait(120); };
+    const e = `{ t: "Games at @Bob, see #design", at: Date.now() + 9e6, w: "with @Bob", d: "Ask @Bob" }`;
+    await run(t, "alice", `const c = s.current, e = ${e}; await sendEvent(s, c, { k: "msg", t: "Poll", poll: { q: "Is @Bob coming?", a: ["Ask @Bob", "No"], multi: false, end: null } });
+      await sendEvent(s, c, { k: "msg", t: "List", cl: { t: "For @Bob", i: ["Call @Bob", "Pack"], open: true } }); await sendEvent(s, c, { k: "msg", t: "Games", evt: e, poll: evtPoll(e) }); return 0`);
+    await t.until("alice", `return !!document.querySelector("#log .evt")`);
+    for (const x of [".poll-q", ".cl-title", ".cl-label", ".evt-title", ".evt-line", ".evt-desc"]) {
+      const at = p.locator(`#log ${x} .at`).first(); await at.click(); const card = await t.until("alice", `return !!document.querySelector("${BOB}")`, 1500); t.ok(`a click, ${x}`, card === true && /Bob/.test((await t.text("alice", BOB)).join())); await shut();
+      await at.click({ button: "right" }); await t.wait(150); const menu = (await t.text("alice", ".mn")).join(); t.ok(`a right-click, ${x}: that person's menu`, /Bob.*Mention/.test(menu) && !/Reply/.test(menu), menu.slice(0, 80)); await shut();
+    }
+    t.ok("an event's title has its #channel as a link too", (await t.text("alice", "#log .evt-title .chan-link")).join() === "#design", await t.text("alice", "#log .evt-title"));
+    await p.locator("#log .poll-opt .at").click(); await t.until("alice", `return !!document.querySelector("#log .poll-opt.mine")`); t.ok("in an answer of the poll a click votes, so the name doesn't look like a button of its own", !(await run(t, "alice", `return !!document.querySelector("${BOB}")`)) && await run(t, "alice", `const a = document.querySelector("#log .poll-opt .at"), q = document.querySelector("#log .poll-q .at"); return a.matches(":hover") && getComputedStyle(a).backgroundColor === getComputedStyle(q).backgroundColor`));
+    await t.click("alice", "#text"); let h = await press(t, "alice", "Shift+F6", "Tab"); t.ok("with the keys: Tab goes to the name", /^@Bob/.test(h.in), h);
+    await press(t, "alice", "Enter"); await t.until("alice", `return !!document.querySelector("${BOB}")`, 1500); t.ok("and Enter opens it", /Bob/.test((await t.text("alice", BOB)).join())); await shut();
+    await press(t, "alice", "Escape", "ArrowUp", "ArrowUp"); const seen = []; for (let i = 0; i < 3; i++) { h = await press(t, "alice", "Tab"); seen.push(h.in); } t.ok("in a poll: the name in the question, then the answers", /^@Bob/.test(seen[0]) && /Ask @Bob/.test(seen[1]) && /No/.test(seen[2]), seen);
+  },
   "the folded messages of someone who is blocked": async (t) => {
     await t.server({ people: ["bob", "carol"] });
     const a = await says(t, "carol", "hi"), b = await says(t, "bob", "spam one"); await says(t, "bob", "spam two"); await says(t, "carol", "bye");

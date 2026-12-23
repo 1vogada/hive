@@ -63,7 +63,7 @@ function rowOn(log, row) {
   row.tabIndex = -1;
   row.setAttribute("role", "article"); row.setAttribute("aria-label", rowSays(row));
   if (row.matches(".msg")) row.setAttribute("aria-roledescription", "message");
-  for (const at of row.querySelectorAll(".text .at:not([role])")) if (atWho(s, at)) actsAs("link", at); // (a click on a mention opens who it is)
+  for (const at of row.querySelectorAll(":is(.text, .poll, .checklist, .evt) .at:not([role], button *)")) if (atWho(s, at)) actsAs("link", at); // (a click on a mention opens who it is)
   // (its menu or a window about it closes, and the chat was drawn again meanwhile: kit/float.js spotOf)
   row._at = () => { if (row.isConnected) return null; const now = rowsIn(log).find((x) => rowId(x) === rowId(row)); if (now) rowOn(log, now); return now; };
 }
