@@ -62,7 +62,7 @@ export function profileEditor({ srv = null, changed = null } = {}) {
   const dirty = () => state() !== base || [...per.values()].some((x) => sig(x) !== x.was);
 
   // the card, for everyone or in that one server: it follows what is being changed
-  const form = mkEl("div", { class: "pf-form" }), memo = mkEl("input", { type: "hidden" }), card = mkEl("div", { class: "pf-card", inert: true }), live = mkEl("div", { class: "pf-live", role: "group", "aria-label": "How people see you" });
+  const form = mkEl("div", { class: "pf-form" }), memo = mkEl("input", { type: "hidden" }), card = mkEl("div", { class: "pf-card", inert: true }), live = mkEl("div", { class: "pf-live", role: "group", "aria-label": "How people see you" }, card);
   const draw = () => {
     const x = view === "one" && one ? mine(one) : null, sv = x ? x.srv : any;
     card.replaceChildren(profileCardEl(sv, { uid: sv ? sv.me : ID.uid, name: shown(), nick: x && x.nick && x.nick !== d.name ? x.nick : "", pr: d.pr, about: d.about, tz: d.tz, bd: d.bd, ns: d.ns,
@@ -71,7 +71,13 @@ export function profileEditor({ srv = null, changed = null } = {}) {
     memo.value = dirty() ? "changed" : "";
     if (changed) changed();
   };
-  const see = (v) => { view = v; live.replaceChildren(...[one && lsTabs({ look: "seg", label: "How people see you", on: v, set: (id) => see(id), tabs: [{ id: "all", label: "Everywhere" }, { id: "one", label: pfPlace(one).name }] }), card].filter(Boolean)); draw(); };
+  let tabs = null, tabsOf = null; // (they stay what they are while the view changes: one of them has the focus then)
+  const see = (v) => {
+    view = v;
+    if (one !== tabsOf) { tabsOf = one; tabs = lsTabs({ look: "seg", label: "How people see you", on: v, set: (id) => see(id), tabs: [{ id: "all", label: "Everywhere" }, { id: "one", label: pfPlace(one).name }] }); live.replaceChildren(tabs, card); }
+    else if (tabs) tabs.pick(v);
+    draw();
+  };
 
   const noPic = !any && "Join or create a server first: pictures are stored with your servers.", shown = () => d.name || "you";
   const picture = (x, key, o) => fmLive((again) => (faces[key] = again, fmPicture({ ...o, on: !!x[key], off: noPic, make: () => { const el = o.empty(); paintImg(el, any, x[key]); return el; },
@@ -83,7 +89,7 @@ export function profileEditor({ srv = null, changed = null } = {}) {
   const name = fmField({ label: "Display name", value: d.name, max: 30, input: (v) => { d.name = clean(v, 30); styled.named(); draw(); }, set: () => redrawFaces(), check: (v) => (clean(v, 30) ? "" : "Your name can't be empty.") });
   const pr = fmField({ label: "Pronouns", optional: true, value: d.pr, max: PRONOUNS_MAX, placeholder: "they/them", input: (v) => { d.pr = clean(v, PRONOUNS_MAX); draw(); } });
   const about = fmField({ label: "About me", rows: 4, value: d.about, max: ABOUT_MAX, count: true, placeholder: "A little about you", input: (v) => { d.about = normAbout(v); draw(); } });
-  const bnCol = fmLive((again) => fmColor({ title: "Banner colour", desc: d.bn ? "Your picture covers it." : "For a banner without a picture.", palette: PF_COLORS, def: "Your own colour", value: d.ac, live: (c) => { d.ac = c; draw(); }, set: () => again() }));
+  const bnCol = fmLive((again) => fmColor({ title: "Banner colour", desc: d.bn ? "Your picture covers it." : "For a banner without a picture.", palette: PF_COLORS, def: "The colour Hive gave you", value: d.ac, live: (c) => { d.ac = c; draw(); }, set: () => again() }));
   const banner = picture(d, "bn", { label: "Banner", hint: "The wide picture on top of your card.", shape: "wide", crop: { w: 600, h: 240, title: "Your banner" }, empty: () => mkEl("div", { class: "pf-banner" }) });
   const list = servers.map((s) => ({ value: s.id, label: pfPlace(s).name, pic: pfPlace(s).pic, sub: nickOf(s, s.me) ? `You are ${nickOf(s, s.me)} here` : store.get("hive-sav-" + s.id) ? "A picture of its own" : "" }));
   let nick = null;

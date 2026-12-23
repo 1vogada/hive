@@ -171,6 +171,15 @@ export const cases = {
     t.ok("in a server only the servers", /^Only in Bench/.test(c) && /For this server only/.test(c), [c, await live()]);
   },
 
+  "profile: the tabs over the card, with the keyboard": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), on = () => t.ev("alice", `const a = document.activeElement; return a.matches("#dlgProfileEdit .pf-live .ls-tab.on") && a.innerText`);
+    await t.ev("alice", `editProfileDialog(); await new Promise((r) => setTimeout(r, 150)); document.querySelector("#dlgProfileEdit .pf-live .ls-tab.on").focus();`);
+    const v = [await on()]; for (let i = 0; i < 2; i++) { await p.keyboard.press("ArrowRight"); v.push(await on()); }
+    t.ok("the focus goes along, each time", v.join() === "Everywhere,Bench,Everywhere", v);
+    const names = await t.ev("alice", `return [...document.querySelectorAll("#dlgProfileEdit .fm-sw")].map((b) => b.getAttribute("aria-label") || b.title)`);
+    t.ok("no two colours of the banner have the same name", new Set(names).size === names.length && names.includes("The colour Hive gave you"), names);
+  },
+
   "folder: all my servers in it, and direct messages beside them": async (t) => {
     await t.server({ people: ["bob"] }); const p = await t.page("alice"), ids = await friends(t);
     await t.ev("alice", `await dmOpenWith("${ids.bob}"); await createServer("Second"); openServer("${t.srv}"); folderDialog(null, railOrder());`); await t.until("alice", `return !!$("dlgFolder")`); await t.wait(250);
