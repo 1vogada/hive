@@ -999,7 +999,8 @@ plugin with no permissions can do nothing but draw in its own frame.
   a plugin without `ai:generate` gets nothing from `ai.*` (nor the bar, channel entries, jump, mark read without their
   permissions); no key → `no_key` and nothing sent; with a key it streams (`ai.chunk`, the last one the whole text) and
   Hive's request carries the key, the system text and `maxTokens`; refused where the switch is off and in a user-only
-  channel with the switch on (and nothing reached the provider); one at a time, Stop, a channel switch stops it; size and
+  channel with the switch on (and nothing reached the provider); the plugin hears when the AI may be used here or no longer
+  (once per change, without the channel's name or the key); one at a time, Stop, a channel switch stops it; size and
   shape caps; 6 a minute; the answer goes into the box right after the plugin's /command, not without; AI plugins don't
   get disappearing or unsent messages, nobody gets folded bot or not-yet-due ones; `messages.list` unread and 200;
   `messages.jump` `not_found`; Mark as read / AI keys need a click; the bar shows its text as text with the plugin's name,
@@ -1028,7 +1029,8 @@ plugin with no permissions can do nothing but draw in its own frame.
   buttons, Always allow saves it and works without a restart (`permissions` event), one every 5 s and 10 an hour
   (`rate_limited`), Allow this time lasts until a restart, a second no → Denied (no more questions, and the question says so
   first), Never is Denied at once, Escape counts nothing; "only while its window is open" works while the panel is open and
-  stops the moment it closes; recent use logged with time and channel and nothing else; the privacy dot names the plugin and Stop stops it;
+  stops the moment it closes; a window that just came up, or whose question just went, takes no click for half a second;
+  recent use logged with time and channel and nothing else; the privacy dot names the plugin and Stop stops it;
   the permission manager (rows, the four states, no "only while open" for menu entries, reasons as text, changes saved, a
   required switch offers to turn the plugin off; the tabs Permissions, Recent use and Never); migration of a record from
   before; server plugins: "required here" kept and odd entries dropped, required / required here / optional / careful /
