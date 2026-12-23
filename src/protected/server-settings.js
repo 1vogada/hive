@@ -3,9 +3,10 @@ import { copy, isTouch, toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
-import { fmBtn, fmGroup, fmMore, fmNote, fmPick, fmRow } from "../kit/form.js";
+import { fmBtn, fmGroup, fmMore, fmNote, fmPick, fmPoints, fmProgress, fmRow } from "../kit/form.js";
 import { lsEmpty, lsList } from "../kit/list.js";
 import { whenText } from "../kit/when.js";
+import { dialogBox } from "../kit/dialog.js";
 import { iCan, isOwner } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { locked, PROT, protAvailable, serverRpc, withWrite } from "./keys.js";
@@ -86,7 +87,7 @@ export function srvInvites(s, el) {
       acts: mod ? [!why && { words: true, label: "Let in", primary: true, aria: "Let in " + r.n, fbKey: "join-in:" + r.req, fb: { busy: "Letting in…", done: "Let in", fail: "Not let in" }, run: async () => { await grantJoin(s, r); toast(`${r.n} is in`); setTimeout(again, 900); } },
         { words: true, label: "Turn down", aria: "Turn down " + r.n, fbKey: "join-deny:" + r.req, fb: { busy: "Turning down…", done: "Turned down", fail: "Not turned down" }, run: async () => { await sendGov(s, { k: "join-deny", req: r.req, u: r.uid }); setTimeout(again, 900); } }] : [] };
   };
-  if (reqs.length) el.append(fmGroup({ title: "Asking to join", bare: true }, lsList({ label: "Asking to join", few: 8, rows: reqs.map(reqRow) })));
+  if (reqs.length) el.append(fmGroup({ title: "Asking to join", bare: true, act: mod && reqs.length > 1 && fmBtn({ label: "Answer all…", ghost: true, small: true, run: () => joinsAll(s, reqs, again) }) }, lsList({ label: "Asking to join", few: 8, rows: reqs.map(reqRow) })));
   else if (manual) el.append(fmGroup({ title: "Asking to join" }, fmRow({ icon: "hourglass", title: "Nobody is waiting", desc: mod ? "Whoever opens a link shows up here, to let in or turn down." : "Whoever opens a link shows up here until a moderator lets them in." })));
 
   // the links: how often each was opened comes from the database, at most every 15 seconds
@@ -127,6 +128,35 @@ export function srvInvites(s, el) {
   el.append(iCan(s, P.MANAGE_SERVER)
     ? fmPick({ title: "Who lets people in", options: Object.entries(say).map(([value, [label, desc]]) => ({ value, label, desc, icon: value === "auto" ? "users" : "shield" })), value: g.approval === "manual" ? "manual" : "auto", set: (v) => sendGov(s, { k: "server-setting", key: "approval", value: v }).then(again) })
     : fmGroup({}, fmRow({ icon: manual ? "shield" : "users", title: `${say[g.approval === "manual" ? "manual" : "auto"][0]} lets people in`, desc: say[g.approval === "manual" ? "manual" : "auto"][1] + "." })));
+}
+// everyone who asks, at once: one after the other, as if the button beside each name was pressed. Closing the window stops it
+function joinsAll(s, asked, again) {
+  const left = () => { const open = new Set(openJoins(s).map((r) => r.req)); return asked.filter((r) => open.has(r.req)); }, bar = fmProgress({ label: "How far it is" });
+  let stop = false;
+  const look = () => {
+    const all = left(), no = all.filter((r) => joinWhy(s, r)).length;
+    return { title: all.length === 1 ? "One person is asking to join" : `${all.length} people are asking to join`, body: fmPoints([
+      { icon: "check", title: "Let all in", text: `They are members right away${all.some((r) => (s.g.invites.get(r.inv) || {}).role) ? ", with the role their invite gives" : ""}.` },
+      { icon: "x", title: "Turn all down", text: "They stay out, and nobody tells them. With a link that works they can ask again." },
+      no > 0 && { icon: "warn", tone: "warn", title: no === all.length ? "Nobody can get in right now" : no === 1 ? "One of them can't get in" : `${no} of them can't get in`, text: "The list says why, beside each name. You can only turn them down." }].filter(Boolean)) };
+  };
+  const each = (one, may, words) => async () => {
+    const list = left().filter(may);
+    let n = 0;
+    w.set({ body: bar });
+    try {
+      for (const [i, r] of list.entries()) {
+        if (stop) break;
+        if (!may(r)) continue; // (their invite is used up by now)
+        bar.set(i / list.length, `${r.n}, ${i + 1} of ${list.length}`);
+        await one(r); n++;
+      }
+    } catch (e) { w.set(look()); throw Object.assign(new Error((n ? `${n} of ${list.length} ${words}. ` : "") + e.message), { cause: e }); } finally { again(); }
+    return `${n} ${words}`;
+  };
+  const w = dialogBox({ id: "dlgJoinAll", icon: "users", focus: "none", ...look(), onclose: () => { stop = true; },
+    acts: [{ label: "Turn all down", left: true, fb: { busy: "Turning down…", fail: "Stopped" }, run: each((r) => sendGov(s, { k: "join-deny", req: r.req, u: r.uid }), () => true, "turned down") }, { label: "Cancel", close: true },
+      { label: "Let all in", primary: true, off: left().every((r) => joinWhy(s, r)) && "Nobody can get in right now", fb: { busy: "Letting in…", fail: "Stopped" }, run: each((r) => grantJoin(s, r), (r) => !joinWhy(s, r), "let in") }] });
 }
 // a server without protection: the one link, and what that means
 function oneLink(s) {
