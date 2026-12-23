@@ -179,4 +179,6 @@ node tools/bench/menus.mjs http://127.0.0.1:8788/ boxes 'poll|event'      # only
 node tools/bench/menus.mjs http://127.0.0.1:8788/ pages 'server/roles'    # only these pages
 ```
 
+The emoji and the GIF picker and the list above the message box have a bench of their own, `tools/bench/pickers.mjs`.
+
 Then look at it: a computer and a phone (390 px), a light and a dark theme, with nothing in it and with a lot in it.

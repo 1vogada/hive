@@ -45,7 +45,7 @@ export function openGifs({ thread = false, q = "", favs = false } = {}) {
 
   // ---- its parts, top to bottom
   let typeT = 0;
-  const find = lsFind({ label: "Search GIFs", value: q, input: () => { clearTimeout(typeT); typeT = setTimeout(look, mine ? 60 : 350); } });
+  const find = lsFind({ label: "Search GIFs", value: q, input: () => { clearTimeout(typeT); typeT = setTimeout(look, !find.input.value.trim() ? 0 : mine ? 60 : 350); } });
   const look = () => { clearTimeout(typeT); if (!st || st.q !== find.input.value.trim()) start(); };
   const tabs = lsTabs({ label: "GIFs", tabs: [{ id: "all", label: "GIFs" }, { id: "favs", label: "Favourites", icon: "star" }], on: mine ? "favs" : "all", set: (id) => { if (mine === (id === "favs")) return; mine = !mine; start(); } });
   const tab = (id) => { tabs.pick(id); mine = id === "favs"; start(); };
