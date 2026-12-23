@@ -163,6 +163,32 @@ export const cases = {
     const note = (await t.text("carol", "#dlgServer .fm-note")).join();
     t.ok("and the page says what was done", /Alice turned it down.*step 1 of 2/.test(note), note);
   },
+  "approvals: someone decides while the yes itself is on its way": async (t) => {
+    await bots(t);
+    const ref = await asks(t, `[{ k: "topic", id: "$design", topic: "one" }]`);
+    await run(t, "carol", `const real = sendGov; sendGov = async (...a) => { if (a[1].k === "bot-proposal-done") await new Promise((go) => { window.__go = go; }); return real(...a); }; openServerSettings(s, "approvals")`);
+    await t.wait(800);
+    await t.click("carol", "#dlgServer .ba-card button", "Approve");
+    await t.until("carol", "return !!window.__go");
+    await run(t, "alice", `await sendGov(s, { k: "bot-proposal-done", ref: ${ref}, ok: false })`);
+    await t.until("carol", `return !!s.g.props.get(${ref}).done`);
+    await t.ev("carol", "__go(); 0");
+    const note = await t.until("carol", `return [...document.querySelectorAll("#dlgServer .fm-note, #dlgServer .fb-msg, #toast.show")].map((x) => x.textContent).join(" | ")`);
+    t.ok("the page says who decided, and that it was done by then", /Alice turned it down.*all of it/.test(note || ""), note);
+  },
+  "approvals: the connection goes after the changes are made": async (t) => {
+    await bots(t);
+    const ref = await asks(t, `[{ k: "topic", id: "$design", topic: "one" }, { k: "topic", id: "$design", topic: "two" }]`);
+    await run(t, "carol", `const real = sendGov; sendGov = async (...a) => { if (a[1].k === "bot-proposal-done" && !window.__cut) { window.__cut = true; throw Object.assign(new Error("Failed to fetch"), { quiet: true }); } return real(...a); }; openServerSettings(s, "approvals")`);
+    await t.wait(800);
+    await t.click("carol", "#dlgServer .ba-card button", "Approve");
+    await t.until("carol", "return !!window.__cut");
+    await t.wait(300);
+    await t.click("carol", "#dlgServer .ba-card button", "Approve");
+    await t.until("alice", `return !!s.g.props.get(${ref}).done`);
+    const got = await t.ev("alice", `return { ok: s.g.props.get(${ref}).done.ok, changes: s.g.audit.filter((a) => a.k === "topic").map((a) => a.desc) }`);
+    t.ok("Approve again marks it as approved, and nothing is done twice", got.ok === true && got.changes.length === 2, got);
+  },
   "bots: Save on a bot's page after someone paused it": async (t) => {
     await bots(t);
     await run(t, "alice", `openServerSettings(s, "bots", uid("Dave"))`);

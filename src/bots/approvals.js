@@ -196,7 +196,7 @@ function baDry(s, ev) {
 // every step against the state now; a step about something an earlier step creates is only checked when it runs
 function baDryAll(s, p) {
   const made = new Set();
-  for (const a of p.acts) {
+  for (const a of p.acts.slice(baRan(s, p).done)) {
     const refs = [a.id, a.rid, a.tid, a.cat].filter((x) => typeof x === "string");
     if (!refs.some((x) => made.has(x))) { const w = baDry(s, baEvent(a, true)); if (w) return w; }
     for (const x of [a.k === "channel" || a.k === "category" ? a.id : null, a.k === "role" ? a.rid : null]) if (x) made.add(x);
@@ -211,36 +211,45 @@ function baLate(s, p) {
   return state === "pending" ? "" : state === "gone" ? "This request isn't there any more" : state === "expired" ? "It expired: nobody decided in 7 days"
     : `${who} ${{ approved: "approved it", rejected: "turned it down", withdrawn: "took it back" }[state]} ${when}`;
 }
+// how far my Approve of a request got: how many steps are done, the rows they posted, what else there is to say
+const baKey = (s, p) => s.id + "|" + p.id;
+const baRan = (s, p) => BA.ran.get(baKey(s, p)) || { done: 0, rows: [], note: "" };
 // Approve: each step as me (sendGov waits until the replay took it), then the decision with the steps' row ids. Others may decide
-// at the same time, also between two steps: a request that doesn't wait any more gets nothing done.
+// at the same time, also between two steps: a request that doesn't wait any more gets nothing done. If the decision can't be sent
+// (no connection), the request still waits, and the next Approve goes on where this one stopped (baRan).
 // Gives back null, or what to look at: {title, text, half: it wasn't me who decided}
 async function baApprove(s, p) {
   const self = propSelfWhy(s.g, p.by, p.acts); // never more rights for the bot, also when its request looked harmless when it was made
   if (self) throw quietError("Can't be approved: " + self);
-  const rows = [], n = p.acts.length;
-  let done = 0, stop = "", keyNote = "", late = baLate(s, p);
+  const ran = baRan(s, p), rows = ran.rows, n = p.acts.length;
+  let stop = "", late = baLate(s, p);
   if (late) throw quietError(late);
-  for (const a of p.acts) {
+  BA.ran.set(baKey(s, p), ran);
+  for (const a of p.acts.slice(ran.done)) {
     try {
       if (a.k === "invite") { const out = {}; await createInvite(s, a.exp, a.max, a.ch && s.channels.has(a.ch) ? a.ch : null, out); if (out.row) rows.push(Number(out.row.id)); }
       else if (a.k === "invite-revoke") { const inv = s.g.invites.get(a.id); if (!inv) throw quietError("that invite is gone"); await revokeInvite(s, inv); }
       else {
         const row = await sendGov(s, baEvent(a));
         rows.push(Number(row.id));
-        if (a.k === "ban" && s.g.prot) keyNote += banInvNote(await banRevokeInvites(s));
-        if ((a.k === "kick" || a.k === "ban") && s.g.prot) { try { await rotateKey(s); } catch (e) { console.error(e); keyNote += ` The server key didn't change (${e.message}): Server settings → Overview → Reset server key.`; } }
+        if (a.k === "ban" && s.g.prot) ran.note += banInvNote(await banRevokeInvites(s));
+        if ((a.k === "kick" || a.k === "ban") && s.g.prot) { try { await rotateKey(s); } catch (e) { console.error(e); ran.note += ` The server key didn't change (${e.message}): Server settings → Overview → Reset server key.`; } }
         if (a.k === "channel-settings" && "ai" in a) ckSoon(s, 300); // a new channel key for the new AI mode (AI modes)
       }
     } catch (e) { stop = e.refusal ? refusalText(e.refusal) : e.message || String(e); break; }
-    done++;
+    ran.done++;
     late = baLate(s, p);
     if (late) break;
   }
-  if (stop && !done && !rows.length) throw quietError(stop); // nothing happened: it stays pending
+  const { done, note } = ran;
+  if (stop && !done && !rows.length) throw quietError(baLate(s, p) || stop); // nothing happened: it stays pending
   const failed = stop ? `Partly applied: step ${done + 1} of ${n} failed (${stop}).` : "";
-  if (late || (late = baLate(s, p))) return { half: true, title: "Someone decided while you approved it", text: `${late}. ${failed || `Already done by then, and it stays: ${done === n ? "all of it" : done === 1 ? `step 1 of ${n}` : `steps 1 to ${done} of ${n}`}.`}${keyNote}` };
-  await sendGov(s, { k: "bot-proposal-done", ref: p.id, ok: true, rows, ...(failed ? { note: failed.slice(0, PROP_WHY) } : {}) });
-  return failed || keyNote ? { title: "Approved, but look at this", text: (failed || "Approved and applied.") + keyNote } : null;
+  if (!late && !(late = baLate(s, p))) {
+    try { await sendGov(s, { k: "bot-proposal-done", ref: p.id, ok: true, rows, ...(failed ? { note: failed.slice(0, PROP_WHY) } : {}) }); }
+    catch (e) { late = baLate(s, p); if (!late) throw e; } // (someone decided just before it came in)
+  }
+  if (late) return { half: true, title: "Someone decided while you approved it", text: `${late}. ${failed || `Already done by then, and it stays: ${done === n ? "all of it" : done === 1 ? `step 1 of ${n}` : `steps 1 to ${done} of ${n}`}.`}${note}` };
+  return failed || note ? { title: "Approved, but look at this", text: (failed || "Approved and applied.") + note } : null;
 }
 async function baReject(s, p) {
   await ask({ title: `Reject ${baName(s, p.by)}'s request?`, hint: "The bot sees that it was rejected, and your note.", placeholder: "Note for the bot (optional)", ok: "Reject", max: PROP_WHY, danger: true,
@@ -248,7 +257,7 @@ async function baReject(s, p) {
 }
 const baAgo = (ms) => { const d = Math.round((ms - baNow()) / 3600e3); return d >= 48 ? `in ${Math.round(d / 24)} days` : d >= 1 ? `in ${d} hours` : "within the hour"; };
 // ---- the page
-const BA = { ids: "", at: 0, said: null, past: {} }; // ids, at: which requests wait, and since when the list looks like this; said: {s, title, text}: what an approval left to look at; past: how much of the history was there
+const BA = { ids: "", at: 0, said: null, past: {}, ran: new Map() }; // ids, at: which requests wait, and since when the list looks like this; said: {s, title, text}: what an approval left to look at; past: how much of the history was there; ran: baRan
 const BA_WAIT = 700;
 const BA_STATE = { pending: ["Waiting", "warn"], approved: ["Approved", "ok"], rejected: ["Rejected", "bad"], withdrawn: ["Withdrawn", ""], expired: ["Expired", ""] };
 const BA_ICON = { channel: "hash", "delete-channel": "trash", "channel-category": "folder", "channel-mode": "bell", "channel-settings": "gear", "channel-perms": "shield", category: "folder", "delete-category": "trash", order: "list", "category-order": "list", "role-order": "list",
