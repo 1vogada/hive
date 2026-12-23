@@ -17,7 +17,7 @@ export const NEWS = [
     text: "Type / for every command, @ and any part of a name, or : and two letters for an emoji. Commands are also found by what they do, and one that doesn't work here says why. In threads too." },
   { id: "top-buttons", at: "2026-12-23", title: "Your own buttons at the top of a channel", icon: "sliders", go: ["user", "menus", "Top of a channel"],
     text: "Settings → Menus → Top of a channel: put them in your order, or keep some only in the ⋯. What has no room goes in there by itself, so you can always read the channel's name." },
-  { id: "theme-editor", at: "2026-12-23", title: "A new theme editor", icon: "palette", go: ["user", "appearance", "Make your own from this theme"],
+  { id: "theme-editor", at: "2026-12-23", title: "A new theme editor", icon: "palette", go: ["user", "appearance", "Make your own from this theme|Edit this theme"],
     text: "Settings → Appearance → New theme is a page of its own now, with a preview, undo and how readable your theme is. The buttons over the themes show only light, dark or your own ones." },
   { id: "profile-live", at: "2026-12-23", title: "Your profile as others see it", icon: "user", go: ["user", "profile", ""],
     text: "Settings → Profile shows your card beside the form while you change it, and cuts a new picture to size: drag, zoom, turn. Click anyone's name for their card, now with the servers you are both in." },
