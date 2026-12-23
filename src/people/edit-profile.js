@@ -51,10 +51,18 @@ export function profileEditor({ srv = null, changed = null } = {}) {
   const s0 = one || cur(), r0 = s0 && rosterOf(s0, s0.me), any = cur() || [...S.servers.values()][0] || null;
   const p = justSavedProfile && Date.now() - justSavedProfile.at < 5 * 60e3 ? profileLocal() : r0 && !r0.left ? normProf(r0, {}) : profileLocal();
   const d = { name: S.name, pr: p.pr, about: p.about, av: p.av, bn: p.bn, ac: p.ac, tz: p.tz, bd: p.bd, ns: p.ns };
-  const state = () => canon(["name", "pr", "about", "av", "bn", "ac", "tz", "bd", "ns"].map((k) => (d[k] == null ? null : d[k]))), base = state();
+  const state = () => canon(["name", "pr", "about", "av", "bn", "ac", "tz", "bd", "ns"].map((k) => (d[k] == null ? null : d[k])));
+  let base = state(); // what is saved
   const per = new Map(), sig = (x) => canon([x.nick, x.sav || null]); // server id → {srv, nick, sav, savBlob, was}
   const mine = (s) => { let x = per.get(s.id); if (!x) { x = { srv: s, nick: nickOf(s, s.me), sav: normImg(store.json("hive-sav-" + s.id, null)) }; x.was = sig(x); per.set(s.id, x); } return x; };
   const dirty = () => state() !== base || [...per.values()].some((x) => sig(x) !== x.was);
+
+  // saved is what was there at Save: what is typed or picked meanwhile is a change again
+  const save = async () => {
+    const all = state(), own = [...per.values()].filter((x) => sig(x) !== x.was), sent = own.map((x) => ({ ...x }));
+    await saveProfile({ ...d, per: sent });
+    base = all; own.forEach((x, i) => { x.was = sig(sent[i]); });
+  };
 
   // the card, for everyone or in that one server: it follows what is being changed
   const form = mkEl("div", { class: "pf-form" }), memo = mkEl("input", { type: "hidden" }), card = mkEl("div", { class: "pf-card", inert: true }), live = mkEl("div", { class: "pf-live", role: "group", "aria-label": "How people see you" });
@@ -100,7 +108,7 @@ export function profileEditor({ srv = null, changed = null } = {}) {
   see(view);
   return {
     el: mkEl("div", { class: "pf" }, form, live), name: name.input, dirty, ok: () => name.ok(),
-    save: () => saveProfile({ ...d, per: [...per.values()].filter((x) => sig(x) !== x.was) }), fb: { done: S.servers.size > 1 ? "Saved in all your servers" : "Saved", fail: "Not saved" },
+    save, fb: { done: S.servers.size > 1 ? "Saved in all your servers" : "Saved", fail: "Not saved" },
     toServer: () => { const g = form.querySelector(".pf-one"); if (!g) return; g.scrollIntoView({ block: "center" }); if (nick && !isTouch) (nick.input.disabled ? g.querySelector("button:not([disabled])") || g : nick.input).focus({ preventScroll: true }); },
   };
 }
@@ -119,6 +127,7 @@ function imgPicker(d, key, label, crop, draw) {
   return mkEl("div", { class: "srv-field" }, mkEl("span", { text: label }), mkEl("div", { class: "row" }, up, rm));
 }
 let justSavedProfile = null; // {at}: the editor shows this device's saved copy for a while after Save
+const picsUp = new WeakMap(); // a new picture (its blob) → where it is once it was sent: saving again doesn't send it again
 // uploads new pictures (a blob: url in d means "new"), stores the profile and syncs every server. d.per: the nickname and
 // picture of each server that has other ones now. The nicknames go last: one that comes back makes that server's profile go
 // out once more (rosterSync), and it has to be the new one by then.
@@ -127,7 +136,9 @@ export async function saveProfile(d) {
   const up = async (x, key, srv) => {
     if (typeof x[key] !== "string") return x[key] || null;
     if (!srv) throw new Error("Join or create a server first: pictures are stored with your servers.");
-    return uploadImage(srv, new Uint8Array(await x[key + "Blob"].arrayBuffer()), true);
+    const b = x[key + "Blob"];
+    if (!picsUp.has(b)) picsUp.set(b, await uploadImage(srv, new Uint8Array(await b.arrayBuffer()), true));
+    return picsUp.get(b);
   };
   const av = await up(d, "av", s), bn = await up(d, "bn", s), own = [];
   for (const x of per) own.push(await up(x, "sav", x.srv));

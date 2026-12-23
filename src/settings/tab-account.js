@@ -99,7 +99,9 @@ export function usProfile(el) {
   const form = mkEl("form", { noValidate: true, class: "pf-page" }, ed.el, bar = saveBar(save, { dirty: ed.dirty, discard: again }));
   form.onsubmit = async (e) => {
     e.preventDefault();
-    if (ed.ok() && (await withFeedback(save, ed.save, ed.fb))) setTimeout(again, 700); // (the check shows first)
+    if (!ed.ok() || !(await withFeedback(save, ed.save, ed.fb))) return;
+    bar.saveCheck(); // (what was typed meanwhile isn't saved yet)
+    setTimeout(() => { if (form.isConnected) usRefresh({ nav: true }); }, 700); // (the check shows first; not under someone's fingers)
   };
   el.append(form);
 }
