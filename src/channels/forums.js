@@ -167,14 +167,14 @@ function npForget(s, c, d) {
 const npSeen = (a) => IMG_TYPES.has(a.type) || VIDEO_TYPES.has(a.type); // what a media channel shows
 const npThumb = (a) => (a.url ? mkEl("img", { src: a.url, alt: "" }) : a.see ? mkEl("video", { src: a.see, preload: "metadata", muted: true }) : null);
 // why I can't post here now, or ""
-const npWhy = (s, c) => { const no = composerBlock(s, c), wait = no ? 0 : slowLeft(s, c.id); return no ? no.replace(/^[^\p{L}]+/u, "") : wait ? `Slow mode: you can post again in ${fmtLeft(wait)}` : ""; };
+const npWhy = (s, c) => { const no = composerBlock(s, c), wait = no ? 0 : slowLeft(s, c.id); return no ? no.replace(/^[^\p{L}]+/u, "") : wait ? `Slowmode: you can post again in ${fmtLeft(wait)}` : ""; };
 const npMayAttach = (s, c) => !s.g.secured || iCan(s, P.ATTACH, c.id);
 
 async function npSend(s, c, { name, body, tags, files }) {
   const id = rand(12);
   await ckBeforeSend(s, c.id);
   const f = files.length ? await uploadAttachments(s, c, files) : [];
-  lastSent.set(c.id, Date.now()); // (slow mode: a post whose files didn't go up doesn't count)
+  lastSent.set(c.id, Date.now()); // (slowmode: a post whose files didn't go up doesn't count)
   const row = await sendEvent(s, c.id, { k: "msg", t: body || (f.length ? "" : name), ...(f.length ? { f } : {}) });
   await sendEvent(s, c.id, { k: "thread", id, ref: String(row.id), name, ...(tags.length ? { tags } : {}) });
   if (!(s.thr && s.thr.byId.get(id))) throw quietError("you can't start posts here");
@@ -275,7 +275,7 @@ function newPostDialog(s, c) {
   zone.from(w.el);
   drawFiles();
   if (had && !isTouch) { const i = d.title.trim() ? text.input : title.input; i.focus({ preventScroll: true }); i.setSelectionRange(i.value.length, i.value.length); }
-  // slow mode, or a timeout, may run out while someone writes: the button counts down and comes back by itself
+  // slowmode, or a timeout, may run out while someone writes: the button counts down and comes back by itself
   let was = npWhy(s, c);
   const clock = setInterval(() => {
     const no = npWhy(s, c), b = w.el.querySelector("#dlgNewPostOk");

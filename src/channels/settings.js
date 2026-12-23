@@ -172,7 +172,7 @@ function chPlace(s, c) {
 function chGlance(s, c, x) {
   const g = s.g, priv = chanPrivate(g, c.id), here = rosterAll(s).filter((m) => canSee(s, c.id, m.uid)), n = here.length;
   const all = priv ? here.every((m) => permsIn(g, m.uid, c.id) & P.SEND) : chanAnyone(g, c.id) & P.SEND;
-  const extra = [x.slow && "slow mode of " + fmtTtl(x.slow), x.ttl && "messages disappear after " + fmtTtl(x.ttl), x.issues && "issue mode", x.nsfw && "age-restricted"].filter(Boolean).join(", ");
+  const extra = [x.slow && "slowmode of " + fmtTtl(x.slow), x.ttl && "messages disappear after " + fmtTtl(x.ttl), x.issues && "issue mode", x.nsfw && "age-restricted"].filter(Boolean).join(", ");
   const row = (o) => fmRow({ ...o, go: () => chGo(o.to) });
   return fmGroup({ title: "How it is set up" },
     row({ to: "options", icon: kindIcon(x), title: "Type & options", desc: extra && extra[0].toUpperCase() + extra.slice(1), value: typeInfo(x).label }),
