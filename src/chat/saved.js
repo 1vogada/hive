@@ -145,7 +145,7 @@ menuAdd("message", "org", { id: "save", name: "Save message", short: "Save", ico
 menuAdd("message", "notify", { id: "remind", name: "Remind me", icon: "alarm", at: 20, make: ({ s, m }) => {
   const x = remOf(s.id, m.id);
   return !m.vo && { label: x ? "Reminder" : "Remind me", value: x ? whenText(x.rem) : "", sub: () => [
-    ...remChoices().map(([label, at]) => ({ label, value: whenText(at()), icon: "alarm", run: () => remindAt(s, m, at()) })),
+    ...remChoices().map(([label, at]) => ({ label, value: fmtTime(new Date(at())), icon: "alarm", run: () => remindAt(s, m, at()) })), // (the name says the day)
     { label: "Pick a time…", icon: "calendar", run: () => remindDialog(s, m) },
     x && "-", x && { label: "Remove reminder", icon: "x", run: () => remClear(x) },
   ] };

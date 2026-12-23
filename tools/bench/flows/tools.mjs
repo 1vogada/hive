@@ -190,4 +190,15 @@ export const cases = {
     t.ok("so does a GIF", /don't have permission/.test((await t.text("bob", "#toast")).join()), await t.text("bob", "#toast"));
     t.ok("nothing hangs in the channel", !(await t.ev("bob", `return boxFor(s, s.current).rows.length`)));
   },
+  "the quick times of a reminder and of Send later, on a small phone with a 12-hour clock (phone)": async (t) => {
+    await t.server({ people: [] });
+    await post(t, "alice", "remember this");
+    await (await t.page("alice")).setViewportSize({ width: 360, height: 640 });
+    const cut = `[...document.querySelectorAll(".mn-v")].filter((e) => e.getClientRects().length && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent)`;
+    await t.ev("alice", `prefs.clock = "12"; laterMenu("main", $("laterBtn"))`); await t.until("alice", `return document.querySelector('[data-kind="later"] .mn-v')`); await t.wait(150);
+    t.ok("Send later: every time is whole", !(await t.ev("alice", `return ${cut}`)).length, await t.ev("alice", `return ${cut}`));
+    await t.ev("alice", `closeMenu(); messageMenu(s, boxFor(s, s.current).rows.at(-1), null)`); await t.click("alice", '[data-kind="message"] .mn-i', /^Remind me/); await t.until("alice", `return document.querySelector(".mn-v")`); await t.wait(150);
+    const at = await t.text("alice", ".mn-v");
+    t.ok("Remind me: every time is whole", at.length > 3 && !(await t.ev("alice", `return ${cut}`)).length, [at, await t.ev("alice", `return ${cut}`)]);
+  },
 };

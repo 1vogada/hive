@@ -362,10 +362,11 @@ function laterPicks() {
     new Date(y, mo, d, 20, 0) - now > LATER_MIN && ["Tonight", local(d, 20)],
     ["Tomorrow morning", local(d + 1, 9)], monday > 1 && ["Monday morning", local(d + monday, 9)]].filter(Boolean);
 }
-// as menu entries; pick(at) gets the time, at: what it is set to now, quote: the message it is about
+// as menu entries (beside each its time alone: the name says the day); pick(at) gets the time, at: what it is set to now,
+// quote: the message it is about
 const laterPickItems = (title, pick, { at = 0, quote, ok } = {}) => [
-  ...laterPicks().map(([label, when]) => ({ label, value: laterFmt(when()), icon: "clock", run: () => pick(when()) })),
-  { label: "Pick a date and time…", icon: "calendar", value: at ? laterFmt(at) : "", run: async () => { const v = await laterCustom(title, { at, quote, ok }); if (v) pick(v); } },
+  ...laterPicks().map(([label, when]) => ({ label, value: fmtTime(laterLocal(when())), icon: "clock", run: () => pick(when()) })),
+  { label: "Pick a date and time…", icon: "calendar", run: async () => { const v = await laterCustom(title, { at, quote, ok }); if (v) pick(v); } },
 ];
 function laterMenu(k, b) {
   const now = LATER.next[k], s = laterSrv(k), n = laterMine(s, k).length;
