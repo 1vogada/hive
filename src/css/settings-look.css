@@ -46,8 +46,10 @@
 
 /* a gradient (settings/effects-editor.js tedGrad): a bar with a handle for each colour, the colours, ready-made ones */
 .fm-fold-in > .tg.tg { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); }
-.tg-bar { position: relative; height: 32px; margin: 0 9px 14px; } .tg-strip { height: 100%; border-radius: var(--r-sm); } .tg-handles { position: absolute; inset: 0; pointer-events: none; }
-.us-dlg button.tg-h { position: absolute; top: calc(100% - 9px); width: 18px; height: 18px; min-height: 0; margin: 0 0 0 -9px; padding: 0; border: 2px solid var(--text); border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--panel); pointer-events: auto; cursor: ew-resize; touch-action: none; } .us-dlg button.tg-h::after { content: ""; position: absolute; inset: -12px -8px; }
+.tg-bar { --r: 9px; --in: calc(var(--r) + 8px); position: relative; isolation: isolate; height: 32px; margin: 0 -8px 14px; padding: 0 var(--in); } .tg-strip { height: 100%; border-radius: var(--r-sm); } .tg-handles { display: contents; }
+/* (a handle is the button, a little bigger than the dot in it: --r is half the dot) */
+.us-dlg button.tg-h { position: absolute; top: calc(100% - var(--in)); left: calc(var(--in) + (100% - 2 * var(--in)) * var(--at) / 100); width: calc(2 * var(--in)); height: calc(2 * var(--in)); min-height: 0; margin: 0 0 0 calc(-1 * var(--in)); padding: 0; border: 0; background: none; cursor: ew-resize; touch-action: none; }
+.us-dlg button.tg-h::after { content: ""; position: absolute; inset: 8px; border: 2px solid var(--text); border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--panel); } .us-dlg button.tg-h:focus-visible { outline: none; } .us-dlg button.tg-h:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tg-stops.ls-slots { gap: 8px; } .tg-stop { display: inline-flex; align-items: center; gap: 6px; padding: 4px 4px 4px 2px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--field); }
 .us-dlg button.tg-grip { width: 22px; height: 28px; min-height: 0; padding: 0; display: grid; place-items: center; cursor: grab; touch-action: none; } .us-dlg button.tg-x { width: 24px; height: 28px; min-height: 0; padding: 0; display: grid; place-items: center; font-size: var(--fs-help); }
 .tg-at { width: 62px; } .us-dlg .tg-at .fm-box { min-height: 28px; border-color: transparent; background: none; } .us-dlg .tg-at .fm-box:is(:hover, :focus-within) { border-color: var(--ctl-line); } .us-dlg .tg-at .fm-box .fm-in.fm-in { min-height: 26px; padding: 2px 2px 2px 6px; font-size: var(--fs-help); text-align: right; } .tg-at .fm-in-t { margin: 0 6px 0 0 !important; font-size: var(--fs-cap); }
@@ -56,7 +58,7 @@
 .tg-sky { display: block; background: var(--bg); } .tg-sky.fx-bgl { background: var(--fx-sky-pv, var(--fx-sky2, none)), var(--fx-veil); }
 .fm-fold-in > div:has(> .fm-pick) > .fm-pick { margin: 0; }
 .ted-note { color: var(--muted); } .fm-fold-in > .ted-note.ted-note { font-size: var(--fs-help); }
-@media (hover: none) { .us-dlg button.tg-h { top: calc(100% - 11px); width: 26px; height: 26px; margin-left: -13px; } .tg-bar { margin: 0 13px 20px; } .us-dlg button.tg-grip { width: 32px; height: 40px; } .us-dlg button.tg-x { width: 36px; height: 40px; } .us-dlg button.tg-preset { height: 36px; } .us-dlg .tg-at .fm-box .fm-in.fm-in { min-height: 38px; } .tg-at { width: 72px; } }
+@media (hover: none) { .tg-bar { --r: 13px; margin-bottom: 20px; } .us-dlg button.tg-grip { width: 32px; height: 40px; } .us-dlg button.tg-x { width: 36px; height: 40px; } .us-dlg button.tg-preset { height: 36px; } .us-dlg .tg-at .fm-box .fm-in.fm-in { min-height: 38px; } .tg-at { width: 72px; } }
 
 /* Messages: the two layouts as pictures, a quote and greentext, the six quick reactions (settings/tab-messages.js) */
 .us-preview-wrap:has(.jumbo) > .us-mini { height: 228px; } .us-preview .jumbo { padding-top: 3px; }

@@ -232,7 +232,7 @@ function preview() {
     const first = lay.x < 0 || lay.y < 0;
     if (first && grid) lay.w = Math.round(Math.min(460, Math.max(300, innerWidth - grid.querySelector(".te-main").getBoundingClientRect().right - 40)));
     const w = Math.min(lay.w, innerWidth - 16);
-    if (first) { lay.x = innerWidth - w - 24; lay.y = 96; }
+    if (first) { lay.x = innerWidth - w - 24; lay.y = 108; }
     lay.x = Math.round(Math.min(Math.max(8, lay.x), innerWidth - w - 8)); lay.y = Math.round(Math.min(Math.max(8, lay.y), innerHeight - 80));
     el.style.left = lay.x + "px"; el.style.top = lay.y + "px"; el.style.width = w + "px";
   };

@@ -61,10 +61,10 @@ export function tedGrad(g, label, change, { vis = false, still = false } = {}) {
   } });
   const turn = fmBtn({ label: "Reverse", icon: "swap", small: true, run: () => { const q = posOf(); g.stops.reverse(); if (g.pos) g.pos = q.map((x) => 100 - x).reverse(); sel = -1; redraw(); } });
   const even = fmBtn({ label: "Even spacing", icon: "ruler", small: true, run: () => { g.pos = null; paint(); change(); } });
-  const paint = () => {
+  const paint = () => { // (of handles in one place the one that can still move is on top)
     const p = posOf();
     strip.style.background = line(g.stops, p);
-    [...handles.children].forEach((h, i) => { h.style.left = p[i] + "%"; h.style.setProperty("--c", g.stops[i]); h.setAttribute("aria-valuenow", p[i]); h.setAttribute("aria-valuetext", p[i] + "%"); });
+    [...handles.children].forEach((h, i) => { h.style.setProperty("--at", p[i]); h.style.zIndex = String(p[i] > 50 ? p.length - i : i + 1); h.style.setProperty("--c", g.stops[i]); h.setAttribute("aria-valuenow", p[i]); h.setAttribute("aria-valuetext", p[i] + "%"); });
     stops.querySelectorAll(".tg-at").forEach((f, i) => { if (document.activeElement !== f.input) f.value = String(p[i]); });
     even.disabled = !g.pos;
   };
@@ -80,7 +80,7 @@ export function tedGrad(g, label, change, { vis = false, still = false } = {}) {
       if (e.button) return;
       e.preventDefault(); h.focus();
       try { h.setPointerCapture(e.pointerId); } catch {}
-      const r = handles.getBoundingClientRect();
+      const r = strip.getBoundingClientRect();
       h.onpointermove = (ev) => setPos(i, ((ev.clientX - r.left) / r.width) * 100);
       h.onpointerup = h.onpointercancel = () => { h.onpointermove = null; };
     };
