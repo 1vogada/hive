@@ -96,7 +96,7 @@ export async function addChannelFlow(s = cur(), plain = false, cat = null, ann =
     return true;
   };
   const w = dialogBox({ id: "dlgNewChannel", title: "New channel", sub: `In ${s.name}`, icon: "plus", size: "md", body: [what, name, place, bare, ai, more], focus: () => (isTouch ? null : name.input),
-    acts: [{ label: "Cancel", close: true }, { label: "Create channel", primary: true, fb: { busy: "Creating…", done: "Created", fail: "Not created" }, run: make }] });
+    acts: [{ label: "Cancel", close: true }, { label: "Create channel", primary: true, fb: { busy: "Creating…", done: "Created", fail: "" }, run: make }] });
   if (!(await w.done) || !s.channels.has(id)) return;
   if (S.current !== s.id) await openServer(s.id, id); else await openChannel(s, id);
 }
