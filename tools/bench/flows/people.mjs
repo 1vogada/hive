@@ -274,4 +274,40 @@ export const cases = {
     await t.click("alice", "dialog[open] button", "Use this picture"); await t.wait(300);
     t.ok("it shows, and waits to be saved", (await p.locator(`${page} .srv-hero-i img`).count()) === 1 && (await t.text("alice", bar)).join() === "Unsaved changes", [await p.locator(`${page} .srv-hero-i img`).count(), await t.text("alice", bar)]);
   },
+  "a command takes the emoji of its own server, not those of the chat behind it": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), f = p.locator("#dlgCommand"), box = f.locator("textarea");
+    await t.ev("alice", `const c = document.createElement("canvas"); c.width = c.height = 32; c.getContext("2d").fillRect(4, 4, 24, 24); const b = new Uint8Array(await (await new Promise((r) => c.toBlob(r))).arrayBuffer());
+      const add = async (s, id, name) => sendGov(s, { k: "emoji", id, name, img: await uploadImage(s, b, false) }), first = s;
+      await add(s, "emoji-party", "party"); await createServer("Behind", false); const o = [...S.servers.values()].find((x) => x.name === "Behind"); await add(o, "emoji-other", "other"); await add(o, "emoji-wrong", "party"); await openServer(o.id);
+      openServerSettings(first, "commands"); scmdDialog(first)`);
+    await f.locator("input").first().fill("hey"); await box.fill("Now :party: and :other:"); await box.press("End");
+    await t.click("alice", "#dlgCommand button[aria-label='Add an emoji']"); await t.wait(200);
+    const own = await p.locator(".pk-cell[title*=':'], .pk-sec").first().innerHTML();
+    t.ok("the picker has this server's emoji, not the other one's", /emoji-party/.test(own) && !/emoji-other|emoji-wrong/.test(own), own.slice(0, 300));
+    await p.keyboard.press("Escape"); await t.wait(420);
+    await p.locator("#dlgCommand footer button.primary").click(); await t.until("alice", `return s.g.cmds && s.g.cmds.has("hey")`);
+    t.ok("the answer has it", (await t.ev("alice", `return s.g.cmds.get("hey").t`)) === "Now <:party:emoji-party> and :other:", await t.ev("alice", `return s.g.cmds.get("hey").t`));
+    await t.until("alice", `return !document.querySelector("#dlgCommand")`); await t.wait(420);
+    await t.click("alice", `${page} .ls-main`, "/hey");
+    t.ok("changing it shows the name, not a code", (await box.inputValue()) === "Now :party: and :other:", await box.inputValue());
+    await box.fill("Now :party: or hi:party:"); await p.locator("#dlgCommand footer button.primary").click(); await t.until("alice", `return / or /.test(s.g.cmds.get("hey").t)`);
+    t.ok("and saves the emoji again", (await t.ev("alice", `return s.g.cmds.get("hey").t`)) === "Now <:party:emoji-party> or hi:party:", await t.ev("alice", `return s.g.cmds.get("hey").t`));
+    meant(t, /loadEmojiData/); // (the names of all emoji come from the net)
+  },
+  "a command's window while someone else changes, deletes or adds commands": async (t) => {
+    await t.server({ people: ["carol"] }); await boss(t); const p = await t.page("alice"), f = p.locator("#dlgCommand"), go = f.locator("footer button.primary");
+    const cmd = (who, c, text, d) => t.ev(who, `await sendGov(s, ${JSON.stringify({ k: "server-setting", key: "cmd", value: { c, t: text, d } })})`);
+    await cmd("alice", "wifi", "Old answer", "Old words"); await t.until("carol", `return !!s.g.cmds && s.g.cmds.has("wifi") && iCan(s, P.MANAGE_SERVER)`);
+    await t.ev("alice", `openServerSettings(s, "commands"); scmdDialog(s, scmdList(s)[0])`);
+    await cmd("carol", "wifi", "New answer", "Old words"); await t.until("alice", `return s.g.cmds.get("wifi").t === "New answer"`);
+    await f.locator("input").nth(1).fill("How to get online"); await go.click(); await t.until("alice", `return s.g.cmds.get("wifi").d === "How to get online"`);
+    t.ok("saving another description leaves the new answer alone", (await t.ev("alice", `return s.g.cmds.get("wifi").t`)) === "New answer", await t.ev("alice", `return s.g.cmds.get("wifi")`));
+    await t.until("alice", `return !document.querySelector("#dlgCommand")`); await t.ev("alice", `scmdDialog(s, scmdList(s)[0])`);
+    await cmd("carol", "wifi", ""); await t.until("alice", `return !s.g.cmds.has("wifi")`); await f.locator("textarea").fill("Mine"); await t.wait(420); await go.click(); await t.wait(400);
+    t.ok("one that was deleted doesn't come back, and the window says so", !(await t.ev("alice", `return s.g.cmds.has("wifi")`)) && /was deleted meanwhile/.test(await t.text("alice", "#dlgCommand footer")), await t.text("alice", "#dlgCommand footer"));
+    await t.ev("alice", `document.querySelector("#dlgCommand")._w.close(); scmdDialog(s)`); await f.locator("input").first().fill("abcdefghijklmnopq");
+    t.ok("17 letters are one too many, and it counts to 16", /17\/16/.test(await t.text("alice", "#dlgCommand .fm-count")) && /up to 16/.test(await t.text("alice", "#dlgCommand .fm-field.bad")), await t.text("alice", "#dlgCommand .fm-count"));
+    await f.locator("input").first().fill("last"); await f.locator("textarea").fill("One too many"); await t.ev("alice", `for (let i = 0; i < 50; i++) s.g.cmds.set("c" + i, { c: "c" + i, t: "x", d: "" })`); await go.click(); await t.wait(400);
+    t.ok("a 51st isn't made, and the window says why", /All 50 places are taken/.test(await t.text("alice", "#dlgCommand footer")) && !(await t.ev("alice", `return s.g.audit.some((a) => / \\/last$/.test(a.desc))`)), await t.text("alice", "#dlgCommand footer"));
+  },
 };

@@ -191,6 +191,17 @@ export function cemoOut(text, s = cur()) {
   }
   return text;
 }
+// and back, for a box in which something is changed: the server's emoji stand there as ":name:" again. A token stays where its
+// name alone wouldn't come out the same (in code, right behind a letter, an emoji that was deleted)
+export function cemoIn(text, s = cur()) {
+  if (!text.includes("<:")) return text;
+  const l = text.split(/(<:[a-z0-9_]{2,32}:[A-Za-z0-9_-]{8,24}>)/), sent = (i, x) => { l[i] = x; return cemoOut(l.join(""), s); };
+  for (let i = 1; i < l.length; i += 2) {
+    const raw = l[i], f = cemoFind(s, CEMO_ONE.exec(raw)[2]);
+    if (f && sent(i, `:${f.em.name}:`) !== sent(i, cemoToken(f.em))) l[i] = raw; else if (f) l[i] = `:${f.em.name}:`;
+  }
+  return l.join("");
+}
 // --- Server settings → Emoji (the page itself: own-list.js, own-files.js)
 // the name as someone may type it: ":Party Parrot:" → party_parrot
 const cemoFix = (text) => text.trim().toLowerCase().replace(/^:+|:+$/g, "").replace(/[\s-]+/g, "_");

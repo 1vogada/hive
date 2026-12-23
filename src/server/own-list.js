@@ -19,7 +19,7 @@ import { confirmBox } from "../ui/dialogs.js";
 export const ownState = (s, k) => (SD.own && SD.own.s === s && SD.own.k === k ? SD.own : (SD.own = { s, k, q: "", edit: null, fresh: new Set() }));
 export const ownHere = (s, k) => SD.s === s && SD.tab === k.id;
 export const ownRow = (id) => $("dlgServer").querySelector(`.own [data-id="${CSS.escape(id)}"]`);
-const ownFull = (s, k) => (k.list(s).length >= k.max ? `All ${k.max} places are taken. Delete one to add another` : "");
+export const ownFull = (s, k) => (k.list(s).length >= k.max ? `All ${k.max} places are taken. Delete one to add another` : "");
 const ownOn = (row) => { const b = row && (row.querySelector(".ls-main") || row.querySelector("button")); if (b) { b.focus({ preventScroll: true }); row.scrollIntoView({ block: "nearest" }); } return !!b; };
 // drawn again, with the keyboard on that one; fresh: it was just added, so it stands on top with a "New" mark until the page is left
 export function ownShow(s, k, id, fresh = false) {
