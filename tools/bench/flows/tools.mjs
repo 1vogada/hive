@@ -60,6 +60,22 @@ export const cases = {
     t.ok("it is in the list", l.length === 2 && /keep me too/.test(l.join()), l);
     t.ok("and it stays there", (await t.ev("alice", `await savedMsgs.load(); return savedMsgs.items.length`)) === 2);
   },
+  "a scheduled message with an effect is moved, and its text changed": async (t) => {
+    await t.server({ people: [] });
+    const all = `[...boxFor(s, s.current).later.values()].filter((m) => !m.deleted)`;
+    await t.ev("alice", `LATER.next.main = nowSrv() + 36e5; await submitComposer("/effect confetti party")`);
+    const lat = await t.until("alice", `return boxFor(s, s.current).later && ${all}.length && ${all}[0].lat`);
+    await t.ev("alice", `await laterRepost(s, ${all}[0], ${lat} + 36e5)`);
+    const moved = await t.ev("alice", `return ${all}.map((m) => [m.t, m.mfx, m.lat - ${lat}])`);
+    t.ok("it is there once, an hour later, with its effect", JSON.stringify(moved) === '[["party","confetti",3600000]]', moved);
+    await t.ev("alice", `await laterRepost(s, ${all}[0], ${all}[0].lat, "party tonight")`);
+    const changed = await t.ev("alice", `return ${all}.map((m) => [m.t, m.mfx])`);
+    t.ok("also with another text", JSON.stringify(changed) === '[["party tonight","confetti"]]', changed);
+    // the list was open when it went out
+    await t.ev("alice", `const m = ${all}[0]; m.lat = nowSrv() + 60; laterList("main"); await new Promise((r) => setTimeout(r, 90))`);
+    await t.click("alice", "#dlgLaterList .later-row button"); await t.click("alice", ".ctx button, .ctx [role^=menuitem]", "Delete"); await t.wait(200);
+    t.ok("Delete says when it has gone out already", /has gone out already/.test((await t.text("alice", "#dlgLaterList")).join()) && (await t.ev("alice", `return ${all}.length`)) === 1, await t.text("alice", "#dlgLaterList .later-row"));
+  },
   "the + of the calendar is there where I can write, and only there": async (t) => {
     await t.server({ people: ["bob"] });
     await t.ev("alice", `for (const x of [{ name: "news", ann: true }, { name: "ideas", type: "forum" }]) await sendGov(s, { k: "channel", id: rand(12), ...x })`);

@@ -310,6 +310,11 @@ function laterPost(s, m, payload) {
   const t = s.thr && s.thr.byId.get(m.th);
   return t ? sendThreadEvent(s, t, payload) : Promise.reject(new Error("no thread"));
 }
+// its window may have been open while it went out, or was called off on another device
+function laterStill(m) {
+  if (m.deleted) throw quietError("it was deleted meanwhile");
+  if (m.lat <= nowSrv()) throw quietError("it has gone out already");
+}
 async function laterCancel(s, m) {
   await laterPost(s, m, { k: "del", ref: m.id });
   if (s.g && s.g.prot) realDelete(s, m).catch((e) => console.warn("send later: the row stays in the database:", e.message || e)); // a moderator: the row goes too
@@ -318,10 +323,11 @@ async function laterCancel(s, m) {
 // another time (at), another text, or right now (at = 0): the same message again, then the old one deleted (a failed delete
 // leaves two, a failed repost changes nothing)
 async function laterRepost(s, m, at, text = m.t) {
+  laterStill(m);
   const p = m.lp || {};
   const body = { k: "msg", t: text };
   if (Array.isArray(p.f) && p.f.length) body.f = p.f;
-  for (const key of ["re", "rex", "poll", "fw"]) if (p[key] != null) body[key] = p[key];
+  for (const key of ["re", "rex", "ef", "poll", "fw"]) if (p[key] != null) body[key] = p[key]; // (all a composer puts in one: also f, sl, im, gt, exp and at)
   if (m.sl) body.sl = true;
   if (m.im) body.im = true;
   if (m.gt) body.gt = true;
@@ -399,7 +405,7 @@ function laterList(k) {
     { label: "Edit the text…", icon: "edit", run: () => ask({ title: "Edit the message", hint: "Shows " + laterFmt(m.lat), icon: "edit", label: "Message", value: m.t, rows: 3, max: myMaxLen(x, m.lch), emoji: true, ok: "Save", need: !(m.files && m.files.length), fb: { busy: "Saving…", done: "Saved", fail: "Not saved" }, run: (v) => (v === m.t ? true : laterRepost(x, m, m.lat, v)) }).then(draw) },
     { label: "Send now", icon: "send", run: () => act(m, ["Sending…", "Sent", "Not sent"], () => laterRepost(x, m, 0)) },
     all && { label: "Go to the channel", icon: "arrow", run: () => { w.close(); openServer(x.id, m.lch); } },
-    "-", { label: "Delete", icon: "trash", danger: true, run: () => act(m, ["Deleting…", "Deleted. Nobody gets it", "Not deleted"], () => laterCancel(x, m)) },
+    "-", { label: "Delete", icon: "trash", danger: true, run: () => act(m, ["Deleting…", "Deleted. Nobody gets it", "Not deleted"], async () => { laterStill(m); await laterCancel(x, m); }) },
   ];
   const row = ({ s: x, m }) => {
     const th = m.th && x.thr && x.thr.byId.get(m.th), ch = x.channels.get(m.lch), st = state.get(m.id);
