@@ -124,7 +124,7 @@ export async function plSyncAll() {
 // and starting them all again. where: "user" (with the switch for automatic updates) or "server"
 export function plUpdatesPart(where) {
   const x = PL.regx, src = plSource(), reg = plReg(), stale = x.ok ? [...PL.built.values()].filter((b) => b && b.stale && b.man) : [];
-  const btn = (key, label, busy, run) => fmBtn({ label, small: true, fbKey: `pl-src-${where}-${key}`, fb: { busy, fail: "" }, run });
+  const btn = (key, label, busy, run) => fmBtn({ label, fbKey: `pl-src-${where}-${key}`, fb: { busy, fail: "" }, run });
   return fmGroup({ title: "Updates", foot: src.url ? `Plugins hosted with Hive come from ${src.url}${src.dev ? " (a test source)" : ""}. Hive only runs files that match its list.` : `There is no plugin source: ${src.err}` },
     !x.ok && x.err && fmNote({ tone: "warn", title: "Couldn't look for updates", text: `${x.err}. Plugins keep running the last version that was checked on this device.` }),
     stale.map((b) => fmNote({ tone: "warn", title: `${b.man.name} stays at ${b.version}`, text: `${b.stale}. That is the last version that matched.` })),
@@ -157,7 +157,7 @@ export function plFileFlow() {
     inp.remove();
     if (!f) return;
     try { const x = await plFromFile(f); plIdFree(x); await plAddIt(x); }
-    catch (e) { dialogBox({ title: "That file can't be added", sub: String(e.message || e), icon: "file", tone: "warn", acts: [{ label: "Close", close: true, plain: true }] }); }
+    catch (e) { dialogBox({ title: "That file can't be added", sub: String(e.message || e), icon: "file", tone: "warn" }); }
   };
   document.body.append(inp);
   inp.click();

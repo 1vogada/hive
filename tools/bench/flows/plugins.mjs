@@ -266,4 +266,29 @@ export const cases = {
     const rows = await t.text("bob", "#dlgServer .fm-row");
     t.ok("What you can ask it lists what one can ask", rows.some((x) => /@Dave/.test(x)) && !rows.some((x) => /^Every message/.test(x)), rows);
   },
+  "browse plugins: on a page at 400 % (320 by 256)": async (t) => {
+    const p = await t.page("alice");
+    await p.setViewportSize({ width: 320, height: 256 });
+    await gallery(t, "{ id: 'dice' }");
+    const room = `const d = document.querySelector("dialog.pl-gallery"), x = [d, d.querySelector(".dlg-body")].find((x) => x.scrollHeight > x.clientHeight + 1 && getComputedStyle(x).overflowY === "auto")`;
+    await t.until("alice", `return !!document.querySelector(".pl-g-more")`);
+    const h = await t.ev("alice", `${room}; return x.clientHeight`);
+    t.ok("what it says has most of the window, not what its buttons leave", h >= 200, h);
+    await t.click("alice", FOOT, "Add it");
+    await t.until("alice", `return !!document.querySelector(".pl-step.pl-review")`);
+    t.ok("and its review begins at the top", (await t.ev("alice", `${room}; return x.scrollTop`)) === 0, await t.ev("alice", `${room}; return x.scrollTop`));
+  },
+  "Browse plugins is there once: in the empty list, or in the page's header": async (t) => {
+    await t.server({ people: [] });
+    const where = (dlg) => t.ev("alice", `return [...document.querySelectorAll("${dlg} button")].filter((b) => b.textContent.trim() === "Browse plugins" && b.getClientRects().length).map((b) => (b.closest(".us-head-b") ? "header" : b.closest(".ls-empty") ? "empty list" : "?")).join()`);
+    await t.ev("alice", `openUserSettings("plugins"); 0`);
+    const mine0 = await where("#dlgUser");
+    await run(t, "alice", `${mine("dice")} usRefresh()`);
+    const mine1 = await where("#dlgUser");
+    await t.ev("alice", `openServerSettings(s, "plugins"); 0`);
+    const srv0 = await where("#dlgServer");
+    await run(t, "alice", `await sendGov(s, { k: "server-plugin", id: "dice", on: true, perms: [] })`);
+    const srv1 = await t.until("alice", `return document.querySelector("#dlgServer .pl-rows .ls-row") && 1`) && await where("#dlgServer");
+    t.ok("mine and a server's", [mine0, mine1, srv0, srv1].join(" · ") === "empty list · header · empty list · header", [mine0, mine1, srv0, srv1]);
+  },
 };

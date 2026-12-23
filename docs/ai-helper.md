@@ -12,7 +12,7 @@ Hive itself keeps only **Settings → AI keys**:
 1. **Provider**: Anthropic, OpenAI or OpenRouter. One with a key says "Key saved".
 2. **API key**: paste your own and press **Save key** (the line under the box says where to make one, and to give it a
    spending limit there). After that the page shows only its first and last letters, with **Try it** (one very short
-   request, to see that it works) and **Remove…**.
+   request, to see that it works). **Remove your … key…**, at the very end of the page, takes it away.
 3. **Model**: for Anthropic Claude Haiku 5.5 unless you pick Sonnet 5.5 or Opus 5.5; for the others you type the model's
    exact id.
 

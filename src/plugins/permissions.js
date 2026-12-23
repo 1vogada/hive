@@ -339,7 +339,7 @@ function plmFold(t, o, ...rows) {
   return f;
 }
 function plmByPlugin(ts, draw) {
-  if (!ts.length) return [lsEmpty({ icon: "puzzle", title: "No plugins yet", text: "You have none, and none is on in your servers.", act: { label: "Browse plugins", icon: "search", run: () => { plGallery(); } } })];
+  if (!ts.length) return [lsEmpty({ icon: "puzzle", title: "No plugins yet", text: "You have none, and none is on in your servers.", act: { label: "Browse plugins", icon: "search", primary: true, run: () => { plGallery(); } } })];
   const list = mkEl("div", { class: "plm-folds" }), fill = () => {
     const q = PLM.q.trim().toLowerCase(), some = ts.filter((t) => !q || `${t.name} ${t.scope}`.toLowerCase().includes(q));
     list.replaceChildren(...some.map((t) => {
@@ -379,7 +379,7 @@ function plmRecent(ts, draw) {
   return [mkEl("div", { class: "plm-folds" }, used.map((t) => {
     const l = plUseLines(t.key);
     return plmFold(t, { desc: [t.scope, ` · used ${fmtAgo(l[0].at)}`] }, plUseList(t.key),
-      fmBtns(fmBtn({ label: "Clear", icon: "broom", small: true, aria: `Clear the recent use of ${t.name}`, run: () => { plUseForget((k) => k === t.key); draw(); } })));
+      fmBtns(fmBtn({ label: "Clear", icon: "broom", aria: `Clear the recent use of ${t.name}`, run: () => { plUseForget((k) => k === t.key); draw(); } })));
   })), mkEl("p", { class: "fm-foot" }, "Kept on this device only: the last 50 uses per plugin, never what was written.")];
 }
 const plmNever = () => [mkEl("p", { class: "fm-foot" }, "No plugin can ever get these, whatever you, an admin or the plugin say. So there is nothing to switch."), mkEl("div", { class: "plm-never fm-card" }, fmPoints(PL_NEVER.map(([title, text]) => ({ icon: "lock", title, text }))))];

@@ -4,7 +4,7 @@ import { saveBar, sendGov } from "../ui/save-bar.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import {
-  fmBtn, fmBtns, fmFlip, fmGroup, fmMore, fmNote, fmPill, fmPoints, fmRow, fmSwitch, focusBack, focusSpot,
+  fmBtn, fmFlip, fmGroup, fmMore, fmNote, fmPill, fmPoints, fmRow, fmSwitch, focusBack, focusSpot,
 } from "../kit/form.js";
 import { lsList, lsWait } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
@@ -59,7 +59,8 @@ export function splMineRow(s, e, redraw, open, where = false) {
 
 // ---- Server settings → Plugins
 const mayPlug = (s) => iCan(s, P.MANAGE_PLUGINS);
-export const srvPluginsTools = (s) => [fmBtn({ label: "Browse plugins", icon: "search", primary: mayPlug(s), run: () => { plGallery({ s }); } })];
+// (nothing on here yet: the empty list has that button, for who may turn one on)
+export const srvPluginsTools = (s) => ([...s.g.plugins.values()].some((e) => e.on) ? [fmBtn({ label: "Browse plugins", icon: "search", primary: mayPlug(s), run: () => { plGallery({ s }); } })] : null);
 export function srvPluginsSub(s, id) {
   const e = s.g.plugins.get(id), b = PL.built.get(id);
   if (!e || !(e.on || (mayPlug(s) && plServerable(id)))) return null;
@@ -74,7 +75,7 @@ export function srvPlugins(s, el, sub) {
   return el.append(...[
     fmGroup({ title: "On in this server", bare: true, foot: on.length > 0 && (may ? "The switch is for everyone here. Click one to choose what it may do." : "Turned on by the server's admins. The switch is only yours: off means off for you, on this device.") },
       lsList({ label: "Plugins that are on", cls: "pl-rows", rows: on.map((e) => (may ? srvPluginRow(s, e) : splMineRow(s, e, () => refreshServerSettings(), () => srvGo("plugins", e.id)))),
-        empty: { icon: "puzzle", title: "No plugins are on here", text: may ? "Dice in the message box, games to play together: turn one on and everyone here has it. Nobody installs anything." : "Someone with Manage plugins can turn them on for everyone.", act: may && { label: "Browse plugins", icon: "search", primary: true, run: () => { plGallery({ s }); } } } })),
+        empty: { icon: "puzzle", title: "No plugins are on here", text: may ? "Dice in the message box, games to play together: turn one on and everyone here has it." : "Someone with Manage plugins can turn them on for everyone.", act: may && { label: "Browse plugins", icon: "search", primary: true, run: () => { plGallery({ s }); } } } })),
     off.length > 0 && fmMore({ label: "Turned off", desc: "They were on here before. Turning one on starts with what it was allowed then.", icon: "moon", badge: String(off.length), open: SPG.off, toggle: (v) => { SPG.off = v; } }, lsList({ label: "Plugins that were on", cls: "pl-rows", plain: true, rows: off.map((e) => srvPluginRow(s, e)) })),
     on.length > 0 && plUpdatesPart("server"),
     splRules(),
@@ -100,7 +101,7 @@ function srvPluginPage(s, id, may) {
   if (!may) return t ? plPage(t, spgAgain) : out;
   const neu = man && e.on ? splNewPerms(s, id) : [];
   if (neu.length) out.push(fmNote({ icon: "info", title: `Version ${man.version} could do more`, text: `It can ${neu.map((p) => plPermText(id, p)).join(", ")}, if you allow it here.`,
-    act: fmBtn({ label: "Allow", small: true, primary: true, fbKey: `spl-${id}-new`, fb: { busy: "Saving…", done: "Allowed", fail: "Not saved" }, run: async () => { if (!(await splAllow(s, id, neu))) throw new Error("it wasn't changed"); } }) }));
+    act: { label: "Allow", primary: true, fbKey: `spl-${id}-new`, fb: { busy: "Saving…", done: "Allowed", fail: "Not saved" }, run: async () => { if (!(await splAllow(s, id, neu))) throw new Error("it wasn't changed"); } } }));
   if (man && b.stale) out.push(fmNote({ icon: "download", title: "A saved copy runs", text: `${b.stale}. This device keeps ${b.version}, the last version that was checked.` }));
   out.push(frameLive(() => {
     const e = s.g.plugins.get(id), who = `${e.by ? nameOf(s, e.by) : "someone"}, ${fmtDate(e.at)}`, later = e.on && e.since && e.since !== e.at; // (later: what it may do was changed after that, maybe by someone else)
@@ -158,7 +159,7 @@ export function splDialog(s, id = "") {
   const list = () => {
     const on = splList(s);
     return [lsList({ label: "Plugins that are on", cls: "pl-rows", rows: on.map((e) => splMineRow(s, e, draw, (k) => { at = w.body.scrollTop; key = k; draw(1); })), empty: { icon: "puzzle", title: "No plugins are on here", text: mayPlug(s) ? "Turn one on and everyone here has it." : "Someone with Manage plugins can turn them on for everyone.", act: mayPlug(s) && { label: "Browse plugins", icon: "search", primary: true, run: () => { w.close(); plGallery({ s }); } } } }),
-      on.length > 0 && splRules(), mayPlug(s) && fmBtns(fmBtn({ label: "Settings for everyone", icon: "gear", small: true, run: () => { w.close(); openServerSettings(s, "plugins"); } }))].filter(Boolean);
+      on.length > 0 && splRules(), mayPlug(s) && on.length > 0 && fmGroup({}, fmRow({ icon: "gear", title: "For everyone in this server", desc: "What each may do here, and turning it off for all.", go: () => { w.close(); openServerSettings(s, "plugins"); } }))].filter(Boolean);
   };
   // dir: 1 into one, -1 back to the list, 0 the same again (something changed)
   const draw = (dir = 0) => {

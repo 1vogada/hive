@@ -5,8 +5,8 @@ import { fbReset, withFeedback } from "../ui/feedback.js";
 import { refusalText, saveBar, sendGov } from "../ui/save-bar.js";
 import { mkEl } from "../kit/el.js";
 import {
-  fmBtn, fmBtns, fmDrop, fmFacts, fmField, fmFlip, fmGroup, fmLive, fmMore, fmNote, fmPick, fmPoints, fmRow, fmSlider,
-  fmSwitch, kitId,
+  fmBtn, fmDrop, fmFacts, fmField, fmFlip, fmGroup, fmLive, fmMore, fmNote, fmPick, fmPoints, fmRow, fmSlider, fmSwitch,
+  kitId,
 } from "../kit/form.js";
 import { lsBar, lsEmpty, lsFind, lsList } from "../kit/list.js";
 import { fmChoose, pickBox } from "../kit/choose.js";
@@ -83,16 +83,16 @@ async function botActive(s, uid, on) {
 export function srvBots(s, el, sub) {
   const bots = aiBots(s).sort((a, b) => botName(s, a).localeCompare(botName(s, b)));
   if (sub) return el.append(...botPage(s, bots.find((r) => r.uid === sub), bots));
-  const may = bots.some((r) => !botCant(s, r.uid)), inv = iCan(s, P.CREATE_INVITE) && { label: "Go to Invites", icon: "link", run: () => srvGo("invites") };
+  const may = bots.some((r) => !botCant(s, r.uid)), inv = iCan(s, P.CREATE_INVITE) && { label: "Go to Invites", icon: "link", primary: true, run: () => srvGo("invites") };
   return el.append(
     fmGroup({ bare: true, foot: bots.length > 0 && (may ? "The switch pauses a bot for everyone here, at once. Click a bot to choose what it may do." : "Click a bot to see what you can ask it and what it may do. Changing that needs Manage server.") },
       lsList({ label: "Bots", cls: "bot-rows", rows: bots.map((r) => botRow(s, r, bots)),
-        empty: { icon: "bot", title: "No bots here yet", text: "A bot is a member that is a program, like Claude. It shows up here once it joins, or when someone marks a member as one (right-click them → Mark as bot).", act: inv } })),
+        empty: { icon: "bot", title: "No bots here yet", text: "A bot is a member that is a program, like Claude. It shows up here once it joins.", act: inv } })),
     fmMore({ label: "How a bot gets here", icon: "user-plus" }, fmPoints([
       { icon: "link", title: "It joins like anyone else", text: "With an invite. Claude comes in through Hive's MCP server, which runs on someone's computer." },
       { icon: "bot", title: "It says that it is a bot", text: "Claude does. One that doesn't can be marked: right-click the member → Mark as bot." },
       { icon: "shield", title: "It never reads a user-only channel", text: "Nobody's Hive gives a bot the key of one. Channel settings → AI says which channels a bot can read." }]),
-    bots.length > 0 && inv && fmBtns(fmBtn({ ...inv, small: true }))));
+    bots.length > 0 && inv && fmRow({ icon: "link", title: "Go to Invites", desc: "Make a link for one to join with.", go: inv.run })));
 }
 // what it may do in a few words: does it read, write, change things here, and does it ask first (its page has every ability)
 const BOT_ASKS_FOR = { channels: "channels", roles: "roles", moderate: "members", server: "the settings", invites: "invites" };

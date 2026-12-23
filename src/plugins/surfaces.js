@@ -124,7 +124,7 @@ export function plWinBtn(key, man) {
     const at = r.pip || r.panel;
     if (at && !at.win) at.wrap.focus(); // (the next Tab goes into it)
   };
-  const b = fmBtn({ label: "Open", icon: "pip", small: true, aria: `Open the window of ${man.name}`, run: () => { open(); } });
+  const b = fmBtn({ label: "Open", icon: "pip", aria: `Open the window of ${man.name}`, run: () => { open(); } });
   let n = 0;
   const see = () => { b.hidden = !may(); if (b.hidden && ++n < 25 && (n < 5 || b.isConnected)) setTimeout(see, 200); };
   see();

@@ -294,7 +294,7 @@ function baPage(s, p) {
   const [state, tone] = BA_STATE[propState(p, baNow())], d = p.done;
   return [fmGroup({ title: "What it asked for", badge: { text: state, tone } }, baRows(s, p.acts)), p.why && fmNote({ icon: "bot", text: plSays(p.why) }),
     fmGroup({ title: "What became of it" }, fmRow({ title: baEnded(s, p), value: d ? whenText(baMyTime(d.at)) : "", desc: d && d.note ? mkEl("span", { text: d.note }) : null })),
-    fmBtns(fmBtn({ label: "What this bot may ask for", icon: "bot", small: true, run: () => srvGo("bots", p.by) }))].filter(Boolean);
+    fmGroup({}, fmRow({ icon: "bot", title: "What this bot may ask for", go: () => srvGo("bots", p.by) }))].filter(Boolean);
 }
 // everything that isn't waiting any more, newest first, a heading per day
 function baPast(s, now) {
@@ -318,7 +318,7 @@ export function srvApprovals(s, el, sub) {
     said && fmNote({ tone: "warn", title: said.title, text: said.text, act: { label: "Got it", run: () => { BA.said = null; baAgain(s); } } }),
     direct.length > 0 && fmNote({ tone: "warn", title: `${direct.map((r) => baName(s, r.uid)).join(" and ")} ${direct.length === 1 ? "changes" : "change"} things without approval`, text: "That happens at once, as far as its own roles allow, and only shows in the history below.", act: { label: "See its settings", run: () => srvGo("bots", direct[0].uid) } }),
     fmGroup({ title: "Waiting for approval", badge: wait.length > 0 && String(wait.length), bare: true },
-      wait.length ? mkEl("div", { class: "ba-list" }, wait.map((p) => baCard(s, p))) : lsEmpty({ icon: "check", title: "Nothing is waiting", text: "When a bot asks to change something in this server, it shows here.", act: { label: "What bots may ask for", icon: "bot", run: () => srvGo("bots") } })),
+      wait.length ? mkEl("div", { class: "ba-list" }, wait.map((p) => baCard(s, p))) : lsEmpty({ icon: "check", title: "Nothing is waiting", text: "When a bot asks to change something in this server, it shows here.", act: { label: "What bots may ask for", icon: "bot", primary: true, run: () => srvGo("bots") } })),
     fmGroup({ title: "History", bare: iCan(s, P.VIEW_AUDIT_LOG) }, iCan(s, P.VIEW_AUDIT_LOG) ? baPast(s, now) : fmRow({ icon: "lock", title: "You need View audit log for this", desc: "It shows what was approved, rejected and done by bots before." })),
     fmMore({ label: "How this works", icon: "info" }, fmPoints([
       { icon: "bot", title: "Bots can't change this server by themselves", text: "When one (like Claude, through Hive's MCP server) wants to change channels, categories, roles, nicknames or the server's settings, time out, kick or ban someone, or make an invite, its request waits here." },

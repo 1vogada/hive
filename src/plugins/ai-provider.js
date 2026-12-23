@@ -292,7 +292,7 @@ async function aiTry() {
 export function usAi(el) {
   const c = aiConf(), P = AI_PROVIDERS[c.p], key = P.fake ? "" : c.keys[c.p], redraw = () => usRenderSection({ keepScroll: true });
   const users = plTargets().filter((t) => !t.sid && plDeclared(t.man).includes("ai:generate"));
-  const tryIt = fmBtn({ label: "Try it", icon: "play", small: true, tip: "Asks it to say hello", off: !P.fake && !c.model && "Fill in a model first", fbKey: "ai-try", fb: { busy: "Asking…", done: P.fake ? "It answers (nothing was sent)" : "It works", fail: "" }, run: aiTry });
+  const tryIt = fmBtn({ label: "Try it", icon: "play", tip: "Asks it to say hello", off: !P.fake && !c.model && "Fill in a model first", fbKey: "ai-try", fb: { busy: "Asking…", done: P.fake ? "It answers (nothing was sent)" : "It works", fail: "" }, run: aiTry });
   const takeOut = async () => {
     if (!(await confirmBox({ title: `Remove your ${P.name} key?`, ok: "Remove key", icon: "key", text: "It is deleted from this device, and plugins can't use the AI any more until you put one in. At the provider the key still works: delete it there too if someone else may have seen it." }))) return;
     delete c.keys[c.p]; aiSave(c); redraw(); toast("Key removed from this device");
@@ -309,7 +309,7 @@ export function usAi(el) {
     fmPick({ title: "Provider", look: "cards", value: c.p, options: Object.entries(AI_PROVIDERS).map(([id, p]) => ({ value: id, label: p.name, desc: p.about, icon: p.icon, badge: c.keys[id] ? { text: "Key saved", tone: "ok" } : null })), set: (v) => { c.p = v; aiSave(c); redraw(); } }),
     fmGroup({ title: "API key" },
       P.fake ? fmRow({ icon: "key", title: "Demo mode needs no key", desc: "Hive makes up an answer in this browser, and says that it is fake.", ctl: tryIt })
-        : key ? fmRow({ icon: "key", title: `${key.slice(0, Math.min(7, key.length - 4))}…${key.slice(-4)}`, desc: `Your ${P.name} key, saved on this device.`, cls: "ai-has wide", ctl: [tryIt, fmBtn({ label: "Remove…", small: true, danger: true, aria: `Remove your ${P.name} key`, run: () => { takeOut(); } })] })
+        : key ? fmRow({ icon: "key", title: `${key.slice(0, Math.min(7, key.length - 4))}…${key.slice(-4)}`, desc: `Your ${P.name} key, saved on this device.`, cls: "ai-has", ctl: tryIt })
           : mkEl("div", { class: "ai-key" }, f, fmBtn({ label: "Save key", primary: true, run: add }))),
     P.fake ? null : P.models ? fmPick({ title: "Model", value: c.model, options: P.models, set: (v) => { c.models[c.p] = v; aiSave(c); } })
       : fmGroup({ title: "Model" }, fmField({ id: "aiModel", aria: `The ${P.name} model`, value: c.model, max: 120, spellcheck: false, mono: true, placeholder: "model id", hint: `Its exact id, as ${P.site} lists it. One that is fast and cheap is plenty for chat messages.`,
@@ -318,12 +318,13 @@ export function usAi(el) {
     fmGroup({ title: "Plugins that may use it", bare: true, foot: users.length > 0 && "Hive doesn't use the key by itself. A plugin sends its requests through Hive, and never sees the key." },
       lsList({ label: "Plugins that may use your key", rows: users.map((t) => { const x = plTargetCfg(t).find((y) => y.p === "ai:generate") || {}, used = plLastUse(t.key, "ai:generate");
         return { id: t.key, title: t.name, pic: t.face(), sub: used ? `Used ${fmtAgo(used)}` : "Not used yet", badges: [plStateBadge(t)], value: PL_STATES[x.st] || "", go: true, run: () => usGo("plugins", "", t.key) }; }),
-      empty: { icon: "puzzle", title: "No plugin uses it yet", text: "Hive doesn't use the key by itself. The AI helper plugin does: it writes drafts for you and sums up what you missed.", act: { label: "See the AI helper", icon: "search", primary: true, run: () => { plGallery({ id: "ai-helper" }); } } } })),
+      empty: { icon: "puzzle", title: "No plugin uses it yet", text: "The AI helper does: it writes drafts for you and sums up what you missed.", act: { label: "See the AI helper", icon: "search", primary: true, run: () => { plGallery({ id: "ai-helper" }); } } } })),
     fmMore({ label: "What leaves this device, and where it works", icon: "info" }, fmPoints([
       { icon: "send", title: "What a plugin sends leaves the encrypted chat", text: "It goes to the provider: what you type for the plugin, and the messages it may read if you allowed that." },
       { icon: "hash", title: "Only where a channel allows it", text: "Channel settings → AI, off to begin with; in direct messages and groups the ⋯ menu. Never in user-only channels, and never for the plugins of a server." },
       { icon: "database", title: "The key is nowhere else", text: "It isn't synced to your other devices, isn't in settings exports and is never logged. Remove it here, or with Clear local data." },
       { icon: "warn", tone: "warn", title: "This browser profile can read it", text: "Anyone who can use it could take the key. That is what the spending limit is for." },
-      { icon: "timer", title: "Limits", text: `Each plugin gets one request at a time, at most ${AI_RATE.min} a minute and ${AI_RATE.hour} an hour, with up to ${AI_MAX_IN.toLocaleString()} characters in one.` }]))].filter(Boolean));
+      { icon: "timer", title: "Limits", text: `Each plugin gets one request at a time, at most ${AI_RATE.min} a minute and ${AI_RATE.hour} an hour, with up to ${AI_MAX_IN.toLocaleString()} characters in one.` }])),
+    key && fmGroup({}, fmRow({ icon: "trash", tone: "danger", title: `Remove your ${P.name} key…`, desc: "It is deleted from this device, and plugins can't use the AI any more.", go: () => { takeOut(); } }))].filter(Boolean));
 }
 if (DEMO) window.hiveAi = { aiConf, aiSave, aiGenerate, aiStatusText, aiHelperWhyAt, plAiStatus, AI_RATE, AI_MAX_IN, AI_MOVED, aiMovedNote }; // test handle

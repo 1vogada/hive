@@ -24,7 +24,8 @@ import { plGallery } from "./gallery.js";
 // the ones my servers have on, updates, and developer mode. New ones are found in Browse plugins (gallery.js).
 const USP = { dev: false }; // (is the developer mode part unfolded?)
 const uspAgain = () => usRenderSection({ keepScroll: true });
-export function usPluginsTools() { return [fmBtn({ label: "Browse plugins", icon: "search", primary: true, run: () => { plGallery(); } })]; }
+// (none of my own yet: the empty list has that button)
+export function usPluginsTools() { return Object.keys(plReg().list).length ? [fmBtn({ label: "Browse plugins", icon: "search", primary: true, run: () => { plGallery(); } })] : null; }
 export function usPluginsSub(key) {
   const t = plTargetBy(key), rec = t && !t.sid && plReg().list[t.id], own = rec && rec.src !== "builtin", say = (t && t.man.description) || "";
   return t && { label: t.name, lead: own ? `${rec.src === "url" ? "From a link" : "From a file"}, not checked by Hive.${say && ` It says: “${say}”`}` : `${t.sid ? `On in ${t.s.name}. ` : ""}${say}`, pic: t.face };
@@ -36,7 +37,7 @@ export function usPlugins(el, key) {
   plLoadMissing([...recs.filter((r) => r.src === "builtin").map((r) => r.id), ...srv.map(({ e }) => e.id).filter(plServerable)], () => { if (usIsOpen()) usRefresh(); });
   return el.append(...[
     PL_OFF && fmNote({ tone: "warn", title: "Plugins are off for this visit", text: "Because of ?noplugins in the address. Nothing is lost." }),
-    pend.length > 0 && fmNote({ icon: "refresh", title: pend.length === 1 ? "One update" : `${pend.length} updates`, text: pend.map((u) => `${u.b.man.name} ${u.to}`).join(", "), act: fmBtn({ label: pend.length === 1 ? "Update" : "Update all", small: true, primary: true, fbKey: "pl-src-user-all", fb: { busy: "Updating…", fail: "Not updated" }, run: plUpdateAll }) }),
+    pend.length > 0 && fmNote({ icon: "refresh", title: pend.length === 1 ? "One update" : `${pend.length} updates`, text: pend.map((u) => `${u.b.man.name} ${u.to}`).join(", "), act: { label: pend.length === 1 ? "Update" : "Update all", primary: true, fbKey: "pl-src-user-all", fb: { busy: "Updating…", fail: "Not updated" }, run: plUpdateAll } }),
     fmGroup({ title: "Your plugins", bare: true, foot: recs.length > 0 && "They work in every server and direct message, as far as you allow. They and what they save stay on this device." },
       lsList({ label: "Your plugins", cls: "pl-rows", rows: recs.map((rec) => [plName(rec.id), rec]).sort((a, b) => a[0].localeCompare(b[0])).map(([, rec]) => usPluginRow(rec)),
         empty: { icon: "puzzle", title: "No plugins yet", text: "A game, a translator, a small companion on the chat: pick one and it is on in a moment.", act: { label: "Browse plugins", icon: "search", primary: true, run: () => { plGallery(); } } } })),
