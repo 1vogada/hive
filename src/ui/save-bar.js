@@ -133,15 +133,15 @@ const REFUSALS = {
   "unsigned": "it wasn't signed",
   "banned": "you're banned from this server",
   "this key was replaced by a newer one": "this device's key was replaced. Reload the page",
-  "a role can't be self-assignable": "a role with more than Send, React, Attach, Invite, View channels and Change nickname can't be self-assignable",
+  "a role can't be self-assignable": "people can't pick a role themselves that may do more than View channels, Send messages, Attach files, Add reactions, Create invite and Change nickname",
   // nicknames (checkNick)
   "missing Change nickname": "your roles don't let you change your own nickname here (Change nickname is off)",
   "missing Manage nicknames": "you need Manage nicknames to change other members' nicknames",
-  "member has the same top role": "that member has the same top role as you. Your role needs \"Members with the same top role: Can change\" (Server settings → Roles)",
-  "member is above them": "that member's top role is above yours. Your role needs \"Members with a higher role: Can change\" (Server settings → Roles)",
+  "member has the same top role": "that member has the same top role as you. A role of yours needs \"Also nicknames of people with the same top role\" (Server settings → Roles → Permissions)",
+  "member is above them": "that member's top role is above yours. A role of yours needs \"Also nicknames of people with a higher role\" (Server settings → Roles → Permissions)",
   "only the owner changes the owner's nickname": "only the owner can change the owner's nickname",
   "can't grant nickname scopes they don't have": "you can't let a role change same-role or higher members' nicknames unless one of your own roles can",
-  "no self-assignable roles here": "this server has no self-assignable roles",
+  "no self-assignable roles here": "this server has no roles to pick",
   "the server already has an owner": "the server already has an owner",
 };
 export function refusalText(why) {
