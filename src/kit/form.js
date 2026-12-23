@@ -23,7 +23,7 @@ import { openEmojiPicker } from "../ui/emoji-picker.js";
 //   fmPicture({label, hint, src, shape, pick, clear, bare})   a picture with its preview; bare: only the picture, to click
 //   fmNote({text, title, icon, tone, act})                 a sentence that stands out: tone "warn" | "bad" | "ok"
 //   fmFacts([{label, value, copy, mono}])                  things to read, not to change
-//   fmPoints([{icon, title, text, tone}])                  what something does, point by point (instead of a paragraph)
+//   fmPoints([{icon, title, text, tone, ctl}])             what something does, point by point (instead of a paragraph)
 //   fmProgress({label})                                    how far it is: .set(part, text)
 //   fmCopy({value, label, say, mono})                      something to copy
 //   fmBtn({label, icon, run, primary, danger, ghost, fb})  a button that shows how its work goes; fmBtns(...) a line of them
@@ -299,7 +299,7 @@ function fmPicture({ label, hint, src, make, on = !!src, shape = "round", pick, 
 // ---- words and buttons
 export const fmText = (text, cls = "") => mkEl("p", { class: named("fm-p", cls) }, text);
 // what something does, point by point, each with its icon: instead of a paragraph. [{icon, title, text, tone}]
-export const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter(Boolean).map((x) => mkEl("li", {}, mkEl("span", { class: named("fm-point-i", x.tone) }, icon(x.icon)), mkEl("div", { class: "fm-text" }, x.title && mkEl("b", {}, x.title), x.text && mkEl("span", {}, x.text)))));
+export const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter(Boolean).map((x) => mkEl("li", {}, mkEl("span", { class: named("fm-point-i", x.tone) }, icon(x.icon)), mkEl("div", { class: "fm-text" }, x.title && mkEl("b", {}, x.title), x.text && mkEl("span", {}, x.text)), x.ctl)));
 // how far something is: .set(part, text), part 0 to 1, or null while nobody knows how much there is
 function fmProgress({ label, text = "" } = {}) {
   const fill = mkEl("i", {}), bar = mkEl("div", { class: "fm-bar", role: "progressbar", "aria-label": label, "aria-valuemin": "0", "aria-valuemax": "100" }, fill), out = mkEl("span", { class: "fm-hint", role: "status" }, text);
