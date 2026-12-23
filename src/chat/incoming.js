@@ -111,6 +111,7 @@ export function fxCame(box, msg) {
   if (!fx) return false;
   box.pendingFx.delete(msg.id);
   for (const f of fx) applyFx(msg, f);
+  if (msg.deleted) box.pins.delete(msg.id); // (nor among the pins)
   return true;
 }
 
@@ -264,10 +265,11 @@ export async function handleRowInner(s, row, live) {
   if (kind === "issue" || kind === "issue-archive") { if (issueRow(s, box, chId, row, p, gate)) { if (!box.batch) issueChanged(s, chId, viewing); taskRow(s, chId, null, box, row, p, live); } return; } // (issue mode)
 
   if (kind === "pin") {
-    const ref = String(p.ref || "");
-    if (!ref) return;
-    if (p.on === false) box.pins.delete(ref);
-    else { box.pins.set(ref, { id: ref, n: clean(p.pn, 30) || "someone", t: typeof p.pt === "string" ? p.pt.slice(0, 300) : "", at: typeof p.pat === "string" ? p.pat : row.created_at, by: clean(p.n, 30), exp, rid: id }); expTrack(exp); }
+    const ref = String(p.ref || ""), last = (box.pinLast ||= new Map());
+    if (!ref || Number(id) < (last.get(ref) || 0)) return; // (an older page: it was unpinned, or pinned again, since)
+    last.set(ref, Number(id));
+    if (p.on === false || box.byId.get(ref)?.deleted) box.pins.delete(ref);
+    else { box.pins.set(ref, { id: ref, n: clean(p.pn, 30) || "someone", t: typeof p.pt === "string" ? p.pt.slice(0, 300) : "", at: typeof p.pat === "string" ? p.pat : row.created_at, s: String(p.s || ""), by: clean(p.n, 30), exp, rid: id }); expTrack(exp); }
     if (viewing && !box.batch) { refDrawn(s, chId, box, ref, kind); renderHead(); }
     return;
   }
@@ -285,6 +287,7 @@ export async function handleRowInner(s, row, live) {
     const target = box.byId.get(ref);
     if (target) {
       applyFx(target, f);
+      if (target.deleted && box.pins.delete(ref) && viewing && !box.batch) renderHead(); // (its words were still to be read among the pins)
       if (viewing && !box.batch && !(kind === "del" ? target.deleted && dropMessage(s, chId, target.id) : patchMessage(s, chId, target, kind))) scheduleRender(); // (only its row, when that is enough)
     } else fxWait(box, ref, f);
   }

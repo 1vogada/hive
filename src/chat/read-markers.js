@@ -9,12 +9,14 @@ import { idVault } from "../account/vault.js";
 import { iCan } from "../server/governance.js";
 import { quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
+import { dispName } from "../people/profiles.js";
 import { boxFor } from "./incoming.js";
 import { alertTag, updateTitle } from "./notifications.js";
 import { snippet } from "./files.js";
 import { cur, curChannel, renderRail, renderSide } from "../render/render.js";
-import { fmtWhen, jumpTo, pinWaits } from "../render/message.js";
+import { fmtWhen, pinWaits } from "../render/message.js";
 import { sendEvent } from "./actions.js";
+import { jumpToMessage } from "./message-links.js";
 import { openSearchPanel } from "./search.js";
 import { dmTitle } from "../dm/names.js";
 import { homeSoon } from "../dm/home.js";
@@ -35,11 +37,13 @@ export function pinsMenu() {
     const s = cur(), c = curChannel();
     if (!s || !c) return null;
     const box = boxFor(s, c.id), may = !s.g || !s.g.secured || iCan(s, P.MANAGE_MESSAGES, c.id);
-    // the pinned message itself when it's loaded: the pin row's own copy (pn, pt) is only the pinner's word for it
-    const pins = [...box.pins.values()].map((x) => { const m = box.byId.get(x.id); return m && !m.deleted ? { ...x, n: m.n, t: snippet(m, 300), when: m.at, m } : x; }).sort((a, b) => (a.at < b.at ? 1 : -1));
+    // the pinned message itself when it's loaded. Until then there is only the pin's own copy (pn, pt), the pinner's word for it: so it says
+    // whose, and the copy doesn't stand in for a message that was changed or deleted since
+    const pins = [...box.pins.values()].map((x) => { const m = box.byId.get(x.id); return m ? { ...x, n: m.n, t: snippet(m, 300), when: m.at, m } : (box.pendingFx.get(x.id) || []).some((f) => f.k === "edit" || f.k === "del") ? { ...x, t: "Changed or deleted since it was pinned" } : x; }).sort((a, b) => (a.at < b.at ? 1 : -1));
     if (!pins.length) return { icon: "pin", title: "Nothing pinned yet", text: may ? `${isTouch ? "Hold" : "Right-click"} a message and pick Pin message.` : "Moderators can pin messages here." };
-    return pins.map((x) => pnItem({ pic: memberAvatar(x.n, x.m ? x.m.s : "", "avatar", s), who: x.n, text: x.t, when: fmtWhen(x.when || x.at), run: () => jumpTo(x.id),
-      acts: may && x.m ? [{ icon: "x", label: "Unpin", run: async () => { await togglePin(s, x.m); if (p.isConnected) p.draw(); } }] : [] }));
+    const again = () => { if (p.isConnected) p.draw(); };
+    return pins.map((x) => pnItem({ pic: memberAvatar(x.n, x.m ? x.m.s : "", "avatar", s), who: x.n, text: x.t, when: fmtWhen(x.when || x.at), note: !x.m && `Pinned by ${dispName(s, x.s, x.by)}`, run: () => jumpToMessage(s.id, c.id, x.id).then(again),
+      acts: may ? [{ icon: "x", label: "Unpin", run: () => togglePin(s, x.m || { id: x.id, vch: c.id, n: x.n, at: x.at }).then(again) }] : [] }));
   } });
   if (p) p._ch = c0.id;
 }

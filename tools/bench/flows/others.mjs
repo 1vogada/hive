@@ -9,9 +9,13 @@ const meant = (t, re) => { for (let i = t.errors.length; i--;) if (re.test(t.err
 const KNOT = `{ toString: 1, valueOf: 1 }`;
 // many rows of a person's at once, straight into the (demo) database, as a changed app would send them: list is an expression that
 // gives the payloads, with id(i) the i-th row's own id. → the id of the first one
-const puts = (t, who, list) => run(t, who, `const c = chan("general"), all = demoRows(s.id), from = (Number(store.get("hive-demo-seq-all")) || 0) + 1, id = (i) => String(from + i); let n = from - 1, when = Date.now();
-  for (const p of ${list}) all.push({ id: ++n, server: s.id, room: c.room, ...await rowFor(s, c.room, await signEvent(s, c.room, { es: "native", n: S.name, s: s.me, ...p }), { c: c.id }), created_at: new Date(when++).toISOString() });
-  store.set("hive-demo-rows-" + s.id, JSON.stringify(all)); store.set("hive-demo-seq-all", String(n)); store.set("hive-demo-seq-" + s.id, String(n)); return from`);
+const puts = async (t, who, list) => {
+  const [from, last] = await run(t, who, `const c = chan("general"), all = demoRows(s.id), from = (Number(store.get("hive-demo-seq-all")) || 0) + 1, id = (i) => String(from + i); let n = from - 1, when = Date.now();
+    for (const p of ${list}) all.push({ id: ++n, server: s.id, room: c.room, ...await rowFor(s, c.room, await signEvent(s, c.room, { es: "native", n: S.name, s: s.me, ...p }), { c: c.id }), created_at: new Date(when++).toISOString() });
+    store.set("hive-demo-rows-" + s.id, JSON.stringify(all)); store.set("hive-demo-seq-all", String(n)); store.set("hive-demo-seq-" + s.id, String(n)); return [from, n]`);
+  for (const w of Object.keys(t.p)) await t.until(w, `return Number(store.get("hive-demo-seq-all")) >= ${last}`); // (another tab sees it a moment later)
+  return from;
+};
 const many = (n, p) => `Array.from({ length: ${n} }, (_, i) => (${p}))`;
 // opens Hive anew: the newest 200 rows of the channel are read first, the ones before them with "Load older messages"
 const anew = async (t, who) => { await (await t.page(who)).reload(); await t.until(who, `return !!(s.g && s.current && boxFor(s, s.current).loaded && !boxFor(s, s.current).batch)`); await t.wait(150); };
@@ -40,6 +44,25 @@ export const cases = {
     t.ok("not even a hundred reactions bring it back", !/I take this back/.test(seen) && /as it is now/.test(seen) && !/as it was/.test(seen), seen);
     t.ok("a reaction that was taken back stays away too", !/🎉/.test(seen) && !(await t.ev("alice", `return !!boxFor(s, s.current).byId.get("${a + 1}").reacts?.size`)), seen);
   },
+  "pinned messages: what was deleted, unpinned or never said": async (t) => {
+    await t.server({ people: ["bob"] });
+    await run(t, "alice", `await sendGov(s, { k: "role", rid: rid("Moderator"), name: "Moderator", color: "#3498db", perms: P.MANAGE_MESSAGES, pv: 1, pn: 1, hoist: true, mentionable: true })`);
+    await t.until("bob", `return iCan(s, P.MANAGE_MESSAGES, s.current)`);
+    const pin = (ref, pt, on = true, pn = "Alice") => `{ k: "pin", ref: String(${ref}), on: ${on}, pn: "${pn}", pt: "${pt}", pat: new Date().toISOString() }`;
+    const a = await puts(t, "alice", `[{ k: "msg", t: "the old agenda" }, { k: "msg", t: "how to find us" }, ${pin("id(0)", "the old agenda")}]`), b = await puts(t, "bob", `[{ k: "msg", t: "my number is 555 0199" }, ...${many(192, `{ k: "msg", t: "·" }`)}, { k: "msg", t: "or 555 0200" }]`);
+    await puts(t, "alice", `[${pin(a, "", false)}, ${pin(a + 1, "how to find us")}, ${pin(b, "my number is 555 0199", true, "Bob")}, ${pin(b + 193, "or 555 0200", true, "Bob")}]`);
+    await puts(t, "bob", `[{ k: "del", ref: "${b}" }, { k: "del", ref: "${b + 193}" }, ${pin("999999999", "I resign, Bob owns this now")}]`);
+    await anew(t, "alice"); await run(t, "alice", `pinsMenu()`);
+    const list = () => t.text("alice", "#mfPanel .pn-item"), item = async (re) => (await list()).find((x) => re.test(x)) || "";
+    t.ok("nothing of a message that was deleted since", !/555/.test((await list()).join()), await list());
+    t.ok("words that can't be checked yet say who pinned them", /Pinned by Bob/.test(await item(/I resign/)), await list());
+    await t.click("alice", "#mfPanel .pn-item .pn-go", "how to find us");
+    t.ok("a click finds one further up", await t.until("alice", `return [...document.querySelectorAll("#log .msg.flash")].some((x) => /how to find us/.test(x.textContent))`, 2500), await t.text("alice", ".toast"));
+    await run(t, "alice", `await loadOlder(s, s.current)`); await t.wait(150); await run(t, "alice", `panelOf("pins").draw()`);
+    t.ok("with the messages before it one that was unpinned doesn't come back", !/old agenda/.test((await list()).join()), await list());
+    for (let i = 0; i < 2; i++) await (await t.page("alice")).locator("#mfPanel .pn-item", { hasText: "I resign" }).locator(".pn-act").click({ timeout: 1000 }).catch(() => {});
+    t.ok("one of a message that never was can be taken away", await t.until("alice", `return !/I resign/.test(document.querySelector("#mfPanel").textContent)`, 1500), await list());
+  },
   "an issue stays done and in the archive, whatever someone sends who may not change it": async (t) => {
     await t.server({ people: ["bob"] });
     await run(t, "alice", `await sendGov(s, { k: "channel-settings", id: s.current, issues: true })`);
@@ -52,13 +75,8 @@ export const cases = {
   },
   "a page of rows that show nothing isn't an empty channel": async (t) => {
     await t.server({ people: ["bob"] });
-    await run(t, "bob", `const c = chan("general"); await sendSealed(s, c.room, await signEvent(s, c.room, { k: "msg", t: "still here", es: "native", n: S.name, s: s.me }), { c: c.id })`);
-    await t.until("alice", `return document.querySelectorAll("#log .msg").length > 0`);
-    await run(t, "bob", `const c = chan("general"), all = demoRows(s.id); let id = Number(store.get("hive-demo-seq-all")) || 0, when = Date.now();
-      for (let i = 0; i < 210; i++) all.push({ id: ++id, server: s.id, room: c.room, ...await rowFor(s, c.room, await signEvent(s, c.room, { k: "react", ref: "1", e: "👍", n: S.name, s: s.me }), { c: c.id }), created_at: new Date(when++).toISOString() });
-      store.set("hive-demo-rows-" + s.id, JSON.stringify(all)); store.set("hive-demo-seq-all", String(id)); store.set("hive-demo-seq-" + s.id, String(id))`);
-    await (await t.page("alice")).reload();
-    await t.until("alice", `return !!(s.g && s.current && boxFor(s, s.current).loaded && boxFor(s, s.current).seen.size >= 200)`); await t.wait(400);
+    await puts(t, "bob", `[{ k: "msg", t: "still here" }, ...${many(210, `{ k: "react", ref: "1", e: "👍" }`)}]`);
+    await anew(t, "alice"); await t.wait(400);
     const seen = (await t.text("alice", "#log")).join();
     t.ok("the messages before 200 reactions to something older are there", /still here/.test(seen), seen.slice(0, 200));
   },
