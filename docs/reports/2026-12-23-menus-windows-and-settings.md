@@ -58,7 +58,7 @@ Older than this work:
   ones on the account, also who may write to you. Now only what was changed on a device counts, for that one setting
   (`src/settings/merge.js`).
 - **Your name on a new device.** Signing in somewhere new put the username in the place of your name and took your profile
-  away, in every server.
+  away, in every server. Now a device says who you are only when you changed it there, and the newest change counts.
 - **Leaving a server** put you back in its member list right after, in a protected one also on the list of who gets its key,
   and your other devices stayed in it. Now they leave it too.
 - **A copy of a private channel** was open to everyone when whoever made it wasn't allowed one of the things that are denied
@@ -95,7 +95,7 @@ title once there is one; deleting is one red row at the very end of a page; a wi
   23 themes).
 - **Security:** the encryption, the signatures, the rules in `src/shared/`, the check of every incoming row and the MCP server
   are the code from before. 327 forged rows changed nothing, and no markup or script got into a page. The plugin attack suite:
-  554 checks pass in a protected server.
+  554 checks pass, none fails ([how it is run](../../PLUGINS.md)).
 - The Node tests, except claude-bot's "a killed bot process", which fails on main in a cloud container too.
 - Every way named in What's new was clicked through, and every "Show me", as an owner, as a member without rights and as
   someone new, on a computer and a phone.
@@ -106,7 +106,7 @@ notifications while Hive is closed.
 ## Left
 
 - A new post in a forum sends no notification to people who have Hive closed.
-- Windows open slower on a slow phone than before: most of it is the browser's own work for a window on top of everything
-  (109 of 143 ms at a quarter of this machine's speed).
+- Opening a window or a sheet makes the browser work out the look of the whole page once more: 8 ms on a computer, some 30 ms
+  on a phone four times slower. That comes with the browser's own dialogs, which keep the keyboard inside the window.
 - A formula of nearly 5,000 braces inside each other takes over two seconds to draw.
 - The names under a poll's answers and reactions are the ones the voters' own apps sent, as before.
