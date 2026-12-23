@@ -1,4 +1,5 @@
 import { clean } from "../shared/basics.js";
+import { NICK_MAX } from "../shared/gov-rules.js";
 import { colorFor, isTouch, store } from "../core/helpers.js";
 import { refusalText, sendGov } from "../ui/save-bar.js";
 import { canon, ID } from "../core/identity.js";
@@ -17,7 +18,7 @@ import {
 } from "./profiles.js";
 import { timePart } from "./local-time.js";
 import { nsPart } from "./name-style.js";
-import { mayNick, NICK_MAX, nickOf, nickWhyMe } from "./nicknames.js";
+import { mayNick, nickOf, nickWhyMe } from "./nicknames.js";
 import { paintImg, profileCardEl, uploadImage } from "./pictures.js";
 import { cropImage, pickImage } from "./crop.js";
 import { cur, serverPic } from "../render/render.js";

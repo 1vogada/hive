@@ -17,7 +17,6 @@ import { callsDrawn } from "./view.js";
 // app has the same list (core.js callSpeaks). A listener's app never opens the microphone. And nobody depends on that: only
 // speakers' keys are accepted, so what anyone else would send stays noise to everyone.
 // A listener raises a hand (`h` in the presence, see callPresence); hosts see it and answer with "Let them speak".
-export const SPK_MAX = 25;
 export const stageHand = () => { const c = CALL.me; if (!c || c.speaks) return; c.hand = !c.hand; callTrack(c.s); callsDrawn(c.s); };
 
 // every 2 s in a call (callCheck): did the list change since?

@@ -127,8 +127,8 @@ only; an unprotected server's encrypted channels count as `"members"` (anyone wi
   its history from while it was open (unless it was cleared): `hive_read` returns them with `before_encryption: true`.
   Reactions, edits and issue statuses about old messages that come after the switch are encrypted rows and count. `channelAi(srv, ch)` (exported) gives the mode for other code
   built on this module (e.g. a chat bot that only answers where AI is allowed).
-- The replay ports app.js's rules exactly (`aiModeOf`, `aiShut` in `permsIn` / `ckAllowed`, `ckDue`, `chanKeyWhy`,
-  `bot-mark`); `mcp/test.mjs` cross-checks them against app.js's own code on the same states.
+- The rules are the app's own (`aiModeOf`, `aiShut` in `permsIn` / `ckAllowed`, `ckDue`, `chanKeyWhy`, `botMarkWhy`:
+  `src/shared/`); `mcp/test.mjs` also runs app.js's replay beside this one on the same events.
 
 ## Issue tracking
 
@@ -339,7 +339,7 @@ tools.
 | `lib/servers.mjs` | Hive resets, each server's state (per config file), finding a server and a channel by name |
 | `lib/gov.mjs` | Governance ported from app.js around the shared rules: the state, `authAt`, AI modes for this server, `checkMod` / `checkChan` / `checkRoles`, private channels' keys |
 | `lib/bots.mjs` | What this bot refuses under its bot settings, and what they say (`bot_config`) |
-| `lib/replay.mjs` | Rekeys, protected servers, `authorize` / `applyGov` / `applyMeta`, `govReplay` |
+| `lib/replay.mjs` | What a settings event that counts changes (`applyEntry`, `applyGov`, `applyMeta`), `govReplay`. Which ones count: `govWhy` in `src/shared/gov-check.js` |
 | `lib/keys.mjs` | Server key versions, private channels' keys, opening rows, replaying the settings log |
 | `lib/meta.mjs` | The settings log kept on disk (`.hive-mcp-cache`), `refreshMeta` |
 | `lib/live.mjs` | Live rows over Realtime (`feedOf`, the waits) |

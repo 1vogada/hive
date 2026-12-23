@@ -1,11 +1,11 @@
 import { clean } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { chanOf, SLOW_STEPS } from "../shared/gov-rules.js";
-import { CH_MODES } from "../shared/messages.js";
+import { CH_MODES, oneEmoji } from "../shared/messages.js";
+import { ARCH_STEPS } from "../shared/gov-check.js";
 import { rand } from "../core/helpers.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
-import { oneEmoji } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import {
   fmBtn, fmField, fmGroup, fmLive, fmNote, fmPick, fmPill, fmRow, fmSelect, fmSlider, fmSwitch,
@@ -15,7 +15,7 @@ import { fmChoose, fmEmoji } from "../kit/choose.js";
 import { iCan } from "../server/governance.js";
 import { CH_TABS, chDraft, chDrop, chSet, chShow, renderChannelSettings } from "./settings.js";
 import { CH_TYPES, isPostChan } from "./forums.js";
-import { ARCH_STEPS, archLabel } from "./options.js";
+import { archLabel } from "./options.js";
 import { channelMode, MODE_INFO } from "./notify-types.js";
 import { roleItems } from "../ui/choosers.js";
 import { chanTtl, DIS, fmtTtl, ttlMenuSteps } from "../features/disappearing.js";

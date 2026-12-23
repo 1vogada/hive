@@ -58,18 +58,6 @@ const AI_INFO = {
   open: { icon: "globe", label: "Open (not encrypted)", line: "Not encrypted: anyone with the app's public key can read and post here, Claude included.", card: "Anyone with the app's public key can read and write here, Claude included.", tip: "Open: not encrypted, anyone with the app's public key can read this" },
   legacy: { icon: "unlock", label: "Unprotected server", line: "Encrypted, but anyone with the server's invite link can read it, AI included. Protect the server to choose.", tip: "Unprotected server: anyone with the invite link can read this channel, AI included" },
 };
-// chanExtraWhy's part
-export function aiSettingWhy(s, g, m) {
-  if ("ai" in m) {
-    if (m.ai !== "none" && m.ai !== "members") return "bad AI mode";
-    const c = s.channels.get(m.id);
-    if (!c || c.plain) return "a channel that isn't encrypted is open to everyone";
-    if (g.dm) return "no AI modes in direct messages";
-    if (m.ai === "none" && !g.prot) return "user-only channels need a protected server";
-  }
-  if ("aiHelper" in m && typeof m.aiHelper !== "boolean") return "bad AI helper setting";
-  return null;
-}
 export const chanAi = (s, chId) => (s && s.g ? aiModeOf(s.g, chId) : "legacy");
 export const aiModeLabel = (s, chId) => (AI_INFO[chanAi(s, chId)] || AI_INFO.legacy).label;
 export const aiBots = (s) => [...s.g.roster.values()].filter((r) => !r.left && !s.g.bans.has(r.uid) && isBotIn(s.g, r.uid));

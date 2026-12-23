@@ -1,12 +1,11 @@
-import { UID_RE } from "../shared/basics.js";
-import { aiModeOf, aiNewVer, aiShut, P, permsIn } from "../shared/governance.js";
-import { B64K, ckAllowed, ckCur, ckDue, ckOf, KID_RE, layerOf } from "../shared/keys.js";
+import { aiNewVer } from "../shared/governance.js";
+import { B64K, ckAllowed, ckCur, ckDue, ckIdOk, ckOf, KID_RE, layerOf } from "../shared/keys.js";
 import { b64u, unb64u } from "../core/helpers.js";
 import { aesKey, seal, sha256hex, unseal } from "../core/crypto.js";
 import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { sendMeta } from "../server/lifecycle.js";
-import { locked, saveKeys, wrapList, WRAPS_PER_ROW } from "../protected/keys.js";
+import { locked, saveKeys, WRAPS_PER_ROW } from "../protected/keys.js";
 import { holdRow, inRoster, keyMembers, makeWraps, unwrapFrom } from "../protected/wraps.js";
 import { firstHelper } from "../protected/invite-dialog.js";
 import { canSee } from "./private.js";
@@ -18,29 +17,6 @@ import { curThread, T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
 
 // --- the channel keys (protected servers)
-export function chanKeyWhy(s, g, e, actor) {
-  const m = e.m;
-  if (!g.prot) return "the server isn't protected";
-  const c = s.channels.get(m.id);
-  if (typeof m.id !== "string" || !c || c.plain) return "no such channel";
-  if (!Number.isInteger(m.cv) || m.cv < 1 || !wrapList(m.w) || typeof m.epk !== "string" || !KID_RE.test(m.kid || "")) return "bad channel key event";
-  if (!ckAllowed(g, actor, m.id)) return "can't see the channel";
-  if (m.w.slice(0, 5000).some((w) => w && aiShut(g, w.u, m.id))) return "wraps the key to an AI member of a user-only channel"; // an older app (AI modes)
-  const cur = ckCur(g, m.id), v0 = cur ? cur.v : 0;
-  if (m.rot) {
-    if (m.cv !== v0 + 1) return "not the next channel key version";
-    return (permsIn(g, actor, m.id) & P.MANAGE_CHANNELS) || ckDue(g, m.id) ? null : "no reason to change the channel key";
-  }
-  if (!cur || m.cv !== v0 || m.kid !== cur.kid) return "not the current channel key";
-  return actor === g.owner || (ckOf(g, m.id).access.get(actor) ?? -1) >= v0 ? null : "doesn't have the channel key";
-}
-export function applyChanKeys(g, e, actor) {
-  const m = e.m, old = ckOf(g, m.id) || { vers: [], access: new Map() };
-  const prev = m.prev && typeof m.prev.iv === "string" && typeof m.prev.ct === "string" ? { iv: m.prev.iv, ct: m.prev.ct } : null;
-  const ck = { vers: m.rot ? [...old.vers, { v: m.cv, at: e.id, kid: m.kid, prev, by: actor, ai: aiModeOf(g, m.id) }] : old.vers, access: new Map(old.access) }; // ai: the mode it was made in (AI modes)
-  for (const w of m.w.slice(0, 5000)) if (w && UID_RE.test(w.u)) ck.access.set(w.u, Math.max(ck.access.get(w.u) ?? -1, m.cv));
-  g.ckeys.set(m.id, ck);
-}
 const ckCtx = (s, ch) => s.pid + "|ch|" + ch;
 const kidOf = async (b64) => (await sha256hex("hive/chankey|" + b64)).slice(0, 16);
 export async function ckKey(s, ch, kid) {
@@ -72,7 +48,7 @@ export function ckHold(s, row, chId, box) {
 // wraps to me in a chan-keys event (whatever the replay makes of it: keys only decrypt)
 export async function absorbChanKeys(s, m) {
   // (a channel id, never "__proto__": this runs before the event is authorized and writes s.ks.c[m.id])
-  if (typeof m.id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(m.id) || m.id === "__proto__" || m.id === "constructor" || !Array.isArray(m.w) || !KID_RE.test(m.kid || "") || ckHave(s, m.id, m.kid)) return false;
+  if (!ckIdOk(m.id) || !Array.isArray(m.w) || !KID_RE.test(m.kid || "") || ckHave(s, m.id, m.kid)) return false;
   for (const w of m.w.slice(0, 5000)) {
     if (!w || w.u !== s.me) continue;
     const x = await unwrapFrom(ckCtx(s, m.id), m.epk, w);

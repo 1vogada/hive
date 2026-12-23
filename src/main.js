@@ -5,6 +5,7 @@ import "./shared/gov-rules.js";
 import "./shared/keys.js";
 import "./shared/messages.js";
 import "./shared/bots.js";
+import "./shared/gov-check.js";
 import "./core/constants.js";
 import "./core/helpers.js";
 import "./ui/feedback.js";

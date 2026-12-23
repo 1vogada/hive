@@ -4,9 +4,9 @@ import { chanOf, cleanRp } from "../../src/shared/gov-rules.js";
 import { isBotIn, P, permsIn } from "../../src/shared/governance.js";
 import {
   anyFiles, cleanChecklist, cleanEvent, cleanGame, cleanPoll, clEvent, clNowText, clState, expField, govFx, mayDelete,
-  mayEdit, rowPlain, textLimit,
+  mayEdit, oneEmoji, rowPlain, textLimit,
 } from "../../src/shared/messages.js";
-import { fail, log, oneEmoji } from "./core.mjs";
+import { fail, log } from "./core.mjs";
 import { plainUnzip } from "./crypto.mjs";
 import { rest, ROW, ts } from "./db.mjs";
 import {

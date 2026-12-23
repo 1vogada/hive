@@ -1,11 +1,11 @@
 import { clean, PLAIN_IV } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { expField, govFx, rowPlain, textLimit } from "../shared/messages.js";
+import { expField, govFx, oneEmoji, rowPlain, textLimit } from "../shared/messages.js";
 import { $, HISTORY } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { plainUnzip } from "../core/crypto.js";
 import { S } from "../core/state.js";
-import { oneEmoji, PACK_KEYS } from "../ui/emoji-packs.js";
+import { PACK_KEYS } from "../ui/emoji-packs.js";
 import { enqueue } from "../server/lifecycle.js";
 import { asNow, can, handleRow, securedAt } from "../server/governance.js";
 import { gateEvent, govMsg } from "../server/row-gate.js";

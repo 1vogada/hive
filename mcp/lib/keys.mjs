@@ -1,6 +1,6 @@
 import { chanOf } from "../../src/shared/gov-rules.js";
 import { aiModeOf } from "../../src/shared/governance.js";
-import { B64K, ckAt, ckCur, ckOf, KID_RE, layerOf } from "../../src/shared/keys.js";
+import { ckAt, ckCur, ckIdOk, ckOf, keyOk, KID_RE, layerOf } from "../../src/shared/keys.js";
 import { log, unb64u } from "./core.mjs";
 import { aesKey, hkdfHex, kidOf, skidOf, unseal, unwrapFrom } from "./crypto.mjs";
 import { govDefaults } from "./gov.mjs";
@@ -29,7 +29,7 @@ export async function writeToken(srv, e) {
 // a key from an authorized key event (or a prev chain anchored in one); refused when it doesn't match the
 // version's commitment (kid). Rotations from older apps have no kid: then the first key seen stays.
 async function learnKey(srv, e, b64) {
-  if (!(e >= 1) || !B64K.test(String(b64))) return false;
+  if (!(e >= 1) || !keyOk(b64)) return false;
   const ep = srv.g.epochs.find((x) => x.e === e), kid = ep && ep.kid;
   if (kid && await skidOf(b64) !== kid) return false;
   if (srv.ks.k[e] && (srv.ks.k[e] === b64 || !kid)) return false;
@@ -94,11 +94,11 @@ export function chanLayer(srv, chId) {
 // wraps to me in a chan-keys event; whatever the replay makes of the event, a key only counts for the
 // version whose authorized kid it matches (ckVerKey)
 export async function absorbChanKeys(srv, m) {
-  if (typeof m.id !== "string" || !Array.isArray(m.w) || !KID_RE.test(m.kid || "") || ckHave(srv, m.id, m.kid)) return false;
+  if (!ckIdOk(m.id) || !Array.isArray(m.w) || !KID_RE.test(m.kid || "") || ckHave(srv, m.id, m.kid)) return false;
   for (const w of m.w.slice(0, 5000)) {
     if (!w || w.u !== srv.me) continue;
     const x = await unwrapFrom(srv.who, ckCtx(srv, m.id), m.epk, w);
-    if (x && B64K.test(String(x.k)) && (await kidOf(x.k)) === m.kid) { (srv.ks.c[m.id] ||= {})[m.kid] = x.k; return true; }
+    if (x && keyOk(x.k) && (await kidOf(x.k)) === m.kid) { (srv.ks.c[m.id] ||= {})[m.kid] = x.k; return true; }
   }
   return false;
 }
@@ -110,7 +110,7 @@ async function walkChanPrev(srv) {
       if (y.ai === "none") continue; // a version made while the channel was user only: never, whatever a prev offers (AI modes)
       try {
         const p = await unseal(await ckKey(srv, ch, x.kid), "hive/chprev|" + srv.id + "|" + ch + "|" + x.v, x.prev.iv, x.prev.ct);
-        if (p && B64K.test(String(p.k)) && (await kidOf(p.k)) === y.kid) srv.ks.c[ch][y.kid] = p.k;
+        if (p && keyOk(p.k) && (await kidOf(p.k)) === y.kid) srv.ks.c[ch][y.kid] = p.k;
       } catch {}
     }
   }
@@ -156,7 +156,7 @@ async function openMeta(srv, row) {
 export async function replayMeta(srv) {
   const rows = [...srv.metaRows.values()].sort((a, b) => Number(a.id) - Number(b.id));
   for (let pass = 0; pass < 10; pass++) {
-    Object.assign(srv, { channels: new Map(), chOrder: [], rooms: new Map(), name: null, g: govDefaults(), authHist: [], voLog: [], keyGot: false, cats: new Map(), chCat: new Map(), chMode: new Map(), catPref: null, desc: "", sset: {} });
+    Object.assign(srv, { channels: new Map(), chOrder: [], orderPref: null, rooms: new Map(), name: null, g: govDefaults(), authHist: [], voLog: [], keyGot: false, cats: new Map(), chCat: new Map(), chMode: new Map(), catPref: null, desc: "", sset: {} });
     let held = 0;
     for (const row of rows) {
       // one bad event must never stop the replay (app.js rebuildMeta): everything after it (bans, role changes, keys) would be lost here

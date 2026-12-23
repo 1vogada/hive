@@ -3,8 +3,8 @@ import { aiShut, P, P_ALL, P_DEFAULT, permsIn, rolePos, topPos } from "./governa
 
 // ---------- shared rules: settings events ----------
 // (src/shared/: the app and the MCP server both run this, see src/README.md)
-// The rules authorize (src/server/governance.js) checks settings events against, pure (g, actor, m) functions, and
-// how roles are normalized when applyGov (src/server/gov-apply.js) applies them.
+// The rules govWhy (gov-check.js) checks settings events against, pure (g, actor, m) functions, and how roles are
+// normalized when applyGov (src/server/gov-apply.js) applies them.
 
 // --- role picker: self-assignable roles
 // Admins (Manage roles) say which roles members may pick themselves, in groups:
@@ -149,8 +149,15 @@ export function checkOverride(g, actor, m) {
 // g.chans entries are replaced, never changed in place (snapshots in authHist share them)
 export function setChan(g, id, patch) { g.chans.set(id, { slow: 0, ann: false, ttl: 0, ow: { r: new Map(), m: new Map() }, ...g.chans.get(id), ...patch }); }
 export const chanOf = (a, id) => (a && a.chans && a.chans.get(id)) || null;
+// the order of channels and categories: the preferred one first (existing ids only, no doubles), then everything else in creation order
+export function orderIds(pref, created, exists) {
+  const seen = new Set(), out = [];
+  for (const id of [...(pref || []), ...created]) if (exists(id) && !seen.has(id)) { seen.add(id); out.push(id); }
+  return out;
+}
 
 // --- nicknames
+export const NICK_MAX = 32;
 // {k:"nick", uid, nick}: who may change (or reset) whose nickname, judged at the event's row (nickWhy)
 export function checkNick(g, actor, m) {
   if (!actor) return "unsigned";

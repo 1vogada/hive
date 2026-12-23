@@ -1,12 +1,13 @@
 import { clean, MAX_FILES } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
+import { TAG_ID } from "../shared/gov-check.js";
 import { $ } from "../core/constants.js";
 import { isTouch, rand, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { fbText } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
-import { emojify, oneEmoji } from "../ui/emoji-packs.js";
+import { emojify } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
 import { apart, mkEl } from "../kit/el.js";
 import { redrawMenu } from "../kit/menu.js";
@@ -62,24 +63,10 @@ export const CH_TYPES = { // hint: for the channel itself, line: beside the othe
   stage: { icon: "🎤", label: "Stage", line: "A few people speak. Everyone else listens and can raise a hand.", hint: "A few people speak and everyone else listens. Listeners can raise a hand to be let up." },
 };
 Object.setPrototypeOf(CH_TYPES, null); // lookups with names from rows ("constructor", "__proto__") find nothing
-const TAG_ID = /^[A-Za-z0-9_-]{1,16}$/;
 const chanType = (s, chId) => { const c = s && s.g ? chanOf(s.g, chId) : null; return c && CH_TYPES[c.type] ? c.type : "text"; };
 export const isPostChan = (s, chId) => { const t = chanType(s, chId); return t === "forum" || t === "media"; };
 export const isVoiceChan = (s, chId) => ["voice", "stage"].includes(chanType(s, chId)); // (calls)
 export const isStageChan = (s, chId) => chanType(s, chId) === "stage"; // (calls/stage.js)
-// a channel's tags, or null when they're bad
-export function normTags(list) {
-  if (!Array.isArray(list) || list.length > 20) return null;
-  const out = [], ids = new Set();
-  for (const x of list) {
-    if (!x || typeof x !== "object" || !TAG_ID.test(x.id || "") || ids.has(x.id)) return null;
-    const n = clean(x.n, 24);
-    if (!n) return null;
-    ids.add(x.id);
-    out.push({ id: x.id, n, e: x.e ? oneEmoji(x.e) : null });
-  }
-  return out;
-}
 export const postTags = (x) => (Array.isArray(x) ? [...new Set(x.filter((v) => typeof v === "string" && TAG_ID.test(v)))].slice(0, 5) : []);
 const tagsOf = (s, chId) => (chanOf(s.g, chId) || {}).tags || [];
 export function postTagChips(s, t) {

@@ -1,5 +1,5 @@
 import { clean } from "../shared/basics.js";
-import { P, permsIn } from "../shared/governance.js";
+import { P } from "../shared/governance.js";
 import { DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
@@ -58,19 +58,6 @@ const SPL_DESC = {
 };
 Object.setPrototypeOf(SPL_DESC, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 export const splDescOf = (p) => SPL_DESC[p] || PLUGIN_PERMS[p].desc;
-const SPL_PERM = /^[a-z]+(:[a-z]+){0,3}$/;
-// authorize's part
-export function splWhy(s, g, m, actor) {
-  if (!actor) return "unsigned";
-  if (s.dm) return "not in direct messages";
-  if (!g.secured) return "nobody owns the server yet";
-  if (!(permsIn(g, actor) & P.MANAGE_PLUGINS)) return "missing Manage plugins";
-  if (typeof m.id !== "string" || !/^[a-z0-9][a-z0-9-]{1,39}$/.test(m.id)) return "bad plugin id";
-  if (typeof m.on !== "boolean") return "bad on/off";
-  if (!Array.isArray(m.perms) || m.perms.length > 30 || !m.perms.every((p) => typeof p === "string" && p.length <= 40 && SPL_PERM.test(p))) return "bad permission list";
-  if ("code" in m) return "plugins with their own code aren't supported yet (only plugins that come with Hive)";
-  return null;
-}
 // applyGov's part (each event replaces the entry)
 export function splApply(s, g, e, actor) {
   const m = e.m, old = g.plugins.get(m.id);

@@ -1,5 +1,5 @@
 import { channelSlug, clean } from "../shared/basics.js";
-import { setChan } from "../shared/gov-rules.js";
+import { orderIds, setChan } from "../shared/gov-rules.js";
 import { KEY_KINDS } from "../shared/keys.js";
 import { DEMO } from "../core/constants.js";
 import { clearHash, rand, store, toast } from "../core/helpers.js";
@@ -236,12 +236,6 @@ export async function applyMeta(s, m) {
   }
 }
 
-// Preferred order first (existing ids only, no doubles), then everything else in creation order.
-function orderIds(pref, created, exists) {
-  const seen = new Set(), out = [];
-  for (const id of [...(pref || []), ...created]) if (exists(id) && !seen.has(id)) { seen.add(id); out.push(id); }
-  return out;
-}
 export function sortChannels(s) { s.chOrder = orderIds(s.orderPref, s.created, (id) => s.channels.has(id)); }
 export function sortCats(s) { s.catOrder = orderIds(s.catPref, s.catCreated, (id) => s.cats.has(id)); }
 export function catName(n) { return clean(n, 40) || "category"; }

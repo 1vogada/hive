@@ -108,6 +108,7 @@ is why `src/package.json` says `"type": "module"`.
 | `keys.js` | Which key layer a row may use (`layerOf`, `protLayerWhy`), private channels' key rules (`ckOf` … `ckDue`) |
 | `messages.js` | `textLimit`, `govFx`, `mayEdit` / `mayDelete`, `rowPlain`, disappearing times, edit history's warning, polls, checklists |
 | `bots.js` | Bot settings (`botCfgWhy`, `botWhy`, `botCmdWhy`) and bot approvals (`botGovWhy`, `propWhy`, `selfRaiseWhy`, …) |
+| `gov-check.js` | Which settings events count (`govWhy`: the whole check, every kind and every field), what the ones for channels, warnings and rekeys change |
 
 What may go in: code with no page, no app state and no I/O, which only uses other `shared/` modules before it and
 globals that Node has too (`tools/lib/globals.mjs`: GLOBALS and NODE_GLOBALS); `tools/check.mjs` refuses anything

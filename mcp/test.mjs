@@ -10,7 +10,7 @@
 // 1b. Signatures: app.js's canon / signEvent / verifyRow, sliced out the same way, against this module's
 //    identity file, signing and verification (both directions, plus tampered / stale / replayed events).
 // 1f. Nicknames: Change nickname, Manage nicknames below / same / higher, the owner exempt, granting; the module's
-//    replay against the app's checkNick / normRole (src/shared/) and checkRoles (sliced out of app.js).
+//    replay against the app's checkNick / normRole / checkRoles (src/shared/).
 // 2. Protocol + tools: spawns hive-mcp.mjs and drives it over stdio against an in-process fake Supabase
 //    (REST + storage, its clock 25 minutes ahead) that records every insert, then decrypts those inserts
 //    with app.js's unseal and checks their signatures with app.js's verifyRow. Includes an owned server
@@ -23,9 +23,12 @@
 // 2c. Protected servers: made by app.js code against a fake setup-servers.sql; the MCP joins with an invite
 //    (lobby, grant), reads every key version, posts through hive_post, survives forged key events, is kicked,
 //    let in again, knocks after a missed key change; private channels, issue tools, claude-channel.
-// 1h. Bot approvals: proposals, decisions, the bypass row by row; the app's rules (src/shared/bots.js; checkMod and
-//    checkRoles sliced out of app.js) against the module's replay.
+// 1h. Bot approvals: proposals, decisions, the bypass row by row; the app's rules (src/shared/bots.js and gov-check.js)
+//    against the module's replay.
 //    Management tools (2c): each tool's proposal, approve / reject / withdraw by the app's events, the bypass on and off.
+// 1j. Settings events with something odd in them: the app's own replay (sliced out of app.js) and the module's, side by side.
+// 2e. Reading by the app's rules: rows that every Hive leaves out, cuts short or draws as something else, through hive_read,
+//    hive_issues and hive_wait_for_messages; sending where every app would leave it out; which channel a call means.
 // 3. Real endpoint, read-only: a freshly generated secret (a server nobody has used) -> no rows, no writes.
 
 import { spawn, execFile } from "node:child_process";
@@ -555,12 +558,11 @@ section("1e2. panic button");
 
 // ---------- 1f. nicknames: who may change or reset whose nickname ----------
 // A scripted settings log through the module's replay (govReplay); at every nick / role / member-roles entry the
-// app's own rules (checkNick, normRole: src/shared/gov-rules.js; checkRoles, sliced out of app.js) judge the same state
+// app's own rules (checkNick, normRole: src/shared/gov-rules.js; checkRoles: src/shared/gov-check.js) judge the same state
 // and must give the same verdict, and normRole the same role.
 section("1f. nicknames: Change nickname, Manage nicknames' reach, module vs app.js");
 {
-  const between = appSlicer();
-  const nk = { ...SHARED, ...appFn([between("function checkRoles(", "function applyGov")], "{ checkRoles }") }; // + P, P_ALL, P_DEFAULT, checkNick, nickWhy, nickScope, normRole
+  const nk = SHARED; // P, P_ALL, P_DEFAULT, checkRoles, checkNick, nickWhy, nickScope, normRole
   const { P } = nk, T0 = Date.parse("2026-11-16T10:00:00Z");
   check("the module's permission bits are the app's (src/shared/governance.js): Change nickname = 1 << 20, everything = 2^21 - 1",
     mine.P === P && P.CHANGE_NICKNAME === 1 << 20 && nk.P_ALL === (1 << 21) - 1 && (nk.P_DEFAULT & P.CHANGE_NICKNAME) !== 0, [Object.keys(P).length, Object.keys(mine.P).length]);
@@ -826,15 +828,11 @@ section("1g2. claim wait: the creator at once, others after 14 days, older claim
 
 // ---------- 1h. bot approvals: proposals, decisions, the bypass, module vs app.js ----------
 // A scripted settings log through the module's replay (govReplay) gets the verdicts the plan says, and at every bot /
-// proposal entry the app's own rules (src/shared/bots.js, which the module runs too; checkMod and checkRoles sliced out
-// of app.js) judge the same state the same way.
+// proposal entry the app's own rules (src/shared/bots.js and gov-check.js, which the module runs too) judge the same state
+// the same way.
 section("1h. bot approvals: proposals, approve / reject / expire / withdraw, bypass at the right rows, module vs app.js");
 {
-  const between = appSlicer();
-  const ap = { ...SHARED, ...appFn([ // + P, META_NEED, permsIn, botGovWhy, botDirectNo, propWhy, propDoneWhy, propActWhy, propNeed, propState, PROP_TTL, PROP_MAX
-    between("function checkMod(", "const modReason"), between("const WARN_REASON = ", "function warnApply("), // (warnings: checkMod asks warnWhy)
-    between("function checkRoles(", "function applyGov"),
-  ], "{ checkMod, checkRoles }") };
+  const ap = SHARED; // P, META_NEED, permsIn, checkMod, checkRoles, botGovWhy, botDirectNo, propWhy, propDoneWhy, propActWhy, propNeed, propState, PROP_TTL, PROP_MAX
   const { P } = ap, T0 = Date.parse("2026-11-16T10:00:00Z"), DAY = 86400e3;
   const u = (c) => (c + "Uid").padEnd(21, "0") + c;
   const O = u("O"), H = u("H"), B = u("B"), L = u("L"), M = u("M"), C = u("C");
@@ -1060,6 +1058,107 @@ section("1i. bot self-escalation refused everywhere; user-only channels: setting
     else if (k === "bot-proposal") agree += same(ap.propWhy(pre, actor, e.m, atMs), full.verdicts[i]);
   }
   check(`the app's rules agree with the replay on every bot entry (gate: self-raise, user-only AI; proposals: ${agree})`, !differ.length && agree >= 30, differ);
+}
+
+// ---------- 1j. settings events with something odd in them: the app's replay and the module's side by side ----------
+// Anybody in a server can run a changed Hive and put anything into an event. What counts is what the app makes of it (its own
+// replay, cut out of app.js): the module has to come to the same members, roles, channels and key versions, or Claude lives in
+// another server than the people in it. `bad` can't be made into text: whoever tries breaks off there.
+section("1j. settings events with something odd in them: the app's replay and the module's side by side");
+{
+  const { P } = SHARED, between = appSlicer(), whole = (name, pre = "") => between(pre + "function " + name + "(", "\n}\n") + "\n}";
+  const PID = "pidOdd", bad = { toString: null, valueOf: null }, long = "x".repeat(1500), K43 = "A".repeat(43), HEX = "a".repeat(64), KID = "b".repeat(16);
+  const inApp = appFn([
+    // what the replay tells the screen, the disk and the keys: nothing here
+    "const saveServers = () => {}, baKeep = saveServers, warnSoon = saveServers, warnRedraw = saveServers, splSoon = saveServers, applyServerSetting = saveServers, describeMeta = () => '', absorbKeys = async () => {};",
+    "const normTz = () => null, normBd = normTz, normNs = normTz, ttlOk = (v) => TTL_STEPS.includes(v), APP_WHY = {};",
+    whole("canon"), whole("nameOf"), between("const IMG_PATH =", "const sameProf = "), between("const sameProf = ", "\n"), between("function setChannelMode(", "\n"),
+    whole("warnApply"), whole("clearApply"), whole("encApply"), whole("splApply"),
+    whole("govDefaults"), whole("rebuildMeta", "async "), between("const metaName = ", "\n"), whole("applyEntry", "async "), whole("authSnap"), between("const authorize = ", "\n"),
+    whole("applyGov"), between("async function applyMeta(s, m)", "const catOf = "),
+  ], "{ rebuildMeta, applyEntry }");
+  const roomFor = async (id) => "room of " + id;
+  const appSrv = async () => { const s = { id: "test", pid: PID, me: "nobody", members: [], metaLog: [], pending: new Map(), unread: new Map(), roomFor }; await inApp.rebuildMeta(s); return s; };
+  const modSrv = async () => ({ id: "test", pid: PID, me: "nobody", channels: new Map(), chOrder: [], orderPref: null, rooms: new Map(), cats: new Map(), chCat: new Map(), chMode: new Map(), catPref: null, sset: {}, voLog: [], authHist: [], g: mine.govDefaults(), ks: { k: {}, c: {} }, prevs: new Map(), roomFor });
+  // an event that breaks off is left out by whoever reads the log (rebuildMeta, replayMeta)
+  const step = async (s, fn, e) => { try { await fn(s, structuredClone(e)); } catch { delete s.g.now; } };
+  // what both know of a server, as text
+  const flat = (k, v) => (v instanceof Map ? [...v].sort((a, b) => cmp(String(a[0]), String(b[0]))) : v instanceof Set ? [...v].sort() : v);
+  const till = (l) => [...(l || [])].map(([u, x]) => [u, x.until ?? null]);
+  const rules = (g) => [g.secured, g.owner, [...g.roles].map(([id, r]) => [id, r.perms, !!r.nickSame, !!r.nickHigher]), g.roleOrder, g.memberRoles, g.roleEnds, till(g.bans), till(g.timeouts),
+    [...g.chans].map(([id, { aiAt, aiBy, ...c }]) => [id, c]), g.moved, g.botSelf, g.botMark, g.botCfg, g.panic, !!g.prot];
+  const state = (s) => { const g = s.g, last = s.authHist.at(-1); return JSON.stringify({ rules: rules(g), history: [s.authHist.length, last && last.id, last && rules(last)], deleted: g.deleted,
+    channels: [...s.channels.values()].map((c) => [c.id, c.name, c.room, !!c.plain, c.topic || "", c.encAt || 0]), order: s.chOrder, cats: [...s.cats.values()], chCat: s.chCat, clears: g.clears,
+    people: [...g.roster.values()].map((r) => [r.uid, r.name, !!r.left, !!r.kicked, r.joinedId ?? null, r.ek || null]), nicks: g.nicks, warns: [...g.warns].map(([u, l]) => [u, l.map((w) => [w.wid, w.reason])]),
+    keys: [g.prot, g.epoch, g.epochs, g.access, g.maccess, g.oFrom, g.admits, g.reqDone, [...g.invites].map(([id, i]) => [id, i.exp, i.max, i.revoked, i.role || null])], chanKeys: g.ckeys,
+    welcome: [g.welcome.on, g.welcome.roles, g.welcome.rules], pick: g.pick, plugins: [...g.plugins].map(([id, x]) => [id, x.on, x.perms, x.req]), props: g.props }, flat); };
+
+  const u = (c) => (c + "Odd").padEnd(21, "0") + c, O = u("O"), M = u("M"), B = u("B"), C = u("C"), N = u("N"), W = u("W"), X = u("X");
+  const T = Date.parse("2026-12-22T00:00:00Z"), G = "oddGeneral01", S = "oddSecret001", OPEN = "oddOpen00001", RM = "oddMods00001", RL = "oddLow000001", CAT = "oddCat000001";
+  const ev = (id, m, uid = O, x = {}) => ({ id, at: new Date(T + id * 1000).toISOString(), m, ver: { ok: true, uid }, srv: PID, ep: ["protect", "keys"].includes(m.k) ? "x" : 99, ...x });
+  const wraps = (...l) => l.map((id) => ({ u: id, iv: "iv", ct: "ct" }));
+  const base = [
+    [{ k: "genesis", name: "Odd" }], [{ k: "protect", pid: PID, e: 0, epk: "x", w: [{ u: O, m: 1, o: 1 }] }], [{ k: "channel", id: G, name: "general", ai: "members" }], [{ k: "channel", id: S, name: "secret" }], [{ k: "channel", id: OPEN, name: "open", plain: true }],
+    [{ k: "category", id: CAT, name: "Work" }], [{ k: "role", rid: RM, name: "Mods", perms: P.KICK | P.BAN | P.TIMEOUT | P.MANAGE_CHANNELS | P.MANAGE_ROLES | P.CREATE_INVITE, pv: 1, pn: 1 }], [{ k: "role", rid: RL, name: "Low", perms: P.SEND, pv: 1, pn: 1 }],
+    [{ k: "member", name: "Ivo" }], [{ k: "member", name: "Mod" }, M], [{ k: "member", name: "Bob" }, B], [{ k: "member", name: "Claude", bot: true }, C], [{ k: "member", name: "Walter" }, W], [{ k: "member-roles", uid: M, roles: [RM] }], [{ k: "warn", uid: B, wid: "warning00001", reason: "x" }],
+    [{ k: "bot-config", uid: C, on: true, abilities: { channels: true, moderate: true }, commands: {}, channels: null, rate: 6 }], [{ k: "welcome", on: true, rules: "Be nice", roles: [RL] }], [{ k: "role-pick", groups: [{ id: "oddGrp01", name: "Pick", roles: [RL] }] }],
+    [{ k: "keys", rot: true, e: 1, kid: HEX, epk: "x", w: wraps(O, M, B, C, W) }], [{ k: "invite", id: "c".repeat(64), i: K43, g: K43, exp: null, max: null }],
+    [{ k: "bot-proposal", acts: [{ k: "topic", id: G, topic: "words" }] }, C], [{ k: "ban", uid: X }],
+  ].map(([m, by], i) => ev(i + 1, m, by));
+  // {a, m}: the app's server and the module's after the base log and these events
+  const both = async (...l) => { const a = await appSrv(), m = await modSrv(); for (const e of [...base, ...l]) { await step(a, inApp.applyEntry, e); await step(m, mine.applyEntry, e); } return { a, m, same: state(a) === state(m) }; };
+  const b0 = await both();
+  check("the same log: the same server, in the app and in the module", b0.same && b0.m.g.epoch === 1 && b0.m.channels.size === 3 && !b0.a.g.ignored && !b0.m.g.ignored, [state(b0.a), state(b0.m)].map((x) => x.slice(0, 190)));
+
+  // what a moderator could do to Claude alone
+  let r = await both(ev(30, { k: "keys", rot: true, e: 2, kid: HEX, epk: "x", w: [null, ...wraps(C)] }, M), ev(31, { k: "topic", id: G, topic: "still here" }, O, { ep: 1 }));
+  check("a new server key with a broken wrap in it is refused, and what comes after it still counts", r.same && r.m.g.epoch === 1 && r.m.channels.get(G).topic === "still here", [r.m.g.epoch, r.m.channels.get(G).topic]);
+  r = await both(ev(30, { k: "chan-keys", rot: true, id: G, cv: 1, kid: KID, epk: "x", w: [null, ...wraps(C)] }, M));
+  check("a channel's new key with a broken wrap in it is refused: nobody posts with a key that only its maker has", r.same && !r.m.g.ckeys.size, [...r.m.g.ckeys]);
+  r = await both(ev(30, { k: "channel-settings", id: S, ai: "members", tags: "not a list" }, M), ev(31, { k: "chan-keys", rot: true, id: S, cv: 1, kid: KID, epk: "x", w: wraps(O, M, C) }, M));
+  check("a channel for people only stays one when every app leaves the event out that opens it to AI", r.same && mine.channelAi(r.m, S) === "none" && !r.m.g.ckeys.size, [mine.channelAi(r.m, S), [...r.m.g.ckeys]]);
+  r = await both(ev(30, { k: "timeout", uid: B, until: T + 3600e3, reason: bad }, M));
+  check("a timeout whose reason can't be read is none, in the app and here", r.same && !r.m.g.timeouts.size, [...r.m.g.timeouts]);
+  r = await both(ev(30, { k: "member", name: "Nina", pr: bad }, N), ev(31, { k: "order", ids: [] }), ev(32, { k: "channel", id: long, name: "long" }));
+  check("a member with a broken field isn't one; an empty order; a channel with a very long id is there", r.same && !r.m.g.roster.has(N) && r.m.channels.has(long) && r.m.chOrder.length === 4, [r.m.channels.size, r.m.chOrder.map((x) => x.slice(0, 12))]);
+
+  // every kind of event with each of its fields left out or replaced by each of these, one after the other; in this server and in one that nobody owns
+  const odd = [undefined, null, bad, [bad], [null], [], {}, "", "x", long, "__proto__", 0, -1, 1.5, 1e300, -1e300, true, false, [G], [RL], { u: "x" }];
+  const settings = [{ slow: 5 }, { ann: true }, { ttl: 300, n: "Mod" }, { type: "media" }, { tags: [{ id: "a", n: "tag", e: "🎉" }] }, { fsort: "latest" }, { nsfw: true }, { icon: "🎉" }, { arch: 3600 }, { notif: "all" }, { desc: "words" }, { guide: "words" }, { issues: true }, { issueTriage: "everyone" },
+    { spk: { uid: B, on: true } }, { minRole: RL }, { tslow: 5 }, { sx: [RL] }, { ai: "members" }, { aiHelper: true }];
+  const kinds = [ // [the event (i: a number of its own), who signs it, what else comes with the row]
+    [{ k: "rename-server", name: "New" }], [{ k: "server-profile", desc: "words", icon: null, banner: null }], [{ k: "server-setting", key: "panic", value: "on" }], [{ k: "server-plugin", id: "sticky", on: true, perms: ["ui:notes"], req: ["ui:notes"] }],
+    [(i) => ({ k: "channel", id: "oddNew" + i, name: "new", type: "forum", ai: "members", ann: true, cat: CAT, mode: "silent" })], [{ k: "rename-channel", id: G, name: "renamed" }], [{ k: "topic", id: G, topic: "words" }], [{ k: "delete-channel", id: OPEN }],
+    [{ k: "order", ids: [S, G] }], [(i) => ({ k: "category", id: "oddCat" + i, name: "cat" })], [{ k: "rename-category", id: CAT, name: "cat" }], [{ k: "category-order", ids: [CAT] }], [{ k: "delete-category", id: CAT }], [{ k: "channel-category", id: G, cat: CAT }], [{ k: "channel-mode", id: G, mode: "silent" }],
+    ...settings.flatMap((x) => [[{ k: "channel-settings", id: S, ...x }], [{ k: "channel-settings", id: S, ai: "members", ...x }, M]]),
+    [{ k: "channel-perms", id: G, t: "r", tid: RL, a: P.SEND, d: 0 }], [{ k: "channel-clear", id: G, upto: 20 }], [{ k: "channel-encrypt", id: OPEN, ai: "members", n: "Ivo" }],
+    [{ k: "kick", uid: B, reason: "words" }, M], [{ k: "ban", uid: B, reason: "words", until: T + 864e5 }, M], [{ k: "unban", uid: X }, M], [{ k: "timeout", uid: W, reason: "words", until: T + 864e5 }, M], [(i) => ({ k: "warn", uid: W, wid: "warning" + i, reason: "words" }), M], [{ k: "unwarn", uid: B, wid: "*" }, M],
+    [(i) => ({ k: "role", rid: "oddRole0" + i, name: "Role", perms: P.SEND, pv: 1, pn: 1, color: "#aabbcc", hoist: true, mentionable: true, nickSame: true })], [{ k: "role", rid: RL, name: "Low", perms: P.SEND, pv: 1, pn: 1 }, M], [{ k: "role-order", ids: [RL, RM] }], [{ k: "role-delete", rid: RL }],
+    [{ k: "member-roles", uid: B, roles: [RL], ends: { [RL]: T + 864e5 } }, M], [{ k: "member", name: "Nina", n: "Nina", pr: "she", about: "words", ek: "x", bot: false }, N], [{ k: "profile", name: "Walt", n: "W", pr: "he", bot: true }, W], [{ k: "nick", uid: W, nick: "Wally" }, W], [{ k: "leave", n: "W" }, W],
+    [{ k: "bot-mark", uid: B, on: true }], [{ k: "bot-config", uid: C, on: true, abilities: { channels: true }, commands: {}, channels: [G], rate: 6, word: "hey", direct: true }], [(i) => ({ k: "bot-proposal", acts: [{ k: "topic", id: G, topic: "t" + i }], why: "words" }), C], [{ k: "bot-proposal-done", ref: 21, ok: true, rows: [1], note: "words" }],
+    [{ k: "welcome", on: true, rules: "words", roles: [RL] }], [{ k: "self-roles", roles: [RL] }, B], [{ k: "role-pick", groups: [{ id: "oddGrp01", name: "Pick", roles: [RL] }] }], [{ k: "role-self", add: [RL], rm: [] }, B],
+    [{ k: "keys", e: 1, epk: "x", w: wraps(N), admit: { u: N, inv: "c".repeat(64), req: "5" } }], [{ k: "keys", rot: true, e: 2, kid: HEX, epk: "x", w: wraps(O, M), de: 2, prev: { iv: "x", ct: "x" } }, M],
+    [(i) => ({ k: "invite", id: String(i).padStart(64, "0"), i: K43, g: K43, exp: T + 864e5, max: 5, label: "words", role: RL })], [{ k: "invite-revoke", id: "c".repeat(64) }], [{ k: "join-deny", req: "7" }, M],
+    [{ k: "chan-keys", rot: true, id: S, cv: 1, kid: KID, epk: "x", w: wraps(O, M), prev: { iv: "x", ct: "x" } }, M], [{ k: "rekey", newPk: "x", nsig: "x" }, B, { rk: { uid: N, ok: true } }],
+    [{ k: "claim", by: "oldIvo" }], [{ k: "genesis", name: "Again" }], [{ k: "a-later-kind", id: G, name: "x" }], [{ k: "owner", uid: M }], [{ k: "delete-server", n: "Ivo" }],
+  ];
+  const nobodys = [[{ k: "server", name: "Old", by: "oldIvo" }], [{ k: "channel", id: G, name: "general" }], [{ k: "channel", id: S, name: "second" }], [{ k: "channel", id: OPEN, name: "open", plain: true }], [{ k: "category", id: CAT, name: "Work" }], [{ k: "member", name: "Bob" }, B], [{ k: "member", name: "Walter" }, W]]
+    .map(([m, by], i) => ev(i + 1, m, by, { srv: null, ep: 0 }));
+  const differ = [], counted = new Set();
+  let n = 0;
+  for (const log of [base, nobodys]) for (const [make, by, x] of kinds) {
+    const one = (i) => structuredClone(typeof make === "function" ? make(100 + i) : make), k = one(0).k, a = await appSrv(), m = await modSrv();
+    for (const e of log) { await step(a, inApp.applyEntry, e); await step(m, mine.applyEntry, e); }
+    const say = async (f, body) => { // false: from here on the two are different servers
+      const e = ev(100 + n++, body, by, { ...(k === "keys" ? {} : { ep: m.g.epoch }), ...(log === base ? {} : { srv: null }), ...x }), n0 = a.g.audit.length;
+      await step(a, inApp.applyEntry, e); await step(m, mine.applyEntry, e);
+      if (a.g.audit.length > n0) counted.add(k);
+      return state(a) === state(m) || !differ.push(`${log === base ? "" : "nobody's server, "}${k}, ${f}: ${JSON.stringify(body, (_, v) => (v && v.toString === null ? "bad" : typeof v === "string" ? v.slice(0, 20) : v)).slice(0, 120)}`);
+    };
+    let same = await say("as it should be", one(n));
+    for (const f of [...Object.keys(one(0)).filter((x) => x !== "k"), "n"]) for (const v of odd) if (same) { const o = one(n); if (v === undefined) delete o[f]; else o[f] = v; same = await say(f, o); }
+  }
+  check(`whatever is in an event, both make the same of it: the server, its people and keys, and what each row is judged by (${n} events, ${counted.size} kinds that counted)`, !differ.length && n > 10000 && counted.size === new Set(kinds.map(([x]) => (typeof x === "function" ? x(0) : x).k)).size - 1, [differ.slice(0, 12).join(" | "), [...counted].join()]); // (- 1: a second genesis never counts)
 }
 
 // ---------- 2. protocol + tools against the fake ----------

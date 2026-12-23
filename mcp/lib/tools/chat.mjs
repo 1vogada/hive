@@ -4,9 +4,10 @@ import { BUCKET, dec, LONG_MAX, MAX_FILE, MAX_FILES, MAX_LEN } from "../../../sr
 import { botWhy, propState } from "../../../src/shared/bots.js";
 import { P } from "../../../src/shared/governance.js";
 import { layerOf } from "../../../src/shared/keys.js";
+import { oneEmoji } from "../../../src/shared/messages.js";
 import { botConfigOut, botRateRefuse, botRefuse, botSentNote } from "../bots.mjs";
 import { context, downloadsDir, readConfig, saveName, serverEntries, writeConfig } from "../config.mjs";
-import { fail, log, MAX_IMAGE, MAX_TEXT, oneEmoji, secretFrom } from "../core.mjs";
+import { fail, log, MAX_IMAGE, MAX_TEXT, secretFrom } from "../core.mjs";
 import { decryptFile, inviteFrom } from "../crypto.mjs";
 import { brakeAfter, brakeCheck, rest, withTimeout } from "../db.mjs";
 import { issueOn } from "../features.mjs";

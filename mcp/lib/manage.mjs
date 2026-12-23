@@ -2,6 +2,7 @@ import { channelSlug, clean } from "../../src/shared/basics.js";
 import {
   BOT_MGMT_NO, PROP_ACTS, PROP_LEN, PROP_TTL, PROP_WHY, propActWhy, propNeed, propState, selfRaiseWhy,
 } from "../../src/shared/bots.js";
+import { govWhy } from "../../src/shared/gov-check.js";
 import { isBotIn, P } from "../../src/shared/governance.js";
 import { DATE_MAX, EH_WARN } from "../../src/shared/messages.js";
 import { b64u, fail, unb64u } from "./core.mjs";
@@ -12,7 +13,6 @@ import { nowSrv } from "./identity.mjs";
 import { curEpoch, writeToken } from "./keys.mjs";
 import { refreshMeta } from "./meta.mjs";
 import { ensureMember, insertMeta, mayWrite } from "./posting.mjs";
-import { authorize } from "./replay.mjs";
 import { label, resolve } from "./servers.mjs";
 
 // ---------- server management, with a person's approval (app.js "bot approvals") ----------
@@ -95,7 +95,7 @@ export function findCat(srv, spec) {
 function dryRun(srv, m) {
   const g = srv.g, e = { id: srv.metaLastId + 0.5, at: new Date(nowSrv()).toISOString(), m: { ...m, s: srv.me }, ver: { ok: true, uid: srv.me }, ep: g.prot ? g.epoch : 0, srv: g.prot ? g.prot.pid : null };
   g.now = nowSrv();
-  try { return authorize(srv, e, srv.me); } finally { delete g.now; }
+  try { return govWhy(srv, e, srv.me); } finally { delete g.now; }
 }
 // one act in plain words ("Create channel #jira-updates in category Dev, AI + users")
 export function actText(srv, a, made = {}) {

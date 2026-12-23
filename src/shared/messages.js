@@ -27,6 +27,19 @@ export const rowPlain = (c, id) => !!c && (c.plain || (c.encAt > 0 && Number(id)
 export const anyFiles = (p) => (Array.isArray(p.f) && p.f.length > 0) || (Array.isArray(p.vf) && p.vf.length > 0); // gateEvent: Attach files
 // a reaction: emoji characters only
 export const ONE_EMOJI = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component})+$/u;
+export const EMOJI_TEST = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u;
+export const graphemes = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+// "👍️" and "👍" are the same emoji: drop a trailing VS16 after characters that are emoji by default
+export function normEmoji(e) {
+  const cps = [...e];
+  return cps.length === 2 && cps[1] === "\uFE0F" && /\p{Emoji_Presentation}/u.test(cps[0]) ? cps[0] : e;
+}
+// exactly one emoji (incl. ZWJ sequences, flags, keycaps, skin tones), normalized, or null
+export function oneEmoji(e) {
+  if (typeof e !== "string" || !e || e.length > 32 || !ONE_EMOJI.test(e) || !EMOJI_TEST.test(e)) return null;
+  if (graphemes) { let n = 0; for (const _ of graphemes.segment(e)) if (++n > 1) return null; }
+  return normEmoji(e);
+}
 // disappearing messages (src/features/disappearing.js): a channel's timers, an event that only sets the timer, a row's expiry
 export const TTL_STEPS = [0, 300, 3600, 28800, 86400, 604800]; // off, 5 min, 1 h, 8 h, 1 day, 7 days
 export const ttlOnly = (m) => "ttl" in m && !("slow" in m) && !("ann" in m);
