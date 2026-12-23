@@ -15,7 +15,7 @@ button.us-who:hover { border-color: var(--muted); }
 .us-grp { display: flex; flex-direction: column; gap: 2px; }
 .us-nav-title { font-size: var(--fs-cap); font-weight: 650; color: var(--muted); padding: 6px 10px 5px; }
 .us-grp ~ .us-nav-title { margin-top: var(--sp-3); }
-.us-tab { display: flex; align-items: center; gap: 11px; min-height: 36px; padding: 6px 10px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); font-size: var(--fs-row); font-weight: 500; text-align: left; }
+.us-tab { scroll-margin-block: 56px; display: flex; align-items: center; gap: 11px; min-height: 36px; padding: 6px 10px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); font-size: var(--fs-row); font-weight: 500; text-align: left; }
 .us-tab > .ui-ico { flex: none; color: var(--muted); font-size: 16px; }
 .us-tab-l { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .us-dlg .us-tab:hover { background: var(--row-on); }
@@ -34,7 +34,7 @@ button.us-who:hover { border-color: var(--muted); }
 .us-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; margin: 0 0 var(--sp-6); }
 .us-head-i { width: 44px; height: 44px; font-size: 21px; } .us-head-p { display: grid; flex: none; } .us-head-p > * { width: 44px; height: 44px; } /* (a face, a plugin's icon or a role's colour in place of the page's icon) */
 .us-head-t { flex: 1 1 200px; min-width: 0; }
-.us-head h2 { margin: 0; font-size: var(--fs-title); font-weight: 700; letter-spacing: -.01em; line-height: 1.25; }
+.us-head h2 { margin: 0; font-size: var(--fs-title); font-weight: 700; letter-spacing: -.01em; line-height: 1.25; outline: none; }
 .us-lead { margin: 2px 0 0; color: var(--muted); font-size: var(--fs-help); line-height: 1.4; overflow-wrap: anywhere; } .us-lead-in { display: none; }
 .us-head-b { flex: none; display: flex; flex-wrap: wrap; gap: 8px; }
 .us-back { display: none; font-size: 20px; }

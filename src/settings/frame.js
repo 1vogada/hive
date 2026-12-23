@@ -113,7 +113,7 @@ export function drawFrame(dlg, o) {
   // the page, or one inside it
   const inner = (o.sub && tab.sub && tab.sub(o.sub)) || null, show = { ...tab, tools: null, ...(inner || { tools: tab.tools }) }, face = show.pic ? show.pic() : show.icon && icon(show.icon), at = tab.id + (inner ? "/" + o.sub : "");
   const old = f.body.querySelector(".us-scroll"), again = !!old && o.keepScroll && f.on === at && f.key === o.key;
-  const from = f.on, out = !inner && !!from && from.startsWith(tab.id + "/");
+  const from = f.on, out = !inner && !!from && from.startsWith(tab.id + "/"), led = !!old && old.contains(document.activeElement); // (led: a button on the page opened this one)
   if (inner && old && from === tab.id) f.outTop = old.scrollTop; // (back out of the page inside it: where you were)
   const top = again ? old.scrollTop : out ? f.outTop || 0 : 0, spot = again ? focusSpot(old) : null;
   f.on = at; f.key = o.key;
@@ -129,7 +129,7 @@ export function drawFrame(dlg, o) {
   const tools = show.tools ? show.tools() : null;
   const scroller = mkEl("div", { class: "us-scroll" },
     mkEl("div", { class: "us-col" + (show.wide ? " wide" : "") }, mkEl("header", { class: "us-head" }, back, face && mkEl("span", { class: show.pic ? "us-head-i us-head-p" : "dlg-ico us-head-i" }, face),
-      mkEl("div", { class: "us-head-t" }, mkEl("h2", { id: dlg.id + "Title", text: show.label }), show.lead && mkEl("p", { class: "us-lead", text: show.lead })), tools && mkEl("div", { class: "us-head-b" }, tools)),
+      mkEl("div", { class: "us-head-t" }, mkEl("h2", { id: dlg.id + "Title", tabindex: "-1", text: show.label }), show.lead && mkEl("p", { class: "us-lead", text: show.lead })), tools && mkEl("div", { class: "us-head-b" }, tools)),
       show.lead && mkEl("p", { class: "us-lead us-lead-in", text: show.lead }), content), // (a phone's bar has room for the name alone: the line comes under it, in the page)
     mkEl("div", { class: "us-tools" }, frameClose(() => { if (!saveHolds(dlg)) o.close(); })));
   if (o.emoji) emojify(content);
@@ -141,7 +141,16 @@ export function drawFrame(dlg, o) {
     motion.in(content, inner ? "from-right" : "from-left");
     const b = inner ? back : scroller.querySelector(`[data-sub="${CSS.escape(from.slice(tab.id.length + 1))}"]`) || scroller.querySelector(".us-head-b button, .us-content button"); // (in the page or among the buttons beside its title; gone: the first button there is)
     if (b) b.focus({ preventScroll: true });
-  }
+  } else if (led && !again) scroller.querySelector(".us-head h2").focus({ preventScroll: true }); // (that button is gone: the focus goes to what this page is called)
+  if (same && from.split("/")[0] !== tab.id) requestAnimationFrame(() => navSight(f.nav));
+}
+// the open page's name in the list, with room around it, so it shows that more goes on over and under it. (Not when it was just
+// clicked: the list doesn't move away under the pointer)
+function navSight(nav) {
+  const b = nav.querySelector(".us-tab.on"), n = nav.getBoundingClientRect(), r = b && !b.matches(":hover") && b.getBoundingClientRect();
+  if (!r || !r.height) return;
+  const up = r.top - n.top - 56, down = r.bottom - n.bottom + 56;
+  if (down > 0) nav.scrollTop += down; else if (up < 0) nav.scrollTop += up;
 }
 // where the focus goes when the frame opens: a phone's back button, the search box while it has text, else the open tab
 export function frameFocus(dlg) {
@@ -149,6 +158,7 @@ export function frameFocus(dlg) {
   if (!f) return;
   const el = phoneLayout() && f.wrap.classList.contains("in-section") ? f.body.querySelector(".us-back") : f.nav.querySelector(f.nav.querySelector(".us-tabs").hidden ? ".set-q" : ".us-tab.on");
   if (el) el.focus();
+  navSight(f.nav);
 }
 // phones: into the page or back to the nav, nothing drawn again
 export function frameSection(dlg, inSection) { const f = FRAMES.get(dlg); if (f) f.wrap.classList.toggle("in-section", inSection); }
