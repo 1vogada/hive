@@ -76,6 +76,20 @@ export const cases = {
     await t.click("alice", "#dlgLaterList .later-row button"); await t.click("alice", ".ctx button, .ctx [role^=menuitem]", "Delete"); await t.wait(200);
     t.ok("Delete says when it has gone out already", /has gone out already/.test((await t.text("alice", "#dlgLaterList")).join()) && (await t.ev("alice", `return ${all}.length`)) === 1, await t.text("alice", "#dlgLaterList .later-row"));
   },
+  "a text that is there already is written on, not wiped by the first key": async (t) => {
+    await t.server({ people: [] });
+    const page = await t.page("alice");
+    await t.ev("alice", `LATER.next.main = nowSrv() + 36e5; await submitComposer("first line\\nsecond line")`);
+    await t.until("alice", `return laterMine(s, "main").length`);
+    await t.ev("alice", `laterList("main")`);
+    await t.click("alice", "#dlgLaterList .later-row button"); await t.click("alice", ".ctx button, .ctx [role^=menuitem]", "Edit the text"); await t.wait(150);
+    await page.keyboard.type("!");
+    const now = await t.ev("alice", `return document.activeElement.value`);
+    t.ok("a scheduled message", now === "first line\nsecond line!", now);
+    await t.ev("alice", `for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) d.close(); mathsDialog("main", "a+b")`); await t.wait(100);
+    await page.keyboard.type("=c");
+    t.ok("a formula", (await t.ev("alice", `return document.activeElement.value`)) === "a+b=c");
+  },
   "the + of the calendar is there where I can write, and only there": async (t) => {
     await t.server({ people: ["bob"] });
     await t.ev("alice", `for (const x of [{ name: "news", ann: true }, { name: "ideas", type: "forum" }]) await sendGov(s, { k: "channel", id: rand(12), ...x })`);

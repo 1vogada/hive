@@ -265,7 +265,6 @@ export function mathsDialog(k, tex = "", old = null) {
       return mathsText(box.value, how === "own" || !!alone());
     } }] });
   fill(); draw();
-  ta.setSelectionRange(ta.value.length, ta.value.length); // (not all of it marked: the next key would write over it)
   w.done.then((x) => { if (x) { if (old) putOver(k, x, old); else putIn(k, x.startsWith("`") ? x + "\n" : x + " ", x.startsWith("`")); } });
 }
 export function wireTableMaths() {
