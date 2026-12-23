@@ -202,9 +202,9 @@ function plgOpen(x, e, dir = 1) {
       { label: "For", value: st.forUser && st.forSrv ? "You, or a whole server" : st.forSrv ? "A whole server" : "You" },
       e.tags.length > 0 && { label: "Tags", value: mkEl("span", { class: "pl-g-tags" }, e.tags.map((t) => mkEl("button", { type: "button", class: "pl-g-tag", text: t, title: "Show the plugins with this tag", onclick: () => { x.find.value = t; x.find.dispatchEvent(new Event("input")); x.at = 0; x.home(); } }))) }]))];
   const body = mkEl("div", { class: "pl-g-more", "data-plg": e.id }, mkEl("div", { class: "pl-g-main" }, main), mkEl("div", { class: "pl-g-side" }, side));
-  const mine = st.forUser && !rec && { label: st.may && !srvOn ? "Add for me" : "Add it", icon: "plus", keep: true, primary: !(x.first && may && !srvOn), fb: { busy: "Loading…" }, run: () => plgDo(x, e, (w) => plgAddMine(e, w)) };
-  const server = may && !srvOn && { label: `Add to ${srv.name}`, icon: "users", keep: true, primary: !mine || !mine.primary, fb: { busy: "Loading…" }, run: () => plgDo(x, e, (w) => splTurnOnFlow(srv, e.id, w)) };
-  const update = st.upd && { label: `Update to ${e.version}`, icon: "refresh", keep: true, primary: true, fb: { busy: "Updating…" }, run: () => plgDo(x, e, (w) => plgUpdate(e.id, w)) };
+  const mine = st.forUser && !rec && { label: st.may && !srvOn ? "Add for me" : "Add it", keep: true, primary: !(x.first && may && !srvOn), fb: { busy: "Loading…" }, run: () => plgDo(x, e, (w) => plgAddMine(e, w)) };
+  const server = may && !srvOn && { label: `Add to ${srv.name}`, keep: true, primary: !mine || !mine.primary, fb: { busy: "Loading…" }, run: () => plgDo(x, e, (w) => splTurnOnFlow(srv, e.id, w)) };
+  const update = st.upd && { label: `Update to ${e.version}`, keep: true, primary: true, fb: { busy: "Updating…" }, run: () => plgDo(x, e, (w) => plgUpdate(e.id, w)) };
   const acts = (update ? [server && { ...server, primary: false }, update] : [server && !server.primary && server, mine && !mine.primary && mine, server && server.primary && server, mine && mine.primary && mine]).filter(Boolean);
   x.w.set({ title: e.name, sub: mkEl("p", { class: "dlg-sub" }, plgBy(e)), icon: null, pic: plIconEl(e), tools: [], back: () => x.home(), acts, body, dir, focus: "none" });
   cameUp(); // (the second half of a double click on "Add it" isn't for a button of this page)
