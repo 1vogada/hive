@@ -1,5 +1,6 @@
 import { isTouch } from "../core/helpers.js";
 import { mkEl } from "./el.js";
+import { heard } from "./float.js";
 import { openMenu, openPop } from "./menu.js";
 import { fmBtn, fmCols, fmField, fmPick } from "./form.js";
 import { fmtTime } from "../render/message.js";
@@ -49,28 +50,32 @@ export function calMonth(o) {
   at.setDate(1);
   const head = (label, before, after, go, name) => {
     const btn = (n, ico, tip) => mkEl("button", { type: "button", class: "icon-btn cal-nav", ico, title: tip, "aria-label": tip, onclick: () => go(n) });
-    return mkEl("div", { class: "cal-head" }, btn(-1, "back", before), mkEl("button", { type: "button", class: "cal-name", "aria-live": "polite", title: months ? "Back to the days" : "Pick a month", onclick: () => { months = !months; draw(); el.querySelector(".cal-name").focus(); } }, label),
+    return mkEl("div", { class: "cal-head" }, btn(-1, "back", before), mkEl("button", { type: "button", class: "cal-name", title: months ? "Back to the days" : "Pick a month", onclick: () => { months = !months; shown = ""; draw(); el.querySelector(".cal-name").focus(); } }, label),
       name && fmBtn({ label: name, ghost: true, small: true, run: () => { at = dayDate(dayStr()); at.setDate(1); months = false; if (o.shows) o.shows(); draw(dayStr()); } }), btn(1, "next", after));
   };
   const drawMonths = () => {
     const y = at.getFullYear(), now = dayStr().slice(0, 7);
     const grid = mkEl("div", { class: "cal-months", role: "group", "aria-label": "Months" }, Array.from({ length: 12 }, (_, m) => {
       const d = new Date(at); d.setMonth(m); const v = dayValue(d).slice(0, 7), last = new Date(d); last.setMonth(m + 1, 0);
-      return mkEl("button", { type: "button", class: "cal-mon" + (m === at.getMonth() ? " on" : "") + (v === now ? " today" : ""), disabled: !!((o.max && v > o.max.slice(0, 7)) || (o.min && dayValue(last) < o.min)), onclick: () => { at.setMonth(m); months = false; if (o.shows) o.shows(); draw(); el.querySelector(".cal-name").focus(); } }, d.toLocaleDateString([], { month: "short" }));
+      return mkEl("button", { type: "button", class: "cal-mon" + (m === at.getMonth() ? " on" : "") + (v === now ? " today" : ""), disabled: !!((o.max && v > o.max.slice(0, 7)) || (o.min && dayValue(last) < o.min)), onclick: () => { at.setMonth(m); months = false; shown = ""; if (o.shows) o.shows(); draw(); el.querySelector(".cal-name").focus(); } }, d.toLocaleDateString([], { month: "short" }));
     }));
-    el.replaceChildren(head(String(y), "Year before", "Next year", (n) => { at.setFullYear(y + n); draw(); }), grid);
+    el.replaceChildren(head(String(y), "Year before", "Next year", (n) => { at.setFullYear(y + n); draw(); el.querySelectorAll(".cal-nav")[n < 0 ? 0 : 1].focus({ preventScroll: true }); }), grid);
+    tell(String(y));
   };
   const month = (n) => { at.setMonth(at.getMonth() + n); if (o.shows) o.shows(); draw(); };
+  let shown = ""; // (what was said last; "": the focus goes to its name now, that says it)
+  const tell = (t) => { if (shown && t !== shown) heard(t); shown = t; };
   function draw(focus = "") {
     if (months) return drawMonths();
     const a = document.activeElement, had = !focus && a && el.contains(a) ? a.getAttribute("aria-label") : "";
     const y = at.getFullYear(), m = at.getMonth(), today = dayStr(), here = dayValue(at).slice(0, 7), off = (at.getDay() + 6) % 7, grid = mkEl("div", { class: "cal-grid", role: "group", "aria-label": "Days" });
     for (let i = 0; i < 7; i++) grid.append(mkEl("span", { class: "cal-wd", "aria-hidden": "true", text: new Date(2024, 0, 1 + i).toLocaleDateString([], { weekday: "short" }).slice(0, 2) }));
-    const stop = focus || (on.startsWith(here) ? on : today.startsWith(here) ? today : dayValue(at)); // (the one day Tab goes to)
-    for (let i = 0, n = Math.ceil((off + new Date(y, m + 1, 0).getDate()) / 7) * 7; i < n; i++) {
-      const d = new Date(at); d.setDate(1 - off + i);
-      const v = dayValue(d), x = (o.marks && o.marks(v)) || {};
-      grid.append(mkEl("button", { type: "button", class: "cal-day" + (d.getMonth() === m ? "" : " out") + (v === today ? " today" : "") + (v === on ? " on" : ""), "aria-pressed": String(v === on), title: x.say || null, "data-day": v, tabindex: v === stop ? "0" : "-1", disabled: !ok(v),
+    const days = Array.from({ length: Math.ceil((off + new Date(y, m + 1, 0).getDate()) / 7) * 7 }, (_, i) => { const d = new Date(at); d.setDate(1 - off + i); return [dayValue(d), d]; });
+    let stop = focus || (on.startsWith(here) ? on : today.startsWith(here) ? today : dayValue(at)); // (the one day Tab goes to: the first that can be chosen, when that one can't)
+    if (!ok(stop)) { const can = days.filter(([v]) => ok(v)), first = can.find(([v]) => v.startsWith(here)) || can[0]; if (first) stop = first[0]; }
+    for (const [v, d] of days) {
+      const x = (o.marks && o.marks(v)) || {};
+      grid.append(mkEl("button", { type: "button", class: "cal-day" + (d.getMonth() === m ? "" : " out") + (v === today ? " today" : "") + (v === on ? " on" : ""), "aria-pressed": String(v === on), "aria-current": v === today ? "date" : null, title: x.say || null, "data-day": v, tabindex: v === stop ? "0" : "-1", disabled: !ok(v),
         "aria-label": d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }) + (x.say ? ": " + x.say : ""), onclick: () => { on = el.value = o.again && on === v ? "" : v; draw(v); o.pick(on); } },
         String(d.getDate()), x.dots && x.dots.length > 0 && mkEl("span", { class: "cal-dots" }, x.dots.map((k) => mkEl("i", { class: k })))));
     }
@@ -87,6 +92,7 @@ export function calMonth(o) {
     };
     const said = at.toLocaleDateString([], { month: "long", year: "numeric" });
     el.replaceChildren(head(said, "Month before", "Next month", month, today.startsWith(here) || !ok(today) ? "" : "Today"), grid);
+    tell(said);
     const to = focus ? grid.querySelector(`[data-day="${focus}"]`) : had && [...el.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === had);
     if (to) to.focus({ preventScroll: true });
   }
@@ -105,10 +111,11 @@ export function fmDate(o) {
   return f;
 }
 export function fmTime(o) {
-  const f = fmField({ ...o, type: "time", cls: "fm-date" + (o.cls ? " " + o.cls : ""), tool: ownPicker() && { icon: "clock", label: "Pick a time", run: (b) => openMenu(b, () => Array.from({ length: 48 }, (_, i) => {
-    const d = new Date(2024, 0, 1, Math.floor(i / 2), (i % 2) * 30), v = clockValue(d);
-    return { label: fmtTime(d), picked: v === f.value, run: () => f.put(v) };
-  }), { label: "Pick a time", align: "end", cls: "mn-times" }) } });
+  const f = fmField({ ...o, type: "time", cls: "fm-date" + (o.cls ? " " + o.cls : ""), tool: ownPicker() && { icon: "clock", label: "Pick a time", run: (b) => openMenu(b, () => {
+    // (it opens where the time in the box is, or where it is now)
+    const [h, min] = (f.value || clockValue(new Date())).split(":").map(Number), near = Math.round((h * 60 + min) / 30) % 48;
+    return Array.from({ length: 48 }, (_, i) => { const d = new Date(2024, 0, 1, Math.floor(i / 2), (i % 2) * 30), v = clockValue(d); return { label: fmtTime(d), picked: v === f.value, near: i === near, run: () => f.put(v) }; });
+  }, { label: "Pick a time", align: "end", cls: "mn-times" }) } });
   return f;
 }
 

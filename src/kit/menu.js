@@ -103,8 +103,9 @@ export function openMenu(at, items, o = {}) {
   showPicked(lv); fade(lv);
   return lv;
 }
-// a long list opens where its chosen entry is (a time, a language)
-const showPicked = (lv) => { const on = lv.list.scrollHeight > lv.list.clientHeight + 4 && lv.list.querySelector(".mn-i.on"); if (on) lv.list.scrollTop = on.offsetTop - lv.list.offsetTop - lv.list.clientHeight / 2 + on.offsetHeight / 2; };
+// a long list opens where its chosen entry is (a time, a language), or the one nearest to it; the keys start there too
+const pickedOf = (lv) => (lv.list.scrollHeight > lv.list.clientHeight + 4 && (lv.list.querySelector(".mn-i.on") || lv.list.querySelector(".mn-i.near"))) || null;
+const showPicked = (lv) => { const on = pickedOf(lv); if (on) lv.list.scrollTop = on.offsetTop - lv.list.offsetTop - lv.list.clientHeight / 2 + on.offsetHeight / 2; };
 // anything else that floats by a button and closes like a menu (a sheet on a phone): a month to pick a day from, a list
 // with a search box. make(lv) gives back the element; lv.close() closes it; focus: (lv) => where the focus goes (else its
 // first text box): look for it in lv.el, one that just closed may still be fading out. The keys are its own: only Esc closes it.
@@ -113,7 +114,7 @@ export const openPop = (at, make, o = {}) => openMenu(at, [{ el: make }], { ...o
 function land(lv, keys) {
   if (lv.o.pop) { const f = (lv.o.focus && lv.o.focus(lv)) || (!isTouch && lv.list.querySelector("input:not(:disabled), textarea")); return (f || lv.el).focus({ preventScroll: true }); }
   if (lv.find && !isTouch) return lv.find.focus({ preventScroll: true });
-  const first = keys && stops(lv.list)[0];
+  const first = keys && (pickedOf(lv) || stops(lv.list)[0]);
   if (first) mark(lv, first); else lv.el.focus({ preventScroll: true });
   return null;
 }
@@ -321,7 +322,7 @@ function menuKey(e, lv) {
     closeFrom(lv.depth + 1); // (a submenu the mouse had opened)
     const all = stops(lv.list), from = here || (lv.hot && lv.hot.isConnected && !typing ? lv.hot : null);
     if (k === "ArrowUp" && lv.find && from && from === all[0]) return lv.find.focus();
-    const to = k === "Home" || (!from && k === "ArrowDown") ? all[0] : k === "End" || !from ? all[all.length - 1] : nextStop(lv, from, k);
+    const to = !from && !typing && k.startsWith("Arrow") && pickedOf(lv) ? pickedOf(lv) : k === "Home" || (!from && k === "ArrowDown") ? all[0] : k === "End" || !from ? all[all.length - 1] : nextStop(lv, from, k);
     if (to) { lv.hot = null; mark(lv, to); }
     return;
   }

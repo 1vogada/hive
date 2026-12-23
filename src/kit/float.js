@@ -61,6 +61,15 @@ export function topDialog() {
   const a = document.activeElement;
   return (a && a.closest && a.closest("dialog[open]:not([data-m-ghost])")) || null;
 }
+// said by a screen reader, seen by nobody ("Moved to 2 of 5", "Nothing found"): in the window on top, what is behind it isn't heard
+let heardT = 0;
+export function heard(text, after = 60) {
+  const host = floatHost();
+  let el = host.querySelector(":scope > .fm-heard.all");
+  if (!el) { el = document.createElement("span"); el.className = "fm-heard all"; el.setAttribute("role", "status"); host.append(el); }
+  clearTimeout(heardT); el.textContent = ""; // (the same words twice are said twice)
+  heardT = setTimeout(() => { el.textContent = text; }, after);
+}
 // is a mouse on its way from a to box r? (p inside the triangle from a to r's near side: a submenu stays open meanwhile)
 export function headingTo(p, a, r) {
   const x = r.left >= a.x ? r.left : r.right <= a.x ? r.right : null;
