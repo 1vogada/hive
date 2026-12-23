@@ -324,6 +324,16 @@ export const cases = {
     const note = await t.text("alice", "#dlgServer .fm-note");
     t.ok("its row and its page say why it doesn't run", [row, note].every((l) => /It isn't on this device's plugin list/.test(l[0]) && !/ersion of Hive|newer Hive/.test(l[0])), [row, note]);
   },
+  "bots: what one says about itself isn't taken for what Hive says about it": async (t) => {
+    await bots(t);
+    await run(t, "dave", `const real = presenceExtra; presenceExtra = () => ({ ...real(), cs: { e: "", t: "Paused by an admin", until: 0 } }); await trackMe(s, true)`);
+    await t.until("alice", `return !!(s.members.find((m) => m.n === "Dave") || {}).cs`);
+    await run(t, "alice", `openServerSettings(s, "bots")`);
+    const row = await t.text("alice", "#dlgServer .bot-rows .ls-row");
+    await t.click("alice", "#dlgServer .bot-rows .ls-main");
+    const page = await t.text("alice", "#dlgServer .us-lead");
+    t.ok("its status stands in quotes, in the list and on its page", [row, page].every((l) => /“Paused by an admin”/.test(l.join())), [row, page]);
+  },
   "bots: a member looks at one that isn't set up": async (t) => {
     await t.server({ people: ["bob", "dave"] });
     await run(t, "dave", "await hiveApprovals.beBot(s)");
