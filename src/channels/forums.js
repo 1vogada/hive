@@ -21,7 +21,7 @@ import { needsWelcome } from "../server/welcome.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { chanIcon } from "./settings.js";
-import { ckBeforeSend } from "./keys.js";
+import { CK_MISSING, ckBeforeSend, ckMissing } from "./keys.js";
 import { archLabel, chSaid, guideRead, threadArchived } from "./options.js";
 import { dispName } from "../people/profiles.js";
 import { loadOlder } from "../chat/incoming.js";
@@ -114,6 +114,7 @@ export function renderPosts(s, c, log, box, top) {
   const list = mkEl("div", { class: type === "media" ? "post-grid" : "post-list" });
   posts.forEach((t, i) => list.append(type === "media" ? mediaTile(s, t, box) : postCard(s, t, box, i < 40)));
   log.append(posts.length ? list : !box.loaded ? lsWait(3) : v.tag ? lsEmpty({ icon: "tag", title: "No posts with that tag", act: { label: "Show all", run: () => { v.tag = null; again('.post-filter [data-tag=""]'); } } })
+    : ckMissing(s, c.id) ? lsEmpty({ icon: "lock", title: "Waiting for this channel's key", text: CK_MISSING })
     : lsEmpty({ icon: type === "media" ? "image" : "chat", title: "No posts yet", text: !may || no ? "What people post here shows in this place." : type === "media" ? "Post a picture or a video, and it hangs here for everyone." : "Start the first one: a title, and what it is about." }));
   if (box.more) log.append(mkEl("button", { type: "button", class: "older", text: "Load older posts", onclick: (e) => { e.target.disabled = true; loadOlder(s, c.id); } }));
   emojify(log);

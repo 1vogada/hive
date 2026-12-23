@@ -17,7 +17,7 @@ The code: `src/settings/keys.js` (the list and the rules), `src/settings/shortcu
 
 ## The quick switcher
 
-**Ctrl+K** (⌘K on a Mac), or your picture at the bottom left → **Quick switcher**, opens one box that goes anywhere and does anything (`src/ui/quick-switcher.js`).
+**Ctrl+K** (⌘K on a Mac), or your picture at the bottom left → **Find**, opens one box that goes anywhere and does anything (`src/ui/quick-switcher.js`).
 
 - **With nothing typed** it shows what is unread (mentions first), where you just were, the channels of the server you're in, your conversations and the rest.
 - **Type a part of a name**: servers, channels, threads, friends and people from your servers. Settings are found by their words ("dark mode", "ring"), and so is everything the menus of you, the open channel and the open server can do: "mute", "invite", "do not disturb". What matched is marked.

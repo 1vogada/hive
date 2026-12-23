@@ -4,7 +4,7 @@ import { $ } from "../core/constants.js";
 import { b64u, toast, unb64u } from "../core/helpers.js";
 import { aesKey } from "../core/crypto.js";
 import { icon, setIconText } from "../ui/icons.js";
-import { curEpoch, epochKey, gated } from "../protected/keys.js";
+import { curEpoch, epochKey, gated, noChanKey } from "../protected/keys.js";
 import { chanLayer, ckKey, ckVerKey } from "../channels/keys.js";
 import { prefs } from "../settings/prefs.js";
 import { vofSnippet } from "../features/view-once-files.js";
@@ -66,7 +66,7 @@ export async function encryptFile(s, path, bytes, chId = null) {
   }
   const cl = chId ? chanLayer(s, chId) : null;
   const e = gated(s) ? curEpoch(s) : 0, key = cl ? await ckKey(s, cl.c, cl.kid) : await epochKey(s, e);
-  if (!key) throw new Error(cl ? "You don't have this private channel's key yet" : "You don't have this server's current key");
+  if (!key) throw cl ? noChanKey() : new Error("You don't have this server's current key");
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode("file:" + path) }, key, bytes);
   return { iv: (cl ? "c" + cl.v + "." + cl.c + ":" : e ? "e" + e + ":" : "") + b64u(iv), data: new Uint8Array(ct) };

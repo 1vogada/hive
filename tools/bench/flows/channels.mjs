@@ -462,6 +462,32 @@ export const cases = {
     await t.click("alice", "#dlgServer .us-content button", "Let in");
     t.ok("let in, he doesn't stand there any more", (await t.until("alice", 'return !/Bob/.test(document.querySelector("#dlgServer .us-content").innerText)', 3000)) === true, await rows("Bob"));
   },
+  "someone new writes before the channel's key is theirs": async (t) => {
+    await t.server({ protect: true, people: [] });
+    const G = 'chan("general").id', link = await t.ev("alice", "s.ckBusy = true; return createInvite(s, 3600, 5)"); // (ckBusy: her Hive lets people in, and hands no channel key over)
+    await t.ev("alice", `sendOptimistic(s, { chId: ${G} }, { k: "msg", t: "written before" }); return 0`);
+    await t.ev("bob", `joinInvite(inviteFrom(${JSON.stringify(link)})).catch(console.error); return 0`);
+    await t.until("bob", `const v = S.servers.get(${JSON.stringify(t.srv)}); return !!(v && v.g && v.current && hasKey(v, v.g.epoch))`, 20000);
+    await t.ev("bob", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); if (S.current !== s.id) await openServer(s.id); return 0`);
+    const log = async (who) => (await t.text(who, "#log")).join(" "), write = async (words) => { await t.p.bob.locator("#text").fill(words); await t.p.bob.keyboard.press("Enter"); };
+    t.ok("the channel says why it is empty", /shows once you have this channel's key/.test(await log("bob")), await log("bob"));
+    await write("hello, I am new"); await write("and a second one");
+    const wait = await t.until("bob", 'const l = [...document.querySelectorAll("#log .local-status")].map((e) => e.innerText); return l.length > 1 && l.join(" | ")') || "";
+    t.ok("what I write waits, and says for what", (wait.match(/Waiting for this channel's key, then it sends itself/g) || []).length === 2, wait);
+    await t.ev("alice", "s.ckBusy = false; s.ckTry = new Map(); await ckTick(s); return 0");
+    t.ok("then it goes out by itself, in order", await t.until("alice", `const l = boxFor(s, ${G}).rows.filter((m) => m.v && !m.local && m.n === "Bob").map((m) => m.t).join(); return l === "hello, I am new,and a second one"`, 9000), await log("alice"));
+    t.ok("and what was written before is there", await t.until("bob", 'const l = document.querySelector("#log"); return /written before/.test(l.innerText) && !l.querySelector(".local-status") && /This is the start of the channel/.test(l.innerText)'), await log("bob"));
+  },
+  "what I write without internet": async (t) => {
+    await t.server({ people: ["bob"] });
+    const write = async (words) => { await t.p.alice.locator("#text").fill(words); await t.p.alice.keyboard.press("Enter"); await t.wait(150); };
+    await t.ev("alice", 'store.set("hive-offline-demo", "1"); return 0'); await write("first"); await write("second");
+    const wait = await t.until("alice", 'const l = [...document.querySelectorAll("#log .local-status")].map((e) => e.innerText); return l.length > 1 && l.join(" | ")') || "";
+    t.ok("both wait for the internet", (wait.match(/Waiting for the internet, then it sends itself/g) || []).length === 2, wait);
+    await t.ev("alice", 'store.del("hive-offline-demo"); obFlush(s); return 0');
+    t.ok("and go out in order, once each", await t.until("bob", 'return boxFor(s, chan("general").id).rows.filter((m) => m.n === "Alice" && m.v).map((m) => m.t).join() === "first,second"', 9000));
+    t.ok("nothing is left waiting", await t.until("alice", 'return !document.querySelector("#log .local-status") && !store.get("hive-outbox")')); meant(t, /Failed to fetch/);
+  },
   "a private channel in a protected server: who gets its key": async (t) => {
     await t.server({ protect: true, people: ["bob", "carol"] });
     // (whose Hive hands a key out first, and when, is by chance: here Alice's looks again and again)

@@ -10,7 +10,8 @@ one comes every 30 seconds. While Hive is open, you get its normal notifications
 
 ## When none comes
 
-- Only messages sent from the Hive app ring. Bots, Claude and words that alert you don't, and neither do scheduled messages or calls.
+- Only messages sent from the Hive app ring, also a new post in a forum and a forwarded message. Bots, Claude and words that
+  alert you don't, and neither do scheduled messages or calls.
 - After someone is kicked from a protected server its key changes. Your closed devices hear about that server
   again once Hive has been open there. That's on purpose: someone kicked can't ring you any more.
 - A newly joined server or channel counts from a minute after Hive on that device knows about it.

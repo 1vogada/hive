@@ -11,6 +11,7 @@ import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmGroup, fmMore, fmNote, fmPick, fmPoints, fmPreview, fmRow } from "../kit/form.js";
 import { can } from "../server/governance.js";
+import { NO_CHAN_KEY } from "../protected/keys.js";
 import { memberAvatar, openServerSettings, rosterAll, srvGo } from "../server/settings-dialog.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { scmdApply } from "../server/commands.js";
@@ -145,14 +146,15 @@ export function localMsg(s, where, payload, attach) {
   return m;
 }
 export async function deliverLocal(s, m) {
-  const { where, payload, attach } = m.send, cn = m.cn;
-  if (obBehind(s, m)) return obPark(s, m); // after the ones that are waiting for the internet (outbox.js)
+  const { where, payload, attach } = m.send, cn = m.cn, first = obBehind(s, m);
+  if (first) return obPark(s, m, first.obKey); // after the ones that are waiting already (outbox.js)
   try {
     if (DEMO && store.get("hive-demo-fail-once")) { store.del("hive-demo-fail-once"); throw new Error("Simulated failure (hive-demo-fail-once)"); }
     if (attach.length && !payload.f && !payload.vf) {
       await ckBeforeSend(s, where.t ? where.t.chId : where.chId); // files go under the channel's newest key
       try { payload.f = await uploadAttachments(s, s.channels.get(where.t ? where.t.chId : where.chId) || {}, attach); vofMove(payload); } // (view-once attachments: f → vf)
       catch (e) {
+        if (e && e.noKey) throw e;
         const msg = String(e && (e.message || e.error) || e);
         throw new Error(/bucket/i.test(msg) ? "Image uploads aren't set up yet: run setup-storage.sql in Supabase" : "Upload failed: " + msg);
       }
@@ -162,7 +164,7 @@ export async function deliverLocal(s, m) {
     pushPing(s, where.t ? where.t.chId : where.chId, where.t || null, payload);
   } catch (e) {
     if (!m.local) return; // the row got in after all
-    if (obNetErr(e) || (m.obGo && obBrake(e))) return obPark(s, m); // goes out by itself later
+    if (obNetErr(e) || (m.obGo && obBrake(e)) || (e && e.noKey)) return obPark(s, m, !!(e && e.noKey)); // goes out by itself later
     if (!e || !e.quiet) console.error(e);
     m.state = "failed";
     plActErr(); // (plugins)
@@ -249,7 +251,7 @@ export function localDecorate(s, m, row, body, acts) {
   if (m.state === "sending") return;
   const wait = m.state === "queued";
   const st = document.createElement("div"); st.className = "local-status" + (wait ? " wait" : "");
-  const why = document.createElement("span"); why.textContent = wait ? "Waiting for the internet, then it sends itself" + (m.obFiles ? ". Keep this tab open, its files aren't saved" : "") : "Couldn't send"; why.title = m.error || "";
+  const why = document.createElement("span"); why.textContent = wait ? `Waiting for ${m.obKey ? "this channel's key" : "the internet"}, then it sends itself` + (m.obFiles ? ". Keep this tab open, its files aren't saved" : "") : "Couldn't send"; why.title = wait && m.obKey ? NO_CHAN_KEY : m.error || "";
   if (wait) st.append(icon("hourglass"));
   const btn = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "link-btn"; b.textContent = label; b.onclick = (e) => { e.stopPropagation(); fn(); }; return b; };
   st.append(why, " · ", btn(wait ? "Try now" : "Retry", () => (wait ? obNow(s, m) : retryLocal(s, m))), " · ", btn("Delete", () => dropLocal(s, m)));
@@ -264,7 +266,7 @@ export function localMenu(s, m, at) {
     m.t && { label: "Copy text", icon: "copy", run: () => copy(m.t, "Message copied") },
     m.state !== "sending" && "-",
     m.state !== "sending" && { label: "Delete", icon: "trash", danger: true, run: () => dropLocal(s, m) },
-  ], { kind: "local", label: "Message", head: { title: bad ? "Couldn't send" : wait ? "Waiting for the internet" : "Sending…", sub: bad ? m.error || "" : wait ? "It sends itself when you're back" : "", icon: bad ? "warn" : "hourglass" } });
+  ], { kind: "local", label: "Message", head: { title: bad ? "Couldn't send" : wait ? `Waiting for ${m.obKey ? "this channel's key" : "the internet"}` : "Sending…", sub: bad ? m.error || "" : wait ? "It sends itself when " + (m.obKey ? "someone who has it opens Hive" : "you're back") : "", icon: bad ? "warn" : "hourglass" } });
 }
 
 // ---- the status line on my own last message

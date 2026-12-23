@@ -22,8 +22,10 @@ How to build with it: [menu-style.md](../menu-style.md). What people see: [What'
 - **Then ten reviews** by agents that hadn't seen the work: people, servers, channels, plugins and bots, accounts and direct
   messages, message tools, settings, keyboard and screen reader, look, security. About 130 findings, each with a script or a
   picture that shows it.
-- **Then the fixes**, nine branches at once. A fault that people could meet became a case that fails before its fix and
-  passes after it (`tools/bench/flows/`, over 200).
+- **Then the fixes**, ten branches at once. A fault that people could meet became a case that fails before its fix and
+  passes after it (`tools/bench/flows/`, over 240 cases with more than 600 checks).
+- **Last the old parts out:** 24 builders of rows, cards and windows and some 130 style rules that nothing uses any more. The
+  computed look of 78 windows and pages, on a computer and a phone, is the same before and after.
 
 ## What is new, and where
 
@@ -69,6 +71,14 @@ Older than this work:
 - **Hidden notes** opened although the window for their password had been closed.
 - A saved message was lost when Saved was opened at once; a poll, an event, a draft or a GIF hung at "sending" where one may
   not write; being signed out from elsewhere said nothing.
+- **Right after joining** a protected server, what someone wrote in the first seconds failed: nobody had handed them the
+  channel's key yet. It waits for the key now and then sends itself, and the channel says why it looks empty
+  ([waiting messages](../outbox.md)).
+- **A timeout, a block or a closed thread** left a thread's message box as it was: open where nothing arrived, or locked
+  after it was over. A tick in a checklist and a move in a game followed other rules than a message. One rule for all now
+  (`postNo`, `lockNo` in `src/chat/extras.js`).
+- **A new post in a forum** and a forwarded message didn't ring people who have Hive closed.
+- Dropping a file beside the message box made the browser leave Hive and open the file.
 
 New in this work, and gone before it went live:
 
@@ -99,15 +109,14 @@ title once there is one; deleting is one red row at the very end of a page; a wi
   member's own name, nickname and bot mark (tried again after the fixes), and no markup or script got into a page. The plugin
   attack suite: 554 checks pass, none fails ([how it is run](../../PLUGINS.md)).
 - The Node tests, except claude-bot's "a killed bot process", which fails on main in a cloud container too.
-- Every way named in What's new was clicked through, and every "Show me", as an owner, as a member without rights and as
-  someone new, on a computer and a phone.
+- `tools/bench/flows/news.mjs` walks every way named in the new entries of What's new, and clicks every "Show me" as an
+  owner, as a member without rights and as someone new, on a computer and a phone.
 
 Not tried: real phones, Firefox and Safari, a real screen reader, the real database, calls between real accounts,
 notifications while Hive is closed.
 
 ## Left
 
-- A new post in a forum sends no notification to people who have Hive closed.
 - Opening a window or a sheet makes the browser work out the look of the whole page once more: 8 ms on a computer, some 30 ms
   on a phone four times slower. That comes with the browser's own dialogs, which keep the keyboard inside the window.
 - A formula of nearly 5,000 braces inside each other takes over two seconds to draw.

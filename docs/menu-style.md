@@ -167,6 +167,12 @@ What was decided once, so that no page or window has to choose again. The parts 
   `mkEl("span", { text: name })`: in plain words the kit turns a glyph at the start into one of Hive's icons.
 - **What plugins add** to a menu stands under a small heading "Plugins", with the plugin's own icon (or the puzzle piece)
   and "Plugin: its name" under it, so that nobody takes it for Hive's.
+- **May I write here?** `postNo(s, t, chId)` gives the reason why not for a message, `lockNo(s, t, chId)` for anything else that
+  makes a row of mine (a tick, a move in a game), both in `src/chat/extras.js`; "" means yes. The text goes into the
+  disabled button or the line where the box was. In a handler of a row that is just coming in, ask what is so now with
+  `asNow(s, fn)`: `can()` answers as of that row there.
+- **Leaving a settings page** with something unsaved on it asks first, also when a link inside the settings leads away
+  (`srvGo`, `usGo`). `{ sure: true }` skips the question: for when the page saved or deleted what was open on it.
 - **"Saved"** is only said by a button that has saved: when `run` gives back a promise that comes to nothing, the button says
   nothing, unless it has words for it (`fb: { done: "Sent" }`).
 
@@ -202,8 +208,8 @@ The parts do this by themselves; a hand-built control has to do all of it, which
 
 - On a phone (≤ 680 px) a menu and a window are sheets along the bottom that can be dragged down, a big window and a side
   panel take the screen, rows are at least 44 px high, and text boxes are 16 px so the page doesn't zoom.
-- Every menu, list, tab bar and grid moves with the arrow keys; Esc closes the topmost thing and the focus goes back to
-  where it was.
+- Every menu, list, tab bar and grid moves with the arrow keys, and so do the lists in a side panel; Esc closes the topmost
+  thing and the focus goes back to where it was.
 - A bar or a grid of buttons (tools, symbols) is one stop of Tab, and the arrows move in it: `lsKeys(el)`.
 - A button that is only an icon needs words all the same: `label` in a row's, a panel's or a window's small buttons (the
   tooltip and the name), `tip` and `aria` for `fmBtn`.

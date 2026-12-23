@@ -47,6 +47,7 @@ do something.
 - **Stay the longest:** the ones that go into the ⋯ last, up to five, the top one last of all. Search, Members, Call, Inbox
   and Threads until you change it.
 - **On a phone** the topic stands under the name.
+- **A thread** has one ⋯ at its top, the same menu as a right-click on it in the list of threads.
 - The light that shows a plugin using something of yours always stays, in front of the buttons.
 
 **For developers:** a feature adds its own entry with `menuAdd`, also a button on top of a channel, see

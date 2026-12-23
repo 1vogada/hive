@@ -13,8 +13,11 @@ under each one.
   stays "waiting" and goes on by itself.
 - A disappearing message's time starts when it goes out.
 - Nothing goes out twice: Hive first reads what it missed, and a message whose answer got lost is recognised by its nonce.
-- Only a missing connection makes a message wait. Anything else (no permission, too long) is "Couldn't send" with Retry.
-  Scheduled messages (/later), edits and reactions don't wait: they tell you that they didn't go through.
+- **Right after joining** a protected server your Hive may not have a channel's key for some seconds: someone who has it hands
+  it over while their Hive is open. What you write until then waits too, with "Waiting for this channel's key, then it sends
+  itself", and the channel says so where its messages will be.
+- Nothing else makes a message wait (no permission, too long): that is "Couldn't send" with Retry. Scheduled messages
+  (/later), edits and reactions don't wait: they tell you that they didn't go through.
 
 Code: `src/chat/outbox.js`, called from `deliverLocal` in `src/chat/delivery.js`. In demo mode localStorage
 `hive-as-<name>:hive-offline-demo` = "1" plays a lost connection.

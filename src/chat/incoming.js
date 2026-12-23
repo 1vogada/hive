@@ -30,6 +30,7 @@ import { openChannel, pickChannel } from "../ui/navigation.js";
 import { shouldNotify } from "../channels/notify-types.js";
 import { threadEvent, threadRow } from "../threads/rules.js";
 import { adoptLocal, dropLocal } from "./delivery.js";
+import { obFlush } from "./outbox.js";
 import { ackLoaded, fxNote, queueAck } from "./acks.js";
 import { countMention, keywordHit } from "../settings/notify-levels.js";
 import { expGoneOnArrival, expTrack, rowExp } from "../features/disappearing.js";
@@ -105,6 +106,7 @@ export async function handleRowInner(s, row, live) {
     if (s.keyGot) { got = true; s.keyGot = false; }
     if (ck && await walkChanPrev(s)) got = true;
     if (got) await unlockRows(s);
+    if (got && ck) { obFlush(s); scheduleRender(); } // what I wrote before this channel's key was here, and "you don't have it yet" goes
     if (s.ready) {
       renderRail();
       if (S.current === s.id) {

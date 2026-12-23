@@ -15,7 +15,7 @@ import { nameOf } from "./rekey.js";
 import { memberAvatar, openServerSettings } from "./settings-dialog.js";
 import { CH_TABS, chanIcon, chShow } from "../channels/settings.js";
 import { canSee } from "../channels/private.js";
-import { ckRotate, ckSoon, ckTick } from "../channels/keys.js";
+import { CK_MISSING, ckMissing, ckRotate, ckSoon, ckTick } from "../channels/keys.js";
 import { ACC_NAME } from "../channels/access.js";
 import { dispName } from "../people/profiles.js";
 import { cur, curChannel } from "../render/render.js";
@@ -96,6 +96,7 @@ export function aiThreadHead(s, c) {
 // the intro line at the top of a channel
 export function aiIntro(s, c) {
   const mode = chanAi(s, c.id);
+  if (ckMissing(s, c.id)) return CK_MISSING;
   if (mode === "open") return "This channel is NOT encrypted. Anyone with the app's public key can read it, Claude included.";
   if (mode === "none") return "This is the start of the channel. User only: end-to-end encrypted, and no AI can read it.";
   if (mode === "members") return "This is the start of the channel. AI + users: encrypted, but this server's AI members (like Claude) can read and post here.";

@@ -21,6 +21,8 @@ import { expTrack, nowSrv } from "../features/disappearing.js";
 //   sent twice. Two tabs never send the same one at once (a Web Lock per message).
 // - It is signed and sealed when it goes out, so with the key of that moment. A disappearing message's time starts then.
 // - Too many at once for the database (obBrake): the rest keeps waiting and goes on by itself.
+// - A channel whose key nobody has handed me yet (I just joined) is waited for the same way (m.obKey). handleRowInner
+//   tries again as soon as it is here.
 // - Anything else than no connection (no permission, too long, ...) is "Couldn't send" with Retry, as always.
 // Slowmode is kept: the next one waits for it. Scheduled messages (/later) don't wait here, they say that they failed.
 const OUTBOX_KEY = "hive-outbox"; // [{sv, me, ch, th, at, left, p}] (in the wipe lists of account/resets.js)
@@ -38,13 +40,13 @@ export const obBrake = (e) => !!e && (e.hint === "hive-rate" || /too many messag
 const obBox = (s, m) => (m.send.where.t ? m.send.where.t.box : boxFor(s, m.send.where.chId));
 const obChan = (m) => (m.send.where.t ? m.send.where.t.chId : m.send.where.chId);
 const obWaiting = (box) => (box.local ? [...box.local.values()].filter((m) => m.state === "queued") : []);
-// something I wrote before it is still waiting in the same place
-export const obBehind = (s, m) => !m.obGo && obWaiting(obBox(s, m)).some((x) => x !== m);
+// what I wrote before it and is still waiting in the same place
+export const obBehind = (s, m) => (m.obGo ? null : obWaiting(obBox(s, m)).find((x) => x !== m));
 
-// it waits: kept, drawn, tried again later
-export function obPark(s, m) {
+// it waits: kept, drawn, tried again later. key: for the channel's key, not for the internet
+export function obPark(s, m, key = false) {
   const { where, payload, attach } = m.send;
-  m.state = "queued"; m.error = "";
+  m.state = "queued"; m.error = ""; m.obKey = key;
   if (m.obLeft === undefined) m.obLeft = payload.exp > 0 ? Math.max(60000, payload.exp - nowSrv()) : 0;
   if (m.obLeft) m.exp = 0; // it doesn't disappear while it waits
   m.obFiles = !!attach.length && !payload.f && !payload.vf;
