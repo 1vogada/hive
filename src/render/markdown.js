@@ -50,11 +50,12 @@ function maskedLink(label, href) {
   // any address-like word in the label counts ("Log in at paypal.com now", "paypal.com.", a trailing space), after
   // folding look-alikes: NFKC (fullwidth letters), invisible format characters out, the ideographic full stops as "."
   const host = (h) => h.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
-  const norm = label.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/[\u3002\uFF0E\uFF61]/g, ".");
+  const norm = label.normalize("NFKC").replace(/[\p{Cf}\p{DI}]/gu, "").replace(/[\u3002\uFF0E\uFF61]/g, ".");
   const looks = [...norm.matchAll(/(?<![\p{L}\p{N}-])((?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,})(?![\p{L}\p{N}-])/gu)].map((x) => x[1]);
   let real = u.hostname;
   try { real = decodeURIComponent(real); } catch {}
-  if (looks.some((h) => host(h) !== host(u.hostname) && host(h) !== host(real))) {
+  // (and words that begin like a channel's name: "#design" is a link of Hive's own)
+  if (/^[^\p{L}\p{N}]*#/u.test(norm) || looks.some((h) => host(h) !== host(u.hostname) && host(h) !== host(real))) {
     const h = document.createElement("span"); h.className = "masked-host"; h.textContent = " (" + u.hostname + ")";
     a.append(h);
   }

@@ -7,6 +7,7 @@ Forwarding, reminders, checklists, times, jumping to a date, exporting, message 
 - Right-click a message (or long-press it) → **Forward…**. Tick up to five places: the ones you wrote in last are on top, then your DMs, then every server with the channels you can write in. Type to find one (`#gen`, a server's name, a friend).
 - **Your own words** go as a message of yours right after the copy. Not in a channel with slowmode, which lets one message through at a time; the window says so.
 - The copy says where it came from and who wrote it; in the same server a click on that jumps to the original. There it names the channel as it is called now, and the author from the original itself when that is loaded on your device; a copy from another server says what the app that forwarded it said, which nobody can check. Out of a DM it only says "a direct message". Attachments are downloaded, decrypted and encrypted again for each place.
+- A [`#name`](servers-and-channels.md#a-new-channel) in the copy is a link as long as the text comes from this server. From another server, a DM or a group it is a word: it means a channel over there, also when the copy is forwarded on.
 - From an encrypted channel into one that isn't, the window warns and the button says **Forward anyway**. A disappearing message's copy disappears at the same time as the original; a view-once message can't be forwarded.
 - A poll goes as text without the voting, an event as text with its time, a checklist as it is now.
 - When it doesn't get through somewhere, the window stays open and says why: that place is still ticked, so **Forward** tries it again. One that was deleted meanwhile is marked as gone, and the others get it. Closing the window halfway stops it.
@@ -49,7 +50,7 @@ Click the line above a reply. When that message isn't loaded yet, Hive loads bac
 ## Export messages
 
 - Right-click a channel or a DM → **Export messages…**. As **Text (.txt)**, easy to read, or **Data (.json)**, for programs; everything, or the last 7 days, 30 days or year.
-- Hive reads the history down to there, and 30 days further for [scheduled messages](send-later.md) that show in those days (the bar says how far it is; closing the window stops it), and saves the file on your device, **decrypted**: anyone who gets the file can read it.
+- Hive reads the history down to there, and 30 days further for [scheduled messages](send-later.md) that show in those days (the bar says how far it is; closing the window stops it), and saves the file on your device, **decrypted**: anyone who gets the file can read it. It is called like the server and the channel, in any alphabet, with the day.
 - Not in it: threads, and deleted, view-once or disappearing messages. Attachments are only named. A very long channel gives its newest messages, and says so.
 - Code: `src/chat/export.js`.
 

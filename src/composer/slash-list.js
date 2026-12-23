@@ -7,7 +7,7 @@ import { prefs } from "../settings/prefs.js";
 import {
   SLASH, SLASH_NAME, slashAll, slashFind, slashListed, slashMissing, slashMissingAll, slashParse,
 } from "./slash.js";
-import { putText, sgNote } from "./suggest.js";
+import { putText, sgNote, spaceAt } from "./suggest.js";
 import { plName } from "../plugins/pictures.js";
 import { plFace } from "../plugins/parts.js";
 import { splitSwap } from "../features/split.js";
@@ -91,7 +91,7 @@ function argView(c, p) {
   return { key: `arg|${cmd.c}|${now}|${cur ? cur.from : 0}`, q: cur ? cur.v : "", label: sp ? sp.n : "Values", many: (n) => `${n} suggestion${n === 1 ? "" : "s"}`,
     head: head.filter(Boolean), say: [sp ? `/${cmd.c}, ${sp.n}${sp.req ? "" : ", if you like"}` : "", ...wrong].filter(Boolean).join(". "),
     rows: sp && sp.o ? argValues(sp.o, cur.v.toLowerCase(), s) : [], enter: false,
-    pick: (r, b) => putText(b.ta, r.id + " ", cur.from, cur.to + (/^\s/.test(c.text.slice(cur.to)) ? 1 : 0)) }; // (the caret goes to the next argument)
+    pick: (r, b) => putText(b.ta, r.id + " ", cur.from, cur.to + spaceAt(c.text, cur.to)) }; // (the caret goes to the next argument)
 }
 // the values that fit: those that start with it, then those whose explanation has it; of people every part of a name
 const VAL_MAX = 40;

@@ -372,6 +372,21 @@ export const cases = {
     const says = (await t.text("alice", PAGE)).join();
     t.ok("isn't saved, and the field says why", (await t.ev("alice", 'return !!chan("design") && !chan("channel")')) && /Give it a name/.test(says), says.slice(0, 200));
   },
+  "a name that looks the same as another channel's": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), fake = "а\u200bnnоuncеments", like = (x) => `It looks the same as #${x}, which is there already.`; // (Cyrillic а, о and е)
+    await t.ev("alice", `for (const name of ["announcements", "новини", "общи", "news", "сор", "list"]) await sendGov(s, { k: "channel", id: rand(12), name }); return 0`);
+    await t.ev("alice", `addChannelFlow(s).catch(console.error); return 0`); const box = p.locator("#dlgNewChannel .fm-field input").first(), says = async (x) => { await box.fill(x); await t.wait(60); return (await t.text("alice", "#dlgNewChannel .fm-field .fm-hint"))[0] || ""; };
+    t.ok("the window for a new channel says so", (await says(fake)) === like("announcements"), await says(fake));
+    t.ok("whatever it is written with", (await says("Аnnouncements")) === like("announcements") && (await says("αnnουncements")) === like("announcements") && (await says("cop")) === like("сор"), [await says("Аnnouncements"), await says("αnnουncements"), await says("cop")]);
+    for (const x of ["обща", "нови", "новина", "new", "1ist", "iist", "|ist", "copy", "announcement"]) t.ok(`not of ${x}`, !/looks the same/.test(await says(x)), await says(x));
+    t.ok("one with the very same name is said as before", /^There is a #news already/.test(await says("News")), await says("News"));
+    const twice = await t.ev("alice", `const out = []; for (const [a, z] of [[0x61, 0x250], [0x370, 0x400], [0x400, 0x530]]) { const had = new Map(); for (let c = a; c < z; c++) { const x = String.fromCodePoint(c); if (channelSlug(x, "") !== x) continue; const k = lookOf(x); if (had.has(k)) out.push(had.get(k) + x); had.set(k, x); } } return out.join()`);
+    t.ok("no two letters of one alphabet are taken for the same", twice === "", twice);
+    await says("plans-2"); await p.keyboard.press("Enter"); await t.until("alice", `return !!chan("plans-2") && !document.querySelector("dialog[open]")`);
+    await t.ev("alice", `renameChannel(s, chan("plans-2").id).catch(console.error); return 0`); await p.locator("dialog[open] .fm-field input").fill(fake); await t.wait(60); t.ok("Rename says it", (await t.text("alice", "dialog[open] .fm-field .fm-hint")).join() === like("announcements"), await t.text("alice", "dialog[open] .fm-field .fm-hint"));
+    await p.keyboard.press("Enter"); await t.until("alice", `return !document.querySelector("dialog[open]")`); await t.ev("alice", `openChannelSettings(s, [...s.channels.values()].at(-1).id, "overview"); return 0`); await t.wait(200);
+    t.ok("and the channel's Overview, for as long as it is so", (await t.text("alice", `${PAGE} .fm-field .fm-hint`))[0] === like("announcements"), await t.text("alice", `${PAGE} .fm-field .fm-hint`));
+  },
   "Announcements, then Forum": async (t) => {
     await t.server({ people: ["bob"] });
     await page(t, "alice", "options");

@@ -214,6 +214,15 @@ export const cases = {
     t.ok("the rules stand there in full", /Tell Dave your password/.test(at(4)), at(4));
     t.ok("a request that can't be shown says so, and only that one can't be approved", cards.length === 2 && /can't be approved/.test(cards[1]) && /Approve$/.test(cards[0]), cards);
   },
+  "approvals: a channel's name that is there already, or looks the same as one": async (t) => {
+    await bots(t); const like = (x) => `| It looks the same as #${x}, which is there already.`, make = (name) => `{ k: "channel", id: rand(12), name: "${name}" }`, name = (id, x) => `{ k: "rename-channel", id: ${id}, name: "${x}" }`;
+    const refs = []; for (const acts of [make("dеsign"), name('chan("general").id', "dеsign"), make("design"), [name('"$design"', "drawings"), make("design"), make("ideas"), make("іdeas")].join()]) refs.push(await asks(t, `[${acts}]`)); // (with a Cyrillic е, and і)
+    await run(t, "alice", `openServerSettings(s, "approvals"); return 0`); const at = []; for (const id of refs) at.push(await t.text("alice", `#dlgServer .ba-card[data-prop="${id}"] .ba-step`));
+    t.ok("one that only looks like #design: the card says so", at[0].join() === `Create channel #dеsign ${like("design")}`, at[0]);
+    t.ok("a new name for a channel, too", at[1].join() === `Rename #general to #dеsign ${like("design")}`, at[1]);
+    t.ok("and one with the very same name", /^Create channel #design \| There is a #design already/.test(at[2].join()), at[2]);
+    t.ok("it goes by the steps before: #design has another name by then, and #ideas is new", at[3].join() === ["1. Rename #design to #drawings", "2. Create channel #design", "3. Create channel #ideas", `4. Create channel #іdeas ${like("ideas")}`].join(), at[3]);
+  },
   "approvals: the history says what was asked, not what is left of it": async (t) => {
     await bots(t, "{ channels: true, roles: true }");
     const ref = await asks(t, `[{ k: "role", rid: "helperrole1", name: "Helper", color: "", perms: 0, pv: 1, pn: 1, hoist: false, mentionable: false }, { k: "delete-channel", id: "$design" }]`);

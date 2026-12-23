@@ -36,6 +36,7 @@ import { growTa } from "../composer/box.js";
 import { CMP, refreshComposer, updatePreview } from "../chat/extras.js";
 import { sgClose } from "../composer/suggest.js";
 import { stashDraft } from "../composer/drafts.js";
+import { isFar } from "../chat/forwarding.js";
 import { dmTitle } from "../dm/names.js";
 import { cemoOut } from "../server/emoji.js";
 import { cancelSplitCompose, clearSplitAttach, inSplit, SP, splitCompose } from "../features/split.js";
@@ -61,8 +62,8 @@ import { cancelSplitCompose, clearSplitAttach, inSplit, SP, splitCompose } from 
 
 const cbErr = () => Object.assign(new Error("not sent"), { quiet: true, keep: true }); // the composers keep the text
 export const gtOf = (m) => prefs.chat.gtView === "green" || (prefs.chat.gtView === "sender" && !!m.gt);
-// fillText's options for message m (box: for ">>id" links and "(You)")
-export function msgFmt(s, box, m) { return { gt: gtOf(m), md: prefs.chat.md, box, me: s.me, s }; }
+// fillText's options for message m (box: for ">>id" links and "(You)"). The #names in a text from another server aren't this one's channels
+export function msgFmt(s, box, m) { return { gt: gtOf(m), md: prefs.chat.md, box, me: s.me, s: isFar(m) ? null : s }; }
 // payload / edit event: gt when I write greentext and it has a ">" line
 export function gtMark(p) { if (prefs.chat.gt && /^>/m.test(p.t || "")) p.gt = true; return p; }
 export const GT_LINK = /^>>(\d{1,18})(?!\d)/;

@@ -49,7 +49,7 @@ function contextAt(target, at) {
 function personAt(target, msgEl) {
   const { s: sv, m } = rowMsg(msgEl);
   if (!sv) return null;
-  const at = target.closest(".text .at");
+  const at = target.closest(":is(.text, .poll, .checklist, .evt) .at");
   if (at) return atWho(sv, at);
   if (!target.closest(".meta .who, .gutter .avatar")) return null;
   return m && m.v && UID_RE.test(m.s || "") ? { s: m.s, n: m.n } : null;

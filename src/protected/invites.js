@@ -1,6 +1,6 @@
 import { P } from "../shared/governance.js";
 import { B64K } from "../shared/keys.js";
-import { b64u, copy, inviteUrl, toast, unb64u } from "../core/helpers.js";
+import { b64u, copy, fileWord, inviteUrl, toast, unb64u } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { aesKey, hkdfHex, hkdfRaw, seal, sha256hex } from "../core/crypto.js";
 import { mkEl } from "../kit/el.js";
@@ -104,7 +104,7 @@ async function saveQr(m, name) {
   const c = window.HiveQR.toCanvas(m, { scale: Math.max(4, Math.floor(1000 / (m.length + 8))) }), b = await new Promise((r) => c.toBlob(r, "image/png"));
   if (!b) throw quietError("the picture couldn't be made");
   const url = URL.createObjectURL(b), a = document.createElement("a");
-  a.href = url; a.download = "hive-invite-" + (name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "server") + ".png";
+  a.href = url; a.download = "hive-invite-" + fileWord(name, "server") + ".png";
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }

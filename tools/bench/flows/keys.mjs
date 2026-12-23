@@ -81,6 +81,22 @@ export const cases = {
     t.ok("Enter on the quote: the keys are on the message it answers", h.id === first && !h.in && h.ring === "solid", h);
     t.ok("which is on the screen", await run(t, "alice", `const a = document.activeElement.getBoundingClientRect(), l = $("log").getBoundingClientRect(); return a.top >= l.top && a.bottom <= l.bottom`));
   },
+  "a name in a poll, a checklist and an event opens who it is, like in a message": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"), BOB = "#dlgProfile[open]", shut = async () => { await p.keyboard.press("Escape"); await t.until("alice", `return !document.querySelector("dialog[open], .mn")`); await t.wait(120); };
+    const e = `{ t: "Games at @Bob, see #design", at: Date.now() + 9e6, w: "with @Bob", d: "Ask @Bob" }`;
+    await run(t, "alice", `const c = s.current, e = ${e}; await sendEvent(s, c, { k: "msg", t: "Poll", poll: { q: "Is @Bob coming?", a: ["Ask @Bob", "No"], multi: false, end: null } });
+      await sendEvent(s, c, { k: "msg", t: "List", cl: { t: "For @Bob", i: ["Call @Bob", "Pack"], open: true } }); await sendEvent(s, c, { k: "msg", t: "Games", evt: e, poll: evtPoll(e) }); return 0`);
+    await t.until("alice", `return !!document.querySelector("#log .evt")`);
+    for (const x of [".poll-q", ".cl-title", ".cl-label", ".evt-title", ".evt-line", ".evt-desc"]) {
+      const at = p.locator(`#log ${x} .at`).first(); await at.click(); const card = await t.until("alice", `return !!document.querySelector("${BOB}")`, 1500); t.ok(`a click, ${x}`, card === true && /Bob/.test((await t.text("alice", BOB)).join())); await shut();
+      await at.click({ button: "right" }); await t.wait(150); const menu = (await t.text("alice", ".mn")).join(); t.ok(`a right-click, ${x}: that person's menu`, /Bob.*Mention/.test(menu) && !/Reply/.test(menu), menu.slice(0, 80)); await shut();
+    }
+    t.ok("an event's title has its #channel as a link too", (await t.text("alice", "#log .evt-title .chan-link")).join() === "#design", await t.text("alice", "#log .evt-title"));
+    await p.locator("#log .poll-opt .at").click(); await t.until("alice", `return !!document.querySelector("#log .poll-opt.mine")`); t.ok("in an answer of the poll a click votes, so the name doesn't look like a button of its own", !(await run(t, "alice", `return !!document.querySelector("${BOB}")`)) && await run(t, "alice", `const a = document.querySelector("#log .poll-opt .at"), q = document.querySelector("#log .poll-q .at"); return a.matches(":hover") && getComputedStyle(a).backgroundColor === getComputedStyle(q).backgroundColor`));
+    await t.click("alice", "#text"); let h = await press(t, "alice", "Shift+F6", "Tab"); t.ok("with the keys: Tab goes to the name", /^@Bob/.test(h.in), h);
+    await press(t, "alice", "Enter"); await t.until("alice", `return !!document.querySelector("${BOB}")`, 1500); t.ok("and Enter opens it", /Bob/.test((await t.text("alice", BOB)).join())); await shut();
+    await press(t, "alice", "Escape", "ArrowUp", "ArrowUp"); const seen = []; for (let i = 0; i < 3; i++) { h = await press(t, "alice", "Tab"); seen.push(h.in); } t.ok("in a poll: the name in the question, then the answers", /^@Bob/.test(seen[0]) && /Ask @Bob/.test(seen[1]) && /No/.test(seen[2]), seen);
+  },
   "the folded messages of someone who is blocked": async (t) => {
     await t.server({ people: ["bob", "carol"] });
     const a = await says(t, "carol", "hi"), b = await says(t, "bob", "spam one"); await says(t, "bob", "spam two"); await says(t, "carol", "bye");
@@ -183,15 +199,34 @@ export const cases = {
     const list = (who) => t.text(who, "#sg-main .sg-o .sg-n"), type = async (who, x) => { const q = (await t.page(who)).locator("#text"); await q.fill(""); await q.pressSequentially(x); await t.wait(80); };
     await type("alice", "see #"); t.ok("all of them, in the order of the list on the left", (await list("alice")).join() === "general,design,общи-приказки,secret-plans,100-days,trip-planning", await list("alice"));
     await type("bob", "see #"); t.ok("only those that he can see", !(await list("bob")).includes("secret-plans") && (await list("bob")).length === 5, await list("bob"));
+    const side = async () => (await t.text("alice", "#sg-main .sg-o .sg-v")).map((x) => x.trim()).join();
     await type("alice", "see #pl"); t.ok("a word in the name, too", (await list("alice")).join() === "secret-plans,trip-planning", await list("alice"));
-    t.ok("its category is beside it", (await t.text("alice", "#sg-main .sg-o .sg-v")).join() === "Channels,Trips", await t.text("alice", "#sg-main .sg-o .sg-v"));
+    t.ok("its category is beside it, and of one that not everyone here can open that it is private, with a lock", (await side()) === "Private,Trips" && await run(t, "alice", `return document.querySelectorAll("#sg-main .sg-v .ui-ico").length`) === 1, await side());
     await p.keyboard.press("ArrowDown"); await p.keyboard.press("Enter"); await p.keyboard.type("today"); t.ok("Enter takes it, and one goes on writing", (await boxOf(t, "alice")) === "see #trip-planning today", await boxOf(t, "alice"));
     await type("alice", "виж #об"); await p.keyboard.press("Tab"); t.ok("another alphabet, with Tab", (await boxOf(t, "alice")) === "виж #общи-приказки ", await boxOf(t, "alice"));
     for (const [x, why] of [["nr#", "in a word"], ["##", "two of them"], ["# ", "a heading"], ["#nothinglikeit", "no such channel"], ["https://a.example/#gen", "an address"]]) { await type("alice", x); t.ok("no list: " + why, !(await list("alice")).length, await list("alice")); }
     await type("alice", "we're #1"); t.ok("#1 lists what starts with it", (await list("alice")).join() === "100-days", await list("alice")); await p.keyboard.press("Enter"); await t.until("alice", `return boxFor(s, s.current).rows.at(-1)?.t === "we're #1"`);
     t.ok("but Enter sends it as it is", await run(t, "alice", `return boxFor(s, s.current).rows.at(-1).t`) === "we're #1" && (await boxOf(t, "alice")) === "", await boxOf(t, "alice"));
     await type("alice", "go to #general"); await p.keyboard.press("Enter"); await t.until("alice", `return boxFor(s, s.current).rows.at(-1)?.t === "go to #general"`); t.ok("a name that is there in full: Enter sends", (await run(t, "alice", `return boxFor(s, s.current).rows.at(-1).t`)) === "go to #general");
+    await run(t, "alice", `await sendGov(s, { k: "channel-perms", id: chan("design").id, t: "m", tid: uid("Bob"), a: 0, d: P.VIEW_CHANNEL }); await openChannel(s, "chsecret0001"); return 0`); await type("alice", "see #");
+    t.ok("in a channel whose readers can open all of them, none is marked", (await side()) === "Channels,Channels,Channels,Channels,Channels,Trips", await side());
+    await run(t, "alice", `await sendGov(s, { k: "channel-perms", id: "chsecret0001", t: "m", tid: uid("Bob"), a: P.VIEW_CHANNEL, d: 0 }); return 0`); await type("alice", "see #");
+    t.ok("Bob is let in here, and kept out of another one: that one is", (await side()) === "Channels,Private,Channels,Channels,Channels,Trips", await side()); await run(t, "alice", `await openChannel(s, chan("general").id); return 0`);
     await run(t, "alice", `setChat("mention", false); return 0`); await type("alice", "see #"); t.ok("switched off with the names after @", !(await list("alice")).length); await run(t, "alice", `setChat("mention", true); return 0`); await p.locator("#text").fill("");
+  },
+  "the lists in the message box: the next line stays, and code has none": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"), q = p.locator("#text");
+    await run(t, "alice", `await sendGov(s, { k: "emoji", id: rand(9), name: "gameon", img: { p: s.id + "/" + rand(12), iv: rand(12) } }); return 0`);
+    // the text with the caret at |, and the last letter typed by hand
+    const type = async (x) => { const at = x.indexOf("|"); await q.fill(x.slice(0, at - 1) + x.slice(at + 1)); await p.evaluate((i) => document.getElementById("text").setSelectionRange(i, i), at - 1); await p.keyboard.type(x[at - 1]); await t.wait(80); return t.ev("alice", `return document.querySelectorAll("#sg-main:not([hidden]) .sg-o").length`); };
+    for (const [x, want] of [["go to #desi|\nsecond line", "go to #design \nsecond line"], ["ask @bo|\nsecond line", "ask @Bob \nsecond line"], ["great :gameo|\nsecond line", /^great <:gameon:[\w-]+> \nsecond line$/], ["/later 1|\nsecond line", /^\/later 1\S+ \nsecond line$/],
+      ["go to #desi| today", "go to #design today"], ["ask @bo|  him", "ask @Bob  him"]]) {
+      const n = await type(x); await p.keyboard.press("Tab"); const v = await boxOf(t, "alice");
+      t.ok(`Tab after ${JSON.stringify(x)}`, n > 0 && (want.test ? want.test(v) : v === want), [n, v]);
+    }
+    for (const x of ["see `#des|", "`npm i` and `#des|", "```\n#des|", "```js\ncolor: #des|\n```", "see `x #des|` here", "```\nhi @bo|", "see `x @bo|`", "```\nhi :gameo|", "see `:gameo|", "see `x :gameo|`"]) t.ok("no list in " + JSON.stringify(x), (await type(x)) === 0, await boxOf(t, "alice"));
+    for (const x of ["it`s in #des|", "`npm i` in #des|", "`npm i`\n#des|", "```\ncode\n``` #des|", "it`s @bo|", "it`s\nfor @bo|", "it`s :gameo|", "`a` :gameo|"]) t.ok("but one in " + JSON.stringify(x), (await type(x)) > 0, await boxOf(t, "alice"));
+    await q.fill("");
   },
   "#channel in a message opens it": async (t) => {
     await t.server({ people: ["bob"] });
@@ -213,6 +248,46 @@ export const cases = {
     await t.until("alice", `return document.querySelector("#log .evt .chan-link")`); const inCards = await t.ev("alice", `return [".poll-q", ".poll-opt", ".cl-title", ".cl-item", ".evt-line", ".evt-desc"].map((x) => document.querySelectorAll("#log " + x + " .chan-link").length).join()`);
     t.ok("in a poll's question, a checklist and an event as well, not on a button", inCards === "1,0,1,1,1,1", inCards);
     await run(t, "alice", `$("text").value = "**see** #design"; if (!mdPreview.on) togglePreview(); updatePreview("main"); return 0`); t.ok("the preview under the box shows it the same way", (await t.text("alice", ".md-preview .chan-link, #mdPreview .chan-link, .composer .chan-link")).length > 0 || await run(t, "alice", `return !!document.querySelector(".md-preview-label")?.parentElement.querySelector(".chan-link")`));
+  },
+  "#name when two channels have it: the older one": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"), made = await run(t, "alice", `return chan("design").id`);
+    await run(t, "alice", `await sendGov(s, { k: "channel", id: "chdesign0002", name: "design" }); await sendGov(s, { k: "channel", id: "chdesign0003", name: "design" }); await sendGov(s, { k: "order", ids: ["chdesign0002", "chdesign0003", ...s.created] });
+      await sendGov(s, { k: "channel-perms", id: "chdesign0002", t: "r", tid: "everyone", a: 0, d: P.VIEW_CHANNEL }); await openChannel(s, chan("general").id); return 0`);
+    await t.until("bob", `return s.chOrder[0] === "chdesign0002" && !canSee(s, "chdesign0002")`); await says(t, "alice", "see #design");
+    const leads = (who, id) => t.until(who, `const all = document.querySelectorAll("#log .chan-link"); return all.length && all[all.length - 1].dataset.channel === ${JSON.stringify(id)}`, 2500);
+    t.ok("one made later and dragged to the top doesn't take the name over", (await leads("alice", made)) === true && (await leads("bob", made)) === true);
+    const q = p.locator("#text"); await q.pressSequentially("see #des"); await t.wait(80); const rows = await t.text("alice", "#sg-main .sg-o .sg-n"); t.ok("the list has it once", rows.join() === "design", rows);
+    await p.keyboard.press("Enter"); await p.keyboard.press("Enter"); await t.until("alice", `return document.querySelectorAll("#log .chan-link").length === 2`); await p.locator("#log .chan-link").last().click();
+    await t.until("alice", `return s.channels.get(s.current).name === "design"`); t.ok("and what was picked is what opens", (await run(t, "alice", `return s.current`)) === made); await run(t, "alice", `await openChannel(s, chan("general").id); return 0`);
+    await p.reload(); await t.until("alice", `return !!(s && s.g && s.current)`, 15000); t.ok("after a reload as well", (await leads("alice", made)) === true);
+    const names = (id, name) => run(t, "alice", `await sendGov(s, { k: "rename-channel", id: ${JSON.stringify(id)}, name: ${JSON.stringify(name)} }); return 0`);
+    await names(made, "drawings"); t.ok("the older one gets another name: the next one, of those that one can see", (await leads("alice", "chdesign0002")) === true && (await leads("bob", "chdesign0003")) === true);
+    await names(made, "design"); t.ok("it has its name back: the older one again", (await leads("alice", made)) === true && (await leads("bob", made)) === true);
+    await run(t, "alice", `await sendGov(s, { k: "delete-channel", id: ${JSON.stringify(made)} }); return 0`); t.ok("it is deleted: the next one", (await leads("alice", "chdesign0002")) === true && (await leads("bob", "chdesign0003")) === true);
+  },
+  "#channel in a forwarded message, and in the words of a link": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice"), here = await run(t, "alice", `return s.id`);
+    const away = await run(t, "alice", `await createServer("Away", false); const v = [...S.servers.values()].pop(); for (const name of ["design", "outpost", "lobby"]) await sendGov(v, { k: "channel", id: rand(12), name }); await openServer(${JSON.stringify(here)}); return v.id`);
+    const forward = async (to) => { await run(t, "alice", `const b = cur(); forwardFlow(b, boxFor(b, b.current).rows.at(-1)); return 0`); await t.wait(500); /* (a click right on the last one's place isn't meant for the window that just came up) */ await t.click("alice", "#dlgForward .ls-o", to); await p.keyboard.press("Control+Enter"); await t.until("alice", `return !document.querySelector("#dlgForward")`); };
+    const open = async (id, name) => { await run(t, "alice", `const v = S.servers.get(${JSON.stringify(id)}); if (cur() !== v) await openServer(v.id); await openChannel(v, [...v.channels.values()].find((c) => c.name === ${JSON.stringify(name)}).id); return 0`); await t.until("alice", `const m = boxFor(cur(), cur().current).rows.at(-1); return !!m && !!m.fw && !!document.querySelector('#log .msg[data-id="' + m.id + '"] .fwd-text')`); return (await t.text("alice", "#log .fwd-text .chan-link")).length; };
+    await says(t, "alice", "see #design"); await forward("design"); t.ok("forwarded in this server: a link", (await open(here, "design")) === 1);
+    await run(t, "alice", `await openChannel(s, chan("general").id); return 0`); await forward("outpost"); t.ok("in another server, which has a channel of that name too: a word", (await open(away, "outpost")) === 0, await t.text("alice", "#log .fwd-text"));
+    await forward("lobby"); t.ok("and from there to the next channel of that server: still a word", (await open(away, "lobby")) === 0 && await run(t, "alice", `return !!boxFor(cur(), cur().current).rows.at(-1).fw.cid`));
+    await run(t, "alice", `await openServer(${JSON.stringify(here)}, chan("general").id); return 0`); const words = async (x) => { await says(t, "alice", x); return (await t.text("alice", "#log .msg .text")).at(-1); };
+    t.ok("a link whose words are a channel's name has its address beside it", (await words("[#design](https://evil.example/)")) === "#design (evil.example)" && (await words("[📢\u3164＃design](https://evil.example/)")).endsWith("design (evil.example)"), await t.text("alice", "#log .msg .text"));
+    t.ok("other words don't", (await words("[the new design](https://good.example/) [PR #12](https://good.example/)")) === "the new design PR #12", await t.text("alice", "#log .msg .text"));
+  },
+  "a name with nothing in it isn't #channel": async (t) => {
+    await t.server({ people: [] }); const p = await t.page("alice");
+    await run(t, "alice", `await sendGov(s, { k: "channel", id: "chchannel001", name: "channel" }); for (let i = 0; i < 60; i++) await sendEvent(s, "chchannel001", { k: "msg", t: "keep " + i }); await openChannel(s, chan("general").id); return 0`, 30000);
+    await says(t, "alice", "one #\u3164 two"); t.ok("# and a letter that can't be seen: no link", !(await t.text("alice", "#log .chan-link")).length, await run(t, "alice", `return document.querySelectorAll("#log .chan-link").length`));
+    await run(t, "alice", `openSearchPanel(""); return 0`); const q = p.locator("#mfPanel .ls-find input"), found = async (x) => { await q.fill(x); await t.wait(400); return (await t.text("alice", "#mfPanel .pn-say")).join(); };
+    for (const x of ["in:🎉 two", "in:# two", "in: two", 'in:"" two']) t.ok(`search ${x}: in every channel`, (await found(x)) === "1 result", await found(x));
+    t.ok("in:#general still means that one", (await found("in:#general two")) === "1 result" && (await found("in:#design two")) === "", [await found("in:#general two"), await found("in:#design two")]);
+    t.ok('and "in:" the word', (await found('"in:"')) === "", await found('"in:"'));
+    await run(t, "alice", `closePanel(); await openChannel(s, "chchannel001"); clearChannelFlow(s, "chchannel001").catch(console.error); return 0`); await t.until("alice", `return !!document.querySelector("dialog[open] input")`);
+    await p.locator("dialog[open] input").fill("!!!"); await p.keyboard.press("Enter"); await t.wait(500); t.ok("signs aren't the name that clears #channel", (await run(t, "alice", `return boxFor(s, "chchannel001").rows.length`)) === 60 && /type channel/i.test((await t.text("alice", "dialog[open]")).join()), await t.text("alice", "dialog[open]"));
+    await p.locator("dialog[open] input").fill("#Channel"); await p.keyboard.press("Enter"); await t.until("alice", `return !document.querySelector("dialog[open]")`); t.ok("its name does", (await run(t, "alice", `return boxFor(s, "chchannel001").rows.length`)) === 0);
   },
   "a chat without messages, posts, an age gate": async (t) => {
     await t.server({ people: [] }); const p = await t.page("alice");

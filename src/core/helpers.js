@@ -1,4 +1,4 @@
-import { clean } from "../shared/basics.js";
+import { channelSlug, clean, enc } from "../shared/basics.js";
 import { $, cfg, DEMO } from "./constants.js";
 import { floatHost } from "../kit/float.js";
 import { ask } from "../ui/dialogs.js";
@@ -103,6 +103,13 @@ export function initials(name) {
   const parts = clean(name, 40).split(" ").filter(Boolean);
   if (!parts.length) return "?";
   return ([...parts[0]][0] + (parts[1] ? [...parts[1]][0] : "")).toUpperCase();
+}
+// the name of a server or a channel in the name of a file, written like a channel's. At most 100 bytes: the file's whole name can
+// have 255, and there are two of these in it
+export function fileWord(name, none) {
+  let t = "", n = 0;
+  for (const c of channelSlug(name, "")) if ((n += enc.encode(c).length) <= 100) t += c;
+  return t.replace(/-+/g, "-").replace(/^-|-$/g, "") || none;
 }
 export function inviteUrl(secret) { return location.origin + location.pathname + "#" + secret; }
 // The secret never stays in the address bar (screen sharing, screenshots). The visit itself stays in the browser's
