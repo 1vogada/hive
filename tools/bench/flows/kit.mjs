@@ -162,6 +162,20 @@ export const cases = {
       t.ok(`"${words}" is found, and the focus is on it`, !!r.hit && on.test(r.on) && !/fm-q|fm-undo/.test(r.on), r);
     }
   },
+  "the small Hive on top of a settings page (phone)": async (t) => {
+    const p = await t.page("alice"); await p.setViewportSize({ width: 360, height: 640 });
+    // what is under the preview's lower edge can be seen (12 px of it are a fade)
+    const low = `document.querySelector("#dlgUser .us-preview-wrap").getBoundingClientRect().bottom - 12`;
+    const over = await t.ev("alice", `openUserSettings("appearance"); const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); await sleep(200); const out = [];
+      for (const x of usFindEntries()) { if (/settings \\(/i.test(x.path || "")) continue; for (const f of document.querySelectorAll(".set-flash")) f.classList.remove("set-flash"); x.run(); await sleep(30);
+        const f = document.querySelector("#dlgUser .set-flash"); if (f && document.querySelector("#dlgUser .us-preview-wrap") && f.getBoundingClientRect().top < ${low} - 1) out.push(x.label); } return out;`, 30000);
+    t.ok("no setting that is found lies behind it", Array.isArray(over) && !over.length, over);
+    await t.ev("alice", `usGo("appearance")`); await t.wait(200);
+    const card = p.locator("#dlgUser .fm-opt", { hasText: "Mist" }).first(); await card.scrollIntoViewIfNeeded(); await t.wait(100);
+    const y = (await card.boundingBox()).y; await card.tap(); await t.wait(400);
+    const moved = Math.abs((await card.boundingBox()).y - y);
+    t.ok("the background that is tapped stays under the finger", moved < 2, moved);
+  },
   "the search of a server's settings only offers what is there": async (t) => {
     await t.server({ people: ["bob"] });
     for (const who of ["alice", "bob"]) {

@@ -313,6 +313,7 @@ export function setFlash(root, title) {
   const under = hit.matches("h3.fm-h") && hit.closest(".fm-group"), alone = under && under.querySelectorAll(".fm-field, .fm-row, .fm-pick, .fm-note, .ls-row, .ls-empty").length === 1 ? under.querySelector(".fm-field, .fm-row, .fm-pick") : null;
   const box = alone || (hit.matches("h3.fm-h, h2.us-h, h3.us-h, button") ? hit : hit.closest(".fm-item, .fm-row, .fm-opt, .fm-field, .fm-tick, .fm-picture, .us-row, fieldset, .us-form, .srv-field, label.check, .srv-sec, .srv-card, .us-card") || hit);
   box.scrollIntoView({ block: "center" });
+  hit.scrollIntoView({ block: "nearest" }); // (a group higher than the screen: its name is what was looked for)
   box.classList.remove("set-flash");
   void box.offsetWidth; // restart the flash on a second jump
   box.classList.add("set-flash");
