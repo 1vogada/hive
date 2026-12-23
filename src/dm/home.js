@@ -1,5 +1,5 @@
 import { $, DEMO } from "../core/constants.js";
-import { clearHash, colorFor, initials, store } from "../core/helpers.js";
+import { clearHash, colorFor, initials, isTouch, store } from "../core/helpers.js";
 import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
@@ -203,7 +203,7 @@ export function homeSide() {
     mkEl("span", { class: "hash", ico: "file-text" }), mkEl("span", { class: "name", text: "Notes to self" })));
   const list = dmList();
   for (const s of list) ul.append(dmRow(s));
-  if (!list.length) ul.append(mkEl("li", { class: "dm-empty", text: "No conversations yet. Message a friend, or anyone in your servers: click their name." }));
+  if (!list.length) ul.append(mkEl("li", { class: "dm-empty", text: `No conversations yet. Message a friend, or anyone in your servers: ${isTouch ? "tap" : "click"} their name.` }));
   emojify(ul);
   keys();
   return true;

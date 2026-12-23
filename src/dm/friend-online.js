@@ -1,5 +1,5 @@
 import { UID_RE } from "../shared/basics.js";
-import { toast } from "../core/helpers.js";
+import { isTouch, toast } from "../core/helpers.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmGroup, fmLabel, fmPick, fmRow, fmSwitch } from "../kit/form.js";
 import { nameOrder } from "../kit/list.js";
@@ -36,7 +36,7 @@ export function friendPresence(s) {
   const r = peerOf(uid);
   if (!r || r.st !== "friend" || r.blk || !fonFor(uid)) return;
   fonSeen.get(uid).told = now;
-  socialNotify(peerName(uid) + " is online", "Click to open your conversation", () => dmOpenWith(uid), "hive-online-" + uid);
+  socialNotify(peerName(uid) + " is online", `${isTouch ? "Tap" : "Click"} to open your conversation`, () => dmOpenWith(uid), "hive-online-" + uid);
 }
 function setFonPick(uid, on) {
   prefs.fon.f = on ? [...new Set([...prefs.fon.f, uid])] : prefs.fon.f.filter((u) => u !== uid);

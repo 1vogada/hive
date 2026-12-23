@@ -3,7 +3,8 @@
 //   id     short and never used before (it marks the entry as seen on people's accounts)
 //   at     the day it goes live, "YYYY-MM-DD"
 //   title  what it's called, like in the app
-//   text   one or two plain sentences: what it does for you and where it is
+//   text   one or two plain sentences: what it does for you and where it is. For a mouse: a touch screen shows "tap" for "click" and
+//          "hold" for "right-click"
 //   go     (optional) where "Show me" leads: ["user", page id, heading or row title] in User settings (US_TABS),
 //          ["server", page id, title] in the open server's settings (SRV_TABS). "A|B": B where A isn't there (without an account, say)
 //   icon   the picture in front: a name from src/ui/icons.js (without it: the icon of the page "Show me" opens)

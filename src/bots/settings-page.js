@@ -85,7 +85,7 @@ export function srvBots(s, el, sub) {
   if (sub) return el.append(...botPage(s, bots.find((r) => r.uid === sub), bots));
   const may = bots.some((r) => !botCant(s, r.uid)), inv = iCan(s, P.CREATE_INVITE) && { label: "Go to Invites", icon: "link", primary: true, run: () => srvGo("invites") };
   return el.append(
-    fmGroup({ bare: true, foot: bots.length > 0 && (may ? "The switch pauses a bot for everyone here, at once. Click a bot to choose what it may do." : "Click a bot to see what you can ask it and what it may do. Changing that needs Manage server.") },
+    fmGroup({ bare: true, foot: bots.length > 0 && (may ? `The switch pauses a bot for everyone here, at once. ${isTouch ? "Tap" : "Click"} a bot to choose what it may do.` : `${isTouch ? "Tap" : "Click"} a bot to see what you can ask it and what it may do. Changing that needs Manage server.`) },
       lsList({ label: "Bots", cls: "bot-rows", rows: bots.map((r) => botRow(s, r, bots)),
         empty: { icon: "bot", title: "No bots here yet", text: "A bot is a member that is a program, like Claude. It shows up here once it joins.", act: inv } })),
     fmMore({ label: "How a bot gets here", icon: "user-plus" }, fmPoints([

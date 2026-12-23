@@ -1,5 +1,5 @@
 import { DEMO } from "../core/constants.js";
-import { store, toast } from "../core/helpers.js";
+import { isTouch, store, toast } from "../core/helpers.js";
 import { CLOCK } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
@@ -127,7 +127,7 @@ export function vofCard(s, box, m, body) {
     mkEl("span", { class: "vof-ico", "aria-hidden": "true" }, icon(m.vf.every(isImage) ? "image" : "file"), mkEl("span", { class: "vof-one", text: "1" })),
     mkEl("span", { class: "file-txt" },
       mkEl("b", { text: opened ? "Opened" : what + " · view once" }),
-      mkEl("small", { text: opened ? what + " · view once" : mine ? "View once · you can't open it again" : "Click to open · gone for you once you close it" })));
+      mkEl("small", { text: opened ? what + " · view once" : mine ? "View once · you can't open it again" : `${isTouch ? "Tap" : "Click"} to open · gone for you once you close it` })));
   if (can) b.onclick = (e) => { e.stopPropagation(); vofOpen(s, box, m); };
   body.append(mkEl("div", { class: "files vof-files" }, b));
 }
