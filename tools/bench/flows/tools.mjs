@@ -141,6 +141,18 @@ export const cases = {
     await drop(); await t.wait(120);
     t.ok("where I may write it is taken", (await waiting()) === 1);
   },
+  "the empty list of archived issues": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `await sendGov(s, { k: "channel-settings", id: s.current, issues: true })`);
+    const ids = []; for (const x of ["The door squeaks", "No milk"]) ids.push(await post(t, "alice", x));
+    await t.ev("alice", `openIssueArchive()`);
+    t.ok("nothing is finished: nothing to press", (await t.text("alice", "#mfPanel .ls-empty button")).length === 0 && (await t.text("alice", "#mfPanel .ls-empty")).length === 1);
+    await t.ev("alice", `await sendEvent(s, s.current, { k: "issue", ref: "${ids[0]}", st: "done" })`);
+    await t.until("alice", `return document.querySelector("#mfPanel .ls-empty button")`);
+    await t.click("alice", "#mfPanel .ls-empty button"); await t.click("alice", "dialog[open] .primary");
+    await t.until("alice", `return document.querySelector("#mfPanel .pn-item")`);
+    t.ok("its button moves what is finished there", /The door squeaks/.test((await t.text("alice", "#mfPanel .pn-item")).join()), await t.text("alice", "#mfPanel .pn-item"));
+  },
   "exporting the last 7 days when older messages aren't loaded yet": async (t) => {
     await t.server({ people: [] });
     for (const x of ["from last week", "from today"]) await post(t, "alice", x);
