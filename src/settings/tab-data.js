@@ -133,5 +133,5 @@ export function usData(el) {
   if (!account.token) el.append(fmNote({ tone: "warn", title: GUEST ? "Everything is only in this tab" : "Everything is only in this browser", text: GUEST ? "Closing it ends this guest. An account keeps it." : "If its data is cleared or this device is lost, your identity and servers are gone. An account or a backup keeps them.",
     act: { label: GUEST ? "Keep it: make an account" : "Create an account", run: () => { (GUEST ? guestKeep() : accountDialog("signup")).then(() => usRefresh({ nav: true })); } } }));
   el.append(herePart(), ...backupPart(), filePart(),
-    fmGroup({ title: "Clear this browser" }, fmRow({ title: "Clear local data", icon: "trash", tone: "danger", desc: "Your identity key, servers, settings, drafts and pictures, in this browser only.", ctl: fmBtn({ label: "Clear…", aria: "Clear local data", danger: true, run: () => { clearLocalFlow(); } }) })));
+    fmGroup({}, fmRow({ icon: "trash", tone: "danger", title: "Clear local data…", desc: "Your identity key, servers, settings, drafts and pictures, in this browser only.", go: () => { clearLocalFlow(); } })));
 }
