@@ -45,14 +45,16 @@ const splRules = () => fmMore({ label: "What a plugin can and can't do here", ic
   { icon: "eye", title: "It runs only while this server is open", text: "What it saves stays on each member's device, and goes when they leave the server." },
   { icon: "hand", title: "Every member has the last word", text: "Anyone can turn it off for themselves. For the careful permissions (reading everything, sending messages as you) it also needs each member's own yes." }]));
 
+// one that is on here but that this device's plugin list doesn't have: it was taken off, or the list here is older than the plugin
+const SPL_GONE = "It isn't on this device's plugin list";
 // ---- one that is on in server s, as it is for me. open(key): its page; where: say which server
 export function splMineRow(s, e, redraw, open, where = false) {
   const known = plServerable(e.id), key = splKey(s.id, e.id), b = PL.built.get(e.id), man = known && b && b.man, on = known && !splMine(s.id, e.id).off, stopped = on && PL.stopped.get(key), name = plName(e.id);
   if (known) plLoadMissing([e.id], redraw);
-  const about = !known ? "This version of Hive doesn't have it, so it doesn't run." : stopped ? `Stopped: ${stopped}` : man ? man.description : b ? `Couldn't be loaded: ${b.err}` : "Loading…";
+  const about = !known ? `${SPL_GONE}, so it doesn't run here` : stopped ? `Stopped: ${stopped}` : man ? man.description : b ? `Couldn't be loaded: ${b.err}` : "Loading…";
   return { id: key, title: name, pic: plFace(known ? e.id : ""), sub: [where && [`In ${s.name}`, about && " · "], about].flat().filter(Boolean), page: man && key, run: man && (() => open(key)),
     badges: [stopped && fmPill("Stopped", "bad"), man && on && splAsks(s, e.id, man) && fmPill("Asks for your yes", "warn")],
-    acts: [fmFlip({ on, off: !known && "This version of Hive doesn't have it", label: `${name} on for you in ${s.name}`, set: (v) => { splSetMine(s.id, e.id, { off: !v }); redraw(); } })] };
+    acts: [fmFlip({ on, off: !known && SPL_GONE, label: `${name} on for you in ${s.name}`, set: (v) => { splSetMine(s.id, e.id, { off: !v }); redraw(); } })] };
 }
 
 // ---- Server settings → Plugins
@@ -82,7 +84,7 @@ export function srvPlugins(s, el, sub) {
 function srvPluginRow(s, e) {
   const id = e.id, known = plServerable(id), b = PL.built.get(id), man = known && b && b.man, name = plName(id), mine = splMine(s.id, id), neu = man && e.on ? splNewPerms(s, id) : [];
   return { id, title: name, pic: plFace(known ? id : ""), page: id, run: () => srvGo("plugins", id),
-    sub: !known ? "This version of Hive doesn't have it, so it doesn't run here." : man ? man.description : b ? `Couldn't be loaded: ${b.err}` : "Loading…",
+    sub: !known ? `${SPL_GONE}, so it doesn't run here` : man ? man.description : b ? `Couldn't be loaded: ${b.err}` : "Loading…",
     badges: [neu.length > 0 && fmPill("Could do more", "warn"), e.on && mine.off && fmPill("Off for you")],
     menu: known && e.on ? () => [{ label: "On for you", icon: "user", on: !splMine(s.id, id).off, set: (v) => { splSetMine(s.id, id, { off: !v }); spgAgain(); } },
       { label: "What it may do for you…", icon: "shield", run: () => { splDialog(s, id); } }] : null,
@@ -93,7 +95,7 @@ function srvPluginPage(s, id, may) {
   const e = s.g.plugins.get(id), known = plServerable(id), b = PL.built.get(id), man = known && b && b.man, name = plName(id), t = man && e.on && plTargetBy(splKey(s.id, id));
   if (known && !b) return [lsWait(3)];
   const out = [];
-  if (!known) out.push(fmNote({ tone: "warn", title: "This version of Hive doesn't have it", text: "A newer Hive turned it on. It doesn't run on this device." }));
+  if (!known) out.push(fmNote({ tone: "warn", title: SPL_GONE, text: "So it doesn't run here. Either it was taken off the list, or this device couldn't get the newest one yet." }));
   else if (!man) out.push(fmNote({ tone: "bad", title: "It couldn't be loaded", text: b.err || "", act: { label: "Try again", run: () => { plForgetBuilt(id); spgAgain(); } } }));
   if (!may) return t ? plPage(t, spgAgain) : out;
   const neu = man && e.on ? splNewPerms(s, id) : [];

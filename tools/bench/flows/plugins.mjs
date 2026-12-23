@@ -247,4 +247,20 @@ export const cases = {
     for (const _ of "12") await t.click("alice", "#dlgSrvPlugins .ls-row .fm-flip");
     t.ok("loads it and starts it", await t.until("alice", `return [...PL.run.keys()].some((k) => k.endsWith(":dice")) && !/Couldn't be loaded/.test(document.querySelector("#dlgSrvPlugins .ls-row").textContent)`, 2000), await t.text("alice", "#dlgSrvPlugins .ls-row"));
   },
+  "a server's plugin that isn't on the plugin list: true words": async (t) => {
+    await t.server({ people: [] });
+    await run(t, "alice", `await sendGov(s, { k: "server-plugin", id: "taken-off", on: true, perms: [] }); openServerSettings(s, "plugins"); 0`);
+    const row = await t.text("alice", "#dlgServer .pl-rows .ls-row");
+    await t.click("alice", "#dlgServer .pl-rows .ls-main");
+    const note = await t.text("alice", "#dlgServer .fm-note");
+    t.ok("its row and its page say why it doesn't run", [row, note].every((l) => /It isn't on this device's plugin list/.test(l[0]) && !/ersion of Hive|newer Hive/.test(l[0])), [row, note]);
+  },
+  "bots: a member looks at one that isn't set up": async (t) => {
+    await t.server({ people: ["bob", "dave"] });
+    await run(t, "dave", "await hiveApprovals.beBot(s)");
+    await t.until("bob", `return isBotIn(s.g, uid("Dave"))`);
+    await run(t, "bob", `openServerSettings(s, "bots", uid("Dave"))`);
+    const rows = await t.text("bob", "#dlgServer .fm-row");
+    t.ok("What you can ask it lists what one can ask", rows.some((x) => /@Dave/.test(x)) && !rows.some((x) => /^Every message/.test(x)), rows);
+  },
 };

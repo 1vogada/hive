@@ -154,7 +154,7 @@ function botEnd(s, r, c) {
 
 // ---- its page for someone who can't change it: what to ask it, what it may do, and who can change that
 function botLook(s, r, c, cant, bots) {
-  const name = botName(s, r), word = botWordFor(s, r.uid), used = !c || c.on ? BOT_CMD_INFO.filter((x) => !c || (c.cmd[x.k].on && c.abl[x.needs] && x.k !== "every")) : [];
+  const name = botName(s, r), word = botWordFor(s, r.uid), used = BOT_CMD_INFO.filter((x) => x.k !== "every" && (!c || (c.on && c.cmd[x.k].on && c.abl[x.needs]))); // (every: nothing one asks it, it says when the bot speaks by itself)
   const row = (x) => fmRow({ icon: x.ico, title: x.label, badge: botRisk(x), desc: x.desc, more: botMore(x) }), may = c ? BOT_ABL_INFO.filter((x) => c.abl[x.k]) : [], not = c ? BOT_ABL_INFO.filter((x) => !c.abl[x.k]) : [];
   return [fmNote({ icon: "lock", text: cant }), ...botNotes(s, r, c, bots, false),
     c && !c.on && fmNote({ tone: "warn", icon: "moon", title: "Paused", text: "It does nothing here until someone turns it on again. What it posts is folded away." }),
