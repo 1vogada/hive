@@ -26,6 +26,7 @@ import { dispName } from "../people/profiles.js";
 import { loadOlder } from "../chat/incoming.js";
 import { fileUrl, fmtSize, IMG_TYPES, isImage, snippet } from "../chat/files.js";
 import { attachOf, uploadAttachments } from "../composer/attachments.js";
+import { cur } from "../render/render.js";
 import { renderLog } from "../render/log.js";
 import { fillText } from "../render/highlight.js";
 import { fmtTime } from "../render/message.js";
@@ -94,8 +95,9 @@ export function renderPosts(s, c, log, box, top) {
     mkEl("p", { class: "muted", text: c.topic || CH_TYPES[type].hint }));
   const again = (what) => { renderLog({ keep: true }); const b = log.querySelector(what); if (b) b.focus({ preventScroll: true }); }; // (drawn again: the keyboard stays where it was)
   const sort = lsTabs({ look: "seg", label: "Sort posts", on: v.sort, tabs: [{ id: "latest", label: "Latest activity" }, { id: "created", label: "Newest posts" }], set: (id) => { v.sort = id; again(".post-bar .ls-tab.on"); } });
+  const d = npDraft(s, c); // (going: its window was closed while it is on its way)
   const bar = mkEl("div", { class: "post-bar" },
-    mkEl("button", { type: "button", id: "newPost", class: "primary", ico: npAny(npDraft(s, c)) ? "edit" : "plus", text: npAny(npDraft(s, c)) ? "Finish your post" : type === "media" ? "New media post" : "New post", disabled: !may || !!no, title: no, onclick: () => newPostDialog(s, c) }),
+    mkEl("button", { type: "button", id: "newPost", class: "primary", ico: npAny(d) ? "edit" : "plus", text: d.going ? "Posting…" : npAny(d) ? "Finish your post" : type === "media" ? "New media post" : "New post", disabled: !may || !!no || !!d.going, title: no, onclick: () => newPostDialog(s, c) }),
     sort);
   const chips = mkEl("div", { class: "post-filter" });
   if (tags.length) {
@@ -161,24 +163,35 @@ function npKeep(s, c, d) {
 const npFree = (a) => { for (const u of [a.url, a.see]) if (u) URL.revokeObjectURL(u); };
 function npForget(s, c, d) {
   for (const a of d.files) npFree(a);
-  Object.assign(d, { title: "", text: "", tags: new Set(), files: [] });
+  Object.assign(d, { title: "", text: "", tags: new Set(), files: [], up: null, half: null });
   npKeep(s, c, d);
 }
 const npSeen = (a) => IMG_TYPES.has(a.type) || VIDEO_TYPES.has(a.type); // what a media channel shows
 const npThumb = (a) => (a.url ? mkEl("img", { src: a.url, alt: "" }) : a.see ? mkEl("video", { src: a.see, preload: "metadata", muted: true }) : null);
 // why I can't post here now, or ""
-const npWhy = (s, c) => { const no = composerBlock(s, c), wait = no ? 0 : slowLeft(s, c.id); return no ? no.replace(/^[^\p{L}]+/u, "") : wait ? `Slowmode: you can post again in ${fmtLeft(wait)}` : ""; };
+const npWhy = (s, c, half = false) => { const no = composerBlock(s, c), wait = no || half ? 0 : slowLeft(s, c.id); return no ? no.replace(/^[^\p{L}]+/u, "") : wait ? `Slowmode: you can post again in ${fmtLeft(wait)}` : ""; };
 const npMayAttach = (s, c) => !s.g.secured || iCan(s, P.ATTACH, c.id);
 
-async function npSend(s, c, { name, body, tags, files }) {
-  const id = rand(12);
-  await ckBeforeSend(s, c.id);
-  const f = files.length ? await uploadAttachments(s, c, files) : [];
-  lastSent.set(c.id, Date.now()); // (slowmode: a post whose files didn't go up doesn't count)
-  const row = await sendEvent(s, c.id, { k: "msg", t: body || (f.length ? "" : name), ...(f.length ? { f } : {}) });
-  await sendEvent(s, c.id, { k: "thread", id, ref: String(row.id), name, ...(tags.length ? { tags } : {}) });
-  if (!(s.thr && s.thr.byId.get(id))) throw quietError("you can't start posts here");
-  return id;
+// A post is its files, its first message and the thread on it. When the internet goes away in between, the draft keeps what is
+// done (up, half) and the next try goes on from there: nothing goes out twice, and slowmode doesn't count it again. What was
+// changed since goes out as it is now
+const npUp = (x) => canon(x.files.map((a) => [a.no, a.url || ""])), npFirst = (x) => x.body || (x.files.length ? "" : x.name), npKey = (x) => canon([npFirst(x), npUp(x)]);
+function npHalf(s, c, d, x) { // its first message, when that is out already and still there
+  const h = d.half, box = h && h.key === npKey(x) && s.msgs.get(c.id), m = box && box.byId.get(h.ref);
+  return m && !m.deleted ? h : null;
+}
+async function npSend(s, c, d, x) {
+  let h = npHalf(s, c, d, x);
+  if (!h) {
+    await ckBeforeSend(s, c.id);
+    if (x.files.length && !(d.up && d.up.key === npUp(x))) d.up = { key: npUp(x), f: await uploadAttachments(s, c, x.files) };
+    const row = await sendEvent(s, c.id, { k: "msg", t: npFirst(x), ...(x.files.length ? { f: d.up.f } : {}) });
+    lastSent.set(c.id, Date.now()); // (slowmode: a post that didn't go out doesn't count)
+    h = d.half = { key: npKey(x), ref: String(row.id), id: rand(12) };
+  }
+  await sendEvent(s, c.id, { k: "thread", id: h.id, ref: h.ref, name: x.name, ...(x.tags.length ? { tags: x.tags } : {}) });
+  if (!(s.thr && s.thr.byId.get(h.id))) throw quietError("you can't start posts here");
+  return h.id;
 }
 // how it will look when someone opens it, in this device's own message style. Nothing is loaded for it: the files are here
 function npLook(s, c, { name, body, tags, files }) {
@@ -198,6 +211,7 @@ function newPostDialog(s, c) {
   let look = false, gone = false, saveT = 0, adding = Promise.resolve(), coming = 0, sending = null;
   const keep = () => { clearTimeout(saveT); npKeep(s, c, d); }, typed = () => { clearTimeout(saveT); saveT = setTimeout(keep, 300); };
   const now = () => ({ name: clean(d.title, THREAD_NAME_MAX), body: d.text.trim(), tags: all.filter((x) => d.tags.has(x.id)).map((x) => x.id), files: d.files });
+  const why = () => npWhy(s, c, npHalf(s, c, d, now()));
 
   const title = fmField({ label: "Title", value: d.title, max: THREAD_NAME_MAX, placeholder: media ? "What is it?" : "What is it about?", enter: "next", input: (v) => { d.title = v; typed(); } });
   title.input.onkeydown = (e) => { if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.isComposing) { e.preventDefault(); text.input.focus(); } }; // (a title alone isn't sent by a slip)
@@ -247,12 +261,12 @@ function newPostDialog(s, c) {
     await adding;
     if (gone) return false; // (closed while its files were still being read)
     if (media && !d.files.some(npSeen)) { w.say("A media post needs a picture or a video."); zone.focus(); return false; }
-    sending = npSend(s, c, { ...now(), name });
+    sending = npSend(s, c, d, { ...now(), name });
     try { return await sending; } finally { sending = null; }
   };
   const acts = () => [{ label: look ? "Back to writing" : "Preview", icon: look ? "edit" : "eye", id: "npLook", left: true, keep: true, run: () => see(!look) },
-    { label: "Post", primary: true, off: npWhy(s, c), fb: { busy: "Posting…", done: "Posted", fail: "Not posted" }, run: () => {
-      const name = now().name, no = npWhy(s, c);
+    { label: "Post", primary: true, off: why(), fb: { busy: "Posting…", done: "Posted", fail: "Not posted" }, run: () => {
+      const name = now().name, no = why();
       if (!name) { if (look) see(false); title.err("Give the post a title."); title.input.focus(); return false; }
       if (d.text.trim().length > max && look) see(false);
       if (!text.ok()) return false;
@@ -265,20 +279,22 @@ function newPostDialog(s, c) {
     onclose: (v) => {
       gone = true; clearInterval(clock); clearTimeout(saveT);
       if (v === "again") return;
-      const draw = () => renderLog({ keep: true }), forget = () => { npForget(s, c, d); draw(); }, open = (id) => { const t = s.thr && s.thr.byId.get(id); if (t && !t.stub) openThread(s, id); };
+      const draw = () => { if (cur() === s && s.current === c.id) renderLog({ keep: true }); }, forget = () => { npForget(s, c, d); draw(); }, open = (id) => { const t = s.thr && s.thr.byId.get(id); if (t && !t.stub) openThread(s, id); };
       if (typeof v === "string") { forget(); return open(v); }
       if (!sending && !prefs.chat.drafts) return forget();
+      d.going = !!sending; // (it goes on without the window)
       npKeep(s, c, d); draw();
-      if (sending) sending.then((id) => { forget(); toast("Posted", { action: "Open", run: () => open(id) }); }, (e) => toast(`Not posted: ${fbText(e)}. What you wrote is still in the window for a new post`)); // (it goes on without the window)
-      else if (npAny(d)) toast("Kept as a draft", { action: "Throw away", run: forget });
+      if (sending) sending.finally(() => { d.going = false; }).then((id) => { forget(); toast("Posted", { action: "Open", ms: 6000, run: () => open(id) }); },
+        (e) => { draw(); toast(fbText(e, "Not posted").replace(/\.?$/, ".") + " What you wrote is still there.", { action: "Open it", ms: 10000, run: () => newPostDialog(s, c) }); });
+      else if (npAny(d)) toast("Kept as a draft", { action: "Throw away", ms: 6000, run: forget });
     } });
   zone.from(w.el);
   drawFiles();
   if (had && !isTouch) { const i = d.title.trim() ? text.input : title.input; i.focus({ preventScroll: true }); i.setSelectionRange(i.value.length, i.value.length); }
   // slowmode, or a timeout, may run out while someone writes: the button counts down and comes back by itself
-  let was = npWhy(s, c);
+  let was = why();
   const clock = setInterval(() => {
-    const no = npWhy(s, c), b = w.el.querySelector("#dlgNewPostOk");
+    const no = why(), b = w.el.querySelector("#dlgNewPostOk");
     if (sending || !b || (!no && !was)) return;
     if (!no) w.say("");
     w.ready(!no, no); was = no;
