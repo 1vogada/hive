@@ -33,6 +33,7 @@ label.fm-row:has(> .fm-ctl > input:focus-visible) { background: color-mix(in srg
 .fm-t { min-width: 0; font-size: var(--fs-body); font-weight: 500; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
 label.fm-t { cursor: pointer; }
 .dlg .fm-t { font-size: var(--fs-row); }
+.fm-th { font-size: var(--fs-body); line-height: 1.35; } .dlg .fm-th { font-size: var(--fs-row); } .fm-th > .fm-pill { margin-block: -2px; } /* (a title's line is as high as the title, with a pill beside it too) */
 :is(dialog, .home-page, .mf-panel) :is(.fm-d, .fm-help) { margin: 2px 0 0; font-size: var(--fs-help); font-weight: 400; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
 :is(dialog, .home-page, .mf-panel) .fm-help { margin: 6px 0 2px; padding: 8px 10px; border-radius: var(--r-md); background: var(--tile); }
 .fm-gd + .fm-help { margin-top: -4px; margin-bottom: var(--sp-3); }
