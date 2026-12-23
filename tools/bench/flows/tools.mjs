@@ -90,6 +90,20 @@ export const cases = {
     await page.keyboard.type("=c");
     t.ok("a formula", (await t.ev("alice", `return document.activeElement.value`)) === "a+b=c");
   },
+  "adding 14 items to a checklist fails half-way": async (t) => {
+    await t.server({ people: [] });
+    const page = await t.page("alice"), left = () => t.ev("alice", `return [...document.querySelectorAll("#dlgChecklistAdd .ls-lines input")].map((x) => x.value).filter(Boolean)`), on = () => t.ev("alice", `return clItemsOf(s, boxFor(s, s.current).rows.at(-1)).map((x) => x.t)`);
+    await post(t, "alice", "for the trip", `, cl: { t: "Trip", i: ["one"], open: true }`);
+    await t.ev("alice", `const send = s.conn.send.bind(s.conn); window.sent = 0; s.conn.send = async (...a) => { if (++window.sent === 2) throw Object.assign(new Error("Failed to fetch"), { quiet: true }); return send(...a); };`);
+    await t.click("alice", ".cl-add");
+    await t.ev("alice", `const d = new DataTransfer(); d.setData("text/plain", Array.from({ length: 14 }, (_, n) => "- item " + (n + 1)).join("\\n")); document.querySelector("#dlgChecklistAdd .ls-lines input").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }))`);
+    await t.click("alice", "#dlgChecklistAddOk"); await t.wait(300);
+    t.ok("it says how many aren't on the list", /^4 items not added/.test((await t.text("alice", "#dlgChecklistAdd .dlg-foot")).join()) && (await left()).length === 4 && (await on()).length === 11, [await t.text("alice", "#dlgChecklistAdd .dlg-foot"), await left(), await on()]);
+    await page.keyboard.press("Escape"); await t.wait(100);
+    t.ok("Esc asks first", (await left()).length === 4, await t.text("alice", "dialog[open]"));
+    await t.click("alice", "#dlgChecklistAddOk"); await t.wait(200);
+    t.ok("and again adds the rest", (await on()).length === 15, await on());
+  },
   "the + of the calendar is there where I can write, and only there": async (t) => {
     await t.server({ people: ["bob"] });
     await t.ev("alice", `for (const x of [{ name: "news", ann: true }, { name: "ideas", type: "forum" }]) await sendGov(s, { k: "channel", id: rand(12), ...x })`);

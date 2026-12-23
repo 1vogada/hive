@@ -10,6 +10,7 @@ import { lsLines } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
 import { iCan } from "../server/governance.js";
 import { composerBlock } from "../server/legacy-claim.js";
+import { quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { dispName } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
@@ -19,6 +20,7 @@ import { canPostInThread } from "../threads/rules.js";
 import { sendFor } from "../threads/sending.js";
 import { seenFmt } from "../chat/seen-heads.js";
 import { postTarget } from "../chat/extras.js";
+import { msgGone } from "../chat/message-links.js";
 import { taskChip, taskDialog } from "./tasks.js";
 
 // ---- 5b. checklists (Telegram-style): {k:"msg", t: clText(cl), cl:{t: title, i: [1-30 item texts], open: true|false}}
@@ -161,17 +163,28 @@ export function openChecklistDialog(k, title) {
 // "+ Add items": up to room more (the list's room left), sent in rows of CL_ADD
 function openChecklistAdd(s, m, room) {
   const make = (values) => lsLines({ label: "New items", values, max: room, letters: CL_ITEM, placeholder: "Item", add: "Add another", fix: clLine, each: clBox, hint: (n) => (room > n ? `Room for ${room - n} more` : "Then the list is full") });
-  let list = make(room > 1 ? ["", ""] : []);
+  const items = () => list.values().map((x) => clean(x, CL_ITEM)).filter(Boolean), many = (n) => (n === 1 ? "1 item" : n + " items"), fb = { busy: "Adding…", done: "Added", fail: "Items not added" };
+  let list = make(room > 1 ? ["", ""] : []), some = false; // some: a part of them is on the list already
   dialogBox({ id: "dlgChecklistAdd", title: "Add items", icon: "checklist", size: "md", guard: true, focus: () => list.querySelector("input"),
     body: [fmQuote({ icon: "checklist", text: m.cl.t }), list],
-    acts: [{ label: "Cancel", close: true }, { label: "Add items", primary: true, fb: { busy: "Adding…", done: "Added", fail: "Items not added" }, run: (w) => {
-      const l = list.values().map((x) => clean(x, CL_ITEM)).filter(Boolean), free = CL_MAX - clItemsOf(s, m).length; // (someone else may have added some meanwhile)
+    acts: [{ label: "Cancel", close: true }, { label: "Add items", primary: true, fb, run: (w) => {
+      const l = items(), free = CL_MAX - clItemsOf(s, m).length; // (someone else may have added some meanwhile)
       if (!l.length) { list.err("Write an item"); list.focus(); return false; }
       if (l.length > free) { list.err(free > 0 ? `Only ${free} more fit now` : "The list is full now"); return false; }
       return (async () => {
         for (let i = 0; i < l.length; i += CL_ADD) {
-          try { await sendFor(s, m, { k: "check", ref: m.id, add: l.slice(i, i + CL_ADD) }); }
-          catch (e) { if (i) { list = make(l.slice(i)); w.set({ body: [fmQuote({ icon: "checklist", text: m.cl.t }), list] }); } throw e; } // what is on the list already isn't offered again
+          try {
+            const gone = msgGone(s, m);
+            if (gone) throw quietError(gone);
+            await sendFor(s, m, { k: "check", ref: m.id, add: l.slice(i, i + CL_ADD) });
+          } catch (e) {
+            if (i) { // what is on the list already isn't offered again, and the rest doesn't go without a question
+              some = true; room = CL_MAX - clItemsOf(s, m).length; list = make(l.slice(i));
+              w.set({ body: [fmQuote({ icon: "checklist", text: m.cl.t }), list], guard: () => { const n = items().length; return n && `${many(n)} ${n === 1 ? "isn't" : "aren't"} on the list yet.`; } });
+            }
+            if (some) fb.fail = many(l.length - i) + " not added";
+            throw e;
+          }
         }
       })();
     } }] });
