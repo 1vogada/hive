@@ -5,7 +5,8 @@
 .chan-head .hash { color: var(--muted); font-size: 20px; flex: none; }
 .chan-head .info-link { cursor: pointer; } .chan-head :is(h1, .topic).info-link:hover { text-decoration: underline; }
 @media (max-width: 680px) { .chan-head { padding-left: 4px; } }
-@media (max-width: 420px) { .chan-head { gap: 0; padding-right: 4px; } .chan-head > .icon-btn { padding: 6px 5px; } }
+@media (max-width: 420px) { .chan-head { gap: 0; padding-right: 4px; } .chan-head .hash { margin-right: 6px; } }
+@media (max-width: 680px), (hover: none) { .chan-head:not(.top-bar) { padding: 4px 4px 3px; } .chan-head:not(.top-bar) > .icon-btn { min-width: 44px; min-height: 44px; } }
 
 .nav-btns { display: inline-flex; flex: none; margin-right: 4px; } .nav-btn { padding: 0 6px; } .nav-btn:disabled { opacity: .35; cursor: default; }
 /* half the width (two chats side by side), and a phone: no back and forward (the keys, the mouse's buttons and a phone's own way still work) */
