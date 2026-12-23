@@ -209,7 +209,6 @@ ol.in-steps li { counter-increment: step; } ol.in-steps li::before { content: co
 .in-other { padding: 4px 16px 18px; } .in-other > .fm-pick { margin: 0 0 18px; } .in-steps + .fm-note { margin-top: 14px; }
 button.busy { opacity: .7; cursor: progress; }
 button.busy::after { content: "…"; }
-.gif-status .link-btn { display: block; margin: 6px auto 0; font-size: inherit; text-align: center; }
 /* feedback on save buttons (withFeedback in app.js): busy → "✓ Saved" or a red reason next to the button */
 button.fb-busy { opacity: .75; cursor: progress; }
 button.fb-done, button.fb-done:disabled { color: var(--ok); border-color: var(--ok); opacity: 1; }

@@ -54,7 +54,7 @@ export async function openThread(s, id) {
 export async function openThreadIn(serverId, id) { const s = S.servers.get(serverId); if (s) await openThread(s, id); }
 export function closeThread() {
   stashDraft("thread"); draftCtx.thread = null;
-  const g = $("gifPanel"); if (g && g.closest("#threadPane")) closeGifs();
+  closeGifs(true);
   T.s = null; T.id = null;
   setThreadCompose(null);
   clearThreadAttach();
