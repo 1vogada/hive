@@ -32,6 +32,7 @@ const TEX_ALPHA = {
   mathfrak: [0x1d504, 0x1d51e, 0, { C: "ℭ", H: "ℌ", I: "ℑ", R: "ℜ", Z: "ℨ" }],
   mathbf: [0x1d400, 0x1d41a, 0x1d7ce, {}], mathsf: [0x1d5a0, 0x1d5ba, 0x1d7e2, {}], mathtt: [0x1d670, 0x1d68a, 0x1d7f6, {}],
 };
+for (const t of [TEX_ID, TEX_OP, TEX_BIG, TEX_SPACE, TEX_ACC, TEX_UNDER, TEX_ENV, TEX_ALPHA]) Object.setPrototypeOf(t, null); // ("\constructor" is no sign that Hive knows)
 TEX_ALPHA.mathscr = TEX_ALPHA.mathcal; TEX_ALPHA.boldsymbol = TEX_ALPHA.bm = TEX_ALPHA.mathbf;
 const texAlpha = (t, a) => [...t].map((c) => {
   if (a[3][c]) return a[3][c];

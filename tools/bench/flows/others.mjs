@@ -22,6 +22,10 @@ export const cases = {
     t.ok("and what comes in next shows at once", /one,two,three/.test(await seen()), await seen());
     meant(t, /Cannot convert object to primitive value/);
   },
+  "a formula with a word that every object has": async (t) => {
+    const says = await run(t, "alice", `const d = mkEl("div"); fillText(d, String.raw\`$\\constructor$ and $\\toString^2$ and $\\alpha$\`); return d.textContent`);
+    t.ok("shows it as typed, like any other sign Hive doesn't know", says.startsWith("\\constructor and \\toString") && says.endsWith("α"), says);
+  },
   "who is online doesn't stand still because of one person": async (t) => {
     await t.server({ people: ["bob", "carol"] });
     const say = (who, p, call) => run(t, who, `const real = presenceExtra; presenceExtra = () => ({ ...real(), ...${p} }); ${call ? `callPresence = async () => ({ call: ${call} });` : ""} await trackMe(s, true)`);
