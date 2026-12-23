@@ -35,7 +35,7 @@ export function setLevel(kind, id, level, mins = 0) {
   renderRail(); if (cur()) renderSide();
 }
 // muted for a while: when that ends (0: until it is turned off by hand), and what puts it back then (every 30 seconds)
-const mutedUntil = (l) => (l.now === "none" && (prefs.notif.u[l.kind + "-" + l.id] || [])[0]) || 0;
+const mutedUntil = (l) => (l.now === "none" && (prefs.notif.u[l.srv ? "s-" + l.srv : l.kind + "-" + l.id] || [])[0]) || 0;
 export function muteTick() {
   for (const [key, [until, after]] of Object.entries(prefs.notif.u)) {
     const kind = key[0], id = key.slice(2);
@@ -49,20 +49,21 @@ export function setDefaultLevel(level) { if (!LEVELS[level]) return; prefs.notif
 export function setClock(v) { prefs.clock = v === "24" || v === "12" ? v : "auto"; savePrefs(); renderLog({ keep: true }); }
 const LEVEL_ICON = { all: "bell", mentions: "at", none: "bell-off" };
 const LEVEL_HINT = { all: "Every new message", mentions: "Only when someone mentions you or a word you watch", none: "Only /important still gets through" };
-// in the menu of a channel, a server and a direct message (which is a server with one channel)
-const levelOf = ({ s, chId }) => (chId && !s.dm ? { kind: "c", id: chId, own: channelOverride(chId), now: notifLevel(s, chId) } : { kind: "s", id: s.id, own: serverLevel(s.id), now: serverLevel(s.id) });
+// in the menu of a channel, a server and a direct message (which is a server with one channel). srv: the server that a channel is muted with
+const levelOf = ({ s, chId }) => (chId && !s.dm ? { kind: "c", id: chId, own: channelOverride(chId), now: notifLevel(s, chId), srv: !channelOverride(chId) && muted.server(s.id) ? s.id : "" } : { kind: "s", id: s.id, own: serverLevel(s.id), now: serverLevel(s.id) });
+const levelWords = (l) => { const t = mutedUntil(l); return t ? "Muted " + untilWords(t) : LEVELS[l.now]; };
 // its choices as menu items (also from Channel info): c = {s, chId}, or {s} for a whole server
 export function levelItems(c) {
   const x = levelOf(c), pick = (v) => setLevel(x.kind, x.id, v), def = x.kind === "c" && (chanDefaultLevel(c.s, x.id) || serverLevel(c.s.id));
-  return [def && { label: "As the server says", hint: LEVELS[def], icon: "undo", picked: !x.own, keep: true, run: () => pick(null) },
+  return [def && { label: "As the server says", hint: muted.server(c.s.id) ? levelWords(levelOf({ s: c.s })) : LEVELS[def], icon: "undo", picked: !x.own, keep: true, run: () => pick(null) },
     ...Object.keys(LEVELS).map((k) => ({ label: LEVELS[k], hint: LEVEL_HINT[k], icon: LEVEL_ICON[k], picked: x.own === k, keep: true, run: () => pick(k) })),
-    "-", { label: "Mute for", icon: "timer", right: mutedUntil(x) ? untilWords(mutedUntil(x)) : "", seg: MUTE_FOR, pick: (v) => setLevel(x.kind, x.id, "none", v) },
+    "-", { label: "Mute for", icon: "timer", right: !x.srv && mutedUntil(x) ? untilWords(mutedUntil(x)) : "", seg: MUTE_FOR, pick: (v) => setLevel(x.kind, x.id, "none", v) },
     "-", { label: "Notification settings", icon: "gear", run: () => openUserSettings("notifications") }];
 }
 // a button that says what a place does now and opens its choices (Settings → Notifications & Sounds, every server and chat)
 export function levelButton(c, name) {
   const b = fmBtn({ small: true, cls: "lv-b", run: () => { openMenu(b, () => { paint(); return levelItems(c).slice(0, -2); }, { align: "end", label: name, onclose: paint }); } });
-  const paint = () => { const l = levelOf(c), t = mutedUntil(l), words = t ? "Muted " + untilWords(t) : LEVELS[l.now]; b.replaceChildren(icon(LEVEL_ICON[l.now]), mkEl("span", { text: words }), icon("chevdown")); b.setAttribute("aria-label", `${name}: ${words}`); b.classList.toggle("quiet", l.now === "none"); };
+  const paint = () => { const l = levelOf(c), words = levelWords(l); b.replaceChildren(icon(LEVEL_ICON[l.now]), mkEl("span", { text: words }), icon("chevdown")); b.setAttribute("aria-label", `${name}: ${words}`); b.classList.toggle("quiet", l.now === "none"); };
   b.setAttribute("aria-haspopup", "menu");
   paint();
   return b;
@@ -70,8 +71,8 @@ export function levelButton(c, name) {
 // Mute turned off by hand: what it was before, else as the server says, unless that is silent too
 const unmuted = (c, l) => (prefs.notif.u[l.kind + "-" + l.id] || [])[1] || (l.kind === "c" && (chanDefaultLevel(c.s, l.id) || serverLevel(c.s.id)) !== "none" ? null : "all");
 menuAdd(["channel", "server", "dm"], "notify", [
-  { id: "mute", name: "Mute", icon: "bell-off", at: 20, make: (c) => { const l = levelOf(c), t = mutedUntil(l); return { on: l.now === "none", hint: t ? "Muted " + untilWords(t) : l.now === "none" ? "Until you switch it off" : "", set: (on) => setLevel(l.kind, l.id, on ? "none" : unmuted(c, l)) }; } },
-  { id: "notify", name: "Notify me", icon: "bell", at: 30, make: (c) => { const l = levelOf(c), t = mutedUntil(l); return { icon: LEVEL_ICON[l.now], value: t ? "Muted " + untilWords(t) : LEVELS[l.now], sub: () => levelItems(c) }; } },
+  { id: "mute", name: "Mute", icon: "bell-off", at: 20, make: (c) => { const l = levelOf(c), t = mutedUntil(l); return { on: l.now === "none", hint: l.srv ? "Muted with the server" + (t ? " " + untilWords(t) : "") : t ? "Muted " + untilWords(t) : l.now === "none" ? "Until you switch it off" : "", set: (on) => setLevel(l.kind, l.id, on ? "none" : unmuted(c, l)) }; } },
+  { id: "notify", name: "Notify me", icon: "bell", at: 30, make: (c) => { const l = levelOf(c); return { icon: LEVEL_ICON[l.now], value: levelWords(l), sub: () => levelItems(c) }; } },
 ]);
 // mentions (and keyword alerts) since the channel was last read, for the quick switcher
 export function countMention(s, chId) {
