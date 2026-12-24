@@ -201,7 +201,8 @@ export const cases = {
     await run(t, "alice", `$("dlgForward").close(); groupCreateFlow()`); await see("a new group", "#dlgPickFriends .ls-o");
     await run(t, "alice", `$("dlgPickFriends").close(); openFriends("all")`); await t.wait(150); await see("the friends page", "#homePage .ls-row");
     const trio = `[...S.servers.values()].find((x) => x.dm && x.dm.kind === "group")`;
-    await run(t, "alice", `await groupCreate(["${id.bob}", "${id.carol}"], "Trio")`); await t.until("alice", `return groupMembers(${trio}).length === 3`); // (their own apps join it)
+    const joined = (n) => t.until("alice", `return groupMembers(${trio}).length === ${n}`); // (their own apps join it. One after the other: demo mode's database can lose a row when two tabs write at the same moment)
+    await run(t, "alice", `await groupCreate(["${id.bob}"], "Trio")`); await joined(2); await run(t, "alice", `await groupInvite(${trio}, peerOf("${id.carol}"))`); await joined(3);
     await run(t, "alice", `dmMenu(${trio}, { x: 300, y: 300 })`);
     await t.click("alice", ".mn .mn-i", "Remove someone"); await t.wait(200); await see("taking someone out of a group", ".mn .mn-i");
   },

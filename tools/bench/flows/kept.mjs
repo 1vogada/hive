@@ -40,7 +40,7 @@ export const cases = {
   },
   "two tabs: one sends it, and it is deleted in the other": async (t) => {
     await t.server({ people: ["bob"] }); await page(t); await t.page("bob"); await says(t, "alice", "one"); const [other, ev] = await second(t); await ev(`window.__send = s.conn.send; s.conn.send = async () => { throw new TypeError("Failed to fetch"); }; return 0`);
-    await net(t, "off"); await write(t, "my door code is 1234"); await t.wait(300); await ev(`obFlush(s); return 0`); await t.wait(400); await ev(`s.conn.send = async (...a) => { await new Promise((r) => setTimeout(r, 1200)); return window.__send.apply(s.conn, a); }; obFlush(s); return 0`); await t.wait(500);
+    await cut(t, "off"); await write(t, "my door code is 1234"); await t.wait(300); await ev(`obFlush(s); return 0`); await t.wait(400); await ev(`s.conn.send = async (...a) => { await new Promise((r) => setTimeout(r, 1200)); return window.__send.apply(s.conn, a); }; obFlush(s); return 0`); await t.wait(500);
     const there = await ev(`return boxFor(s, chan("general").id).rows.map((m) => m.t + (m.local ? "!" + m.state : ""))`); await act(t, "Delete"); await t.wait(150); const here = await sent(t, "general"); await t.until("bob", `return boxFor(s, s.current).rows.some((m) => m.deleted)`, 5000).catch(() => {});
     t.ok("it goes for everyone", there.at(-1) === "my door code is 1234!sending" && here.join() === "one" && (await hers(t)).join() === "one,my door code is 1234!deleted", [there, here, await hers(t)]); await other.close();
   },
