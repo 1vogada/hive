@@ -594,7 +594,7 @@ export const cases = {
     t.ok("he gets in", (await t.until("dave", `const v = S.servers.get(${JSON.stringify(t.srv)}); return !!(v && v.g && v.current && hasKey(v, v.g.epoch))`)) === true, await t.text("dave", "dialog[open]"));
     await t.ev("alice", "s.ckTry = new Map(); await ckTick(s); return 0"); await t.ev("dave", "CLOCK.off = 0; return 0"); // (the channel's key now, not in a few seconds; and as after a reload)
     await t.p.dave.locator("#text").fill("hello", { timeout: 1500 }).catch(() => {}); await t.p.dave.keyboard.press("Enter");
-    t.ok("and the first thing he writes gets there, once", (await t.until("alice", `return boxFor(s, ${GEN}).rows.filter((m) => m.t === "hello").length`, 2500)) === 1, await t.text("dave", "#log"));
+    t.ok("and the first thing he writes gets there, once", (await t.until("alice", `return boxFor(s, ${GEN}).rows.filter((m) => m.t === "hello").length`, 12000)) === 1, await t.text("dave", "#log")); // (when his Hive wasn't looked at just then: with the next round)
   },
   // so far off that Hive doesn't put it right by itself (noteClock): then it says that it is the clock
   "joining and writing on a computer whose clock is a month behind": async (t) => {
