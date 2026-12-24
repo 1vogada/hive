@@ -34,6 +34,7 @@ import { onCallMsg } from "../calls/core.js";
 import { callServerLeft } from "../calls/room.js";
 import { pluginsServerLeft } from "../plugins/server-plugins.js";
 import { resetRecheck } from "../account/resets.js";
+import { SP, splitHead } from "../features/split.js";
 
 // ---------- server lifecycle ----------
 // at: when I joined (for the server list on my account); saved servers keep theirs
@@ -161,7 +162,7 @@ export function leaveServer(s, at) { // at: when I left it (another device of mi
     S.current = null;
     clearHash();
     if (s.dm) openHome(); else if (S.order.length) openServer(S.order[0], null, s.gone ? "nowhere" : "here"); else renderAll(); // (gone: thrown out, or deleted by its owner)
-  } else renderRail();
+  } else { renderRail(); if (SP.sid === s.id) splitHead(); } // (it was in the chat beside)
 }
 
 const SENT = new Set(); // the signatures of what was sent into a log from here

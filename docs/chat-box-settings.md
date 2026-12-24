@@ -25,7 +25,8 @@ with your account) and takes effect at once.
 - **While you type:** the lists above the box, each with its own switch: @name and #channel suggestions, :emoji: suggestions,
   slash command hints (the commands work either way), see [Emoji, GIFs and the list while you type](emoji-and-gifs.md). Then
   :name: → emoji, text emoticons → emoji on send (`:)` 🙂, not in code, off by default), the formatting preview, spellcheck,
-  keep drafts per channel (off: the box empties on a switch and saved drafts are deleted).
+  keep drafts per channel (attached files wait there too, until a reload. Off: the box empties on a switch and saved
+  drafts are deleted).
 - **Message box buttons:** a picture of the box with the drawer open. Drag a button from one to the other or to another
   place, or click it for a menu (Move, Hide this button). **Buttons to show** under it: Add files, GIF, Emoji, Poll,
   Checklist, Formatting preview and Send (Send always shows on touch screens). Box height is the row after it; the text size

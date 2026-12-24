@@ -16,7 +16,7 @@ group: ⋯ → Chat settings → Options.
 - **It stays unread.** New messages there are counted as everywhere, and looking at the warning doesn't mark them as read.
 - **A link to a message in it, an item of the Inbox or one of its threads** brings you to the warning first. Continue goes on to it.
 - Click Continue in one tab and the others follow. When a channel becomes age-restricted while you are in it, the warning comes up
-  there, and what you were writing is still there after Continue. When the restriction is taken off, the messages come by themselves.
+  there, and what you were writing or had attached is still there after Continue. When the restriction is taken off, the messages come by themselves.
 - Plugins get none of its messages before Continue.
 
 It is a warning and not a lock: nobody checks how old somebody is. Who can open a channel at all is on its page

@@ -95,6 +95,6 @@ export function renderHeadExtras(s, c) {
   ehHead(s, c); // "Edit history visible" while it's on
   const t = curThread();
   if (t && (T.s !== s || !c || t.chId !== c.id || !s.channels.has(t.chId))) closeThread();
-  else if (t && nsfwBlocked(s, c)) { closeThread(); afterWarning(() => openThread(s, t.id)); } // (the channel became age-restricted just now)
+  else if (t && nsfwBlocked(s, c)) { closeThread(true); afterWarning(() => openThread(s, t.id)); } // (the channel became age-restricted just now)
   else if (t) renderThreadHead();
 }

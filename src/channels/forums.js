@@ -245,8 +245,7 @@ function newPostDialog(s, c) {
       if (why.length) w.say(why.join("\n"));
     });
   };
-  // (the message box's picture editor changes the attachment, then draws the tray it was given)
-  const edit = (a) => { const tray = mkEl("div", {}); new MutationObserver((_, me) => { me.disconnect(); drawFiles(); focusRow(a.no, ".ls-act"); }).observe(tray, { childList: true }); openImageEditor(a, tray, d.files); };
+  const edit = (a) => openImageEditor(a, d.files, () => { drawFiles(); focusRow(a.no, ".ls-act"); });
   const zone = fmFiles({ label: media ? "Add pictures or videos" : "Add files", icon: media ? "image" : "attach", many: true, accept: media ? "image/*,video/*" : null, add, hint: `${isTouch ? "" : "You can also drop or paste them. "}${fmtSize(maxFile()).replace(".0 ", " ")} each at most.` });
 
   const files = mayAttach && mkEl("div", { class: "np-part" }, list, zone);

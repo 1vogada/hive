@@ -146,7 +146,7 @@ export function usChatbox(el) {
       sw("emoticons", "Turn :) into emoji", "Text faces become emoji when you send.", ":) 🙂  :D 😄  ;) 😉  :P 😛  :( 🙁  <3 ❤️. Not in `code`."),
       fmSwitch({ title: "Formatting preview under the box", desc: "How your **bold** and lists will look, while you type.", on: mdPreview.on, set: (on) => { if (mdPreview.on !== on) togglePreview(); } }),
       sw("spell", "Spellcheck", "Your browser underlines spelling mistakes."),
-      sw("drafts", "Keep drafts per channel", "Text you haven't sent waits in its channel or thread, in this browser.", "Off: the box empties when you switch, and saved drafts are deleted.",
+      sw("drafts", "Keep drafts per channel", "Text you haven't sent waits in its channel or thread, in this browser.", "What you attached waits there too, until you reload Hive. Off: the box empties when you switch, and saved drafts are deleted.",
         { after: (on) => { if (!on) for (const key of store.keys("hive-draft-")) store.del(key); } })),
     previewCard(),
     fmGroup({ foot: keptWhere() },

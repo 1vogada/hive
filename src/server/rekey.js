@@ -45,6 +45,7 @@ import { encPurge } from "../channels/encrypt.js";
 import { cemoDesc } from "./emoji.js";
 import { sndDesc } from "./sounds.js";
 import { splDesc } from "../plugins/server-plugins.js";
+import { SP, splitHead } from "../features/split.js";
 
 // --- rekey: the same person under a new key (see the comment at the top of this section)
 // {uid, ok}: the new key's uid, and whether its signature (nsig) agrees to this move; null when bad
@@ -226,6 +227,7 @@ export function govChanged(s) {
   endSoon(s); // the next ban or role that ends by itself
   if (selfRemoved(s)) return;
   if (S.current === s.id) { renderMembers(); renderGovHead(s, curChannel()); scheduleRender(); renderMe(); baBadge(s); }
+  else if (SP.sid === s.id) splitHead(); // (else renderHead does that)
   if (SD.s === s) refreshServerSettings();
   if (CS.s === s) refreshChannelSettings();
   rosterSync(s); // e.g. a server that got an owner before I had a roster entry

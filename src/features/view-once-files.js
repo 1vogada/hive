@@ -115,7 +115,7 @@ export function vofTray(tray, list) {
     title: why || (on ? "View once is on: each person can open it one time, it's gone for them when they close it, and for everyone once all have opened it (at the latest after 7 days). "
       : "View once: each person can open it one time only. ") + (why ? "" : VOF_LIMITS) },
     mkEl("span", { class: "vof-one", "aria-hidden": "true", text: "1" }), mkEl("span", { class: "vof-tog-txt", text: on ? "View once: on" : "View once" }));
-  b.onclick = () => { if (why) return toast(why); list.vo1 = !list.vo1; renderTray(tray, list); };
+  b.onclick = () => { if (why) return toast(why); list.vo1 = !list.vo1; renderTray(list); };
   tray.prepend(b);
 }
 

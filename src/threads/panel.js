@@ -27,12 +27,12 @@ import { threadIcon, threadSub } from "../menus/thread.js";
 import {
   curThread, fmtAgo, loadOlderThread, loadThread, mayEditThread, T, threadCount, threadLastAt, threadsIn,
 } from "./rules.js";
-import { clearThreadAttach, setThreadCompose } from "./composer.js";
+import { setThreadCompose } from "./composer.js";
 import { readSoon } from "../chat/acks.js";
 import { seenDraw, seenSoon } from "../chat/seen-heads.js";
 import { lenCount, postNo } from "../chat/extras.js";
 import { boxMoved, goneToast, writtenIn } from "../composer/submit.js";
-import { draftCtx, restoreDraft, stashDraft } from "../composer/drafts.js";
+import { draftCtx, draftKey, restoreDraft, stashDraft } from "../composer/drafts.js";
 import { voiceSync } from "../features/voice.js";
 import { boxLeft, useBox } from "../chat/type-on.js";
 import { topBarDraw } from "../ui/top-bar.js";
@@ -49,7 +49,7 @@ export async function openThread(s, id, to = "box") { // (to: see openChannel)
     if (there) warnFirst(() => openThread(s, id, to));
     return;
   }
-  if (curThread() !== t) { closeThread(); $("tText").value = ""; }
+  if (curThread() !== t && draftCtx.thread !== s.id + "-" + id) { closeThread(); $("tText").value = ""; } // (its box is still as it was: closeThread)
   T.s = s; T.id = id;
   restoreDraft("thread");
   t.unread = 0;
@@ -65,12 +65,13 @@ export async function openThread(s, id, to = "box") { // (to: see openChannel)
   again();
 }
 export async function openThreadIn(serverId, id) { const s = S.servers.get(serverId); if (s) await openThread(s, id); }
-export function closeThread() {
-  stashDraft("thread"); draftCtx.thread = null; boxMoved("thread");
+// (aside: until the warning in front of its channel is clicked away. What was being written stays in its box, whatever is kept else)
+export function closeThread(aside = false) {
+  stashDraft("thread");
+  if (!aside) { draftCtx.thread = null; setThreadCompose(null); }
+  boxMoved("thread", draftCtx.thread && draftKey("thread", draftCtx.thread));
   closeGifs(true);
   T.s = null; T.id = null;
-  setThreadCompose(null);
-  clearThreadAttach();
   $("threadPane").hidden = true;
   $("app").classList.remove("thread-open");
 }

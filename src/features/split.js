@@ -1,4 +1,3 @@
-import { clean, LONG_MAX } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
@@ -19,7 +18,7 @@ import { saidBy } from "../people/profiles.js";
 import { boxFor, IMPORTANT_RE, loadChannel, loadOlder, SILENT_RE } from "../chat/incoming.js";
 import { sendTyping, setLastTyping } from "../chat/live.js";
 import { away, updateTitle } from "../chat/notifications.js";
-import { addFiles, filesPicked, renderTray } from "../composer/attachments.js";
+import { addFiles, filesPicked, pickFiles, takeFiles } from "../composer/attachments.js";
 import { markSeen } from "../chat/read-markers.js";
 import { insertAtCaret } from "../composer/mentions.js";
 import { cur, unreadDrawn } from "../render/render.js";
@@ -35,14 +34,14 @@ import { readSoon } from "../chat/acks.js";
 import { seenDraw, seenSoon } from "../chat/seen-heads.js";
 import { quickSwitcher } from "../ui/quick-switcher.js";
 import { gtMark, sendCheck } from "../settings/chatbox.js";
-import { appendTtlNote, replyExp, replyGone, ttlNotes } from "./disappearing.js";
+import { appendTtlNote, replyExp, ttlNotes } from "./disappearing.js";
 import { vofOut } from "./view-once-files.js";
 import { growTa } from "../composer/box.js";
 import { attachNo, boxOff } from "../chat/extras.js";
 import { SLASH } from "../composer/slash.js";
 import { sgClose } from "../composer/suggest.js";
 import { boxMoved, goneToast, wireSubmit, writtenIn } from "../composer/submit.js";
-import { draftIn, draftKeep } from "../composer/drafts.js";
+import { draftAt, draftCtx, draftIn, draftKeep, draftKey, stashDraft } from "../composer/drafts.js";
 import { flashTo, olderTo } from "../chat/message-links.js";
 import { dmTitle } from "../dm/names.js";
 import { boxLeft } from "../chat/type-on.js";
@@ -59,7 +58,7 @@ import { boxLeft } from "../chat/type-on.js";
 // - Its log is drawn whole after a change, except for a new last message (appended) and my own message the server took
 //   (adoptLocal). Hooks: splitRow (every row handled), splitDirty (whatever redraws the main log).
 // Kept in this browser: "hive-split" {sv, ch}, "hive-split-w" (width in px). Needs SPLIT_ROOM px, so not on a phone.
-export const SP = { sid: "", chId: "", main: null, compose: null, attach: [], n: 0, full: false, timer: 0, adopted: "", draftT: 0, draftWas: "" };
+export const SP = { sid: "", chId: "", main: null, compose: null, attach: [], n: 0, full: false, timer: 0, adopted: "", draftT: 0, draftWas: "", ctx: "" }; // ctx: whose words are in its message box (their draft's key), "" while the main one has them
 const SPLIT_ROOM = 600, SPLIT_MIN = 280;
 
 const splitS = () => (SP.sid && S.servers.get(SP.sid)) || null;
@@ -86,15 +85,13 @@ export function openSplit(s, chId) {
   if (!canSee(s, chId)) return toast("You don't have access to that channel");
   if (isPostChan(s, chId)) return toast("Post channels only open in the main chat");
   if (!splitRoom()) return toast(phoneLayout() ? "This needs a wider screen" : "Not enough room beside this chat. Make the window wider, or hide the member list or the channels");
-  splitStash();
   splitSet(s.id, chId);
   splitLoad();
 }
 function splitSet(sid, chId) {
   SP.sid = sid; SP.chId = chId; SP.n = -1;
-  clearSplitAttach();
   store.set("hive-split", JSON.stringify({ sv: sid, ch: chId }));
-  splitDraft();
+  splitBox();
 }
 export async function splitLoad() {
   const s = splitS(), chId = SP.chId;
@@ -108,11 +105,8 @@ export async function splitLoad() {
 }
 function closeSplit(keep = false) {
   if (!SP.sid) return;
-  splitStash();
   SP.sid = ""; SP.chId = "";
-  boxMoved("split");
-  splitCompose(null); clearSplitAttach();
-  $("splitText").value = "";
+  splitBox();
   if (!keep) store.del("hive-split");
   splitFit();
 }
@@ -125,10 +119,11 @@ export function splitSwap() {
 export function splitMain(s, chId) {
   const was = SP.main;
   SP.main = { sid: s.id, chId };
-  if (!splitIs(s, chId) || !was || (was.sid === s.id && was.chId === chId)) return;
+  if (!splitIs(s, chId)) return;
+  splitBox();
+  if (!was || (was.sid === s.id && was.chId === chId)) return;
   const ws = S.servers.get(was.sid);
   if (!ws || !ws.channels.has(was.chId) || !canSee(ws, was.chId) || isPostChan(ws, was.chId)) return; // nothing to put here: both show it
-  splitStash();
   splitSet(was.sid, was.chId);
   setTimeout(splitLoad, 0);
 }
@@ -185,7 +180,7 @@ export function splitHead() {
     if (words) goneToast(goneWhy(name, !!c), words);
     return;
   }
-  const was = $("splitForm").hidden, same = splitSame(), block = composerBlock(s, c), gate = nsfwBlocked(s, c), ta = $("splitText");
+  const same = splitSame(), block = composerBlock(s, c), gate = nsfwBlocked(s, c), ta = $("splitText");
   $("splitIcon").replaceChildren(s.dm ? icon(s.dm.kind === "dm" ? "user" : "users") : chanIconEl(s, c));
   $("splitName").textContent = s.dm ? dmTitle(s) : c.name;
   $("splitSrv").textContent = s.dm ? "Direct message" : s.name;
@@ -195,11 +190,11 @@ export function splitHead() {
   $("splitMore").title = s.dm ? "Conversation options" : "Channel options";
   $("splitMore").setAttribute("aria-label", $("splitMore").title);
   $("splitSame").hidden = !same;
-  if (!was && (same || gate)) { splitStash(); boxMoved("split"); } // (what was typed last isn't kept yet: the main box takes it over)
+  splitBox();
+  if (gate && !$("splitForm").hidden) { splitStash(); boxMoved("split", SP.ctx); } // (nothing goes out from there any more. What was being written stays)
   $("splitForm").hidden = same || gate;
   $("splitSwap").hidden = same;
-  if (was && !same && !gate) splitDraft(); // the main box had this chat until now: its unsent text
-  if (same || gate) { splitCompose(null); $("splitTray").hidden = true; } else $("splitTray").hidden = !SP.attach.length;
+  $("splitBar").hidden = gate || !SP.compose; $("splitTray").hidden = gate || !SP.attach.length;
   if (ta.disabled !== !!block) ta.disabled = !!block;
   ta.placeholder = block || `Message ${splitName(s, SP.chId)}${c.plain ? " (not encrypted)" : ""}`;
   splitTyping();
@@ -317,25 +312,23 @@ export function cancelSplitCompose() {
   splitCompose(null);
   return true;
 }
-export function clearSplitAttach() {
-  for (const a of SP.attach) if (a.url) URL.revokeObjectURL(a.url);
-  SP.attach = [];
-  renderTray($("splitTray"), SP.attach);
-}
-// the unsent text and reply, under the same key as the main box has for that chat (composer/drafts.js)
-const splitDraftKey = () => "hive-draft-" + SP.sid + "-" + SP.chId;
+// the unsent text and reply, the same draft as the main box has for that chat (composer/drafts.js)
 export function splitStash() {
   clearTimeout(SP.draftT);
-  if (!SP.sid || splitSame() && $("splitForm").hidden) return; // the main box has it
-  SP.draftWas = draftKeep(splitDraftKey(), { st: SP.compose, ta: $("splitText") }, SP.draftWas);
+  if (SP.ctx) SP.draftWas = draftKeep(SP.ctx, { st: SP.compose, ta: $("splitText") }, SP.draftWas);
 }
-function splitDraft() {
-  boxMoved("split");
-  const d = store.json(splitDraftKey(), null), ta = $("splitText");
-  ta.value = d && typeof d.t === "string" ? d.t.slice(0, LONG_MAX) : "";
-  const re = d && d.re && typeof d.re.id === "string" && /^\d{1,18}$/.test(d.re.id) ? { mode: "reply", id: d.re.id, n: clean(d.re.n, 30) || "someone", x: Number(d.re.x) || 0 } : null;
-  splitCompose(re && !replyGone(splitS(), re) ? re : null);
-  SP.draftWas = draftIn({ st: SP.compose, ta });
+// the words of its chat come into its box, and go when the main chat is the same one: they are in one of the two
+function splitBox() {
+  const at = SP.sid && !splitSame() ? SP.sid + "-" + SP.chId : "", key = at && draftKey("main", at), ta = $("splitText");
+  if (key === SP.ctx) return;
+  splitStash();
+  if (at && draftCtx.main === at) { stashDraft("main"); draftCtx.main = null; boxMoved("main"); } // (that box may still have them)
+  SP.ctx = key;
+  boxMoved("split", key);
+  const { t, re } = draftAt(key, splitS());
+  ta.value = t;
+  splitCompose(re);
+  SP.draftWas = draftIn({ st: re, ta });
   sgClose("split");
   growTa(ta);
 }
@@ -365,9 +358,7 @@ async function submitSplit(text) {
   vofOut(s, chId, SP.attach, payload);
   await sendCheck(s, "split", { payload, files: SP.attach, box, chId });
   lastSent.set(chId, Date.now());
-  const files = SP.attach.splice(0);
-  for (const a of files) if (a.url) { URL.revokeObjectURL(a.url); a.url = null; }
-  renderTray($("splitTray"), SP.attach);
+  const files = takeFiles(SP.attach);
   splitCompose(null);
   sendOptimistic(s, { chId, split: true }, payload, files);
   markSeen(s, chId);
@@ -378,12 +369,12 @@ export function wireSplit() {
   $("splitSwap").onclick = splitSwap;
   $("splitMore").onclick = () => { const v = splitView(); if (v) channelMenu(v.s, v.chId, $("splitMore"), { align: "end" }); };
   $("splitBarCancel").onclick = () => { cancelSplitCompose(); ta.focus(); };
-  $("splitAttach").onclick = () => boxOff(ta) || $("splitFile").click();
+  $("splitAttach").onclick = () => boxOff(ta) || pickFiles($("splitFile"), ta);
   $("splitFile").onchange = () => { filesPicked($("splitFile"), ta); };
   $("splitEmoji").onclick = () => boxOff(ta) || openEmojiPicker($("splitEmoji"), { keep: true, ta, s: splitS(), side: "top", align: "end", pick: (e) => insertAtCaret(e, ta) });
   wireSubmit({
     k: "split", form, ta, at: () => { const s = splitS(); return s && !form.hidden ? { s, chId: SP.chId, box: boxFor(s, SP.chId) } : null; }, // (hidden: the main box has this chat)
-    st: () => SP.compose, cancel: cancelSplitCompose, edit: splitEdit, saved: () => splitCompose(null), files: () => SP.attach, clear: clearSplitAttach, send: submitSplit,
+    st: () => SP.compose, cancel: cancelSplitCompose, edit: splitEdit, saved: () => splitCompose(null), files: () => SP.attach, send: submitSplit,
     no: (text) => {
       const word = /^\/([a-z]+)(\s|$)/i.exec(text), no = !!word && !/^(silent|important)$/i.test(word[1]) && SLASH.some((x) => x.c === word[1].toLowerCase());
       if (no) toast("Commands work in the main chat", { action: "Swap", run: splitSwap, ms: 7000 });

@@ -5,7 +5,7 @@
 const run = async (t, who, code) => { const v = await t.ev(who, code); if (typeof v === "string" && v.startsWith("ERR")) throw new Error(v); return v; };
 const says = async (t, sel = "dialog[open]", who = "alice") => (await t.text(who, sel)).join(" ").replace(/\s+/g, " ");
 // as Hive is after a start: everything closed, general open, on a phone the list of channels in view
-const fresh = (t) => run(t, "alice", `closeMenu(); closePanel(); closeGifs(); for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) d.close(); S.attach = []; renderTray(); $("text").value = ""; if (S.current !== s.id) await openServer(s.id); await openChannel(s, chan("general").id); $("app").classList.toggle("show-side", ${t.phone}); await new Promise((r) => setTimeout(r, 300)); return 0`);
+const fresh = (t) => run(t, "alice", `closeMenu(); closePanel(); closeGifs(); for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) d.close(); clearFiles(S.attach); $("text").value = ""; if (S.current !== s.id) await openServer(s.id); await openChannel(s, chan("general").id); $("app").classList.toggle("show-side", ${t.phone}); await new Promise((r) => setTimeout(r, 300)); return 0`);
 const chat = async (t) => { if (t.phone) await run(t, "alice", `$("app").classList.remove("show-side"); await new Promise((r) => setTimeout(r, 300)); return 0`); };
 const all = async (t, sel, words) => { const l = (await t.page("alice")).locator(sel).locator("visible=true"); return words ? l.filter({ hasText: words }) : l; };
 const tap = async (t, sel, words) => { await (await all(t, sel, words)).first()[t.phone ? "tap" : "click"](); await t.wait(200); };

@@ -116,6 +116,20 @@ export const cases = {
     await ev2(`for (const d of document.querySelectorAll("dialog[open]")) d.close(); await openServer(s.id, "adults000001"); return 0`); await p2.locator("#log button", { hasText: "Continue" }).click(); await t.wait(700);
     t.ok("Continue in another tab: here too, and the thread is back with what one was writing", !(await warned(t)) && /PEPPER in it/.test(await all(t, "#threadLog")) && (await p.locator("#tText").inputValue()) === "half a ", [await all(t, "#log"), await all(t, "#threadLog"), await p.locator("#tText").inputValue()]);
   },
+  "it becomes age-restricted while one writes in it: the words and the files are there after Continue": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("bob"), box = (sel) => p.locator(sel).inputValue(); await p.setViewportSize({ width: 1500, height: 820 }); let n = 0;
+    for (const drafts of [true, false]) for (const [where, ta, input] of [["the channel", "#text", "#fileInput"], ["its thread", "#tText", "#tFileInput"], ["the chat beside", "#splitText", "#splitFile"]]) {
+      const id = "adults00000" + ++n, th = "thradults000000" + n;
+      await run(t, "alice", `await sendGov(s, { k: "channel", id: "${id}", name: "adults ${n}" }); await sendEvent(s, "${id}", { k: "msg", t: "PEPPER" }); await sendEvent(s, "${id}", { k: "thread", id: "${th}", ref: boxFor(s, "${id}").rows[0].id, name: "PEPPER thread" }); return 0`); await t.until("bob", `return !!(s.thr && s.thr.byId.get("${th}"))`);
+      await run(t, "bob", `prefs.chat.drafts = ${drafts}; await openChannel(s, ${ta === "#splitText" ? 'chan("general").id' : `"${id}"`}); ${ta === "#tText" ? `await openThread(s, "${th}");` : ta === "#splitText" ? `openSplit(s, "${id}");` : ""} return 0`); await t.wait(250);
+      await p.locator(ta).click(); await p.keyboard.type("half a message"); await p.locator(input).setInputFiles([{ name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("x") }]); await t.wait(200);
+      await run(t, "alice", `await sendGov(s, { k: "channel-settings", id: "${id}", nsfw: true }); return 0`); await t.until("bob", `return nsfwBlocked(s, s.channels.get("${id}"))`); await t.wait(250);
+      if (ta === "#splitText") { t.ok(`${where}: its box is gone, with the files`, !(await p.locator("#splitForm").isVisible()) && !(await p.locator("#splitTray").isVisible())); await p.locator("#splitLog button", { hasText: "Open it there" }).click(); await t.wait(250); }
+      await p.locator("#log button", { hasText: "Continue" }).click(); await t.wait(500); const now = ta === "#splitText" ? "#text" : ta, tray = await t.text("bob", ta === "#tText" ? "#tTray .tray-name" : "#tray .tray-name");
+      t.ok(`${where}${drafts ? "" : ", drafts off"}`, (await box(now)) === "half a message" && tray.join() === "a.txt" && (ta !== "#tText" || /PEPPER/.test(await all(t, "#threadPane"))), [await box(now), tray]);
+      await run(t, "bob", `let b; while ((b = document.querySelector(".tray:not([hidden]) .tray-x"))) b.click(); $("text").value = $("tText").value = ""; if (SP.sid) closeSplit(); if (curThread()) closeThread(); return 0`);
+    }
+  },
   "an age-restricted group": async (t) => {
     await t.server({ people: ["bob"] }); const G = `[...S.servers.values()].find((x) => x.dm && x.dm.kind === "group")`, ids = {};
     for (const w of ["alice", "bob"]) ids[w] = await run(t, w, "return ID.uid");

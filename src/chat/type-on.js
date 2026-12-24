@@ -58,8 +58,6 @@ export function boxNow() {
   if (isBox(a)) return a;
   return lost || (wrote && wrote !== to) || topDialog() || $("viewer") || (a && a.matches(TAKES)) || !to || !seen(to) || covered(to) ? null : to;
 }
-// did what belongs in this box go away by itself, and nothing was used since?
-export const boxGone = (ta) => !!lost && usedNow() === ta;
 // back into the box after something that took a moment (a message was sent), unless they went on to something else meanwhile
 export function boxAgain(ta) { const a = document.activeElement; if (!lost && usedNow() === ta && (a === document.body || ta.form.contains(a))) ta.focus(); }
 

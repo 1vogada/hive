@@ -6,7 +6,7 @@ import { saidBy } from "../people/profiles.js";
 import { IMPORTANT_RE, SILENT_RE } from "../chat/incoming.js";
 import { catchUpDue } from "../chat/live.js";
 import { away } from "../chat/notifications.js";
-import { addFiles, filesPicked, renderTray } from "../composer/attachments.js";
+import { addFiles, filesPicked, pickFiles } from "../composer/attachments.js";
 import { insertAtCaret } from "../composer/mentions.js";
 import { cur, renderSide } from "../render/render.js";
 import { openEmojiPicker } from "../ui/emoji-picker.js";
@@ -54,11 +54,6 @@ export function cancelThreadCompose() {
   setThreadCompose(null);
   return true;
 }
-export function clearThreadAttach() {
-  for (const a of T.attach) if (a.url) URL.revokeObjectURL(a.url);
-  T.attach = [];
-  renderTray($("tTray"), T.attach);
-}
 
 export function wireThreads() {
   $("threadX").onclick = $("threadBack").onclick = () => leaveThread();
@@ -66,7 +61,7 @@ export function wireThreads() {
   $("tReopen").onclick = () => { const t = curThread(); if (t) setThreadClosed(T.s, t, false); };
   $("tRules").onclick = () => { if (T.s) openWelcome(T.s); };
   $("tComposeBarCancel").onclick = () => { cancelThreadCompose(); $("tText").focus(); };
-  $("tAttachBtn").onclick = () => $("tFileInput").click();
+  $("tAttachBtn").onclick = () => pickFiles($("tFileInput"), $("tText"));
   $("tFileInput").onchange = () => { filesPicked($("tFileInput"), $("tText")); };
   $("tGifBtn").onclick = () => openGifs({ thread: true });
   $("tEmojiBtn").onclick = () => openEmojiPicker(cbAnchor($("tEmojiBtn")), { keep: true, ta: $("tText"), s: T.s || cur(), side: "top", align: "end", pick: (e) => insertAtCaret(e, $("tText")) }); // (cbAnchor: composer drawer)
@@ -82,7 +77,7 @@ export function wireThreads() {
   const ta = $("tText");
   wireSubmit({
     k: "thread", form: $("tComposer"), ta, at: () => { const t = curThread(); return t ? { s: T.s, chId: t.chId, th: t.id, box: t.box } : null; },
-    st: () => T.compose, cancel: cancelThreadCompose, edit: threadStartEdit, saved: () => setThreadCompose(null), files: () => T.attach, clear: clearThreadAttach, send: submitThread,
+    st: () => T.compose, cancel: cancelThreadCompose, edit: threadStartEdit, saved: () => setThreadCompose(null), files: () => T.attach, send: submitThread,
     esc: () => leaveThread(true),
   });
   ta.addEventListener("input", () => {

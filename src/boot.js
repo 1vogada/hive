@@ -23,7 +23,7 @@ import { BACK, catchUpDue, sendTyping, setLastTyping, trackMe } from "./chat/liv
 import { askNotify, away, updateTitle } from "./chat/notifications.js";
 import { pushStart } from "./chat/push.js";
 import { closeViewer } from "./chat/files.js";
-import { addFiles, clearAttach, filesPicked } from "./composer/attachments.js";
+import { addFiles, filesPicked, pickFiles, takesFiles } from "./composer/attachments.js";
 import { jumpState, markSeen, readSync } from "./chat/read-markers.js";
 import { applyTheme, unlockAudio } from "./settings/sound-theme.js";
 import { insertAtCaret } from "./composer/mentions.js";
@@ -134,7 +134,7 @@ export async function main() {
   $("claimLater").onclick = () => { const s = cur(); if (s) { store.set("hive-claim-later-" + s.id, "1"); renderHead(); toast("You can still claim it in Server settings"); } };
   $("jump").onclick = () => { const log = $("log"); log.scrollTop = log.scrollHeight; S.jumpNew = 0; jumpState(); };
   $("log").addEventListener("scroll", () => jumpState(), { passive: true });
-  $("attachBtn").onclick = () => boxOff($("text")) || $("fileInput").click();
+  $("attachBtn").onclick = () => boxOff($("text")) || pickFiles($("fileInput"), $("text"));
   $("fileInput").onchange = () => { filesPicked($("fileInput"), $("text")); };
   $("gifBtn").onclick = () => boxOff($("text")) || openGifs();
   $("emojiBtn").onclick = () => boxOff($("text")) || openEmojiPicker(cbAnchor($("emojiBtn")), { keep: true, ta: $("text"), side: "top", align: "end", pick: (e) => insertAtCaret(e) }); // (cbAnchor: composer drawer)
@@ -146,8 +146,8 @@ export async function main() {
 
   // paste screenshots / files, anywhere except other text boxes: they go where the letters go (a picture pasted in my notes is theirs)
   window.addEventListener("paste", (e) => {
-    const files = [...(e.clipboardData ? e.clipboardData.files : [])], ta = files.length && !e.defaultPrevented && curChannel() && boxNow();
-    if (!ta) return;
+    const files = [...(e.clipboardData ? e.clipboardData.files : [])], ta = files.length && !e.defaultPrevented && boxNow();
+    if (!ta || !takesFiles(ta)) return;
     e.preventDefault();
     addFiles(files, ta);
   });
@@ -179,7 +179,7 @@ export async function main() {
   const ta = $("text");
   wireSubmit({
     k: "main", form: $("composer"), ta, at: () => { const s = cur(), chId = s && s.current; return chId ? { s, chId, box: boxFor(s, chId) } : null; },
-    st: () => S.compose, cancel: cancelCompose, edit: startEdit, saved: () => setCompose(null), files: () => S.attach, clear: clearAttach, send: submitComposer,
+    st: () => S.compose, cancel: cancelCompose, edit: startEdit, saved: () => setCompose(null), files: () => S.attach, send: submitComposer,
     sent: (text, edit) => { setLastTyping(0); if (!edit) plActSent(text); }, failed: plActErr, // (plugins)
   });
   ta.addEventListener("input", () => { growTa(ta); ta.closest(".input-box").classList.toggle("silent", SILENT_RE.test(ta.value)); ta.closest(".input-box").classList.toggle("important", IMPORTANT_RE.test(ta.value)); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); plActDraft(ta.value); /* (plugins) */ });

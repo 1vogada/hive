@@ -12,7 +12,7 @@ import { dialogBox } from "../kit/dialog.js";
 import { chanIconEl } from "../channels/settings.js";
 import { panicCheck } from "../server/panic.js";
 import { fmtSize } from "../chat/files.js";
-import { clearAttach } from "../composer/attachments.js";
+import { clearFiles } from "../composer/attachments.js";
 import { insertAtCaret } from "../composer/mentions.js";
 import { cur } from "../render/render.js";
 import { renderLog } from "../render/log.js";
@@ -22,7 +22,7 @@ import { replaceShortcodes } from "../ui/shortcodes.js";
 import { cancelCompose, setCompose } from "../chat/actions.js";
 import { curThread, T } from "../threads/rules.js";
 import { renderThread } from "../threads/panel.js";
-import { cancelThreadCompose, clearThreadAttach, setThreadCompose } from "../threads/composer.js";
+import { cancelThreadCompose, setThreadCompose } from "../threads/composer.js";
 import { cbLayNorm, normChat, normPrefs, prefs, savePrefs } from "./prefs.js";
 import { applySynced } from "./sync.js";
 import { openUserSettings, usRefresh } from "./page.js";
@@ -39,7 +39,7 @@ import { stashDraft } from "../composer/drafts.js";
 import { isFar } from "../chat/forwarding.js";
 import { dmTitle } from "../dm/names.js";
 import { cemoOut } from "../server/emoji.js";
-import { cancelSplitCompose, clearSplitAttach, inSplit, SP, splitCompose } from "../features/split.js";
+import { cancelSplitCompose, inSplit, SP, splitCompose } from "../features/split.js";
 
 // ---------- chat box settings ----------
 // Settings → Chat box (usChatbox): how the message box behaves and how messages look for me, all in
@@ -155,14 +155,14 @@ function cbDiscard(k, editing, gif) {
   if (gif) return toast("GIF not sent");
   if (k === "split") { // the chat beside
     if (editing) { cancelSplitCompose(); return toast("Edit cancelled. The message stays as it was."); }
-    $("splitText").value = ""; clearSplitAttach(); splitCompose(null);
+    $("splitText").value = ""; clearFiles(SP.attach); splitCompose(null);
     return toast("Not sent. The message box is empty again.");
   }
   if (editing) { if (k === "thread") cancelThreadCompose(); else cancelCompose(); refreshComposer(k); return toast("Edit cancelled. The message stays as it was."); }
   const ta = $(CMP[k].ta);
   ta.value = "";
-  if (k === "thread") { clearThreadAttach(); setThreadCompose(null); }
-  else { clearAttach(); setCompose(null); }
+  if (k === "thread") { clearFiles(T.attach); setThreadCompose(null); }
+  else { clearFiles(S.attach); setCompose(null); }
   DIS.next[k] = 0;
   refreshComposer(k);
   stashDraft(k);

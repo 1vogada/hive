@@ -2,7 +2,7 @@ import { S } from "../core/state.js";
 import { composerBlock, composerExtras, lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
 import { boxFor, IMPORTANT_RE, SILENT_RE } from "./incoming.js";
-import { renderTray } from "../composer/attachments.js";
+import { takeFiles } from "../composer/attachments.js";
 import { markSeen } from "./read-markers.js";
 import { cur, curChannel } from "../render/render.js";
 import { sendEvent, setCompose } from "./actions.js";
@@ -54,9 +54,7 @@ export async function submitComposer(text) {
   mfxSet("main", "");
   lastSent.set(s.current, Date.now());
   // shows right away as "sending"; uploads and the insert carry on in the background (see sendOptimistic)
-  const files = S.attach.splice(0);
-  for (const a of files) if (a.url) { URL.revokeObjectURL(a.url); a.url = null; }
-  renderTray();
+  const files = takeFiles(S.attach);
   setCompose(null);
   S.marker = null;
   sendOptimistic(s, { chId: s.current }, payload, files);

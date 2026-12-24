@@ -157,16 +157,20 @@ After those two were live, most of what stood under "Left" was done as well:
   nickname for someone stands everywhere I read them: in answers, pins, threads, notifications.
 
 Then two agents that hadn't seen it went through it, one as somebody who uses it, one as somebody who wants to do harm. They
-found about fifty things, and fixing them turned up more. Two others did the same with what had changed by then: 22 more. And two
-more after those: 32, most of them small. Much of it is older than this work:
+found about fifty things, and fixing them turned up more. Two others did the same with what had changed by then: 22 more. Two more
+after those: 32, most of them small. And a last one: six, among them photos that went out in the chat one had gone on to. Much of it
+is older than this work:
 
 - **Letters in the wrong chat.** When a channel was deleted or hidden from me while I wrote in it, the rest of the sentence went
   into the channel that opened instead, and Enter sent it there. The same with a thread, the chat beside, a window. Now it goes
-  nowhere, Hive says what happened and offers to copy what was written ([the rules](../shortcuts.md#the-messages)). A chat that
-  loads slowly no longer takes the keys back from where they went meanwhile. A picture that is pasted follows the same rules, and
-  one that takes a moment to be made ready stays with its box. One module decides which box takes the letters
+  nowhere, Hive says what happened and offers to copy what was written, of all the chats that went with it
+  ([the rules](../shortcuts.md#the-messages)). A chat that loads slowly no longer takes the keys back from where they went
+  meanwhile. A picture that is pasted follows the same rules. One module decides which box takes the letters
   (`src/chat/type-on.js`), and one sends from all three of them (`src/composer/submit.js`): Enter, Esc, ↑, attached files and a
   message that was refused are the same in the channel, a thread and the chat beside.
+- **Files in the wrong chat.** What was attached stayed in the message box when one opened another channel, and went out with the
+  next message there. It belongs to its chat now, as the words do, and waits there (`src/composer/attachments.js`). Home counts as
+  going somewhere else too: an edit that wasn't finished used to be a new message after a look at it.
 - **The log of who changed what.** Somebody with a changed app could make a ban, a role change or a deleted channel that every
   Hive carried out but that had no line in the audit log, and after a reload old verdicts turned round. Every change has its
   line now.
@@ -208,8 +212,8 @@ same events to both and compares. Beyond that:
   lists both and nothing is done.
 - Who did something is the name the server knows, with the id beside it.
 
-**Checked:** `tools/bench/flows.mjs` has over 1,330 checks now (`keys` and `others` are new); a new case has to fail on the code from
-before its fix. The MCP server's own tests: 516. What decides who may do what was read once more against the code from before,
+**Checked:** `tools/bench/flows.mjs` has over 1,500 checks now (`keys` and `others` are new); a new case has to fail on the code from
+before its fix. The MCP server's own tests: 521. What decides who may do what was read once more against the code from before,
 function by function.
 
 ## Left

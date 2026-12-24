@@ -23,13 +23,12 @@ import { sideDrag } from "../render/sidebar.js";
 import { applyPaneWidths } from "../render/panes.js";
 import { markRead, navNote, openServer } from "../ui/navigation.js";
 import { dmMenu, dmViewOnce, homeMenu } from "../menus/dm.js";
-import { setCompose } from "../chat/actions.js";
 import { submitComposer } from "../chat/sending.js";
 import { curThread } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
 import { mentionsOf } from "../settings/notify-levels.js";
 import { quickResults } from "../ui/quick-switcher.js";
-import { stashDraft } from "../composer/drafts.js";
+import { restoreDraft, stashDraft } from "../composer/drafts.js";
 import { DM, friendsList, normSocial, peerOf, pendingIn, SOCIAL_KEY, socialApply, socialSync } from "./friends.js";
 import {
   blockedBy, dmBlockNote, dmChan, dmClose, dmDbBlock, dmOpenFrom, dmOpenWith, dmServerOf, dmTokens,
@@ -50,9 +49,9 @@ import { homeDraw, homeFresh } from "./friends-page.js";
 // asked for what is here instead)
 export function openHome(alone = false) {
   stashDraft("main");
-  setCompose(null);
   if (curThread()) closeThread();
   S.home = true; S.current = null;
+  restoreDraft("main"); // (none is open there: what was being written waits in its channel)
   store.set("hive-last", "home");
   clearHash();
   navNote();

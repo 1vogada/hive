@@ -1,6 +1,5 @@
 import { clean } from "../shared/basics.js";
 import { GIF_HOST, THREAD_NAME_MAX } from "../shared/messages.js";
-import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { fbText } from "../ui/save-bar.js";
@@ -17,7 +16,7 @@ import { threadArchived } from "../channels/options.js";
 import { saidBy } from "../people/profiles.js";
 import { IMPORTANT_RE, SILENT_RE } from "../chat/incoming.js";
 import { snippet } from "../chat/files.js";
-import { renderTray } from "../composer/attachments.js";
+import { takeFiles } from "../composer/attachments.js";
 import { ask } from "../ui/dialogs.js";
 import { rowTaken, sendEvent } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
@@ -93,9 +92,7 @@ export async function submitThread(text) {
   await sendCheck(s, "thread", { payload, files: T.attach, box: t.box, chId: t.chId, t }); // preview before sending
   mfxSet("thread", "");
   lastSentThread.set(t.id, Date.now());
-  const files = T.attach.splice(0);
-  for (const a of files) if (a.url) { URL.revokeObjectURL(a.url); a.url = null; }
-  renderTray($("tTray"), T.attach);
+  const files = takeFiles(T.attach);
   setThreadCompose(null);
   sendOptimistic(s, { t }, payload, files);
 }

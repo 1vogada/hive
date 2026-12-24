@@ -12,7 +12,7 @@ server. On a computer; a phone has no room for it.
   video messages work in the main chat: **⇄** swaps the two. Opening the side's chat in the main chat swaps them too.
 - **⋯** on top of it is the menu of its channel or conversation. The buttons on top of the main chat (Search, Pinned messages,
   Saved messages...) are about the main chat.
-- What you see there counts as read. Unsent text stays with its chat.
+- What you see there counts as read. Unsent text and attached files stay with their chat, also when you swap the two.
 - A click on the line above a reply goes to the message it answers in the same pane, also when that one has to be loaded first.
 - Drag the line between them for the width, double-click it for half and half. Both together need 600 px: in a narrower window
   the side hides and comes back when there is room. It is there again after a reload; **✕** closes it.

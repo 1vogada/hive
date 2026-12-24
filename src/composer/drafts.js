@@ -21,22 +21,32 @@ import { openEventDialog } from "../features/events.js";
 // ---- 11. drafts: unsent text (and who you're replying to) per channel and per thread, kept in
 // localStorage ("hive-draft-<server>-<channel>", "hive-draft-t-<server>-<thread>"), cleared on send
 export const draftCtx = { main: null, thread: null };
-const draftKey = (k, ctx) => (k === "thread" ? "hive-draft-t-" : "hive-draft-") + ctx;
+export const draftKey = (k, ctx) => (k === "thread" ? "hive-draft-t-" : "hive-draft-") + ctx;
 export function draftHere(k) {
   if (k === "thread") { const t = curThread(); return t ? T.s.id + "-" + t.id : null; }
   const s = cur();
   return s && s.current ? s.id + "-" + s.current : null;
 }
+// drafts off (chat box settings): nothing is kept, the box empties when one goes to another chat. But two chats side by side that change places
+// (features/split.js) have their words in the other box right away
+const draftsGoing = new Map();
 // box: {st: its reply or edit, ta}. was: what the last draftKeep or draftIn gave for it. A box that nobody has written in since
 // has nothing to keep: another tab of this browser may have kept something for this chat meanwhile, or sent it
 export const draftIn = ({ st, ta }) => JSON.stringify([st && st.mode === "edit" ? st.prev || "" : ta.value, st && st.mode === "reply" ? { id: st.id, n: st.n, ...(st.x ? { x: st.x } : {}) } : null]);
 export function draftKeep(key, box, was) {
-  if (!prefs.chat.drafts) { store.del(key); return ""; } // drafts off: nothing kept, the box empties on a switch (chat box settings)
-  const now = draftIn(box), [t, re] = JSON.parse(now);
+  const now = draftIn(box), [t, re] = JSON.parse(now), d = { t: t.slice(0, LONG_MAX), re, at: Date.now() };
+  if (!prefs.chat.drafts) { store.del(key); draftsGoing.set(key, d); setTimeout(() => draftsGoing.clear()); return ""; }
   if (now === was) return was;
-  if (!t.trim() && !re) store.del(key);
-  else store.set(key, JSON.stringify({ t: t.slice(0, LONG_MAX), re, at: Date.now() }));
+  if (!t.trim() && !re) store.del(key); else store.set(key, JSON.stringify(d));
   return now;
+}
+// what is kept for that chat of server s: {t: its words, re: the reply}. No key: no chat, so nothing
+export function draftAt(key, s) {
+  const d = key ? draftsGoing.get(key) || store.json(key, null) : null, r = d && d.re;
+  let re = r && typeof r.id === "string" && /^\d{1,18}$/.test(r.id) ? { mode: "reply", id: r.id, n: clean(r.n, 30) || "someone", x: Number(r.x) || 0 } : null;
+  if (re && replyGone(s, re)) re = null; // replying to a message that has disappeared since
+  if (re && re.x) expTrack(re.x);
+  return { t: d && typeof d.t === "string" ? d.t.slice(0, LONG_MAX) : "", re };
 }
 const draftWas = { main: "", thread: "" }, draftBox = (k) => ({ st: composeOf(k), ta: $(CMP[k].ta) });
 export function stashDraft(k) {
@@ -44,17 +54,12 @@ export function stashDraft(k) {
   if (ctx) draftWas[k] = draftKeep(draftKey(k, ctx), draftBox(k), draftWas[k]);
 }
 export function restoreDraft(k) {
-  const here = draftHere(k);
+  const here = draftHere(k), key = here && draftKey(k, here);
   if (here === draftCtx[k]) return;
   draftCtx[k] = here;
-  boxMoved(k);
-  if (!here) return;
-  const d = store.json(draftKey(k, here), null);
-  const ta = $(CMP[k].ta);
-  ta.value = d && typeof d.t === "string" ? d.t.slice(0, LONG_MAX) : "";
-  let re = d && d.re && typeof d.re.id === "string" && /^\d{1,18}$/.test(d.re.id) ? { mode: "reply", id: d.re.id, n: clean(d.re.n, 30) || "someone", x: Number(d.re.x) || 0 } : null;
-  if (re && replyGone(k === "thread" ? T.s : cur(), re)) re = null; // replying to a message that has disappeared since
-  if (re && re.x) expTrack(re.x);
+  boxMoved(k, key);
+  const { t, re } = draftAt(key, k === "thread" ? T.s : cur());
+  $(CMP[k].ta).value = t;
   if (k === "thread") setThreadCompose(re); else setCompose(re);
   draftWas[k] = draftIn(draftBox(k));
   refreshComposer(k);
