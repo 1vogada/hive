@@ -201,6 +201,8 @@ work:
   for whatever goes out next in that chat now, and the windows for it say so ([page](../send-later.md)).
 - **Two tabs** had a draft each for the same chat: what was sent in one still stood in the other's box, and went out a second time.
   They have the same one now, as it is typed.
+- **On a stage:** when a host moved somebody to the audience in the moment their microphone or camera went on, it stayed on, with no
+  button to switch it off. Nobody could hear or see it, but the browser went on recording. It goes off again now.
 - **Ctrl+Z** brought back what had been in the box of another chat, or what had just been sent. Every chat has its own history now
   (`src/composer/undo.js`).
 - **A voice message** was gone after a look at another channel. It waits in its chat now, and the microphone is never on without its
