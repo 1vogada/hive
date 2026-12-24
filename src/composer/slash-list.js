@@ -5,7 +5,8 @@ import { faceBy } from "../bots/changes.js";
 import { serverPic } from "../render/render.js";
 import { prefs } from "../settings/prefs.js";
 import {
-  SLASH, SLASH_NAME, slashAll, slashFind, slashListed, slashMissing, slashMissingAll, slashParse,
+  SLASH, SLASH_NAME, slashAll, slashElse, slashFind, slashListed, slashMissing, slashMissingAll, slashNotBeside,
+  slashParse,
 } from "./slash.js";
 import { putText, sgNote, spaceAt } from "./suggest.js";
 import { plName } from "../plugins/pictures.js";
@@ -16,9 +17,6 @@ import { splitSwap } from "../features/split.js";
 // The commands that fit what is typed, best first; with "/" alone all of them in groups: this server's own, Hive's, each
 // plugin's, each bot's, and at the end those that don't work here, with why and the button that changes it. After a name:
 // what can follow it with the part that is being typed marked, what is wrong, and the values it can take.
-const SPLIT_OK = ["silent", "important"]; // (the second chat's box sends messages; what opens something needs the main chat)
-const cmdsFor = (k) => (k === "split" ? SLASH.filter((x) => SPLIT_OK.includes(x.c)) : slashAll(k).filter((x) => slashListed(x, k)));
-
 export function slashView(c) {
   const { k, text, caret } = c, nl = text.indexOf("\n");
   if (!prefs.chat.slash || c.edit || text[0] !== "/" || (nl >= 0 && caret > nl)) return null; // (chat box settings: the commands work without the list too)
@@ -27,8 +25,8 @@ export function slashView(c) {
   const n = SLASH_NAME.exec(text), len = n ? n[0].length : 0;
   if (!n || caret <= len) return null;
   const name = n[1].toLowerCase();
-  if (k === "split") { const x = SLASH.find((y) => y.c === name); return !x ? null : SPLIT_OK.includes(name) ? argView(c, slashParse(x, text, caret)) : swapView(c, x); }
-  const cmd = slashFind(name, k);
+  const away = slashElse(text, k), cmd = slashFind(name, k);
+  if (away) return swapView(c, away);
   if (cmd) return slashListed(cmd, k) ? argView(c, slashParse(cmd, text, caret)) : null;
   const miss = slashMissing(name, k);
   return miss && missView(c, miss);
@@ -51,7 +49,7 @@ const wordStarts = (text, q) => String(text || "").toLowerCase().split(/[^\p{L}\
 // how well a command fits what is typed: its name, then a word people look for it by, then its description
 const cmdFit = (x, q, from, words) => (x.c === q ? 0 : x.c.startsWith(q) ? 1 : !words ? -1 : q.length > 2 && x.c.includes(q) ? 2 : wordStarts(x.w, q) || (from.kind && wordStarts(from.name, q)) ? 3 : q.length > 2 && wordStarts(x.d, q) ? 4 : -1);
 function cmdView(c, q) {
-  const { k, s } = c, here = cmdsFor(k), gone = k === "split" ? [] : slashMissingAll("", k);
+  const { k, s } = c, here = slashAll(k).filter((x) => slashListed(x, k)), gone = slashMissingAll("", k);
   const named = (l) => l.some((x) => x.c.startsWith(q)), words = q.length > 2 || (q.length > 1 && !named(here) && !named(gone)); // (two letters are the start of too many words)
   const rows = [], add = (x, from, at) => rows.push({ x, from, at });
   for (const x of here) {
@@ -71,7 +69,7 @@ function cmdView(c, q) {
       acts: x.acts, group: q ? "" : "Not available here", name: `${cmdSpoken(x)}. Not available here. ${why}` };
     if (at === 0 && q) list.unshift(row); else list.push(row);
   }
-  const swap = k === "split" && SLASH.some((x) => x.c.startsWith(q) && !SPLIT_OK.includes(x.c)), others = swap && sgNote(k, { icon: "split", text: "The other commands work in the main chat.", acts: [{ label: "Swap the two", run: splitSwap }] });
+  const swap = k === "split" && slashNotBeside().some((x) => x.c.startsWith(q)), others = swap && sgNote(k, { icon: "split", text: "The other commands work in the main chat.", acts: [{ label: "Swap the two", run: splitSwap }] });
   if (!list.length && !swap) return null;
   return { key: "cmd", q, label: "Commands", many: (n) => `${n} command${n === 1 ? "" : "s"}`, rows: list, head: others ? [others] : null, say: others && !list.length ? "This command works in the main chat" : "",
     pick: (r, b) => putText(b.ta, `/${r.x.c} `, 0, caretPast(c)) };

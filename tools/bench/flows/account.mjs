@@ -52,7 +52,7 @@ const quit = async (t, who, words = "Leave server") => { await t.ev(who, words =
 // Hive open in a second tab of that person's browser, once it has the server
 const tab = async (t, who, id = t.srv) => { const p = await t.p[who].context().newPage(); await p.goto(t.p[who].url()); await p.waitForFunction(READY); for (let i = 0; i < 60 && !(await p.evaluate((v) => __e(`!!(S.servers.get("${v}") || {}).ready`), id)); i++) await t.wait(100); await t.wait(300); return p; };
 // what an open tab saves sooner or later; whose it is, and the servers it has
-const other = async (p) => { await p.waitForFunction(READY); await p.waitForTimeout(300); return p.evaluate(() => __e(`(() => { saveServers(); savePrefs(); stashDraft("main"); return account.user + "|" + [...S.servers.values()].map((v) => v.name).join(); })()`)); };
+const other = async (p) => { await p.waitForFunction(READY); await p.waitForTimeout(300); return p.evaluate(() => __e(`(() => { saveServers(); savePrefs(); draftsKeep(); return account.user + "|" + [...S.servers.values()].map((v) => v.name).join(); })()`)); };
 const befriend = (t, who) => t.ev(who, `const r = [...s.g.roster.values()].find((x) => x.name === "Alice"); await friendAdd(r.uid, r.ek, r.name); return r.uid;`);
 const gone = (t, who, id = t.srv) => t.until(who, `return !S.servers.has("${id}")`);
 const IMG = (n) => `({ p: "${"0123456789abcdef"[n].repeat(64)}/${"abcdefgh"}${n}", iv: "${"i".repeat(16)}", k: "${"k".repeat(43)}" })`;

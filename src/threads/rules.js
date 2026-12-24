@@ -57,7 +57,7 @@ import { heardMsg } from "../chat/row-says.js";
 // from the secret like a channel's: roomFor("thread/" + id), sealed with the server key. Threads of a
 // not-encrypted channel are not encrypted either. Their rows come in over the server's one realtime
 // subscription; handleRow hands them to threadRow by room.
-export const T = { s: null, id: null, compose: null, attach: [] }; // the thread open in the side panel
+export const T = { s: null, id: null, aside: null }; // the thread open in the side panel (aside: see closeThread)
 const THREAD_ID = /^[A-Za-z0-9_-]{8,40}$/;
 const threadRoom = (s, id) => s.roomFor("thread/" + id);
 export const rememberKey = (s) => "hive-threads-" + s.id;

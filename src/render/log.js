@@ -12,13 +12,13 @@ import { boxFor, loadOlder } from "../chat/incoming.js";
 import { updateTitle } from "../chat/notifications.js";
 import { cur, curChannel } from "./render.js";
 import { appendMessage, logPlace, pinDrop, pinWaits } from "./message.js";
-import { setCompose } from "../chat/actions.js";
 import { renderHeadExtras } from "../channels/notify-types.js";
 import { threadLock } from "../threads/panel.js";
 import { readSoon } from "../chat/acks.js";
 import { seenDraw } from "../chat/seen-heads.js";
 import { fxNewSeen, fxNewStart } from "../ui/channel-cards.js";
 import { appendTtlNote, ttlNotes } from "../features/disappearing.js";
+import { boxesFollow } from "../composer/boxes.js";
 import { dmIntro } from "../dm/names.js";
 import { homeHead } from "../dm/home.js";
 import { callHead } from "../calls/view.js";
@@ -30,6 +30,7 @@ import { splitDirty, splitHead } from "../features/split.js";
 import { topBarDraw } from "../ui/top-bar.js";
 
 export function renderHead() {
+  boxesFollow(); // (what is open may be something else than a moment ago)
   const s = cur();
   const c = curChannel();
   $("chanName").textContent = c ? c.name : s ? "no channels" : "welcome";
@@ -43,7 +44,6 @@ export function renderHead() {
   if (!s) welcomeDraw();
   $("log").hidden = !s;
   $("composer").hidden = !c;
-  if (!c) setCompose(null);
   if (c) $("text").placeholder = `Message ${chanIcon(s, c)}${c.name}${c.plain ? " (not encrypted)" : ""}`;
   aiHead(s, c); // the AI + users warning, the AI helper's buttons (AI modes)
   renderHeadExtras(s, c);

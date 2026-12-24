@@ -5,7 +5,7 @@
 const run = async (t, who, code) => { const v = await t.ev(who, code); if (typeof v === "string" && v.startsWith("ERR")) throw new Error(v); return v; };
 const says = async (t, sel = "dialog[open]", who = "alice") => (await t.text(who, sel)).join(" ").replace(/\s+/g, " ");
 // as Hive is after a start: everything closed, general open, on a phone the list of channels in view
-const fresh = (t) => run(t, "alice", `closeMenu(); closePanel(); closeGifs(); for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) d.close(); clearFiles(S.attach); $("text").value = ""; if (S.current !== s.id) await openServer(s.id); await openChannel(s, chan("general").id); $("app").classList.toggle("show-side", ${t.phone}); await new Promise((r) => setTimeout(r, 300)); return 0`);
+const fresh = (t) => run(t, "alice", `closeMenu(); closePanel(); closeGifs(); for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) d.close(); clearFiles(BOX.main.d); $("text").value = ""; if (S.current !== s.id) await openServer(s.id); await openChannel(s, chan("general").id); $("app").classList.toggle("show-side", ${t.phone}); await new Promise((r) => setTimeout(r, 300)); return 0`);
 const chat = async (t) => { if (t.phone) await run(t, "alice", `$("app").classList.remove("show-side"); await new Promise((r) => setTimeout(r, 300)); return 0`); };
 const all = async (t, sel, words) => { const l = (await t.page("alice")).locator(sel).locator("visible=true"); return words ? l.filter({ hasText: words }) : l; };
 const tap = async (t, sel, words) => { await (await all(t, sel, words)).first()[t.phone ? "tap" : "click"](); await t.wait(200); };
@@ -24,6 +24,11 @@ const type = async (t, box, words) => { const l = (await t.page("alice")).locato
 
 // goes the way an entry's text names; gives back [what must be there, is it, what was there instead]
 const WAYS = {
+  "own-draft": async (t) => {
+    const p = await t.page("alice"), show = (ch) => run(t, "alice", `await openChannel(s, chan("${ch}").id); return 0`), box = () => run(t, "alice", `return [$("text").value, $("composeBar").hidden ? "" : $("composeBarText").textContent]`);
+    await run(t, "alice", `await sendEvent(s, s.current, { k: "msg", t: "an answer to this?" }); startReply(boxFor(s, s.current).rows.at(-1)); return s.channels.get(s.current).name`); await p.locator("#text").fill("yes"); const here = await run(t, "alice", "return s.channels.get(s.current).name"), a = await box(); await show("design"); const b = await box(); await show(here); const c = await box(); await p.locator("#text").fill(""); await run(t, "alice", `composeCancel("main"); return 0`);
+    return [["a reply waits in its channel", /^Replying to/.test(a[1]) && b.join("") === "" && c.join() === a.join(), [a, b, c]]];
+  },
   "chat-keys": async (t) => {
     if (t.phone) return []; // (it takes a keyboard)
     const p = await t.page("alice"), key = async (...l) => { for (const k of l) await p.keyboard.press(k); await t.wait(150); return run(t, "alice", `const a = document.activeElement; return a.matches(".msg") ? "message" : a.matches(".intro") ? "the start" : a.closest(".mn") ? "menu" : a.id || a.tagName`); };

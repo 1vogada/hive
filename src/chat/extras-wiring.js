@@ -18,7 +18,7 @@ import { wireLater } from "../features/send-later.js";
 import { updatePreview } from "./extras.js";
 import { mfxArrived, mfxDraw, wireMfx } from "../features/message-effects.js";
 import { slashCommand } from "../composer/slash.js";
-import { stashDraft, wrapComposer } from "../composer/drafts.js";
+import { draftsKeep } from "../composer/drafts.js";
 import { jumpToLink, jumpToMessage, msgLinkUrl, parseMsgLink } from "./message-links.js";
 import { renderFwHead } from "./forwarding.js";
 import { pollTally, renderPoll } from "../features/polls.js";
@@ -35,7 +35,6 @@ import { wireTableMaths } from "../features/table-maths.js";
 import { wireTimes } from "../features/times.js";
 import { wireJumpDate } from "./jump-date.js";
 import { wireSwipeReply } from "./swipe-reply.js";
-import { splitStash } from "../features/split.js";
 import { renderWb, wireWhiteboard } from "../features/whiteboard.js";
 
 // ---- handleRow / handleThreadRow hook: extra fields of a msg (poll, checklist, forwarded-from, dice, role picker)
@@ -57,7 +56,7 @@ export function msgExtras(s, msg, p, live) {
   if (cr) msg.cr = cr;
   const wb = cleanWb(p.wb); // a whiteboard
   if (wb) msg.wb = wb;
-  mfxArrived(msg, p, live); // (message effects)
+  mfxArrived(s, msg, p, live); // (message effects)
   inboxSoon(); // debounced badge recount (history loads count too: older than "read" just isn't new)
 }
 // ---- appendMessage hook: forwarded header, poll or checklist card, video embeds
@@ -73,15 +72,13 @@ export function renderMsgExtras(s, box, m, body, text, log) {
   if (game) renderGame(s, box, m, game, body, text); // (games)
   const wb = !poll && !cl && !game && (m.wb || (m.local && m.send && cleanWb(m.send.payload.wb)));
   if (wb) renderWb(s, m, wb, body, text); // (whiteboard)
-  mfxDraw(m, body); // (message effects)
+  mfxDraw(s, m, body); // (message effects)
   if (m.t && prefs.chat.embeds) { try { renderEmbeds(m, body); } catch (e) { console.warn("embeds:", e); } } // one odd link must never blank the channel
 }
-// ---- wiring (called from main once both composers are set up)
+// ---- wiring (called from boot once the message boxes are set up)
 export function wireMsgExtras() {
-  wrapComposer("main");
-  wrapComposer("thread");
-  wireDisappear(); // ⏱ in both composers
-  wireLater(); // ⏰ Send later in both composers (send later)
+  wireDisappear(); // ⏱ in the message boxes
+  wireLater(); // ⏰ Send later
   wireOutbox();
   wireTableMaths(); wireWhiteboard(); wireTimes(); wireMfx(); wireJumpDate(); wireSwipeReply(); // 🕒 and 🎉 in both composers, the day lines, touch
   // message links: jump inside the app instead of navigating
@@ -108,9 +105,8 @@ export function wireMsgExtras() {
   account.set = function (...a) { aSet.apply(this, a); savedMsgs.reload(); };
   account.clear = function (...a) { aClear.apply(this, a); savedMsgs.reload(); };
   savedMsgs.load();
-  const keep = () => { stashDraft("main"); stashDraft("thread"); splitStash(); };
-  addEventListener("pagehide", keep);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) keep(); });
+  addEventListener("pagehide", draftsKeep);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) draftsKeep(); });
   updatePreview("main"); updatePreview("thread");
   renderInboxBadge();
   if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { parseMsgLink, msgLinkUrl, jumpToMessage, savedMsgs, inboxItems, parseSearch, slashCommand, cleanPoll, pollTally, sendEvent, boxFor, cleanChecklist, clEvent, clState, clText });

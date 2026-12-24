@@ -7,9 +7,7 @@ export const S = {
   order: [],                   // server ids in rail order
   current: null,               // server id
   swReg: null,
-  compose: null,               // {mode: "reply"|"edit", id, n, t}
   installPrompt: null,
-  attach: [],                  // files waiting in the composer: {file, name, type, size, url, w, h}
   marker: null,                // {chId, at}: where the "new messages" line goes
   sound: store.get("hive-sound") !== "0",
   theme: store.get("hive-theme") || "system",

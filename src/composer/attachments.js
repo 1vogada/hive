@@ -1,20 +1,16 @@
 import { clean, MAX_FILES } from "../shared/basics.js";
 import { IMG_TYPES } from "../shared/messages.js";
-import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
-import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { bigPath, maxFile, needsBig } from "../account/trusted.js";
 import { encryptFile, fmtSize } from "../chat/files.js";
 import { stripMeta } from "./strip-meta.js";
-import { curChannel } from "../render/render.js";
-import { curThread, T } from "../threads/rules.js";
-import { prefs } from "../settings/prefs.js";
 import { vofTray } from "../features/view-once-files.js";
+import { BOX, boxWith, inBox } from "./boxes.js";
 import { boxOff } from "../chat/extras.js";
+import { draftsLeft } from "./drafts.js";
 import { canEditImage, openImageEditor } from "./image-editor.js";
 import { useBox } from "../chat/type-on.js";
-import { SP } from "../features/split.js";
 
 // ---------- composer attachments ----------
 async function shrinkImage(file) {
@@ -65,50 +61,33 @@ export async function attachOf(original) {
   return a;
 }
 
-// ---- the files that go with a message. They belong to the chat they were picked for: while another one is in that message box they wait
-// there, like the words (drafts.js, under the same keys), but only until a reload. So no message takes along what was meant for another chat.
-// A list also says whose it is (.key), until when files are still being made ready for it (.ready), and how often it was emptied (.n): they
-// don't come in after that
-const TRAYS = {
-  main: { ta: "text", tray: "tray", of: () => S, open: () => !!curChannel() },
-  thread: { ta: "tText", tray: "tTray", of: () => T, open: () => !!curThread() },
-  split: { ta: "splitText", tray: "splitTray", of: () => SP, open: () => !!SP.sid },
-}; // of().attach: the files of the chat that is in that box
-const chatFiles = new Map(); // a chat's key → its files
-const trayOf = (ta) => Object.values(TRAYS).find((x) => x.ta === ta.id);
-const traysWith = (list) => Object.values(TRAYS).filter((x) => x.of().attach === list);
-export const takesFiles = (ta) => !!trayOf(ta); // (my notes have their own)
-// the chat with that key is in box k now, without one: none
-export function filesFor(k, key) {
-  if (key && !chatFiles.has(key)) chatFiles.set(key, Object.assign([], { key }));
-  renderTray(TRAYS[k].of().attach = key ? chatFiles.get(key) : []);
-  clearTimeout(filesFor.t); filesFor.t = setTimeout(filesLeft); // (a moment later: two chats may be changing places)
-}
-// the chats that aren't in a box: their files wait, unless nothing is kept (chat box settings)
-function filesLeft() {
-  for (const [key, list] of chatFiles) {
-    if (traysWith(list).length) continue;
-    if (!prefs.chat.drafts) clearFiles(list);
-    if (!list.length && !list.ready) chatFiles.delete(key);
-  }
-}
+// ---- the files of a draft (drafts.js): they belong to its chat, so no message takes along what was meant for another one, and wait
+// there while its box is somewhere else, until a reload. d.ready: a promise while some are still being made ready. d.n: how often all of
+// them were taken off, what was on its way then doesn't come in any more
+export const takesFiles = (ta) => !!boxWith(ta); // (my notes have their own)
 // all of them off
-export function clearFiles(list) {
-  takeFiles(list);
-  list.n = (list.n || 0) + 1; list.ready = null;
+export function clearFiles(d) {
+  takeFiles(d);
+  d.n++; d.ready = null;
 }
-// they go out with a message
-export function takeFiles(list) {
-  const out = list.splice(0);
-  for (const a of out) if (a.url) { URL.revokeObjectURL(a.url); a.url = null; }
-  list.vo1 = false; // (view-once attachments)
-  renderTray(list);
-  return out;
+// they go out with a message, or are taken off
+export function takeFiles(d, list = d.files) {
+  const rest = d.files.filter((a) => !list.includes(a));
+  for (const a of d.files.splice(0)) if (a.url && !rest.includes(a)) { URL.revokeObjectURL(a.url); a.url = null; }
+  d.files.push(...rest);
+  d.vo1 = false; // (view-once attachments)
+  renderTray(d);
+}
+// they couldn't: they are back
+export function giveFiles(d, files) {
+  for (const a of files) if (IMG_TYPES.has(a.type)) a.url = URL.createObjectURL(a.file);
+  d.files.push(...files);
+  renderTray(d);
 }
 // the browser's window to pick files, for box ta. Another chat may be there once they are picked (this one was deleted): they aren't for that
-export function pickFiles(input, ta) { input._for = trayOf(ta).of().attach.key; input.click(); }
+export function pickFiles(input, ta) { input._for = boxWith(ta).d.key; input.click(); }
 export function filesPicked(input, ta) {
-  const list = [...input.files], other = input._for && input._for !== trayOf(ta).of().attach.key;
+  const list = [...input.files], other = input._for && input._for !== boxWith(ta).d.key;
   input.value = "";
   if (list.length && other) return toast("Not added: the chat you picked them for isn't open any more");
   return addFiles(list, ta);
@@ -116,27 +95,27 @@ export function filesPicked(input, ta) {
 // ta: the message box they go with. They show up one by one, as each is ready. From the first moment on one writes in that box, unless one
 // goes on to something else meanwhile
 export function addFiles(list, ta) {
-  const x = trayOf(ta);
-  if (!x || !x.open() || boxOff(ta)) return; // (they would wait there until I may write in it again)
-  const into = x.of().attach, n = into.n, again = useBox(ta);
-  const all = Promise.resolve(into.ready).then(async () => {
+  const b = boxWith(ta), d = b && b.d;
+  if (!d || !d.key || boxOff(ta)) return; // (they would wait there until I may write in it again)
+  const { n, files } = d, again = useBox(ta);
+  const all = Promise.resolve(d.ready).then(async () => {
     for (const original of list) {
-      if (into.n !== n) return;
-      if (into.length >= MAX_FILES) { toast(`Max ${MAX_FILES} files per message`); break; }
+      if (d.n !== n) return;
+      if (files.length >= MAX_FILES) { toast(`Max ${MAX_FILES} files per message`); break; }
       const a = await attachOf(original);
-      if (into.n !== n) { if (a.url) URL.revokeObjectURL(a.url); return; }
-      if (a.why) toast(a.why); else into.push(a);
-      renderTray(into);
+      if (d.n !== n) { if (a.url) URL.revokeObjectURL(a.url); return; }
+      if (a.why) toast(a.why); else files.push(a);
+      renderTray(d);
     }
     again();
-  }).catch((e) => console.error(e)).then(() => { if (into.ready === all) into.ready = null; });
-  into.ready = all;
+  }).catch((e) => console.error(e)).then(() => { if (d.ready === all) { d.ready = null; draftsLeft(); } });
+  d.ready = all;
   return all;
 }
-// (nothing to draw while they wait in a chat that isn't open)
-export function renderTray(list) { for (const x of traysWith(list)) drawTray(x, list); }
-function drawTray(x, list) {
-  const tray = $(x.tray);
+// (nothing to draw while its box is in another chat)
+export function renderTray(d) { const k = inBox(d); if (k) trayDraw(k); }
+export function trayDraw(k) {
+  const { tray, ta, d } = BOX[k], list = d.files;
   tray.textContent = "";
   tray.hidden = !list.length;
   list.forEach((a, i) => {
@@ -146,18 +125,18 @@ function drawTray(x, list) {
       if (canEditImage(a)) { // (edit a picture before sending)
         const b = document.createElement("button"); b.type = "button"; b.className = "tray-edit"; b.append(icon("edit")); b.title = "Edit: crop, draw, blur"; b.setAttribute("aria-label", "Edit " + a.name);
         img.classList.add("can-edit"); img.title = "Edit: crop, draw, blur";
-        img.onclick = b.onclick = () => openImageEditor(a, list, () => renderTray(list), $(x.ta));
+        img.onclick = b.onclick = () => openImageEditor(a, list, () => renderTray(d), () => ta.focus());
         item.append(b);
       }
     }
     else item.append(sym());
     const nm = document.createElement("div"); nm.className = "tray-name"; nm.textContent = a.name; nm.title = `${a.name} · ${fmtSize(a.size)}`;
     const off = document.createElement("button"); off.className = "tray-x"; off.append(icon("x")); off.title = "Remove"; off.setAttribute("aria-label", "Remove " + a.name);
-    off.onclick = () => { if (a.url) URL.revokeObjectURL(a.url); list.splice(i, 1); renderTray(list); };
+    off.onclick = () => { if (a.url) URL.revokeObjectURL(a.url); list.splice(i, 1); renderTray(d); };
     item.append(nm, off);
     tray.append(item);
   });
-  vofTray(tray, list); // the "view once" toggle (view-once attachments)
+  vofTray(tray, d); // the "view once" toggle (view-once attachments)
 }
 export async function uploadAttachments(s, c, list) {
   const out = [];

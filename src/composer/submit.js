@@ -1,141 +1,157 @@
 import { $ } from "../core/constants.js";
-import { copy, toast } from "../core/helpers.js";
+import { toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
+import { openGifs } from "../features/gif-picker.js";
 import { myMaxLen, tooLongText } from "../server/row-gate.js";
+import { quietError } from "../server/role-picker.js";
 import { canSee } from "../channels/private.js";
-import { clearFiles, filesFor } from "./attachments.js";
+import { warnBang } from "../server/warnings.js";
+import { sendTyping } from "../chat/live.js";
+import { clearFiles, filesPicked, pickFiles } from "./attachments.js";
+import { insertAtCaret } from "./mentions.js";
+import { cur } from "../render/render.js";
 import { openServer } from "../ui/navigation.js";
+import { openEmojiPicker } from "../ui/emoji-picker.js";
 import { loadShortcodes, shortcodes, shortcodesWanted } from "../ui/shortcodes.js";
 import { canEdit, deleteMessage } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
+import { sendWords } from "../chat/sending.js";
 import { threadsIn } from "../threads/rules.js";
-import { openThread } from "../threads/panel.js";
+import { leaveThread, openThread } from "../threads/panel.js";
 import { keyCombo } from "../settings/keys.js";
 import { prefs } from "../settings/prefs.js";
 import { cbOut, sendKey } from "../settings/chatbox.js";
-import { growTa } from "./box.js";
-import { sgWire } from "./suggest.js";
+import { cbAnchor } from "./drawer.js";
+import { disDraw } from "../features/disappearing.js";
+import { laterDraw } from "../features/send-later.js";
+import { BOX, boxDraw, busyDraw, composeCancel, composeEdit, copyBack, inBox } from "./boxes.js";
+import { boxLook, boxOff, togglePreview, updatePreview } from "../chat/extras.js";
+import { slashCommand, slashElse } from "./slash.js";
+import { sgAgain, sgWire } from "./suggest.js";
+import { draftEmpty, draftHad, draftKeep, draftPut, draftsLeft, editOff, editSaved, rowsOf } from "./drafts.js";
+import { openPollDialog } from "../features/polls.js";
+import { openChecklistDialog } from "../features/checklists.js";
+import { plActDraft, plActErr } from "../plugins/activity.js";
+import { openEventDialog } from "../features/events.js";
 import { boxAgain } from "../chat/type-on.js";
+import { splitSwap } from "../features/split.js";
 
-// ---------- a message box: its keys, and sending what is in it ----------
-// The three message boxes (the channel's, a thread's, the one of the chat beside) work the same way. wireSubmit(o) gives one its keys,
-// its list while you type (suggest.js) and its Enter. What differs is in o:
-//   k            "main" | "thread" | "split"
-//   form, ta     its form and its text box
-//   at()         the chat it is in: {s, chId, th: the thread's id, box: the messages}, null when there is none
-//   st()         the reply or the edit that is on: {mode: "reply" | "edit", id, prev: what was in the box before the edit}
-//   cancel()     ends that, true when there was one        edit(m)    starts to edit m        saved()    the edit is through: ends it
-//   files()      what is attached
-//   esc()        Esc when there is nothing to cancel       no(text)   says why this can't be sent from here, true when it did
-//   send(text)   sends it. It throws .keep: called off, .quiet: its words say why
-//   sent(text, edit), failed()    afterwards
-// Something can take a moment: an edit is saved, a picture is made ready, the names of the emoji load, a name is asked for. What is typed
-// meanwhile stays in the box, and so does the draft from before an edit. By then another chat may have its own words and files in the box
-// (boxMoved), or another message is being edited: they aren't touched, and that chat doesn't wait for this one.
-const MB = new Map(); // k → {o, turn: counts the chats whose words were in it, busy, btn, late}
-const isEdit = (st) => !!st && st.mode === "edit";
+// ---------- a message box: its keys, its buttons, and Enter ----------
+// The same for all three (boxes.js). What is sent, and where, goes by the draft that was in the box when Enter was pressed (drafts.js), so it
+// doesn't matter what the box shows a moment later: that moment can be long. A picture is made ready, the names of the emoji load, a name is
+// asked for, there is a preview to say yes to, an edit is being saved. What is typed meanwhile stays, and another chat doesn't wait for this one.
 const WHY = /upload|set up|too many messages|slowmode|permission|disappear|too long|send later/i; // an error that says itself what is wrong
-function hold(b, on) {
-  b.busy = b.btn.disabled = on;
-  clearTimeout(b.late); b.btn.classList.remove("busy");
-  if (on) b.late = setTimeout(() => b.btn.classList.add("busy"), 300);
+// a message, or an edit, is on its way out of draft d until it lets go of it: it is out, it couldn't be, or it was called off
+const goDraw = (d) => { const k = inBox(d); if (k) busyDraw(k); };
+function goHold(d) {
+  const go = d.go = { slow: false };
+  goDraw(d);
+  setTimeout(() => { if (d.go === go) { go.slow = true; goDraw(d); } }, 300);
+  return go;
 }
-// another chat is in box k now, with its own words and files (drafts.js, the thread's panel, features/split.js). key: its draft's, none: no chat
-export function boxMoved(k, key) { filesFor(k, key); const b = MB.get(k); if (b) { b.turn++; hold(b, false); } }
+function goLet(d, go = d.go) {
+  if (d.go !== go) return false;
+  d.go = null; goDraw(d);
+  return true;
+}
+// something didn't go out of chat {s, chId, th}. line: what and why. While it is open that's all, for what was written still stands there. Else there is the way
+// back to it; when it isn't there either (kept: false), its words to copy
+const chatOpens = ({ s, chId, th }) => S.servers.get(s.id) === s && s.channels.has(chId) && canSee(s, chId) && (!th || threadsIn(s, chId).includes(th));
+export function notSent(at, line, words, kept = true) {
+  const { s, chId, th } = at, open = Object.values(BOX).some(({ d }) => d.s === s && d.chId === chId && d.th === (th || null));
+  toast(line, kept && open ? undefined : kept && prefs.chat.drafts && chatOpens(at) ? { action: "Go there", run: () => (th ? openThread(s, th.id) : openServer(s.id, chId)), ms: 10000 }
+    : words.trim() ? copyBack(words) : undefined);
+}
 
-// ---- a chat that goes away by itself: a channel is deleted, a role is taken away, somebody is kicked
-const copyBack = (text) => ({ action: "Copy what you wrote", run: () => copy(text, "Copied"), ms: 10000 });
-// what is being written there: in server s, in its channel chId, in the thread th. Asked while it is still there
-export function writtenIn(s, chId, th) {
-  const out = new Set();
-  for (const { o } of MB.values()) {
-    const at = o.at(), st = o.st(), v = o.ta.value;
-    if (!at || at.s !== s || (chId && at.chId !== chId) || (th && at.th !== th)) continue;
-    if (!isEdit(st)) out.add(v.trim());
-    else { const m = at.box.byId.get(st.id); out.add((st.prev || "").trim()); if (!m || m.t !== v) out.add(v.trim()); } // (what was in the box before the edit too)
+async function submit(k) {
+  const { d, ta } = BOX[k], { s, edit } = d, raw = ta.value, had = draftHad(d);
+  if (!d.key || d.go) return;
+  let words = raw;
+  if (!edit) {
+    const text = warnBang(raw), r = slashCommand(text, k); // ("!warn @x spam" works like "/warn @x spam": warnings)
+    if (slashElse(text, k)) return toast("Commands work in the main chat", { action: "Swap", run: splitSwap, ms: 7000 });
+    if (r && r.err) { // a wrong or missing argument, or a plugin's command without the plugin here: the text stays (slash commands)
+      const a = r.miss && r.miss.acts[0];
+      toast(r.err, a ? { action: a.label, run: () => Promise.resolve(a.run()).catch(() => {}), ms: 7000 } : r.miss ? { ms: 6000 } : undefined);
+      return sgAgain(k);
+    }
+    if (r && r.run) { draftPut(d, ""); boxDraw(k); return r.run(k); }
+    if (r && !r.text.trim()) return toast(r.usage);
+    if (r) words = r.text;
   }
-  out.delete("");
-  return [...out].join("\n\n");
-}
-// it is gone: nobody is left wondering where what they were writing went. One thing can take several chats away, one after the other (a ban:
-// the channel, then its server; a role: a channel and the one beside it), so the line that stands there in the end has the words of all
-const goneSaid = { words: [], at: 0 };
-export function goneToast(title, words) {
-  const g = goneSaid;
-  if (Date.now() - g.at > 10000) g.words = [];
-  if (words && !g.words.includes(words)) g.words.push(words);
-  g.at = Date.now();
-  if (!g.words.length) return toast(title, { ms: 5000 });
-  const back = copyBack(g.words.join("\n\n"));
-  toast(title, { ...back, run: () => { g.words = []; back.run(); } });
+  const go = goHold(d), off = () => d.go !== go || (!!edit && d.edit !== edit); // called off with Esc
+  let idle = false; // (Enter with nothing to send: on a phone the keyboard stays down)
+  try {
+    if (!edit) { await d.ready; had.files = [...d.files]; } // (Enter while a picture is still being made ready: it goes along)
+    // :codes: still in the text (typed before the names had loaded, or pasted) become emoji too
+    if (prefs.chat.emojiType && !shortcodes && /:[a-z0-9_+-]+:/i.test(raw) && shortcodesWanted()) await loadShortcodes().catch(() => {});
+    if (off()) return;
+    const text = cbOut(words, s).trim(), max = myMaxLen(s, d.chId); // (:) too: chat box settings)
+    if (!text && edit) { // an edit saved empty: delete the message instead (asks first)
+      const m = rowsOf(d).byId.get(edit.id);
+      if (!m) throw quietError("That message isn't here any more");
+      if (m.t) await deleteMessage(s, m); else editOff(d); // (a picture that had no words has none now)
+      return;
+    }
+    if (!text && !had.files.length) { idle = true; return; }
+    if (text.length > max) throw quietError(tooLongText(s, max));
+    if (!(await ensureName()) || off()) return;
+    await sendWords(d, text, { edit, raw, had });
+    if (edit && !off()) editSaved(d, raw);
+  } catch (err) {
+    if (err.discard) { // (the preview: chat box settings)
+      if (edit) editOff(d); else draftEmpty(d);
+      return toast(edit ? "Edit cancelled. The message stays as it was." : "Not sent. The message box is empty again.");
+    }
+    if (err.keep) return;
+    if (BOX.main.d === d) plActErr(); // (plugins)
+    if (!err.quiet) console.error(err);
+    const why = err.quiet || WHY.test(err.message || "") ? err.message : "";
+    notSent(d, inBox(d) ? why || `Couldn't ${edit ? "save the edit" : "send"}, check your connection` : `Your ${edit ? "edit wasn't saved" : "message wasn't sent"}. ${why || "Check your connection"}`, raw);
+  } finally {
+    if (goLet(d, go) && BOX[k].d === d) {
+      if (!d.edit && /^\/\w/.test(ta.value) && document.activeElement === ta) sgAgain(k); // (/later with a time that isn't one stays: so does what is wrong with it)
+      if (!idle) boxAgain(ta);
+    }
+    draftsLeft();
+  }
 }
 
-export function wireSubmit(o) {
-  const { k, form, ta } = o, b = { o, turn: 0, busy: false, btn: form.querySelector(".send"), late: 0 };
-  MB.set(k, b);
-  sgWire(k, { ta, form, edit: () => isEdit(o.st()), at: () => { const at = o.at(); return { s: at && at.s, chId: at && at.chId, rows: at ? at.box.rows : [] }; } });
+export function wireBox(k) {
+  const b = BOX[k], { ta, form } = b, write = (run) => () => boxOff(ta) || run();
+  sgWire(k, { ta, form, edit: () => !!b.d.edit, at: () => ({ s: b.d.s, chId: b.d.chId, rows: b.d.key ? rowsOf(b.d).rows : [] }) });
   ta.addEventListener("keydown", (e) => { // (what the open list takes never gets here)
     if (e.isComposing || e.keyCode === 229) return;
+    const { d } = b;
     if (e.key === "Enter") { if (sendKey(e)) { e.preventDefault(); form.requestSubmit(); } }
     else if (e.key === "Escape") {
-      const files = o.files().length > 0;
-      if (o.cancel()) e.preventDefault(); else if (files) { e.preventDefault(); clearFiles(o.files()); } else if (o.esc && !$("mfPanel")) { e.preventDefault(); o.esc(); } // (a side panel closes first)
-    } else if (keyCombo(e) === "ArrowUp" && !ta.value) { // my last message. When that one can't be edited (a poll, or it isn't out yet) it isn't the one before (Alt+↑ is the channel above)
-      const at = o.at(), m = at && at.box.rows.findLast((x) => x.s === at.s.me && !x.deleted);
-      if (m && canEdit(at.s, m)) { e.preventDefault(); o.edit(m); }
+      if (d.go && !d.edit) { e.preventDefault(); goLet(d); } // (it was to go as soon as its picture is ready: now it doesn't, and all of it stays)
+      else if (composeCancel(k)) e.preventDefault();
+      else if (d.files.length || d.ready) { e.preventDefault(); clearFiles(d); }
+      else if (k === "thread" && !$("mfPanel")) { e.preventDefault(); leaveThread(true); } // (a side panel closes first)
+    } else if (keyCombo(e) === "ArrowUp" && !ta.value && d.key) { // my last message. When that one can't be edited (a poll, or it isn't out yet) it isn't the one before (Alt+↑ is the channel above)
+      const m = rowsOf(d).rows.findLast((x) => x.s === d.s.me && !x.deleted);
+      if (m && canEdit(d.s, m)) { e.preventDefault(); composeEdit(k, m); }
     }
   });
-  const put = (v) => { ta.value = v; if (v) ta.dispatchEvent(new Event("input")); else growTa(ta); };
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const at = o.at();
-    if (!at || b.busy) return;
-    const turn = b.turn, was = ta.value, st = o.st(), edit = isEdit(st);
-    const here = () => b.turn === turn;
-    const files = o.files(), emptied = files.n, some = was.trim() || files.length || files.ready;
-    const kept = was.trim() ? copyBack(was) : undefined;
-    const open = () => S.servers.get(at.s.id) === at.s && at.s.channels.has(at.chId) && canSee(at.s, at.chId) && (!at.th || threadsIn(at.s, at.chId).some((t) => t.id === at.th));
-    // another chat is there by now: it isn't sent, and says so. It waits where it was meant for (the draft there, and its files)
-    const left = () => {
-      if (!here() && some) toast(edit ? "Your edit wasn't saved" : "Your message wasn't sent", edit || !prefs.chat.drafts || !open() ? kept
-        : { action: "Go there", run: () => (at.th ? openThread(at.s, at.th) : openServer(at.s.id, at.chId)), ms: 10000 });
-      return !here();
-    };
-    let idle = false; // (Enter with nothing to send: on a phone the keyboard stays down)
-    hold(b, true);
-    try {
-      await files.ready; // (Enter while a picture is still being made ready: it goes along)
-      // :codes: still in the text (typed before the names had loaded, or pasted) become emoji too
-      if (prefs.chat.emojiType && !shortcodes && /:[a-z0-9_+-]+:/i.test(was) && shortcodesWanted()) await loadShortcodes().catch(() => {});
-      if (left() || files.n !== emptied) return; // (or its files were taken off with Esc: called off)
-      const text = cbOut(was, at.s).trim(); // (:) too: chat box settings)
-      if (!text && edit) { // an edit saved empty: delete the message instead (asks first)
-        const m = at.box.byId.get(st.id);
-        if (m && !m.t) { if (o.st() === st) o.cancel(); return; } // (a picture that had no words has none now)
-        if (m && (await deleteMessage(at.s, m)) && here()) put(st.prev || "");
-        return;
-      }
-      if (!text && !files.length) { idle = true; return; }
-      if (!edit && o.no && o.no(text)) return;
-      const lim = myMaxLen(at.s, at.chId);
-      if (text.length > lim) return toast(tooLongText(at.s, lim));
-      if (!(await ensureName())) return;
-      if (left()) return;
-      if ((edit || isEdit(o.st())) && o.st() !== st) return; // (called off with Esc meanwhile, or an edit has begun: this comes back after it)
-      await o.send(text);
-      if (!here() || (edit && o.st() !== st)) return; // (called off while it was saved: what is in the box is something else)
-      if (edit) o.saved();
-      // what was typed since, before or after it. When it can't be told apart, all of it stays rather than the draft from before the edit is lost
-      const v = ta.value, before = edit ? st.prev || "" : "";
-      const more = v.startsWith(was) ? v.slice(was.length) : v.endsWith(was) ? v.slice(0, v.length - was.length) : before ? v : null;
-      if (more !== null) put(before + (more && before && !/\s$/.test(before) ? " " : "") + (before ? more : more.trimStart()));
-      if (o.sent) o.sent(text, edit);
-    } catch (err) {
-      if (err.keep) return; // not sent after the preview (chat box settings)
-      if (o.failed) o.failed();
-      if (!err.quiet) console.error(err);
-      const why = err.quiet || WHY.test(err.message || "") ? err.message : `Couldn't ${edit ? "save the edit" : "send"}, check your connection`;
-      toast(why, here() ? undefined : kept);
-    } finally { if (here()) { hold(b, false); if (!idle) boxAgain(ta); } }
-  };
+  let frame = 0;
+  ta.addEventListener("input", (e) => {
+    const { d } = b, v = ta.value;
+    boxLook(k); disDraw(k); laterDraw(k);
+    cancelAnimationFrame(frame); frame = requestAnimationFrame(() => updatePreview(k));
+    clearTimeout(d.soon); d.soon = setTimeout(() => draftKeep(d), 300);
+    if (k !== "thread" && e.detail !== "put" && v.trim() && !d.edit && !v.startsWith("/")) sendTyping(d.s, d.chId); // (put: not typed, boxes.js)
+    if (k === "main") plActDraft(v); // (plugins)
+  });
+  form.onsubmit = (e) => { e.preventDefault(); submit(k); };
+  b.cancel.onclick = () => { composeCancel(k); ta.focus(); };
+  b.attach.onclick = write(() => pickFiles(b.file, ta));
+  b.file.onchange = () => { filesPicked(b.file, ta); };
+  b.emoji.onclick = write(() => openEmojiPicker(cbAnchor(b.emoji), { keep: true, ta, s: b.d.s || cur(), side: "top", align: "end", pick: (e) => insertAtCaret(e, ta) })); // (cbAnchor: composer drawer)
+  if (!b.btn) return;
+  b.gif.onclick = write(() => openGifs({ thread: k === "thread" }));
+  b.btn.onclick = togglePreview;
+  b.poll.onclick = () => openPollDialog(k, "");
+  b.evt.onclick = () => openEventDialog(k, "");
+  b.cl.onclick = () => openChecklistDialog(k, "");
 }

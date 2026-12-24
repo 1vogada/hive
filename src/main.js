@@ -183,6 +183,7 @@ import "./features/view-once.js";
 import "./features/edit-history.js";
 import "./features/view-once-files.js";
 import "./composer/box.js";
+import "./composer/boxes.js";
 import "./chat/extras.js";
 import "./features/message-effects.js";
 import "./composer/slash.js";

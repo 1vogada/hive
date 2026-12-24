@@ -1,99 +1,181 @@
 import { clean, LONG_MAX } from "../shared/basics.js";
-import { $ } from "../core/constants.js";
-import { store, toast } from "../core/helpers.js";
-import { warnBang } from "../server/warnings.js";
-import { cur } from "../render/render.js";
-import { setCompose } from "../chat/actions.js";
-import { curThread, T } from "../threads/rules.js";
-import { setThreadCompose } from "../threads/composer.js";
+import { store } from "../core/helpers.js";
+import { S } from "../core/state.js";
+import { boxFor } from "../chat/incoming.js";
+import { clearFiles, giveFiles, takeFiles } from "./attachments.js";
 import { prefs } from "../settings/prefs.js";
-import { expTrack, replyGone } from "../features/disappearing.js";
-import {
-  CMP, composeOf, editingIn, lenCount, mdPreview, refreshComposer, togglePreview, updatePreview,
-} from "../chat/extras.js";
-import { slashCommand } from "./slash.js";
-import { sgAgain } from "./suggest.js";
-import { boxMoved } from "./submit.js";
-import { openPollDialog } from "../features/polls.js";
-import { openChecklistDialog } from "../features/checklists.js";
-import { openEventDialog } from "../features/events.js";
+import { expTrack, replyExp, replyGone } from "../features/disappearing.js";
+import { BOX, boxPut, draftDraw, goneToast, inBox } from "./boxes.js";
 
-// ---- 11. drafts: unsent text (and who you're replying to) per channel and per thread, kept in
-// localStorage ("hive-draft-<server>-<channel>", "hive-draft-t-<server>-<thread>"), cleared on send
-export const draftCtx = { main: null, thread: null };
-export const draftKey = (k, ctx) => (k === "thread" ? "hive-draft-t-" : "hive-draft-") + ctx;
-export function draftHere(k) {
-  if (k === "thread") { const t = curThread(); return t ? T.s.id + "-" + t.id : null; }
-  const s = cur();
-  return s && s.current ? s.id + "-" + s.current : null;
+// ---------- drafts: the message that is being written in a chat ----------
+// Each chat (a channel, a DM, a thread) has one: its words, the reply or the edit that is on, its files, and what was picked for it (when
+// it goes out, an effect, a timer). It belongs to the chat, not to the message box it is written in (boxes.js): when that box goes to
+// another chat it waits here, and all of it is there again when one comes back. So nothing meant for one chat goes along in another.
+// The words and the reply are kept in localStorage too ("hive-draft-<server>-<channel>", "hive-draft-t-<server>-<thread>": {t, re, at})
+// until they are sent; the rest only here, until a reload. "Keep drafts" off (chat box settings): a draft ends when its box moves on.
+//   key              the one in localStorage; "" for a box without a chat      s, chId, th   its chat (th: the thread, or null)
+//   t                the words of the next message. While they are in a box, that box has them: ask draftWords
+//   re               what it answers: {id, n: who wrote that, x: when that disappears}, or null
+//   edit             the edit that is on: {id, t: its words while they are in no box}, or null. What was written before it waits in t
+//   files, vo1       what is attached; to be seen once?                        ready, n      (attachments.js)
+//   later, ef, ttl   when it goes out (0: at once), its effect, after how many seconds it disappears
+//   go               what is on its way out of the box right now, or null (submit.js)
+//   was, at, soon    what localStorage has of it, since when, and the timer until it is written there again
+const DRAFTS = new Map(); // key → its draft
+export function blank() {
+  return { key: "", s: null, chId: null, th: null, t: "", re: null, edit: null, files: [], vo1: false, ready: null, n: 0, later: 0, ef: "", ttl: 0, go: null, was: "", at: 0, soon: 0 };
 }
-// drafts off (chat box settings): nothing is kept, the box empties when one goes to another chat. But two chats side by side that change places
-// (features/split.js) have their words in the other box right away
-const draftsGoing = new Map();
-// box: {st: its reply or edit, ta}. was: what the last draftKeep or draftIn gave for it. A box that nobody has written in since
-// has nothing to keep: another tab of this browser may have kept something for this chat meanwhile, or sent it
-export const draftIn = ({ st, ta }) => JSON.stringify([st && st.mode === "edit" ? st.prev || "" : ta.value, st && st.mode === "reply" ? { id: st.id, n: st.n, ...(st.x ? { x: st.x } : {}) } : null]);
-export function draftKeep(key, box, was) {
-  const now = draftIn(box), [t, re] = JSON.parse(now), d = { t: t.slice(0, LONG_MAX), re, at: Date.now() };
-  if (!prefs.chat.drafts) { store.del(key); draftsGoing.set(key, d); setTimeout(() => draftsGoing.clear()); return ""; }
-  if (now === was) return was;
-  if (!t.trim() && !re) store.del(key); else store.set(key, JSON.stringify(d));
-  return now;
+export const draftKey = ({ s, chId, th }) => (th ? "hive-draft-t-" + s.id + "-" + th.id : "hive-draft-" + s.id + "-" + chId);
+// the draft of a chat: {s, chId, th}, or a draft itself. Without a chat: an empty one that nothing is kept of
+export function draftFor(at) {
+  if (!at || !at.s) return blank();
+  const key = draftKey(at), d = DRAFTS.get(key) || Object.assign(blank(), { key });
+  DRAFTS.set(key, d);
+  d.s = at.s; d.chId = at.chId; d.th = at.th || null; // (a server that one joined again is another object)
+  if (!inBox(d)) draftLoad(d);
+  return d;
 }
-// what is kept for that chat of server s: {t: its words, re: the reply}. No key: no chat, so nothing
-export function draftAt(key, s) {
-  const d = key ? draftsGoing.get(key) || store.json(key, null) : null, r = d && d.re;
-  let re = r && typeof r.id === "string" && /^\d{1,18}$/.test(r.id) ? { mode: "reply", id: r.id, n: clean(r.n, 30) || "someone", x: Number(r.x) || 0 } : null;
-  if (re && replyGone(s, re)) re = null; // replying to a message that has disappeared since
-  if (re && re.x) expTrack(re.x);
-  return { t: d && typeof d.t === "string" ? d.t.slice(0, LONG_MAX) : "", re };
-}
-const draftWas = { main: "", thread: "" }, draftBox = (k) => ({ st: composeOf(k), ta: $(CMP[k].ta) });
-export function stashDraft(k) {
-  const ctx = draftCtx[k];
-  if (ctx) draftWas[k] = draftKeep(draftKey(k, ctx), draftBox(k), draftWas[k]);
-}
-export function restoreDraft(k) {
-  const here = draftHere(k), key = here && draftKey(k, here);
-  if (here === draftCtx[k]) return;
-  draftCtx[k] = here;
-  boxMoved(k, key);
-  const { t, re } = draftAt(key, k === "thread" ? T.s : cur());
-  $(CMP[k].ta).value = t;
-  if (k === "thread") setThreadCompose(re); else setCompose(re);
-  draftWas[k] = draftIn(draftBox(k));
-  refreshComposer(k);
+export const draftIf = (at) => DRAFTS.get(draftKey(at)) || null; // (only when something was written there)
+export const rowsOf = (d) => (d.th ? d.th.box : boxFor(d.s, d.chId)); // the messages of its chat
+// the words of the next message, wherever they are
+export const draftWords = (d) => { const k = !d.edit && inBox(d); return k ? BOX[k].ta.value : d.t; };
+// other ones, not typed
+export function draftPut(d, t) {
+  const k = !d.edit && inBox(d);
+  d.t = t;
+  if (k) boxPut(k, t);
+  draftKeep(d);
 }
 
-// wraps a composer's submit: slash commands first, then the normal send; afterwards preview/draft
-export function wrapComposer(k) {
-  const c = CMP[k], form = $(c.form), ta = $(c.ta), orig = form.onsubmit;
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    if (!editingIn(k)) {
-      const r = slashCommand(warnBang(ta.value), k); // "!warn @x spam" works like "/warn @x spam" (warnings)
-      if (r && r.err) { // a wrong or missing argument, or a plugin's command without the plugin here: the text stays (slash commands)
-        const a = r.miss && r.miss.acts[0];
-        toast(r.err, a ? { action: a.label, run: () => Promise.resolve(a.run()).catch(() => {}), ms: 7000 } : r.miss ? { ms: 6000 } : undefined);
-        sgAgain(k); return;
-      }
-      if (r && r.run) { ta.value = ""; ta.dispatchEvent(new Event("input")); stashDraft(k); r.run(k); return; }
-      if (r) { if (!r.text.trim()) return toast(r.usage); ta.value = r.text; }
-    }
-    await orig.call(form, e);
-    refreshComposer(k);
-    if (/^\/\w/.test(ta.value) && !editingIn(k) && document.activeElement === ta) sgAgain(k); // (/later with a time that isn't one stays: so does what is wrong with it)
-    stashDraft(k);
-  };
-  let saveT = 0;
-  ta.addEventListener("input", () => {
-    lenCount(k);
-    cancelAnimationFrame(mdPreview.raf);
-    mdPreview.raf = requestAnimationFrame(() => updatePreview(k));
-    clearTimeout(saveT); saveT = setTimeout(() => stashDraft(k), 300);
-  });
-  $(c.btn).onclick = togglePreview;
-  $(c.poll).onclick = () => openPollDialog(k, "");
-  $(c.evt).onclick = () => openEventDialog(k, "");
-  $(c.cl).onclick = () => openChecklistDialog(k, "");
+// ---- in localStorage
+const keptAt = (key) => { const o = store.json(key, null); return o ? Number(o.at) || 1 : 0; };
+const draftNow = (d) => JSON.stringify([draftWords(d), d.re && { id: d.re.id, n: d.re.n, ...(d.re.x ? { x: d.re.x } : {}) }]);
+// what is there counts when it is newer than what this tab knows: another one may have written in this chat meanwhile, or sent it
+function draftLoad(d) {
+  if (prefs.chat.drafts && keptAt(d.key) !== d.at) {
+    const o = store.json(d.key, null) || {}, r = o.re;
+    d.at = keptAt(d.key);
+    d.t = typeof o.t === "string" ? o.t.slice(0, LONG_MAX) : "";
+    d.re = r && typeof r.id === "string" && /^\d{1,18}$/.test(r.id) ? { id: r.id, n: clean(r.n, 30) || "someone", x: Number(r.x) || 0 } : null;
+  }
+  const m = d.re && rowsOf(d).byId.get(d.re.id);
+  if (d.re && (replyGone(d.s, d.re) || (m && m.deleted))) d.re = null;
+  if (d.re && d.re.x) expTrack(d.re.x);
+  d.was = draftNow(d);
+}
+// written there, when it changed: a box that nobody wrote in has nothing to say about what another tab kept or sent
+export function draftKeep(d) {
+  clearTimeout(d.soon);
+  if (!d.key) return;
+  const now = prefs.chat.drafts ? draftNow(d) : "";
+  if (now && now === d.was) return;
+  const [t, re] = now ? JSON.parse(now) : ["", null];
+  if (t.trim() || re) store.set(d.key, JSON.stringify({ t: t.slice(0, LONG_MAX), re, at: Date.now() })); else store.del(d.key);
+  d.was = now; d.at = keptAt(d.key); // (asked: there may be no room for it)
+}
+export function draftsKeep() { for (const { d } of Object.values(BOX)) draftKeep(d); }
+
+// ---- the ones that no box shows any more
+// a moment later: two chats side by side may be changing places
+let leftT = 0;
+export function draftsLeft() { clearTimeout(leftT); leftT = setTimeout(draftsSweep); }
+// a chat that is gone needs none, and with "Keep drafts" off no other one either
+function draftsSweep() {
+  for (const [key, d] of DRAFTS) {
+    if (inBox(d) || d.go) continue;
+    const s = S.servers.get(d.s.id);
+    if (s && !s.ready) continue; // (it isn't known yet what is in it)
+    const gone = !s || !s.channels.has(d.chId) || (d.th && (d.th.gone || !(s.thr && s.thr.byId.has(d.th.id))));
+    if (gone || !prefs.chat.drafts) clearFiles(d);
+    else if (d.t.trim() || d.re || draftHas(d)) continue;
+    DRAFTS.delete(key);
+  }
+}
+const draftHas = (d) => !!(d.edit || d.files.length || d.ready || d.later || d.ef || d.ttl); // what localStorage doesn't keep
+
+// ---- it goes out
+// what is in v besides raw, that went out: typed since then, before it or after it. null: that can't be told
+const typedSince = (v, raw) => (v.startsWith(raw) ? v.slice(raw.length) : v.endsWith(raw) ? v.slice(0, v.length - raw.length) : null);
+// what goes along with the words is what was there when Enter was pressed (had), and that can be a while ago: a picture was made ready first.
+// What was taken off since is off, and what was picked, attached or answered since is for the next message, like what was typed since
+export const draftHad = ({ re, later, ef, ttl, files }) => ({ re, later, ef, ttl, files: [...files] });
+export const draftOut = (d, had) => ({ re: d.re && had.re, later: d.later && had.later, ef: d.ef && had.ef, ttl: d.ttl && had.ttl, files: had.files.filter((a) => d.files.includes(a)) });
+// raw goes out, with out. What this gives back is for draftGive
+export function draftTake(d, raw, out) {
+  const more = typedSince(draftWords(d), raw);
+  for (const [what, none] of Object.entries({ re: null, later: 0, ef: "", ttl: 0 })) if (d[what] === out[what]) d[what] = none;
+  takeFiles(d, out.files);
+  if (more !== null) draftPut(d, more.trimStart()); // (else all of it stays)
+  draftDraw(d); draftKeep(d);
+  return { ...out, raw };
+}
+// it couldn't go: all of it is in its chat again. false when something else is being written there by now
+export function draftGive(at, { raw, files, ...rest }) {
+  const d = draftFor(at);
+  if (draftWords(d).trim() || d.re || d.files.length || d.ready || d.later || d.ef || d.ttl) return false;
+  Object.assign(d, rest);
+  giveFiles(d, files);
+  draftPut(d, raw); draftDraw(d);
+  return true;
+}
+// all of it away
+export function draftEmpty(d) {
+  clearFiles(d);
+  Object.assign(d, { re: null, later: 0, ef: "", ttl: 0 });
+  draftPut(d, ""); draftDraw(d);
+}
+
+// ---- its reply
+export function replyOff(d) { d.re = null; draftDraw(d); draftKeep(d); }
+// what it answers is gone. That isn't me who changed something, so what another tab wrote here meanwhile stays
+function replyLost(d) {
+  if (!d.was || keptAt(d.key) === d.at) return replyOff(d);
+  d.re = null; draftDraw(d);
+  d.was = JSON.stringify([JSON.parse(d.was)[0], null]);
+}
+// something else goes out as the answer: a GIF, a voice message. What this gives back is for when it is out. (An edit is on: that has the
+// box, and the reply waits for the next message)
+export function replyInto(d, payload) {
+  const { re } = d;
+  if (!re || d.edit || replyGone(d.s, re)) return () => {};
+  payload.re = re.id; replyExp(rowsOf(d), payload);
+  return () => { if (d.re === re) replyOff(d); };
+}
+// what they answer has disappeared → when the next one does
+export function repliesGone() {
+  let next = Infinity;
+  for (const d of DRAFTS.values()) { if (!d.re) continue; if (replyGone(d.s, d.re)) replyLost(d); else if (d.re.x) next = Math.min(next, d.re.x); }
+  return next;
+}
+
+// ---- its edit
+export const editWords = (d) => { const k = inBox(d); return k ? BOX[k].ta.value : d.edit.t; };
+// it is over: what was written before it is in the box again
+export function editOff(d, t = d.t) { d.edit = null; draftPut(d, t); draftDraw(d); }
+// raw was saved. What was typed since comes behind what was written before it
+export function editSaved(d, raw) {
+  const v = editWords(d), more = typedSince(v, raw) ?? v;
+  editOff(d, d.t ? d.t + (more && !/\s$/.test(d.t) ? " " : "") + more : more.trimStart());
+}
+// it ends, but not by Esc or because it was saved. why: says so, and has its words, when there were new ones
+export function editLost(d, why) {
+  const m = rowsOf(d).byId.get(d.edit.id), v = editWords(d);
+  editOff(d);
+  if (why && v.trim() && (!m || m.t !== v)) goneToast(why, v.trim());
+}
+// message m was deleted: nothing answers or edits it any more. (m.going: by me, right here, so I know)
+export function composeDeleted(m) {
+  const is = (d, x) => !!x && x.id === m.id && rowsOf(d).byId.get(m.id) === m;
+  for (const d of DRAFTS.values()) {
+    if (is(d, d.re)) replyLost(d);
+    if (is(d, d.edit)) editLost(d, m.going ? "" : "The message you were editing was deleted");
+  }
+}
+// messages of server s are gone (test(id)): the same
+export function composeGone(s, test, why = "") {
+  for (const d of DRAFTS.values()) {
+    if (d.s !== s) continue;
+    if (d.re && test(d.re.id)) replyLost(d);
+    if (d.edit && test(d.edit.id)) editLost(d, why);
+  }
 }

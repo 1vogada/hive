@@ -13,11 +13,9 @@ import { cur, renderAll, renderRail, renderSide } from "../render/render.js";
 import { phoneLayout, shutDrawers } from "../render/panes.js";
 import { renderHead, renderLog } from "../render/log.js";
 import { renderMembers, renderTyping } from "../render/members.js";
-import { setCompose } from "../chat/actions.js";
 import { curThread, T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
-import { goneToast } from "../composer/submit.js";
-import { restoreDraft, stashDraft } from "../composer/drafts.js";
+import { boxesFollow, goneToast } from "../composer/boxes.js";
 import { openHome } from "../dm/home.js";
 import { boxLost, boxNone, useBox } from "../chat/type-on.js";
 import { splitMain } from "../features/split.js";
@@ -35,8 +33,6 @@ export async function openServer(id, chId, to) { // (to: openChannel's)
   if (!s) return;
   if (chId || s.dm) shutDrawers(); else $("app").classList.remove("show-members"); // (a server alone: its channels stay in front, to pick one)
   if (!to && $("app").classList.contains("show-side")) to = "here"; // (so its message box is under them)
-  stashDraft("main");
-  if (S.current !== id) setCompose(null);
   S.current = id;
   S.home = !!s.dm; // a DM: Home (friends and direct messages)
   store.set("hive-last", id); // reload reopens it from here, not from the address bar
@@ -57,15 +53,13 @@ export async function openServer(id, chId, to) { // (to: openChannel's)
 export async function openChannel(s, chId, to = "box") {
   if (!canSee(s, chId)) return toast("You don't have access to that channel");
   afterWarning(); // (what was asked for behind another one's)
-  stashDraft("main");
   const t = curThread();
   if (t && (T.s !== s || t.chId !== chId)) closeThread(); // the thread panel belongs to its channel
-  if (s.current !== chId) setCompose(null);
   s.current = chId;
   const shut = nsfwBlocked(s, s.channels.get(chId)); // (age-restricted: its warning first. Continue there opens it again)
   navNote(); // (before the first await: a click during loading is its own step)
   splitMain(s, chId); // (two chats side by side)
-  restoreDraft("main"); // this channel's unsent text and reply
+  boxesFollow(); // what I was writing here (composer/boxes.js)
   store.set("hive-chan-" + s.id, chId);
   if (!shut) s.unread.delete(chId); else if (to !== "here") closePanel(); // (it would lie over the warning)
   S.marker = { chId, at: readAt(chId) };
@@ -193,7 +187,7 @@ export function wireNav() {
   $("navBack").onclick = () => { if (NAV.idx > 0) { NAV.own = true; history.back(); } }; // (own: this one means the place before)
   $("navFwd").onclick = () => { if (NAV.idx < NAV.max) history.forward(); };
   // on a phone, back first closes what covers the chat: a drawer, a thread (side panels and pictures see to it themselves)
-  const app = $("app"), open = { "show-side": shutDrawers, "show-members": shutDrawers, "thread-open": closeThread }, off = {};
+  const app = $("app"), open = { "show-side": shutDrawers, "show-members": shutDrawers, "thread-open": () => closeThread() }, off = {};
   new MutationObserver(() => {
     for (const k in open) {
       const on = app.classList.contains(k) && (k !== "thread-open" || phoneLayout());

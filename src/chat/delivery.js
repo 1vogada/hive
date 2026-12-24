@@ -32,12 +32,14 @@ import { renderThreadMessage, scheduleThreadRender } from "../threads/panel.js";
 import { obBehind, obBrake, obDone, obNetErr, obNow, obPark, obSeen, obSlowLeft } from "./outbox.js";
 import { seenCovers, seenDraw } from "./seen-heads.js";
 import { openUserSettings } from "../settings/page.js";
-import { DIS, disDraw, expTrack, outExp } from "../features/disappearing.js";
+import { expTrack, outExp } from "../features/disappearing.js";
 import { laterBase, laterSend } from "../features/send-later.js";
 import { voSet } from "../features/view-once.js";
 import { ehSet } from "../features/edit-history.js";
 import { vofMove } from "../features/view-once-files.js";
+import { draftDraw } from "../composer/boxes.js";
 import { sendNo } from "./extras.js";
+import { draftIf } from "../composer/drafts.js";
 import { plActErr } from "../plugins/activity.js";
 import { issueMode } from "../features/issues.js";
 import { inSplit, logFor, splitAdopted, splitChat, splitView } from "../features/split.js";
@@ -113,16 +115,15 @@ export function srvReceipts(s, el) {
 }
 
 // ---- optimistic sending
-// where: {chId} for a channel or {t: thread}; attach: files from the composer (uploaded here)
-export function sendOptimistic(s, where, payload, attach = []) {
-  const t = where.t || null;
-  panicCheck(s, t ? t.chId : where.chId, payload);
-  // the composer's ⏱ (one message), then the channel's timer: shown on the "sending" copy too
-  const k = t ? "thread" : where.split ? "split" : "main"; // (split: the chat beside has no ⏱ button)
-  if (payload.exp == null && DIS.next[k]) payload.exp = laterBase(payload) + DIS.next[k] * 1000;
-  if (DIS.next[k]) { DIS.next[k] = 0; disDraw(k); }
-  outExp(s, t ? t.chId : where.chId, t, payload);
-  if (payload.at) return laterSend(s, where, payload, attach); // send later: no "sending" copy in the log, it goes to Scheduled
+// where: {chId} for a channel or {t: thread}; attach: files from the message box (uploaded here). ttl false: what was picked with ⏱ for the next
+// message there isn't for this one (a call's line), or is in it already. back: see laterSend
+export function sendOptimistic(s, where, payload, attach = [], { ttl = true, back = null } = {}) {
+  const t = where.t || null, chId = t ? t.chId : where.chId, d = ttl && draftIf({ s, chId, th: t });
+  panicCheck(s, chId, payload);
+  // the ⏱ (one message), then the channel's timer: shown on the "sending" copy too
+  if (d && d.ttl) { payload.exp ??= laterBase(payload) + d.ttl * 1000; d.ttl = 0; draftDraw(d); }
+  outExp(s, chId, t, payload);
+  if (payload.at) return laterSend(s, where, payload, attach, back); // send later: no "sending" copy in the log, it goes to Scheduled
   payload.cn = rand(9);
   const m = localMsg(s, where, payload, attach);
   expTrack(m.exp);

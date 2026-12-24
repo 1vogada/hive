@@ -1,6 +1,5 @@
 import { P } from "../shared/governance.js";
 import { anyFiles } from "../shared/messages.js";
-import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
@@ -16,16 +15,18 @@ import { panicNo } from "../server/panic.js";
 import { IMPORTANT_RE, SILENT_RE } from "./incoming.js";
 import { cur, curChannel } from "../render/render.js";
 import { fillText } from "../render/highlight.js";
-import { canPostInThread, curThread, T } from "../threads/rules.js";
+import { canPostInThread, curThread } from "../threads/rules.js";
 import { sendOptimistic } from "./delivery.js";
 import { prefs } from "../settings/prefs.js";
 import { cbChips, cbOut } from "../settings/chatbox.js";
 import { DISAPPEAR_RE, disDraw } from "../features/disappearing.js";
+import { laterDraw } from "../features/send-later.js";
 import { growTa } from "../composer/box.js";
-import { EFFECT_RE } from "../features/message-effects.js";
+import { BOX } from "../composer/boxes.js";
+import { EFFECT_RE, mfxShow } from "../features/message-effects.js";
 import { slashCommand, slashStarts } from "../composer/slash.js";
 import { sgClose } from "../composer/suggest.js";
-import { inSplit, SP } from "../features/split.js";
+import { splitPicks } from "../features/split.js";
 
 // ---------- messaging extras ----------
 // Composer extras (formatting preview, slash commands, drafts), message links, forwarding, polls,
@@ -34,21 +35,11 @@ import { inSplit, SP } from "../features/split.js";
 //   appendMessage                renderMsgExtras(...)
 //   messageMenu                  msgMenuExtras(...)
 //   fillInline                   msgChip(...) for message links
-//   openServer/openChannel/openThread/closeThread   stashDraft / restoreDraft
-//   main                         wireMsgExtras() after the composers are wired, msgLinkFromHash() at boot
-// the two composers: the channel's and the thread panel's
-export const CMP = {
-  main: { ta: "text", form: "composer", prev: "mdPreview", btn: "previewBtn", poll: "pollBtn", evt: "eventBtn", cl: "checklistBtn" },
-  thread: { ta: "tText", form: "tComposer", prev: "tMdPreview", btn: "tPreviewBtn", poll: "tPollBtn", evt: "tEventBtn", cl: "tChecklistBtn" },
-};
-export const composeOf = (k) => (k === "thread" ? T.compose : S.compose);
-export const editingIn = (k) => { const c = composeOf(k); return !!(c && c.mode === "edit"); };
-// the message box that m is answered in: the thread's, the one of the chat beside, or the main one
-export const answerBox = (m) => $(m.th ? "tText" : inSplit(S.servers.get(SP.sid), m) ? "splitText" : "text");
+//   main                         wireMsgExtras() after the message boxes are wired, msgLinkFromHash() at boot
 // I can't write in it: it is locked, or not there at all. boxOff says so too, for what would put something in it
 const POSTS_ONLY = "Only posts show in this channel"; // (a forum: it has no message box)
 export const boxShut = (ta) => ta.disabled || ta.closest("form").hidden;
-export const boxOff = (ta) => { const off = boxShut(ta), c = curChannel(); if (off) toast(ta.id === "text" && c && isPostChan(cur(), c.id) ? POSTS_ONLY : "You can't write here"); return off; };
+export const boxOff = (ta) => { const off = boxShut(ta), c = curChannel(); if (off) toast(ta === BOX.main.ta && c && isPostChan(cur(), c.id) ? POSTS_ONLY : "You can't write here"); return off; };
 
 // ---- what else is posted from a message box: a poll, a checklist, an event
 // why nothing of mine (a tick in a checklist, a move in a game) would arrive in channel chId, or in its thread t, right now; ""
@@ -73,40 +64,41 @@ export function reactNo(s, m, what = "add reactions") {
   const to = myTimeout(s), chId = m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : m.vch || s.current;
   return to ? `You're timed out until ${fmtUntilShort(to.until)}` : s.g && s.g.secured && !iCan(s, P.REACT, chId) ? `You can't ${what} in this channel` : "";
 }
-// the chat of box k as it is now, for a window that posts into it: {s, post(payload)}, or null (why not is said then). post asks
-// all of it again, for the window may have been open for a while, and throws what is wrong
+// the chat of box k as it is now, for a window that posts into it: {s, d: its draft, post(payload)}, or null (why not is said then).
+// post asks all of it again, for the window may have been open for a while, and throws what is wrong
 export function postTarget(k) {
-  const thread = k === "thread", s = thread ? T.s : cur(), t = thread ? curThread() : null, chId = t ? t.chId : s && s.current;
-  if (!s || !chId || (thread && !t)) return null;
+  const { d } = BOX[k], { s, chId, th: t } = d;
+  if (!d.key) return null;
   const no = postNo(s, t, chId);
   if (no) { toast(no); return null; }
-  return { s, post: (payload) => {
-    const away = t ? curThread() !== t && (curThread() ? "another thread is open now" : "the thread isn't open any more") : (cur() !== s || s.current !== chId) && "another channel is open now";
+  return { s, d, post: (payload) => {
+    const away = t ? curThread() !== t && (curThread() ? "another thread is open now" : "the thread isn't open any more") : BOX[k].d !== d && "another channel is open now";
     const why = away || postNo(s, t, chId), wait = why ? 0 : t ? threadSlowLeft(s, t) : slowLeft(s, chId);
     if (why || wait) throw Object.assign(quietError(why || `you can post again in ${fmtLeft(wait)} (slowmode)`), { plain: true }); // (plain: "you're timed out" is about me, not about the network)
     sendOptimistic(s, t ? { t } : { chId }, payload);
     if (t) lastSentThread.set(t.id, Date.now()); else { lastSent.set(chId, Date.now()); composerExtras(s, curChannel()); }
   } };
 }
-// after the text changed without an input event (draft restored, sent): height, tags, preview, the open list
-export function refreshComposer(k) {
-  const ta = $(CMP[k].ta);
+// box k says by its look what its words will do: its height, /silent and /important
+export function boxLook(k) {
+  const { ta } = BOX[k], box = ta.closest(".input-box");
   growTa(ta);
-  const box = ta.closest(".input-box");
   box.classList.toggle("silent", SILENT_RE.test(ta.value));
   box.classList.toggle("important", IMPORTANT_RE.test(ta.value));
-  disDraw(k); // the ⏱ button and the input's disappearing look
+  lenCount(k);
+}
+// another draft is in it, or something of it changed: that, what was picked for the message (⏱ ⏰ ✨), the preview, no open list
+export function refreshComposer(k) {
+  boxLook(k);
+  disDraw(k); laterDraw(k); mfxShow(k);
+  if (k === "split") splitPicks();
   updatePreview(k);
   sgClose(k);
-  lenCount(k);
 }
 // the length counter (long messages): from 90% of my limit "1,834 / 2,000", red when over. The textarea
 // takes 2,000 more than the limit, so a paste that's too long shows up as too long instead of being cut.
 export function lenCount(k) {
-  const ta = $(k === "thread" ? "tText" : "text"), box = ta && ta.closest(".input-box");
-  if (!box) return;
-  const s = k === "thread" ? T.s : cur(), t = k === "thread" ? curThread() : null;
-  const limit = myMaxLen(s, k === "thread" ? t && t.chId : s && s.current);
+  const { ta, d: { s, chId } } = BOX[k], box = ta.closest(".input-box"), limit = myMaxLen(s, chId);
   if (ta.maxLength !== limit + 2000) ta.maxLength = limit + 2000;
   let el = box.querySelector(".len-count");
   if (!el) { el = mkEl("span", { class: "len-count", "aria-live": "polite" }); ta.after(el); }
@@ -119,14 +111,15 @@ export function lenCount(k) {
 }
 
 // ---- 2. formatting preview: the same renderer as messages, under the typing line. Off by default.
-export const mdPreview = { on: store.get("hive-md-preview") === "1", raf: 0 };
+export const mdPreview = { on: store.get("hive-md-preview") === "1" };
 export function updatePreview(k) {
-  const c = CMP[k], ta = $(c.ta), box = $(c.prev), btn = $(c.btn);
+  const { ta, form, d, prev: box, btn } = BOX[k];
+  if (!box) return; // (the chat beside has none)
   btn.classList.toggle("on", mdPreview.on);
   btn.setAttribute("aria-pressed", String(mdPreview.on));
   btn.title = mdPreview.on ? "Hide the formatting preview" : "Show a formatting preview";
   let text = ta.value.trim();
-  if (!editingIn(k)) {
+  if (!d.edit) {
     const r = slashCommand(text, k);
     if (r && r.text != null) text = r.text;
     else if (r) text = ""; // a command (also a wrong one, or a plugin's that isn't on here): nothing to preview
@@ -139,9 +132,9 @@ export function updatePreview(k) {
   text = text.replace(SILENT_RE, "").replace(IMPORTANT_RE, "");
   const gt = prefs.chat.gt && /^>/m.test(text); // greentext: always a live preview, so you see how it goes out (chat box settings)
   cbChips();
-  if (!(mdPreview.on || gt) || !text || $(c.form).hidden) { box.hidden = true; box.textContent = ""; return; }
+  if (!(mdPreview.on || gt) || !text || form.hidden) { box.hidden = true; box.textContent = ""; return; }
   const t = mkEl("div", { class: "text" });
-  fillText(t, cbOut(text), { gt: prefs.chat.gt, md: prefs.chat.md, s: k === "thread" ? T.s : cur() });
+  fillText(t, cbOut(text, d.s), { gt: prefs.chat.gt, md: prefs.chat.md, s: d.s });
   t.dataset.es = S.emoji;
   emojify(t);
   box.textContent = "";

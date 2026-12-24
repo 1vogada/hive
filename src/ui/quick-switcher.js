@@ -26,6 +26,7 @@ import { railOrder } from "./server-folders.js";
 import { openUserSettings, US_TABS, usTabOf } from "../settings/page.js";
 import { chFindEntries, setFind, srvFindEntries, usFinds } from "../settings/search.js";
 import { laterList } from "../features/send-later.js";
+import { BOX } from "../composer/boxes.js";
 import { boxShut } from "../chat/extras.js";
 import { openSearchPanel } from "../chat/search.js";
 import { peerOf } from "../dm/friends.js";
@@ -94,7 +95,7 @@ function quickActs() {
     { label: "Notes to self", icon: "file-text", words: "private notes", go: () => openNotes() },
     unreadAll() > 0 && { label: "Mark everything as read", icon: "checks", words: "mark all read unread servers", say: `${unreadAll()} new`, go: () => { for (const x of S.servers.values()) if (unreadOf(x)) { if (x.dm) dmMarkRead(x); else markRead(x); } } },
     btn("inboxBtn", "Inbox", "inbox", "mentions replies"), btn("savedBtn", "Saved messages", "bookmark", "bookmarks reminders"), btn("tasksBtn", "My tasks", "checklist", "to do"), btn("calBtn", "Calendar", "calendar", "events birthdays"),
-    s && s.current && { label: "Scheduled messages", icon: "alarm", words: "send later schedule", go: () => laterList("main") },
+    s && s.current && { label: "Scheduled messages", icon: "alarm", words: "send later schedule", go: () => laterList(BOX.main.d) },
     // (what the message box makes, where one can write)
     ...(s && s.current && !boxShut($("text")) ? [btn("pollBtn", "New poll", "poll", "vote question"), btn("eventBtn", "Plan an event", "calendar", "new date meeting"), btn("checklistBtn", "New checklist", "checklist", "list task to do")] : []),
     btn("searchBtn", "Search messages", "search", "find"), btn("threadsBtn", "Threads in this channel", "thread"), btn("toggleMembers", "Show or hide the members", "users", "member list"),

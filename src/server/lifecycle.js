@@ -28,6 +28,7 @@ import { applyServerSetting } from "../chat/delivery.js";
 import { obFlush, obLeft } from "../chat/outbox.js";
 import { connStatus, onAck } from "../chat/acks.js";
 import { SEEN, seenKey } from "../chat/seen-heads.js";
+import { draftsLeft } from "../composer/drafts.js";
 import { dmChannel, dmInit, dmLeft } from "../dm/direct.js";
 import { openHome } from "../dm/home.js";
 import { onCallMsg } from "../calls/core.js";
@@ -156,6 +157,7 @@ export function leaveServer(s, at) { // at: when I left it (another device of mi
   saveServers();
   store.del("hive-chan-" + s.id);
   obLeft(s); // what waited to be sent there
+  draftsLeft(); // and the files of what I was writing there
   store.del(closedKey(s));
   pluginsServerLeft(s.id); // its server plugins stop, their data on this device goes (plugins)
   if (S.current === s.id) {
@@ -211,6 +213,7 @@ export async function applyMeta(s, m) {
     s.rooms.delete(c.room);
     s.unread.delete(m.id);
     if (s.current === m.id) s.current = null;
+    draftsLeft();
   } else if (m.k === "order") { // {k:"order", ids:[channel ids]}: the latest one wins
     if (!Array.isArray(m.ids)) return;
     s.orderPref = m.ids.filter((x) => typeof x === "string").slice(0, 2000);

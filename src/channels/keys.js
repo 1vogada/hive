@@ -15,7 +15,7 @@ import { renderRail, renderSide } from "../render/render.js";
 import { channelGone, pickChannel } from "../ui/navigation.js";
 import { curThread, T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
-import { writtenIn } from "../composer/submit.js";
+import { writtenIn } from "../composer/boxes.js";
 
 // --- the channel keys (protected servers)
 const ckCtx = (s, ch) => s.pid + "|ch|" + ch;

@@ -7,16 +7,14 @@ import { iCan } from "../server/governance.js";
 import { composerExtras, lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft } from "../server/role-picker.js";
 import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
-import { boxFor } from "../chat/incoming.js";
 import { markSeen } from "../chat/read-markers.js";
 import { cur, curChannel } from "../render/render.js";
-import { setCompose } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
 import { curThread, T } from "../threads/rules.js";
-import { setThreadCompose } from "../threads/composer.js";
 import { sendOptimistic } from "../chat/delivery.js";
-import { replyExp } from "./disappearing.js";
-import { CMP, composeOf, postNo } from "../chat/extras.js";
+import { BOX } from "../composer/boxes.js";
+import { postNo } from "../chat/extras.js";
+import { replyInto } from "../composer/drafts.js";
 import { fileBytes } from "../chat/forwarding.js";
 import { vtxDraw, vtxRecEditor, vtxRecEnd, vtxRecStart, vtxRecVoice } from "./voice-transcripts.js";
 import { vmsgSync } from "./video-message.js";
@@ -80,7 +78,7 @@ export function voiceTarget(k) {
 }
 // composerExtras / renderThreadHead hook: the 🎤 button there or not; a recording for somewhere else goes
 export function voiceSync(k) {
-  const ta = $(CMP[k].ta);
+  const { ta } = BOX[k];
   if (!ta) return;
   const id = k === "thread" ? "tVoiceBtn" : "voiceBtn";
   let b = $(id);
@@ -240,15 +238,15 @@ function voiceDiscard(quiet = false) {
   const box = r.panel && r.panel.closest(".input-box");
   if (r.panel) r.panel.remove();
   if (box) { box.classList.remove("voice-on"); box.parentNode.classList.remove("voice-active"); }
-  const ta = $(CMP[r.k].ta);
-  if (ta && !ta.disabled && ta.offsetParent) ta.focus();
+  const { ta } = BOX[r.k];
+  if (!ta.disabled && ta.offsetParent) ta.focus();
   if (!quiet) toast("Voice message discarded");
 }
 // the recorder over the message box: waiting / recording (timer, meter, Stop) / the preview (Send)
 function voicePanel(r) {
   if (vrec !== r) return;
   if (!r.panel) {
-    const box = $(CMP[r.k].ta).closest(".input-box");
+    const box = BOX[r.k].ta.closest(".input-box");
     r.panel = mkEl("div", { class: "voice-rec", role: "group", "aria-label": "Voice message" });
     box.classList.add("voice-on");
     box.parentNode.classList.add("voice-active"); // the form: its own Send hides meanwhile
@@ -289,16 +287,14 @@ async function voiceSend() {
   const { s, chId, t, k } = r;
   const wait = t ? threadSlowLeft(s, t) : slowLeft(s, chId);
   if (wait) return toast(`Slowmode: you can send again in ${fmtLeft(wait)}`);
-  const payload = { k: "msg", t: "" };
-  const comp = composeOf(k);
-  if (comp && comp.mode === "reply") { payload.re = comp.id; replyExp(t ? t.box : boxFor(s, chId), payload); }
+  const payload = { k: "msg", t: "" }, out = replyInto(BOX[k].d, payload);
   const ext = { "audio/mp4": "m4a", "audio/aac": "aac", "audio/mpeg": "mp3", "audio/ogg": "ogg" }[r.type] || "webm";
   const a = { file: r.blob, name: "voice-message." + ext, type: r.type, size: r.blob.size, url: null, w: 0, h: 0, voice: vtxRecVoice(r) }; // (voice transcripts: with tx)
   try { sendOptimistic(s, t ? { t } : { chId }, payload, [a]); }
   catch (e) { if (!e || !e.quiet) console.error(e); return toast(e && e.quiet ? e.message : "Couldn't send the voice message"); }
   if (t) lastSentThread.set(t.id, Date.now()); else lastSent.set(chId, Date.now());
   voiceDiscard(true);
-  if (comp && comp.mode === "reply") { if (k === "thread") setThreadCompose(null); else setCompose(null); }
+  out();
   if (!t) { markSeen(s, chId); if (cur() === s && s.current === chId) composerExtras(s, curChannel()); }
 }
 

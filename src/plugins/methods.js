@@ -17,9 +17,9 @@ import { markRead } from "../ui/navigation.js";
 import { curThread, T } from "../threads/rules.js";
 import { sendOptimistic } from "../chat/delivery.js";
 import { openUserSettings } from "../settings/page.js";
-import { DIS, replyExp } from "../features/disappearing.js";
-import { CMP, postNo } from "../chat/extras.js";
-import { draftHere } from "../composer/drafts.js";
+import { replyExp } from "../features/disappearing.js";
+import { BOX } from "../composer/boxes.js";
+import { postNo } from "../chat/extras.js";
 import { VTX_LANG, vtxInstall, vtxLangOf, vtxSoon, vtxStatus } from "../features/voice-transcripts.js";
 import { AI_MAX_IN, PL, plErr, plGranted, plLine, PLUGIN_MAX_DATA, PLUGIN_MAX_MSG } from "./plugins.js";
 import { PL_MAGIC } from "./pictures.js";
@@ -117,8 +117,7 @@ export const PLUGIN_RPC = {
         if (re) { payload.re = re; replyExp(boxFor(s, c.id), payload); }
         r.sent.push(Date.now());
         lastSent.set(c.id, Date.now());
-        const keep = DIS.next.main; DIS.next.main = 0; // the composer's ⏱ is for the person's own next message
-        try { sendOptimistic(s, { chId: c.id }, payload, []); } finally { DIS.next.main = keep; }
+        sendOptimistic(s, { chId: c.id }, payload, [], { ttl: false }); // (⏱ is for the person's own next message)
         return { ok: true };
       } finally { r.sending = false; }
     },
@@ -202,8 +201,8 @@ export const PLUGIN_RPC = {
       // or clicked in its own panel or window), into that box, while it still writes to the same conversation
       const w = plComposerWin(r, fr);
       if (!w) throw plErr("needs_click");
-      const ta = $(CMP[w.k].ta);
-      if (!ta || ta.disabled || ta.readOnly || draftHere(w.k) !== w.here) throw plErr("no_channel");
+      const { ta, d } = BOX[w.k];
+      if (!d.key || ta.disabled || ta.readOnly || d.key !== w.here) throw plErr("no_channel");
       if (w.k === "main" ? $("composer").hidden || !plCurrent(r) : !curThread() || (r.sid && T.s.id !== r.sid)) throw plErr("no_channel");
       const t = plText(a.text, Math.min(LONG_MAX, ta.maxLength > 0 ? ta.maxLength : LONG_MAX));
       if (!t) return false;

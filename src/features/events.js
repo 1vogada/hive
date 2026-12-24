@@ -172,7 +172,7 @@ const planHere = () => { const s = cur(), c = curChannel(); return !s || !c || p
 export function calHead() { const p = panelOf("cal"); if (p && p._here !== planHere()) p.draw(); }
 const calScan = (p, back = 0) => boxScan(p, back, (s, box, ch) => evtIndex().some((x) => x.sv === s.id && x.ch === ch && x.at > Date.now() - 36e5 && box.firstId && Number(x.id) < Number(box.firstId)), () => p.draw(), () => { if (p.isConnected) p.draw(); });
 function drawCal(p, at) {
-  const here = planHere(), plan = () => openEventDialog("", "", at.day);
+  const here = planHere(), plan = () => openEventDialog("main", "", at.day);
   if (p._here !== here) { p._here = here; p.set({ tools: [here && { icon: "plus", label: "Plan an event in " + here, run: plan }, { icon: "checklist", label: "My tasks", run: () => openTasks() }] }); }
   const evs = calEvents(), tasks = myTasks().filter((x) => x.task.d && !x.done), bds = calBirthdays(), out = [];
   const onDay = (d) => ({ ev: evs.filter((x) => x.day === d), tk: tasks.filter((x) => x.task.d === d), bd: bds.get(d.slice(5)) || [] });

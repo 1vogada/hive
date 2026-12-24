@@ -1,4 +1,3 @@
-import { $ } from "../core/constants.js";
 import { isTouch, toast } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
@@ -7,12 +6,11 @@ import { lsKeys, lsTabs } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
 import { myMaxLen } from "../server/row-gate.js";
 import { insertAtCaret } from "../composer/mentions.js";
-import { cur } from "../render/render.js";
 import { texInline, texNode } from "../render/tex.js";
 import { tableAt, tblCells } from "../render/tables.js";
-import { curThread, T } from "../threads/rules.js";
 import { cbAnchor } from "../composer/drawer.js";
-import { boxOff, CMP } from "../chat/extras.js";
+import { BOX } from "../composer/boxes.js";
+import { boxOff } from "../chat/extras.js";
 import { cmpButton } from "../composer/extra-buttons.js";
 
 // ---------- writing a table or a formula ----------
@@ -21,13 +19,13 @@ import { cmpButton } from "../composer/extra-buttons.js";
 // With the caret in a table or a formula, or right behind it, the same menu opens that one again.
 // (also a time: times.js) where the caret is: on a line of its own (block) or as a word, and typing goes on behind it
 export function putIn(k, text, block = false) {
-  const ta = $(CMP[k].ta), before = ta.value.slice(0, ta.selectionStart ?? ta.value.length);
+  const ta = BOX[k].ta, before = ta.value.slice(0, ta.selectionStart ?? ta.value.length);
   insertAtCaret((!before || (block ? /\n$/ : /\s$/).test(before) ? "" : block ? "\n" : " ") + text, ta);
   if (!isTouch) ta.focus();
 }
 // in place of what stands there (old: {from, to})
 function putOver(k, text, old) {
-  const ta = $(CMP[k].ta);
+  const ta = BOX[k].ta;
   ta.setSelectionRange(old.from, old.to);
   insertAtCaret(text, ta);
   if (!isTouch) ta.focus();
@@ -63,7 +61,7 @@ function tableText({ rows, al }) {
 }
 // the table in message box k that the caret is in or right behind: {from, to, text}, or null
 function tableIn(k) {
-  const ta = $(CMP[k].ta), lines = ta.value.split("\n"), at = ta.selectionStart ?? ta.value.length;
+  const ta = BOX[k].ta, lines = ta.value.split("\n"), at = ta.selectionStart ?? ta.value.length;
   for (let i = 0, from = 0; i < lines.length;) {
     const md = lines[i].includes("|") && tableAt(lines, i), n = md ? md.n : 1, text = lines.slice(i, i + n).join("\n"), to = from + text.length;
     if (md && at >= from && at <= to + 1) return { from, to, text };
@@ -79,7 +77,7 @@ export function tableDialog(k, arg = "", old = null) {
   const cell = (r, c) => grid.querySelector(`.tb-c[data-r="${r}"][data-c="${c}"]`), hand = (kind, i) => grid.querySelector(`.tb-h[data-${kind}="${i}"]`);
   const words = () => t.rows.some((r) => r.some((x) => x.trim())), nameOf = (c) => t.rows[0][c].trim() || `Column ${c + 1}`;
   // how much still fits in the message
-  const s = k === "thread" ? T.s : cur(), room = myMaxLen(s, k === "thread" ? (curThread() || {}).chId : s && s.current) - $(CMP[k].ta).value.length + (old ? old.to - old.from : 0);
+  const { s, chId } = BOX[k].d, room = myMaxLen(s, chId) - BOX[k].ta.value.length + (old ? old.to - old.from : 0);
   let due = 0, long = false, w = null;
   // what follows from what is in the cells: how they line up, what a screen reader calls them, the preview
   const follow = () => {
@@ -202,7 +200,7 @@ const TX_MAX = 1500, TX_WORD = 280; // what a message reads as a formula: on its
 const TX_IN = /```(?:math|tex)\n([\s\S]*?)\n?```|\$\$([^$]{1,1500})\$\$|(?<![\w$\\])\$(?![\s$])([^$\n]{0,299}[^$\s\\])\$(?![\w$])/g;
 // the formula in message box k that the caret is in or right behind: {from, to, tex, own}, or null
 function mathsIn(k) {
-  const ta = $(CMP[k].ta), at = ta.selectionStart ?? ta.value.length;
+  const ta = BOX[k].ta, at = ta.selectionStart ?? ta.value.length;
   for (const m of ta.value.matchAll(TX_IN)) {
     const from = m.index, to = from + m[0].length;
     if (at >= from && at <= to + 1 && (m[3] === undefined || texInline(m[0]))) return { from, to, tex: m[1] ?? m[2] ?? m[3], own: m[3] === undefined };
@@ -269,7 +267,7 @@ export function mathsDialog(k, tex = "", old = null) {
 }
 export function wireTableMaths() {
   for (const k of ["main", "thread"]) cmpButton(k, { id: "sheetBtn", tid: "tSheetBtn", ico: "sigma", title: "Add a table or a formula (or type /table, /maths)", run: (b) => {
-    if (boxOff($(CMP[k].ta))) return;
+    if (boxOff(BOX[k].ta)) return;
     const t = tableIn(k), f = !t && mathsIn(k);
     return openMenu(cbAnchor(b), [
       t && { label: "Change this table…", icon: "edit", hint: tableFrom(t.text).rows[0].filter(Boolean).join(", ") || "The one in your message", run: () => tableDialog(k, "", t) },

@@ -24,8 +24,10 @@ import { cur, curChannel } from "../render/render.js";
 import { renderLog, scheduleRender } from "../render/log.js";
 import { fmtWhen } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
-import { sendEvent, setCompose } from "../chat/actions.js";
+import { sendEvent } from "../chat/actions.js";
 import { nowSrv } from "./disappearing.js";
+import { BOX } from "../composer/boxes.js";
+import { replyOff } from "../composer/drafts.js";
 import { jumpToMessage } from "../chat/message-links.js";
 import { issueBoardOn, issueViewToggle } from "./issue-board.js";
 import { taskDialog } from "./tasks.js";
@@ -67,7 +69,7 @@ export const issueMode = (s, chId) => !!s && !!s.g && !s.dm && !!chId && !!s.cha
 export const issueModeAt = (s, chId, rowId) => !!s && !s.dm && (chanOf(authAt(s, rowId), chId) || {}).issues === true;
 const issKey = (s, chId) => s.id + "|" + chId;
 export const issFilter = (s, chId) => ISS.filter.get(issKey(s, chId)) || "all";
-export const issueSlashOk = (k) => k === "main" && issueMode(cur(), cur() && cur().current);
+export const issueSlashOk = (k, { s, chId } = BOX.main.d) => k === "main" && issueMode(s, chId);
 // handleRowInner's part: keep a signed issue / issue-archive event (issKeep); true when it was kept
 export function issueRow(s, box, chId, row, p, gate) {
   if (s.dm) return false;
@@ -172,8 +174,8 @@ async function issueArchiveDone(s, chId) {
 // /done, /issue <status>: the message I'm replying to, else the last one whose issue menu I opened
 export function issueTarget(s, chId) {
   const box = boxFor(s, chId);
-  const re = S.compose && S.compose.mode === "reply" ? box.byId.get(S.compose.id) : null;
-  if (re) return re;
+  const { re } = BOX.main.d, m = re && box.byId.get(re.id);
+  if (m) return m;
   const l = ISS.last;
   return l && l.sv === s.id && l.ch === chId && Date.now() - l.at < ISS_LAST_MS ? box.byId.get(l.id) || null : null;
 }
@@ -186,7 +188,7 @@ export function slashIssue(k, arg) {
   if (!Object.prototype.hasOwnProperty.call(ISS_WORDS, w)) return toast("Usage: /issue open | doing | done | wontfix | none (as a reply to the issue)");
   const m = issueTarget(s, chId);
   if (!m || m.local || m.deleted) return toast("Reply to the issue first (↩ Reply), then send the command");
-  if (S.compose && S.compose.mode === "reply") setCompose(null);
+  replyOff(BOX.main.d);
   issueSet(s, m, ISS_WORDS[w]);
 }
 export function slashArchive(k, arg) {

@@ -23,7 +23,7 @@ export const cases = {
     await run(t, "alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: Date.now() + 36e5 }); return 0`);
     const out = await box(t, "bob", "!b.box");
     t.ok("timed out: no box, the strip says until when", out && /^You're timed out until /.test(out.strip) && !out.open && !out.rules, out || await now(t, "bob"));
-    const no = await run(t, "bob", `try { await submitThread("hello?"); return "sent"; } catch (e) { return e.message; }`);
+    const no = await run(t, "bob", `try { await sendWords(BOX.thread.d, "hello?"); return "sent"; } catch (e) { return e.message; }`);
     t.ok("nothing goes out around it", /^You're timed out/.test(no), no);
     t.ok("nor a voice message, nor a picture of a whiteboard", await run(t, "bob", `return voiceTarget("thread") === null && !!postNo(s, curThread(), curThread().chId)`));
     await run(t, "alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: 0 }); return 0`);
@@ -66,12 +66,12 @@ export const cases = {
     await run(t, "alice", 'await sendGov(s, { k: "channel-perms", id: s.current, t: "r", tid: "everyone", a: 0, d: P.ATTACH }); return 0'); await t.until("bob", "return !iCan(s, P.ATTACH, s.current)");
     await run(t, "bob", 'await addFiles([new File(["hello"], "a.txt", { type: "text/plain" })], $("tText")); return 0');
     await t.p.bob.locator("#tText").fill("look at this"); await t.p.bob.keyboard.press("Enter"); await t.wait(200);
-    const now = await run(t, "bob", 'return [T.attach.length, $("tText").value, curThread().box.rows.length, $("toast").innerText.trim()]');
+    const now = await run(t, "bob", 'return [BOX.thread.d.files.length, $("tText").value, curThread().box.rows.length, $("toast").innerText.trim()]');
     t.ok("it says so, and the words and the file stay in the box", now[0] === 1 && now[1] === "look at this" && now[2] === 0 && /permission to attach files/.test(now[3]), now);
   },
   "what waits for a thread that has a slowmode, or is closed meanwhile": async (t) => {
     await t.server({ people: ["bob"] }); await thread(t, "bob");
-    const off = (on) => run(t, "bob", on ? 'store.set("hive-offline-demo", "1"); return 0' : 'store.del("hive-offline-demo"); obFlush(s); return 0'), write = async (...l) => { for (const w of l) await run(t, "bob", `await submitThread(${JSON.stringify(w)}); return 0`); };
+    const off = (on) => run(t, "bob", on ? 'store.set("hive-offline-demo", "1"); return 0' : 'store.del("hive-offline-demo"); obFlush(s); return 0'), write = async (...l) => { for (const w of l) await run(t, "bob", `await sendWords(BOX.thread.d, ${JSON.stringify(w)}); return 0`); };
     const waits = () => t.text("bob", "#threadLog .local-status"), here = (list) => t.until("alice", `const l = s.thr.byId.get("thr111111111").box.rows.filter((m) => m.n === "Bob").map((m) => m.t).join(); return l === ${JSON.stringify(list)}`, 4000);
     await off(true); await write("one", "two");
     await run(t, "alice", 'await sendGov(s, { k: "channel-settings", id: s.current, tslow: 5 }); return 0'); await t.until("bob", "return chanOf(s.g, s.current).tslow === 5"); await off(false);

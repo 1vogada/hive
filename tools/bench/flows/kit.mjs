@@ -17,7 +17,7 @@ const longNames = async (t) => {
   await t.server({ people: [], name: "W".repeat(32) });
   await t.ev("alice", `await sendGov(s, { k: "channel", id: rand(12), name: "w".repeat(40) }); await sendGov(s, { k: "role", rid: rand(9), name: "W".repeat(30), color: "#3498db", perms: 0, pv: 1, pn: 1 }); await sendGov(s, { k: "server-setting", key: "badge", value: { id: "badge-wide", e: "🏆", n: "W".repeat(30) } }); s.g.roster.get(s.me).name = "W".repeat(32); openChannel(s, chan("w".repeat(40)).id)`);
   const plug = `{ key: "counter", sid: null, rec: { src: "url" }, man: { id: "counter", name: "Word counter", reasons: {} }, frames: new Set() }`;
-  for (const [what, open] of [["a role's page", `openServerSettings(s, "roles", rid("W".repeat(30)))`], ["a badge's page", `openServerSettings(s, "badges", "badge-wide")`], ["the quick switcher", "quickSwitcher()"], ["scheduled messages", `laterList("main")`], ["a plugin in the gallery", `plGallery({ s, id: "dice" })`],
+  for (const [what, open] of [["a role's page", `openServerSettings(s, "roles", rid("W".repeat(30)))`], ["a badge's page", `openServerSettings(s, "badges", "badge-wide")`], ["the quick switcher", "quickSwitcher()"], ["scheduled messages", `laterList(BOX.main.d)`], ["a plugin in the gallery", `plGallery({ s, id: "dice" })`],
     ["a plugin sends as me", `plAskSend(${plug}, { surface: "background" }, s, s.channels.get(s.current), "Hello", null)`]]) { const bad = await t.ev("alice", `${LONG} return out(() => ${open})`); t.ok(what, Array.isArray(bad) && !bad.length, bad); }
 };
 const mid = async (l) => { const b = await l.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };

@@ -42,7 +42,8 @@ import { laterHold } from "../features/send-later.js";
 import { voArrived, voAt, voSeenRow } from "../features/view-once.js";
 import { ehKeep } from "../features/edit-history.js";
 import { vofMsg } from "../features/view-once-files.js";
-import { writtenIn } from "../composer/submit.js";
+import { writtenIn } from "../composer/boxes.js";
+import { composeDeleted } from "../composer/drafts.js";
 import { onVote } from "../features/polls.js";
 import { onCheck } from "../features/checklists.js";
 import { msgExtras } from "./extras-wiring.js";
@@ -80,7 +81,7 @@ export function applyFx(msg, f) {
     ehKeep(msg, f); // (edit history)
     if (!msg.editAt || f.at >= msg.editAt) { msg.t = f.t; msg.gt = f.gt === true; msg.edited = true; msg.editAt = f.at; } // an edit brings its own greentext flag
   } else if (f.k === "del") {
-    if (mayDelete(msg, f)) { msg.deleted = true; msg.eds = null; unheard(msg.id); } // (edit history: none for deleted messages)
+    if (mayDelete(msg, f)) { composeDeleted(msg); msg.deleted = true; msg.eds = null; unheard(msg.id); } // (edit history: none for deleted messages)
   } else if (f.k === "react") {
     if (!f.e) return;
     // a signed reaction: they've seen this message (kept after they take it back; receipts and seen heads)
@@ -135,12 +136,12 @@ export async function handleRowInner(s, row, live) {
     if (s.ready) {
       renderRail();
       if (S.current === s.id) {
-        const before = s.current;
+        const before = s.current; // (null: the one that was open is deleted)
         pickChannel(s);
         renderSide(); renderHead();
-        if (s.current === before) { /* still there */ }
-        else if (open && !sentHere(m)) channelGone(s, open.name, s.channels.has(open.id), words);
-        else if (s.current) openChannel(s, s.current, "here"); else renderLog();
+        const lost = open && s.current !== open.id && (!before || before === open.id);
+        if (lost && !sentHere(m)) channelGone(s, open.name, s.channels.has(open.id), words);
+        else if (lost || s.current !== before) { if (s.current) openChannel(s, s.current, "here"); else renderLog(); }
       }
       govChanged(s);
     }

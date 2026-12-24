@@ -66,6 +66,8 @@ export function renderNsfwGate(s, c, log) {
   if (shown !== key && (panelOf("pins") || panelOf("issues"))) closePanel(); // (of this channel, and it lies over Continue)
   shown = key;
 }
+// in the chat beside it only says so: run opens that channel in the main chat
+export const gateBeside = (s, c, run) => lsEmpty({ ...warning(s, c), text: `Open ${s.dm ? "it" : "#" + c.name} in the main chat first. It may contain content that isn't suitable for everyone.`, cls: "age-gate", act: [{ label: "Open it there", run }] });
 // it was opened by hand: the warning has the focus, as the message box would (that one is hidden, and may still have it), and Tab goes on to its buttons
 export function gateFocus() { const el = $("log").querySelector(".age-gate"); if (el) el.focus({ preventScroll: true }); }
 // the restriction was taken off while the warning is on screen (renderHead's hook)

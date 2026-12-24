@@ -105,7 +105,7 @@ export const cases = {
   "a scheduled message with an effect is moved, and its text changed": async (t) => {
     await t.server({ people: [] });
     const all = `[...boxFor(s, s.current).later.values()].filter((m) => !m.deleted)`;
-    await t.ev("alice", `LATER.next.main = nowSrv() + 36e5; await submitComposer("/effect confetti party")`);
+    await t.ev("alice", `BOX.main.d.later = nowSrv() + 36e5; await sendWords(BOX.main.d, "/effect confetti party")`);
     const lat = await t.until("alice", `return boxFor(s, s.current).later && ${all}.length && ${all}[0].lat`);
     await t.ev("alice", `await laterRepost(s, ${all}[0], ${lat} + 36e5)`);
     const moved = await t.ev("alice", `return ${all}.map((m) => [m.t, m.mfx, m.lat - ${lat}])`);
@@ -114,20 +114,20 @@ export const cases = {
     const changed = await t.ev("alice", `return ${all}.map((m) => [m.t, m.mfx])`);
     t.ok("also with another text", JSON.stringify(changed) === '[["party tonight","confetti"]]', changed);
     // the list was open when it went out
-    await t.ev("alice", `const m = ${all}[0]; m.lat = nowSrv() + 60; laterList("main"); await new Promise((r) => setTimeout(r, 90))`);
+    await t.ev("alice", `const m = ${all}[0]; m.lat = nowSrv() + 60; laterList(BOX.main.d); await new Promise((r) => setTimeout(r, 90))`);
     await t.click("alice", "#dlgLaterList .later-row button"); await t.click("alice", ".ctx button, .ctx [role^=menuitem]", "Delete"); await t.wait(200);
     t.ok("Delete says when it has gone out already", /has gone out already/.test((await t.text("alice", "#dlgLaterList")).join()) && (await t.ev("alice", `return ${all}.length`)) === 1, await t.text("alice", "#dlgLaterList .later-row"));
   },
   "a scheduled message where I may not write any more": async (t) => {
     await t.server({ people: ["bob"] });
-    const mine = () => t.ev("bob", `return laterMine(s, "main").map((m) => m.t).join()`), others = () => t.ev("alice", `const b = boxFor(s, s.current); return [...b.rows, ...(b.later ? b.later.values() : [])].filter((m) => m.n === "Bob" && !m.deleted).map((m) => m.t).join()`);
-    await t.ev("bob", `LATER.next.main = nowSrv() + 36e5; await submitComposer("see you there")`); await t.until("bob", `return laterMine(s, "main").length`);
+    const mine = () => t.ev("bob", `return laterMine(BOX.main.d).map((m) => m.t).join()`), others = () => t.ev("alice", `const b = boxFor(s, s.current); return [...b.rows, ...(b.later ? b.later.values() : [])].filter((m) => m.n === "Bob" && !m.deleted).map((m) => m.t).join()`);
+    await t.ev("bob", `BOX.main.d.later = nowSrv() + 36e5; await sendWords(BOX.main.d, "see you there")`); await t.until("bob", `return laterMine(BOX.main.d).length`);
     await t.ev("alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: Date.now() + 6e5 })`); await t.until("bob", "return !!myTimeout(s)");
-    await t.ev("bob", `laterList("main")`);
+    await t.ev("bob", `laterList(BOX.main.d)`);
     const pick = async (what) => { await t.click("bob", "#dlgLaterList .ls-act.more"); await t.click("bob", ".mn .mn-i", what); await t.wait(300); return (await t.text("bob", "#dlgLaterList .later-row")).join(); };
     const now = await pick("Send now");
     t.ok("Send now says why not, and it stays scheduled", /Not sent: you're timed out until/.test(now) && (await mine()) === "see you there" && (await others()) === "see you there", [now, await mine(), await others()]);
-    const move = await t.ev("bob", `try { const m = laterMine(s, "main")[0]; await laterRepost(s, m, m.lat + 36e5); return "moved"; } catch (e) { return e.message; }`);
+    const move = await t.ev("bob", `try { const m = laterMine(BOX.main.d)[0]; await laterRepost(s, m, m.lat + 36e5); return "moved"; } catch (e) { return e.message; }`);
     t.ok("nor is it moved", /timed out/.test(move) && (await others()) === "see you there", [move, await others()]);
     await t.ev("alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: 0 }); await sendGov(s, { k: "channel-settings", id: s.current, slow: 5 })`); await t.until("bob", "return !myTimeout(s) && chanOf(s.g, s.current).slow === 5");
     await t.ev("bob", `await sendOptimistic(s, { chId: s.current }, { k: "msg", t: "hello" })`);
@@ -147,17 +147,17 @@ export const cases = {
     t.ok("an edit goes out at once", await says() === "Send", await says());
     await alice.keyboard.press("Escape"); await t.wait(80);
     t.ok("and after it the time is still set", await says() === "Schedule", await says());
-    await t.click("alice", "#composer .send"); await t.until("alice", `return laterMine(s, "main").length`);
-    t.ok("it is scheduled, and the next one goes out at once", await says() === "Send" && (await t.ev("alice", `return laterMine(s, "main")[0].t`)) === "Happy birthday", await says());
+    await t.click("alice", "#composer .send"); await t.until("alice", `return laterMine(BOX.main.d).length`);
+    t.ok("it is scheduled, and the next one goes out at once", await says() === "Send" && (await t.ev("alice", `return laterMine(BOX.main.d)[0].t`)) === "Happy birthday", await says());
     await alice.locator("#text").fill("/later 3h see you"); await t.wait(50);
     t.ok("also with a time that was typed", await says() === "Schedule", await says());
   },
   "a text that is there already is written on, not wiped by the first key": async (t) => {
     await t.server({ people: [] });
     const page = await t.page("alice");
-    await t.ev("alice", `LATER.next.main = nowSrv() + 36e5; await submitComposer("first line\\nsecond line")`);
-    await t.until("alice", `return laterMine(s, "main").length`);
-    await t.ev("alice", `laterList("main")`);
+    await t.ev("alice", `BOX.main.d.later = nowSrv() + 36e5; await sendWords(BOX.main.d, "first line\\nsecond line")`);
+    await t.until("alice", `return laterMine(BOX.main.d).length`);
+    await t.ev("alice", `laterList(BOX.main.d)`);
     await t.click("alice", "#dlgLaterList .later-row button"); await t.click("alice", ".ctx button, .ctx [role^=menuitem]", "Edit the text"); await t.wait(150);
     await page.keyboard.type("!");
     const now = await t.ev("alice", `return document.activeElement.value`);
@@ -251,7 +251,7 @@ export const cases = {
     await t.server({ people: ["bob"] });
     await t.ev("alice", `for (const x of [{ name: "news", ann: true }, { name: "ideas", type: "forum" }]) await sendGov(s, { k: "channel", id: rand(12), ...x })`);
     await t.until("bob", `return chan("news") && chan("ideas")`);
-    const page = await t.page("bob"), at = (n) => t.ev("bob", `await openChannel(s, chan("${n}").id); $("toast").textContent = ""`), waiting = () => t.ev("bob", `return S.attach.length`), said = async () => (await t.text("bob", "#toast")).join();
+    const page = await t.page("bob"), at = (n) => t.ev("bob", `await openChannel(s, chan("${n}").id); $("toast").textContent = ""`), waiting = () => t.ev("bob", `return BOX.main.d.files.length`), said = async () => (await t.text("bob", "#toast")).join();
     const drop = () => page.evaluate(() => { const dt = new DataTransfer(); dt.items.add(new File(["hello"], "notes.txt", { type: "text/plain" })); for (const k of ["dragenter", "dragover", "drop"]) document.getElementById("log").dispatchEvent(new DragEvent(k, { bubbles: true, cancelable: true, dataTransfer: dt })); });
     let asked = 0; page.on("filechooser", () => { asked++; });
     await at("news"); await drop(); await t.wait(120);
@@ -458,11 +458,11 @@ export const cases = {
   "the empty list of scheduled messages makes the first one": async (t) => {
     await t.server({ people: [] });
     const page = await t.page("alice");
-    await t.ev("alice", `laterList("main")`);
+    await t.ev("alice", `laterList(BOX.main.d)`);
     await page.locator("#dlgLaterList .ls-empty button").click(); await page.locator("#dlgLaterOk").click();
     t.ok("both windows are closed and the message box is ready", await t.until("alice", `return !document.querySelector("dialog[open]") && document.activeElement === $("text")`, 1500));
     await page.keyboard.type("for later"); await page.keyboard.press("Enter");
-    t.ok("what is sent next waits", await t.until("alice", `return laterMine(s, "main").some((m) => m.t === "for later")`));
+    t.ok("what is sent next waits", await t.until("alice", `return laterMine(BOX.main.d).some((m) => m.t === "for later")`));
   },
   "a message tapped in a panel is in sight, not under the panel (phone)": async (t) => {
     await t.server({ people: [] }); const p = await t.page("alice");

@@ -6,7 +6,7 @@ import { closeMenu, menuEl, openMenu } from "../kit/menu.js";
 import { cbLayNorm, prefs } from "../settings/prefs.js";
 import { openUserSettings } from "../settings/page.js";
 import { setChat } from "../settings/chatbox.js";
-import { CMP } from "../chat/extras.js";
+import { BOX } from "./boxes.js";
 
 // ---- composer drawer: the message box's buttons in a bar and a ^ drawer (like the Windows tray's hidden icons)
 // The buttons right of the text are slots (CB_SLOTS, plus the plugins' pinned buttons); 📎 attach and Send are not and
@@ -79,7 +79,7 @@ export function cbSlotEls(k) {
     const b = d[k === "thread" ? 1 : 0] && $(d[k === "thread" ? 1 : 0]);
     if (b) { b.dataset.slot = id; m.set(id, b); }
   }
-  const form = $(CMP[k].form);
+  const { form } = BOX[k];
   if (form) for (const b of form.querySelectorAll(".pl-pin")) if (b.dataset.slot) m.set(b.dataset.slot, b); // (plComposerBtn)
   return m;
 }
@@ -98,7 +98,7 @@ function cbPlace(parent, els, after = null) {
   }
 }
 export function cbFit(k) {
-  const st = CB_FIT[k], ui = st.ui, ta = $(CMP[k].ta), box = ta && ta.closest(".input-box");
+  const st = CB_FIT[k], ui = st.ui, { ta } = BOX[k], box = ta && ta.closest(".input-box");
   if (!box || !ui) return;
   const els = cbSlotEls(k), l = cbLay(), had = document.activeElement; // moving a button loses its focus: given back below
   for (const [id, b] of els) { cbWireSlot(k, b); b.dataset.short = (CB_SLOTS[id] || [])[4] || cbName(id, b); }
@@ -258,7 +258,7 @@ function cbWireSlot(k, b) {
 function cbComposerDrag(k) {
   return {
     zones: () => {
-      const ui = CB_FIT[k].ui, box = $(CMP[k].ta).closest(".input-box"), z = [];
+      const ui = CB_FIT[k].ui, box = BOX[k].ta.closest(".input-box"), z = [];
       const spill = [...ui.spill.children], first = spill.find(cbShown);
       if (!ui.dr.hidden) {
         if (first) z.push({ side: "bar", el: ui.spill, items: spill });
@@ -275,7 +275,7 @@ function cbComposerDrag(k) {
 }
 export function wireComposerDrawer() {
   for (const k of ["main", "thread"]) {
-    const st = CB_FIT[k], ta = $(CMP[k].ta), box = ta && ta.closest(".input-box"), form = $(CMP[k].form);
+    const st = CB_FIT[k], { ta, form } = BOX[k], box = ta && ta.closest(".input-box");
     if (!box || !form || st.ui) continue;
     const drId = k === "thread" ? "tCbDrawer" : "cbDrawer";
     const chev = mkEl("button", { type: "button", class: "icon-btn cb-chev", id: k === "thread" ? "tCbChev" : "cbChev", "aria-haspopup": "true",

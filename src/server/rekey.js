@@ -37,7 +37,7 @@ import { nameIs } from "../chat/flows.js";
 import { MODE_INFO } from "../channels/notify-types.js";
 import { fmtTtl } from "../features/disappearing.js";
 import { voNorm, voRecheck } from "../features/view-once.js";
-import { goneToast, writtenIn } from "../composer/submit.js";
+import { goneToast, writtenIn } from "../composer/boxes.js";
 import { DM } from "../dm/friends.js";
 import { dmGovChanged } from "../dm/groups.js";
 import { clearPurge } from "../channels/clear.js";

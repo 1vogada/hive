@@ -1,35 +1,24 @@
 import { clean } from "../shared/basics.js";
-import { GIF_HOST, THREAD_NAME_MAX } from "../shared/messages.js";
-import { rand, toast } from "../core/helpers.js";
+import { THREAD_NAME_MAX } from "../shared/messages.js";
+import { rand } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
-import { fbText } from "../ui/save-bar.js";
 import { clockMissed, signEvent } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { PACK_KEYS } from "../ui/emoji-packs.js";
 import { enqueue } from "../server/lifecycle.js";
 import { handleRow } from "../server/governance.js";
 import { sendSealed } from "../protected/keys.js";
-import { fmtLeft, quietError } from "../server/role-picker.js";
-import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
+import { quietError } from "../server/role-picker.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { threadArchived } from "../channels/options.js";
 import { saidBy } from "../people/profiles.js";
-import { IMPORTANT_RE, SILENT_RE } from "../chat/incoming.js";
 import { snippet } from "../chat/files.js";
-import { takeFiles } from "../composer/attachments.js";
 import { ask } from "../ui/dialogs.js";
 import { rowTaken, sendEvent } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
-import { canStartThread, curThread, mayEditThread, T, threadOf } from "./rules.js";
+import { canStartThread, mayEditThread, threadOf } from "./rules.js";
 import { openThread } from "./panel.js";
-import { setThreadCompose } from "./composer.js";
-import { sendOptimistic } from "../chat/delivery.js";
-import { gtMark, sendCheck } from "../settings/chatbox.js";
-import { disappearCmd, outExp, replyExp } from "../features/disappearing.js";
-import { laterBase, laterCheck, laterCmd } from "../features/send-later.js";
-import { vofOut } from "../features/view-once-files.js";
-import { attachNo, postNo, postTarget } from "../chat/extras.js";
-import { mfxCmd, mfxSet } from "../features/message-effects.js";
+import { outExp } from "../features/disappearing.js";
 import { msgGone } from "../chat/message-links.js";
 
 // ---- sending
@@ -52,60 +41,6 @@ export function sendFor(s, m, payload) {
   if (!m.th) return sendEvent(s, m.vch || s.current, payload);
   const t = s.thr && s.thr.byId.get(m.th);
   return t ? sendThreadEvent(s, t, payload) : Promise.reject(new Error("no thread"));
-}
-export async function submitThread(text) {
-  const t = curThread(), s = T.s;
-  if (!t) return;
-  const no = postNo(s, t, t.chId);
-  if (no) throw quietError(no);
-  const st = T.compose;
-  if (st && st.mode === "edit") {
-    const m = t.box.byId.get(st.id);
-    if (m && m.deleted) throw quietError("That message was deleted"); // (what was written stays in the box)
-    if (m && text !== m.t) {
-      const ev = gtMark({ k: "edit", ref: st.id, t: text });
-      await sendCheck(s, "thread", { payload: ev, box: t.box, chId: t.chId, t, edit: m }); // (chat box settings)
-      await sendThreadEvent(s, t, ev);
-    }
-    return;
-  }
-  const lat = laterCmd(text, "thread"); // (send later)
-  text = lat.text;
-  const dis = disappearCmd(text);
-  text = dis.text;
-  const mfx = mfxCmd(text, "thread"); // "/effect confetti hi", or the pick for this box (message effects)
-  text = mfx.text;
-  const payload = { k: "msg", t: text };
-  if (mfx.ef) payload.ef = mfx.ef;
-  if (lat.at) payload.at = lat.at;
-  if (dis.sec) payload.exp = laterBase(payload) + dis.sec * 1000;
-  if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
-  else if (IMPORTANT_RE.test(text)) { payload.t = text.replace(IMPORTANT_RE, "").trim(); payload.im = true; }
-  if (!payload.t && !T.attach.length) return;
-  const noFiles = T.attach.length && attachNo(s, t.chId), wait = threadSlowLeft(s, t); // the channel's thread slowmode
-  if (noFiles) throw quietError(noFiles);
-  if (wait) throw quietError(`Slowmode: you can send again in ${fmtLeft(wait)}`);
-  if (st && st.mode === "reply") { payload.re = st.id; replyExp(t.box, payload); }
-  gtMark(payload); // (chat box settings)
-  if (payload.at) laterCheck(s, "thread", t.chId, t, payload); // (send later)
-  vofOut(s, t.chId, T.attach, payload); // (view-once attachments)
-  await sendCheck(s, "thread", { payload, files: T.attach, box: t.box, chId: t.chId, t }); // preview before sending
-  mfxSet("thread", "");
-  lastSentThread.set(t.id, Date.now());
-  const files = takeFiles(T.attach);
-  setThreadCompose(null);
-  sendOptimistic(s, { t }, payload, files);
-}
-export async function sendThreadGif(url) {
-  const t = curThread(), chat = GIF_HOST.test(url) && postTarget("thread"); // (says why, where I may not write)
-  if (!chat || !(await ensureName())) return;
-  try {
-    const { s } = chat, payload = { k: "msg", t: url };
-    if (T.compose && T.compose.mode === "reply") payload.re = T.compose.id;
-    await sendCheck(s, "thread", { payload, box: t.box, chId: t.chId, t, gif: true }); // (chat box settings)
-    chat.post(payload);
-    setThreadCompose(null);
-  } catch (e) { if (e.keep) return; if (!e.quiet) console.error(e); toast(fbText(e, "GIF not sent")); }
 }
 
 // ---- flows

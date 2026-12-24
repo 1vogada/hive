@@ -8,6 +8,8 @@
 .later-bar { padding: 2px 16px 4px; font-size: var(--fs-cap); }
 .later-bar[hidden] { display: none; }
 .later-bar .link-btn { font-size: var(--fs-cap); font-weight: 600; color: var(--link); }
+.later-bar.picks { color: var(--muted); }
+.later-bar.picks .link-btn { margin-inline-start: 6px; }
 /* the list: a day, and its messages with the time on top, like the day of a calendar */
 .later-days { display: flex; flex-direction: column; gap: 16px; } .later-days > .fm-group { margin: 0; }
 .later-where > .ls-tab:first-child { flex: 0 1 auto; min-width: 0; } .later-where > .ls-tab:first-child > span { overflow: hidden; text-overflow: ellipsis; } /* (a long channel name leaves room for "Everywhere") */

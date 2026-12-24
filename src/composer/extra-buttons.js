@@ -1,6 +1,6 @@
 import { $ } from "../core/constants.js";
 import { mkEl } from "../kit/el.js";
-import { CMP } from "../chat/extras.js";
+import { BOX } from "./boxes.js";
 
 // ---------- message box buttons made by features ----------
 // One more button in message box k ("main" | "thread"), made once, before the formatting preview's. Its place in the
@@ -11,6 +11,6 @@ export function cmpButton(k, { id, tid, ico, title, run, cls = "" }) {
   if (b) return b;
   b = mkEl("button", { type: "button", id: bid, class: "icon-btn" + (cls ? " " + cls : ""), title, "aria-label": title.replace(/ \(.*$/, ""), ico });
   b.onclick = () => run(b);
-  $(CMP[k].btn).before(b);
+  BOX[k].btn.before(b);
   return b;
 }

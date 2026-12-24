@@ -11,13 +11,12 @@ import { nameOf } from "./rekey.js";
 import { quietError } from "./role-picker.js";
 import { fmtDate } from "./settings-dialog.js";
 import { snippet } from "../chat/files.js";
-import { cur } from "../render/render.js";
 import { fillInline } from "../render/markdown.js";
 import { fillText } from "../render/highlight.js";
 import { loadShortcodes, shortcodesWanted } from "../ui/shortcodes.js";
-import { T } from "../threads/rules.js";
 import { prefs } from "../settings/prefs.js";
 import { cbOut } from "../settings/chatbox.js";
+import { BOX } from "../composer/boxes.js";
 import { ownDelete, ownFull, ownHere, ownPage, ownShow, ownState, ownTools } from "./own-list.js";
 import { sampleMsg } from "./sample.js";
 import { cemoIn, cemoMsg } from "./emoji.js";
@@ -63,7 +62,7 @@ function scmdLine(x) {
 }
 // slashAll's hook: this server's commands in message box k
 export function scmdSlash(k) {
-  return scmdList(k === "thread" ? T.s : cur()).map((x) => ({ c: x.c, a: "[text]", d: x.d || clean(scmdLine(x), 60), plugin: "this server",
+  return scmdList(BOX[k].d.s).map((x) => ({ c: x.c, a: "[text]", d: x.d || clean(scmdLine(x), 60), plugin: "this server",
     args: [{ n: "text", rest: true, req: false }], tf: (arg) => (arg ? arg + "\n" : "") + x.t, empty: true }));
 }
 

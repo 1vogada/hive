@@ -10,7 +10,7 @@ import { fmBtn } from "../kit/form.js";
 import { openChannel, openServer } from "../ui/navigation.js";
 import { openUserSettings } from "../settings/page.js";
 import { cbAnchor } from "../composer/drawer.js";
-import { draftHere } from "../composer/drafts.js";
+import { BOX } from "../composer/boxes.js";
 import { PL, plGranted, PLUGIN_SCRIPTS } from "./plugins.js";
 import { plRegEntry } from "./pictures.js";
 import { plDropFrame, plEmit, plFrame, plPost } from "./runtime.js";
@@ -197,14 +197,14 @@ export function plComposerPick(r, a) {
   plEmit("action", (x) => (x === r ? { id: a.id, where: "composer", composer: { text: $("text").value.slice(0, LONG_MAX) } } : undefined), { bgOnly: true });
 }
 // composer.insert's window: box k ("main" | "thread"), for ms, only while that box writes to the same conversation
-export function plComposerOpen(r, k, ms = 30000) { r.cw = { k, here: draftHere(k), until: Date.now() + ms }; }
+export function plComposerOpen(r, k, ms = 30000) { r.cw = { k, here: BOX[k].d.key, until: Date.now() + ms }; }
 export function plComposerWin(r, fr) {
   if (r.cw && Date.now() <= r.cw.until) return r.cw;
   // a click (or Enter) in its own panel or window right now: the main box (the browser says whether there was one;
   // a plugin can't fake it)
   // (the click must be in that frame: focus sits in it, which the focus guard only allows after a real click or Tab.
   // Any keypress in Hive's own message box also makes the page "active", and that let a panel type into my draft)
-  if (fr && fr.surface !== "background" && navigator.userActivation && navigator.userActivation.isActive && fr.doc.activeElement === fr.f) return { k: "main", here: draftHere("main"), until: Date.now() };
+  if (fr && fr.surface !== "background" && navigator.userActivation && navigator.userActivation.isActive && fr.doc.activeElement === fr.f) return { k: "main", here: BOX.main.d.key, until: Date.now() };
   return null;
 }
 // a channel's menu: the plugins' entries (ui:banner); picking one opens that channel first

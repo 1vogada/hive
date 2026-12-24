@@ -32,9 +32,9 @@ function edApply(c, op) {
 }
 const edOpen = async (file) => { const bmp = await createImageBitmap(file), c = newCanvas(bmp.width, bmp.height); c.getContext("2d").drawImage(bmp, 0, 0); bmp.close(); return c; };
 export const canEditImage = (a) => /^image\/(png|jpeg|webp|avif|bmp)$/.test(a.type) && a.w > 0;
-// a: a picture that waits in list; its file, size and preview are replaced on Done, and drawn() shows it. ta: the message box that has
-// the focus afterwards
-export async function openImageEditor(a, list, drawn, ta = null) {
+// a: a picture that waits in list; its file, size and preview are replaced on Done, and drawn() shows it. back() gives the
+// focus back afterwards, when what had it is drawn anew
+export async function openImageEditor(a, list, drawn, back = null) {
   const ops = [], undone = [];
   let src = null, done = newCanvas(a.w, a.h), live = null, small = null, sel = null, shape = 0, drag = null;
   const W = () => done.width, H = () => done.height, whole = () => ({ x: 0, y: 0, w: W(), h: H() }), cut = () => !!sel && (sel.w < W() - 0.5 || sel.h < H() - 0.5);
@@ -208,11 +208,11 @@ export async function openImageEditor(a, list, drawn, ta = null) {
     tools: [{ icon: "info", label: "What is sent", run: (_, b) => openPop(b, edAbout, { label: "What is sent", align: "end", cls: "dr-about" }) }],
     guard: () => (changed() ? "What you changed isn't in your message yet." : ""),
     acts: [{ label: "Cancel", close: true }, { label: "Done", primary: true, run: save, fb: { busy: "One moment", fail: "The picture couldn't be saved" } }],
-    onclose: () => { view.close(); if (ta) goBack(() => ta.focus()); },
+    onclose: () => { view.close(); if (back) goBack(back); },
   });
   // Esc goes one step back: a stroke, the hand, what is marked; then it is the window's
-  const back = () => { if (view.esc()) return true; if (!cut()) return false; shape = 0; fresh(); return true; };
-  w.el.addEventListener("keydown", (e) => { if (e.key === "Escape" ? back() : bar.key(e)) { e.preventDefault(); e.stopPropagation(); } });
+  const stepBack = () => { if (view.esc()) return true; if (!cut()) return false; shape = 0; fresh(); return true; };
+  w.el.addEventListener("keydown", (e) => { if (e.key === "Escape" ? stepBack() : bar.key(e)) { e.preventDefault(); e.stopPropagation(); } });
   view.el.dataset.wait = "Opening the picture…";
   show();
   try { src = await edOpen(a.file); }

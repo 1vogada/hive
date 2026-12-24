@@ -8,7 +8,6 @@ import { wireMenuEngine } from "./kit/menu.js";
 import { account } from "./account/accounts.js";
 import { accountAfterServers, accountBoot, accountDialog } from "./account/server-list.js";
 import { saveServers } from "./features/gifs.js";
-import { openGifs } from "./features/gif-picker.js";
 import { addServer } from "./server/lifecycle.js";
 import { claimFlow } from "./server/legacy-claim.js";
 import { inviteAsk, inviteHold, inviteNorm, inviteTake, pendingJoins, startJoin } from "./protected/joins.js";
@@ -17,30 +16,25 @@ import { welcomeDraw } from "./server/new-server.js";
 import { wireProfiles } from "./people/profile-card.js";
 import { pnoteSync } from "./people/private-notes.js";
 import { myNickSync } from "./people/nicknames.js";
-import { boxFor, IMPORTANT_RE, SILENT_RE } from "./chat/incoming.js";
 import { catchUp } from "./server/settings-logs.js";
-import { BACK, catchUpDue, sendTyping, setLastTyping, trackMe } from "./chat/live.js";
+import { BACK, catchUpDue, trackMe } from "./chat/live.js";
 import { askNotify, away, updateTitle } from "./chat/notifications.js";
 import { pushStart } from "./chat/push.js";
 import { closeViewer } from "./chat/files.js";
-import { addFiles, filesPicked, pickFiles, takesFiles } from "./composer/attachments.js";
+import { addFiles, takesFiles } from "./composer/attachments.js";
 import { jumpState, markSeen, readSync } from "./chat/read-markers.js";
 import { applyTheme, unlockAudio } from "./settings/sound-theme.js";
-import { insertAtCaret } from "./composer/mentions.js";
 import { cur, curChannel, renderAll, unreadDrawn } from "./render/render.js";
 import { wireSideDrag } from "./render/sidebar.js";
 import { shutDrawers, toggleSide, wireSideLayout } from "./render/panes.js";
 import { renderHead } from "./render/log.js";
 import { renderMe } from "./render/members.js";
 import { navBootPlace, navStart, openServer, wireNav } from "./ui/navigation.js";
-import { openEmojiPicker } from "./ui/emoji-picker.js";
 import { newChannelMenu } from "./menus/channel.js";
 import { addMenu, serverMenuAt } from "./menus/server.js";
 import { homeMenu } from "./menus/dm.js";
 import { wireMe } from "./menus/me.js";
 import { wireContext } from "./menus/context.js";
-import { cancelCompose, setCompose, startEdit } from "./chat/actions.js";
-import { submitComposer } from "./chat/sending.js";
 import { openThreadIn } from "./threads/panel.js";
 import { wireThreads } from "./threads/composer.js";
 import { wireReceipts } from "./chat/acks.js";
@@ -48,10 +42,8 @@ import { newsBoot } from "./features/whats-new.js";
 import { wireComfort } from "./settings/sync.js";
 import { openUserSettings } from "./settings/page.js";
 import { wireChatbox } from "./settings/chatbox.js";
-import { cbAnchor } from "./composer/drawer.js";
-import { growTa } from "./composer/box.js";
-import { boxOff, boxShut } from "./chat/extras.js";
-import { wireSubmit } from "./composer/submit.js";
+import { boxShut } from "./chat/extras.js";
+import { wireBox } from "./composer/submit.js";
 import { jumpToLink, msgLinkFromHash } from "./chat/message-links.js";
 import { wireMsgExtras } from "./chat/extras-wiring.js";
 import { DM, friendsList } from "./dm/friends.js";
@@ -62,7 +54,6 @@ import { wireCalls } from "./calls/view.js";
 import {
   bootDone, firstVisit, renderGuestBar, SETUP, SETUP_DONE, SETUP_STEP, setupInvite, setupOpen, setupWizard, THEN_KEY,
 } from "./account/setup.js";
-import { plActDraft, plActErr, plActSent } from "./plugins/activity.js";
 import { pluginsInit } from "./plugins/gallery.js";
 import { resetBoot, resetRecheck } from "./account/resets.js";
 import { devicesStart } from "./account/devices.js";
@@ -129,15 +120,10 @@ export async function main() {
   $("editMe").onclick = () => openUserSettings();
   $("meText").onclick = () => openUserSettings();
   actsAs("button", $("meText")).setAttribute("aria-label", "User settings");
-  $("composeBarCancel").onclick = () => { cancelCompose(); $("text").focus(); };
   $("claimBtn").onclick = () => { const s = cur(); if (s) claimFlow(s); };
   $("claimLater").onclick = () => { const s = cur(); if (s) { store.set("hive-claim-later-" + s.id, "1"); renderHead(); toast("You can still claim it in Server settings"); } };
   $("jump").onclick = () => { const log = $("log"); log.scrollTop = log.scrollHeight; S.jumpNew = 0; jumpState(); };
   $("log").addEventListener("scroll", () => jumpState(), { passive: true });
-  $("attachBtn").onclick = () => boxOff($("text")) || pickFiles($("fileInput"), $("text"));
-  $("fileInput").onchange = () => { filesPicked($("fileInput"), $("text")); };
-  $("gifBtn").onclick = () => boxOff($("text")) || openGifs();
-  $("emojiBtn").onclick = () => boxOff($("text")) || openEmojiPicker(cbAnchor($("emojiBtn")), { keep: true, ta: $("text"), side: "top", align: "end", pick: (e) => insertAtCaret(e) }); // (cbAnchor: composer drawer)
   applyTheme();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
   document.addEventListener("pointerdown", unlockAudio, { once: true, capture: true });
@@ -176,13 +162,7 @@ export async function main() {
   $("openSide").onclick = toggleSide; // desktop: collapse/expand the channel list; phone: the drawer
   $("scrim").onclick = shutDrawers;
 
-  const ta = $("text");
-  wireSubmit({
-    k: "main", form: $("composer"), ta, at: () => { const s = cur(), chId = s && s.current; return chId ? { s, chId, box: boxFor(s, chId) } : null; },
-    st: () => S.compose, cancel: cancelCompose, edit: startEdit, saved: () => setCompose(null), files: () => S.attach, send: submitComposer,
-    sent: (text, edit) => { setLastTyping(0); if (!edit) plActSent(text); }, failed: plActErr, // (plugins)
-  });
-  ta.addEventListener("input", () => { growTa(ta); ta.closest(".input-box").classList.toggle("silent", SILENT_RE.test(ta.value)); ta.closest(".input-box").classList.toggle("important", IMPORTANT_RE.test(ta.value)); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); plActDraft(ta.value); /* (plugins) */ });
+  wireBox("main"); // the message box (composer/submit.js)
   wireRowKeys(); // the messages with the keyboard, F6, typing with nothing focused
   wireMsgExtras(); // after both composers: slash commands, preview, drafts, saved, inbox, message links
   wireChatbox(); // the "Preview on" chips, the chat box settings applied (chat box settings)

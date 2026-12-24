@@ -80,10 +80,12 @@
 @media (hover: none) { .msg:hover .actions { display: none; } .msg:hover { background: none; } }
 
 .typing { height: 20px; padding: 0 16px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+/* what stands on top of the message box (a reply or an edit, files) is one card with it. Its lower right corner shows over the Send button */
 .compose-bar {
   display: flex; align-items: center; gap: 8px; margin: 0 16px; padding: 4px 4px 4px 12px; font-size: 13px; color: var(--muted);
-  background: var(--side); border: 1px solid var(--line); border-bottom: 0; border-radius: 10px 10px 0 0; min-width: 0;
+  background: var(--side); border: 1px solid var(--line); border-radius: 10px 10px 10px 0; min-width: 0;
 }
+.compose-bar:has(+ .tray:not([hidden])) { border-bottom: 0; border-bottom-right-radius: 0; }
 .compose-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .compose-bar b { color: var(--text); }
 .composer { display: flex; gap: 8px; padding: 0 16px calc(14px + env(safe-area-inset-bottom)); align-items: flex-end; min-width: 0; flex: none; }
@@ -103,8 +105,10 @@
 .input-box .icon-btn:hover { color: var(--box-text, var(--text)); }
 .input-box .icon-btn { height: 42px; padding: 0 9px; font-size: 17px; }
 .composer .input-box textarea { border: 0; background: transparent; padding: 10px 2px; outline: none; min-height: 42px; }
-.compose-bar:not([hidden]) ~ .composer .input-box,
-.tray:not([hidden]) + .composer .input-box { border-top-left-radius: 0; border-top-right-radius: 0; }
+:is(.compose-bar, .tray):not([hidden]) ~ .composer { margin-top: -1px; }
+:is(.compose-bar, .tray):not([hidden]) ~ .composer .input-box { border-top-left-radius: 0; border-top-right-radius: 0; }
+/* no message box here right now (a warning first, a closed thread, no channel): what is being written waits, and all that belongs to it */
+:is(.compose-bar, .tray, .md-preview, .later-bar:not(#tLaterChip)):has(~ .composer[hidden]) { display: none; }
 /* long messages: the length counter (lenCount in app.js) and the box when the text is over the limit */
 .len-count { align-self: center; flex: none; font-size: 11px; color: var(--box-muted, var(--muted)); white-space: nowrap; padding: 0 6px; font-variant-numeric: tabular-nums; }
 .len-count[hidden] { display: none; }
@@ -118,9 +122,9 @@
 /* files waiting to be sent */
 .tray {
   display: flex; gap: 8px; overflow-x: auto; margin: 0 16px; padding: 8px;
-  background: var(--side); border: 1px solid var(--line); border-bottom: 0; border-radius: 10px 10px 0 0;
+  background: var(--side); border: 1px solid var(--line); border-radius: 10px 10px 10px 0;
 }
-.compose-bar:not([hidden]) + .tray { border-radius: 0; }
+.compose-bar:not([hidden]) + .tray { border-top-left-radius: 0; border-top-right-radius: 0; }
 .tray-item { position: relative; width: 96px; flex: none; }
 .tray-item img, .tray-ico { width: 96px; height: 72px; object-fit: cover; border-radius: 6px; background: var(--panel); display: grid; place-items: center; font-size: 28px; }
 .tray-name { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }

@@ -20,6 +20,7 @@ import { ensureName } from "../chat/flows.js";
 import { T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
 import { dropLocal } from "../chat/delivery.js";
+import { draftsLeft } from "../composer/drafts.js";
 import { DM, dmNoted, dmOpen, DMREG, groupOn, isBlocked, nowMs, peerOf, socialSave } from "./friends.js";
 import { dmkCare } from "./turns.js";
 import { peerName } from "./names.js";
@@ -245,6 +246,7 @@ export function dmUnload(s) {
   try { s.conn.close(); } catch {}
   S.servers.delete(s.id);
   if (s.dm && s.dm.uid && DM.byUid.get(s.dm.uid) === s.id) DM.byUid.delete(s.dm.uid);
+  draftsLeft();
   if (S.current === s.id) openHome(true); else homeSoon();
 }
 // leaveServer's hook for DM and group servers (instead of the account's server list). Left now is later than I came in (dmNoted)

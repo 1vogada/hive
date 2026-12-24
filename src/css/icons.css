@@ -29,8 +29,8 @@ html:not(.emoji-icons) .input-box.important::after { content: "important: notifi
   html:not(.emoji-icons) .input-box.silent::after { content: "silent"; }
   html:not(.emoji-icons) .input-box.important::after { content: "important"; }
 }
-html:not(.emoji-icons) .thread-pane .input-box.silent::after { content: "silent"; }
-html:not(.emoji-icons) .thread-pane .input-box.important::after { content: "important"; }
+html:not(.emoji-icons) :is(.thread-pane, .split-pane) .input-box.silent::after { content: "silent"; }
+html:not(.emoji-icons) :is(.thread-pane, .split-pane) .input-box.important::after { content: "important"; }
 /* AI modes: the channel list's badge, the "AI can read this" banners */
 .channel-list li .ch-ai { font-size: 10px; opacity: .55; margin-left: -2px; flex: none; display: inline-flex; }
 .channel-list li .ch-ai-members { color: var(--link); opacity: .9; }

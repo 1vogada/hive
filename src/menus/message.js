@@ -28,14 +28,15 @@ import { localMenu } from "../chat/delivery.js";
 import { prefs } from "../settings/prefs.js";
 import { gtQuote } from "../settings/chatbox.js";
 import { ehOpen, ehVersions } from "../features/edit-history.js";
-import { answerBox, boxOff, boxShut } from "../chat/extras.js";
+import { answersIn, BOX } from "../composer/boxes.js";
+import { boxOff, boxShut } from "../chat/extras.js";
 import { inSplit, logFor } from "../features/split.js";
 
 // ---------- a message's menu ----------
 // Right-click a message (a long press on a phone), or the ⋯ in its buttons. c: {s, m, ch: its channel, mine, mod (may I
 // delete and pin others' messages here), thread, row, link and gif and file: what was clicked in it, sel: the words of it
 // that are marked, all: the marked words of every message}. Other features' entries: menuAdd("message", ...) in features/issues.js, plugins/activity.js...
-const canAnswer = ({ m }) => !boxShut(answerBox(m)); // (else its box couldn't take what the entry puts there)
+const canAnswer = ({ m }) => !boxShut(BOX[answersIn(m)].ta); // (else its box couldn't take what the entry puts there)
 // the marked words of a row, as everyone would read them: a person I gave a nickname has their own name (a link to a message its
 // address, it is called after somebody here), a spoiler stays one until I have opened it, an emoji that is a picture has its name.
 // Only what the message says, not the names and labels around it. The marking may go on into the next message
@@ -145,7 +146,7 @@ async function gifFav(u, row) {
 }
 // what was marked, as "> " lines in the message box it would be answered in
 function quoteIn(m, text) {
-  const ta = answerBox(m);
+  const { ta } = BOX[answersIn(m)];
   if (boxOff(ta)) return;
   const before = ta.value.slice(0, ta.selectionStart ?? ta.value.length);
   insertAtCaret((before && !before.endsWith("\n") ? "\n" : "") + text.split("\n").map((l) => "> " + l).join("\n") + "\n", ta);

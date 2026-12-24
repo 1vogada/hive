@@ -13,7 +13,7 @@ with your account) and takes effect at once.
   backgrounds, #577510 on light ones; custom themes get a green pushed to 4.5:1).
 - **Preview before sending**, per server, DM or group: the list at the end of Settings → Chat box (those that are on come
   first, with a search box from ten on), or the server's menu or the DM menu → Preview before
-  sending. Every message from the channel or thread box (also edits, GIFs, `/me`, `/shrug`, `/disappear`, `/silent`,
+  sending. Every message from a message box (also edits, GIFs, `/me`, `/shrug`, `/disappear`, `/silent`,
   `/important`) first opens a window with the message exactly as everyone will see it: formatting, greentext, mentions,
   emoji, the reply line, attachments (names and thumbnails), the timer. Under it, in short lines, what will happen:
   scheduled for when, silent or important, when it disappears, marked as edited, how long it is. **Send** (Enter), **Edit**
@@ -25,8 +25,7 @@ with your account) and takes effect at once.
 - **While you type:** the lists above the box, each with its own switch: @name and #channel suggestions, :emoji: suggestions,
   slash command hints (the commands work either way), see [Emoji, GIFs and the list while you type](emoji-and-gifs.md). Then
   :name: → emoji, text emoticons → emoji on send (`:)` 🙂, not in code, off by default), the formatting preview, spellcheck,
-  keep drafts per channel (attached files wait there too, until a reload. Off: the box empties on a switch and saved
-  drafts are deleted).
+  [keep drafts](#what-you-are-writing).
 - **Message box buttons:** a picture of the box with the drawer open. Drag a button from one to the other or to another
   place, or click it for a menu (Move, Hide this button). **Buttons to show** under it: Add files, GIF, Emoji, Poll,
   Checklist, Formatting preview and Send (Send always shows on touch screens). Box height is the row after it; the text size
@@ -52,3 +51,22 @@ with your account) and takes effect at once.
   drag it to move it, or Alt and an arrow key on it).
 - Settings saved by an older Hive (which drops prefs it doesn't know) don't reset these: a synced save without `chat`
   (also `dmFrom` / `frFrom`) keeps this device's. Unknown keys inside `chat` from a newer Hive are kept.
+
+## What you are writing
+
+Every channel, thread and direct message has a draft of its own. It is what stands in the message box there, and it waits
+there when you go somewhere else:
+
+- the words, and the message they answer: also after a reload, on this device. (**Keep drafts per channel** off in Settings →
+  Chat box: a draft ends when you go to another chat, and the ones that were kept are deleted.)
+- an edit you haven't saved, the files you attached, and what you picked for the next message with ⏰, ✨ and ⏱: until a reload.
+
+Nothing of it goes along into another chat, whichever box its chat is in: the main one, a thread's or the one
+[beside](split-view.md). A message belongs to its chat from the moment you press Enter: when you go on to another channel
+while a picture is still being made ready, it goes out where you wrote it. When it can't, Hive says why and has the way back
+(**Go there**), or the words when that chat is gone (**Copy what you wrote**). What you write, attach, pick or answer after
+Enter is for the message after it. **Esc** stops one that waits for its picture, and all of it stays in the box.
+
+Code: `src/composer/drafts.js` (a draft and all that belongs to it), `boxes.js` (the three message boxes, and whose draft is in
+each), `submit.js` (their keys, and Enter), `src/chat/sending.js` (it goes out). Tests: `tools/bench/flows/drafts.mjs`, and
+`random.mjs`, which plays somebody who does all of this in any order and compares everything after each step.

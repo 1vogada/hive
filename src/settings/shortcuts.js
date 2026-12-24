@@ -22,6 +22,7 @@ import { prefs, savePrefs } from "./prefs.js";
 import { railOrder } from "../ui/server-folders.js";
 import { quickSwitcher } from "../ui/quick-switcher.js";
 import { closeUserSettings, openUserSettings, usGo, usRenderSection } from "./page.js";
+import { BOX } from "../composer/boxes.js";
 import { sgOpen } from "../composer/suggest.js";
 import { NV } from "../notes/notes.js";
 import { areasFree, areaStep } from "../chat/areas.js";
@@ -59,7 +60,8 @@ function escMarkRead(e) {
   if (!s || !chanInView(s, s.current) || menuEl || $("viewer") || $("mfPanel") || sideDrag) return;
   const t = e.target;
   if (t && t.closest && t.closest("input, select, [contenteditable], textarea:not(#text)")) return;
-  if ($("text").value.trim() || S.compose || S.attach.length || sgOpen()) return;
+  const { d } = BOX.main;
+  if ($("text").value.trim() || d.re || d.edit || d.files.length || d.ready || sgOpen()) return;
   const marker = !!(S.marker && S.marker.chId === s.current && $("log").querySelector(".new-line"));
   if (!s.unread.get(s.current) && !marker) return;
   markRead(s, s.current);

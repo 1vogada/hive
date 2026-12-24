@@ -7,49 +7,38 @@ import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { msgSpot } from "../kit/form.js";
-import { composerBlock, lastSent, slowLeft } from "../server/legacy-claim.js";
-import { fmtLeft, quietError } from "../server/role-picker.js";
+import { composerBlock } from "../server/legacy-claim.js";
 import { chanIcon, chanIconEl } from "../channels/settings.js";
 import { canSee } from "../channels/private.js";
 import { isPostChan } from "../channels/forums.js";
-import { nsfwBlocked } from "../channels/age-warning.js";
+import { gateBeside, nsfwBlocked } from "../channels/age-warning.js";
 import { chanAi } from "../server/ai-modes.js";
-import { saidBy } from "../people/profiles.js";
-import { boxFor, IMPORTANT_RE, loadChannel, loadOlder, SILENT_RE } from "../chat/incoming.js";
-import { sendTyping, setLastTyping } from "../chat/live.js";
+import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
 import { away, updateTitle } from "../chat/notifications.js";
-import { addFiles, filesPicked, pickFiles, takeFiles } from "../composer/attachments.js";
+import { addFiles } from "../composer/attachments.js";
 import { markSeen } from "../chat/read-markers.js";
-import { insertAtCaret } from "../composer/mentions.js";
 import { cur, unreadDrawn } from "../render/render.js";
 import { phoneLayout } from "../render/panes.js";
 import { appendMessage, logPlace } from "../render/message.js";
 import { goneWhy, openServer } from "../ui/navigation.js";
-import { openEmojiPicker } from "../ui/emoji-picker.js";
 import { channelMenu } from "../menus/channel.js";
-import { sendEvent } from "../chat/actions.js";
 import { T, threadMsg } from "../threads/rules.js";
-import { sendOptimistic } from "../chat/delivery.js";
 import { readSoon } from "../chat/acks.js";
 import { seenDraw, seenSoon } from "../chat/seen-heads.js";
 import { quickSwitcher } from "../ui/quick-switcher.js";
-import { gtMark, sendCheck } from "../settings/chatbox.js";
-import { appendTtlNote, replyExp, ttlNotes } from "./disappearing.js";
-import { vofOut } from "./view-once-files.js";
-import { growTa } from "../composer/box.js";
-import { attachNo, boxOff } from "../chat/extras.js";
-import { SLASH } from "../composer/slash.js";
-import { sgClose } from "../composer/suggest.js";
-import { boxMoved, goneToast, wireSubmit, writtenIn } from "../composer/submit.js";
-import { draftAt, draftCtx, draftIn, draftKeep, draftKey, stashDraft } from "../composer/drafts.js";
+import { appendTtlNote, fmtTtl, ttlNotes } from "./disappearing.js";
+import { laterFmt } from "./send-later.js";
+import { BOX, boxesFollow, draftPick, goneToast, writtenIn } from "../composer/boxes.js";
+import { mfxName } from "./message-effects.js";
+import { wireBox } from "../composer/submit.js";
 import { flashTo, olderTo } from "../chat/message-links.js";
 import { dmTitle } from "../dm/names.js";
 import { boxLeft } from "../chat/type-on.js";
 
 // ---------- two chats side by side ----------
 // A second pane next to the chat (#splitPane): one channel, DM or group that stays open while the main chat goes
-// elsewhere. Its own log, reply / edit bar, files and message box; commands, polls, GIFs and the rest need the main chat
-// ("Swap" puts it there). Opened from the button on top of the channel, or a right-click on a channel or DM. Its head has
+// elsewhere. Its own log and message box (composer/boxes.js), which has files, emoji and the commands that make a message; what opens a
+// window, polls, GIFs and the rest need the main chat ("Swap" puts it there). Opened from the button on top of the channel, or a right-click on a channel or DM. Its head has
 // what is about this chat (the ⋯: its menu); Search, Pins and the others on top of the main chat are about that one.
 // - Both can show the same chat for a moment (keep this one beside, then go somewhere else): the pane says so and has no
 //   message box then, and replies go to the main one.
@@ -58,7 +47,7 @@ import { boxLeft } from "../chat/type-on.js";
 // - Its log is drawn whole after a change, except for a new last message (appended) and my own message the server took
 //   (adoptLocal). Hooks: splitRow (every row handled), splitDirty (whatever redraws the main log).
 // Kept in this browser: "hive-split" {sv, ch}, "hive-split-w" (width in px). Needs SPLIT_ROOM px, so not on a phone.
-export const SP = { sid: "", chId: "", main: null, compose: null, attach: [], n: 0, full: false, timer: 0, adopted: "", draftT: 0, draftWas: "", ctx: "" }; // ctx: whose words are in its message box (their draft's key), "" while the main one has them
+export const SP = { sid: "", chId: "", main: null, n: 0, full: false, timer: 0, adopted: "" };
 const SPLIT_ROOM = 600, SPLIT_MIN = 280;
 
 const splitS = () => (SP.sid && S.servers.get(SP.sid)) || null;
@@ -73,6 +62,8 @@ export function splitView() { const s = splitS(); return s && splitShown() ? { s
 // message m belongs to the pane (its reply, edit and mention go to the pane's box)
 export const inSplit = (s, m) => !!m && !m.th && !!m.vch && splitIs(s, m.vch) && splitShown() && !splitSame();
 export const logFor = (s, m) => $(m.th ? "threadLog" : inSplit(s, m) ? "splitLog" : "log");
+// what its message box is about: {s, chId, th: null}, or null while the main one has this chat (composer/boxes.js)
+export function splitAt() { const s = splitS(); return s && !splitSame() ? { s, chId: SP.chId, th: null } : null; }
 // a row in one of the three logs: {s, m} (m null: not a message that is loaded)
 export function rowMsg(row) {
   if (row.closest("#threadLog")) return { s: T.s || cur(), m: threadMsg(row.dataset.id) || null };
@@ -91,7 +82,7 @@ export function openSplit(s, chId) {
 function splitSet(sid, chId) {
   SP.sid = sid; SP.chId = chId; SP.n = -1;
   store.set("hive-split", JSON.stringify({ sv: sid, ch: chId }));
-  splitBox();
+  boxesFollow();
 }
 export async function splitLoad() {
   const s = splitS(), chId = SP.chId;
@@ -106,7 +97,7 @@ export async function splitLoad() {
 function closeSplit(keep = false) {
   if (!SP.sid) return;
   SP.sid = ""; SP.chId = "";
-  splitBox();
+  boxesFollow();
   if (!keep) store.del("hive-split");
   splitFit();
 }
@@ -115,12 +106,11 @@ export function splitSwap() {
   const s = splitS();
   if (s) openServer(s.id, SP.chId); // → openChannel → splitMain
 }
-// openChannel's hook, before the main box gets its draft back: the main chat is now chId of s
+// openChannel's hook, before the boxes follow: the main chat is now chId of s
 export function splitMain(s, chId) {
   const was = SP.main;
   SP.main = { sid: s.id, chId };
   if (!splitIs(s, chId)) return;
-  splitBox();
   if (!was || (was.sid === s.id && was.chId === chId)) return;
   const ws = S.servers.get(was.sid);
   if (!ws || !ws.channels.has(was.chId) || !canSee(ws, was.chId) || isPostChan(ws, was.chId)) return; // nothing to put here: both show it
@@ -190,11 +180,9 @@ export function splitHead() {
   $("splitMore").title = s.dm ? "Conversation options" : "Channel options";
   $("splitMore").setAttribute("aria-label", $("splitMore").title);
   $("splitSame").hidden = !same;
-  splitBox();
-  if (gate && !$("splitForm").hidden) { splitStash(); boxMoved("split", SP.ctx); } // (nothing goes out from there any more. What was being written stays)
-  $("splitForm").hidden = same || gate;
+  boxesFollow();
+  $("splitForm").hidden = same || gate; // (and with it what is on top of it. What was being written waits: css/messages.css)
   $("splitSwap").hidden = same;
-  $("splitBar").hidden = gate || !SP.compose; $("splitTray").hidden = gate || !SP.attach.length;
   if (ta.disabled !== !!block) ta.disabled = !!block;
   ta.placeholder = block || `Message ${splitName(s, SP.chId)}${c.plain ? " (not encrypted)" : ""}`;
   splitTyping();
@@ -215,10 +203,7 @@ function renderSplit(keep = false) {
   log.textContent = "";
   log._last = null; log._markerDone = true;
   SP.n = rows.length;
-  if (nsfwBlocked(s, c)) {
-    log.append(mkEl("div", { class: "intro" }, mkEl("p", { text: "This channel is age-restricted. Open it in the main chat first." }), mkEl("button", { type: "button", text: "Open it there", onclick: splitSwap })));
-    return;
-  }
+  if (nsfwBlocked(s, c)) return log.append(gateBeside(s, c, splitSwap));
   if (box.more) {
     const b = mkEl("button", { type: "button", class: "older", text: "Load older messages" });
     b.onclick = async () => {
@@ -293,100 +278,21 @@ export function splitSeen() {
 }
 
 // ---- its message box
-export function splitCompose(state) {
-  SP.compose = state;
-  $("splitBar").hidden = !state;
-  if (!state) return;
-  $("splitBarText").replaceChildren(...(state.mode === "reply" ? ["Replying to ", mkEl("b", { text: state.n })] : [mkEl("b", { text: "Editing message" }), " · Esc to cancel"]));
-}
-export function splitReply(m) { splitCompose({ mode: "reply", id: m.id, n: saidBy(splitS(), m), x: m.exp || 0 }); $("splitText").focus(); }
-export function splitEdit(m) {
-  const ta = $("splitText");
-  splitCompose({ mode: "edit", id: m.id, n: m.n, prev: ta.value });
-  ta.value = m.t; growTa(ta); ta.focus();
-}
-export function cancelSplitCompose() {
-  if (!SP.compose) return false;
-  const ta = $("splitText");
-  if (SP.compose.mode === "edit") { ta.value = SP.compose.prev || ""; growTa(ta); }
-  splitCompose(null);
-  return true;
-}
-// the unsent text and reply, the same draft as the main box has for that chat (composer/drafts.js)
-export function splitStash() {
-  clearTimeout(SP.draftT);
-  if (SP.ctx) SP.draftWas = draftKeep(SP.ctx, { st: SP.compose, ta: $("splitText") }, SP.draftWas);
-}
-// the words of its chat come into its box, and go when the main chat is the same one: they are in one of the two
-function splitBox() {
-  const at = SP.sid && !splitSame() ? SP.sid + "-" + SP.chId : "", key = at && draftKey("main", at), ta = $("splitText");
-  if (key === SP.ctx) return;
-  splitStash();
-  if (at && draftCtx.main === at) { stashDraft("main"); draftCtx.main = null; boxMoved("main"); } // (that box may still have them)
-  SP.ctx = key;
-  boxMoved("split", key);
-  const { t, re } = draftAt(key, splitS());
-  ta.value = t;
-  splitCompose(re);
-  SP.draftWas = draftIn({ st: re, ta });
-  sgClose("split");
-  growTa(ta);
-}
-async function submitSplit(text) {
-  const s = splitS(), chId = SP.chId, c = SP.compose, box = boxFor(s, chId);
-  const why = composerBlock(s, s.channels.get(chId));
-  if (why) throw quietError(why);
-  if (c && c.mode === "edit") {
-    const m = box.byId.get(c.id);
-    if (m && m.deleted) throw quietError("That message was deleted"); // (what was written stays in the box)
-    if (m && text !== m.t) {
-      const ev = gtMark({ k: "edit", ref: c.id, t: text });
-      await sendCheck(s, "split", { payload: ev, box, chId, edit: m });
-      await sendEvent(s, chId, ev);
-    }
-    return;
-  }
-  const payload = { k: "msg", t: text };
-  if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
-  else if (IMPORTANT_RE.test(text)) { payload.t = text.replace(IMPORTANT_RE, "").trim(); payload.im = true; }
-  if (!payload.t && !SP.attach.length) return;
-  const noFiles = SP.attach.length && attachNo(s, chId), wait = slowLeft(s, chId);
-  if (noFiles) throw quietError(noFiles);
-  if (wait) throw quietError(`Slowmode: you can send again in ${fmtLeft(wait)}`);
-  if (c && c.mode === "reply") { payload.re = c.id; replyExp(box, payload); }
-  gtMark(payload);
-  vofOut(s, chId, SP.attach, payload);
-  await sendCheck(s, "split", { payload, files: SP.attach, box, chId });
-  lastSent.set(chId, Date.now());
-  const files = takeFiles(SP.attach);
-  splitCompose(null);
-  sendOptimistic(s, { chId, split: true }, payload, files);
-  markSeen(s, chId);
+// what was picked for the next message in this chat, with the buttons that only the main box has (⏰ ✨ ⏱): said here, for it goes along
+export function splitPicks() {
+  const { d, bar } = BOX.split, what = d.edit ? [] : [d.later && "goes out " + laterFmt(d.later), d.ef && "comes with " + mfxName(d.ef), d.ttl && "disappears after " + fmtTtl(d.ttl)].filter(Boolean);
+  let line = $("splitPicks");
+  if (!line) bar.before(line = mkEl("div", { id: "splitPicks", class: "later-bar picks" }, mkEl("span", {}),
+    mkEl("button", { type: "button", class: "link-btn", text: "Take that off", onclick: () => draftPick(BOX.split.d, { later: 0, ef: "", ttl: 0 }) })));
+  line.hidden = !what.length;
+  line.firstChild.textContent = "Your next message " + (what.length > 1 ? what.slice(0, -1).join(", ") + " and " : "") + what.slice(-1);
 }
 export function wireSplit() {
   const pane = $("splitPane"), ta = $("splitText"), form = $("splitForm"), grip = $("splitGrip");
   $("splitX").onclick = leaveSplit;
   $("splitSwap").onclick = splitSwap;
   $("splitMore").onclick = () => { const v = splitView(); if (v) channelMenu(v.s, v.chId, $("splitMore"), { align: "end" }); };
-  $("splitBarCancel").onclick = () => { cancelSplitCompose(); ta.focus(); };
-  $("splitAttach").onclick = () => boxOff(ta) || pickFiles($("splitFile"), ta);
-  $("splitFile").onchange = () => { filesPicked($("splitFile"), ta); };
-  $("splitEmoji").onclick = () => boxOff(ta) || openEmojiPicker($("splitEmoji"), { keep: true, ta, s: splitS(), side: "top", align: "end", pick: (e) => insertAtCaret(e, ta) });
-  wireSubmit({
-    k: "split", form, ta, at: () => { const s = splitS(); return s && !form.hidden ? { s, chId: SP.chId, box: boxFor(s, SP.chId) } : null; }, // (hidden: the main box has this chat)
-    st: () => SP.compose, cancel: cancelSplitCompose, edit: splitEdit, saved: () => splitCompose(null), files: () => SP.attach, send: submitSplit,
-    no: (text) => {
-      const word = /^\/([a-z]+)(\s|$)/i.exec(text), no = !!word && !/^(silent|important)$/i.test(word[1]) && SLASH.some((x) => x.c === word[1].toLowerCase());
-      if (no) toast("Commands work in the main chat", { action: "Swap", run: splitSwap, ms: 7000 });
-      return no;
-    },
-    sent: () => { setLastTyping(0); splitStash(); },
-  });
-  ta.addEventListener("input", () => {
-    growTa(ta);
-    if (ta.value.trim() && !/^\//.test(ta.value)) { const v = splitView(); if (v) sendTyping(v.s, v.chId); }
-    clearTimeout(SP.draftT); SP.draftT = setTimeout(splitStash, 300);
-  });
+  wireBox("split");
   const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
   pane.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
   pane.addEventListener("drop", (e) => { if (!hasFiles(e)) return; e.preventDefault(); if (!form.hidden && !ta.disabled) addFiles([...e.dataTransfer.files], ta); });

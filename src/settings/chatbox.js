@@ -12,17 +12,14 @@ import { dialogBox } from "../kit/dialog.js";
 import { chanIconEl } from "../channels/settings.js";
 import { panicCheck } from "../server/panic.js";
 import { fmtSize } from "../chat/files.js";
-import { clearFiles } from "../composer/attachments.js";
 import { insertAtCaret } from "../composer/mentions.js";
 import { cur } from "../render/render.js";
 import { renderLog } from "../render/log.js";
 import { appendMessage, jumpTo } from "../render/message.js";
 import { renderMembers } from "../render/members.js";
 import { replaceShortcodes } from "../ui/shortcodes.js";
-import { cancelCompose, setCompose } from "../chat/actions.js";
 import { curThread, T } from "../threads/rules.js";
 import { renderThread } from "../threads/panel.js";
-import { cancelThreadCompose, setThreadCompose } from "../threads/composer.js";
 import { cbLayNorm, normChat, normPrefs, prefs, savePrefs } from "./prefs.js";
 import { applySynced } from "./sync.js";
 import { openUserSettings, usRefresh } from "./page.js";
@@ -30,24 +27,23 @@ import {
   CB_FIT, CB_LAY_DEF, CB_SLOTS, cbDrawerShow, cbFit, cbFitSoon, cbLay, cbLayMove, wireComposerDrawer,
 } from "../composer/drawer.js";
 import { CB_ED } from "./chatbox-layout.js";
-import { DIS, outExp } from "../features/disappearing.js";
+import { outExp } from "../features/disappearing.js";
 import { laterBase, laterNote } from "../features/send-later.js";
 import { growTa } from "../composer/box.js";
-import { CMP, refreshComposer, updatePreview } from "../chat/extras.js";
+import { answersIn, BOX } from "../composer/boxes.js";
+import { boxShut, updatePreview } from "../chat/extras.js";
 import { codeAt, sgClose } from "../composer/suggest.js";
-import { stashDraft } from "../composer/drafts.js";
 import { isFar } from "../chat/forwarding.js";
 import { dmTitle } from "../dm/names.js";
 import { cemoOut } from "../server/emoji.js";
-import { cancelSplitCompose, inSplit, SP, splitCompose } from "../features/split.js";
 
 // ---------- chat box settings ----------
 // Settings → Chat box (usChatbox): how the message box behaves and how messages look for me, all in
 // prefs.chat (synced with the account, see CHAT_DEF / normChat). Hooks elsewhere, marked "(chat box settings)":
 //   fillText / fillLines   o.gt (greentext), o.md (markdown off), from msgFmt in appendMessage
-//   submitComposer / submitThread / sendGif / sendThreadGif   gtMark + sendCheck before anything goes out
-//   the composers' keydown (sendKey), submit (cbOut), grow (prefs.chat.maxH), updatePreview, mentionView,
-//   emojiView, shortcodeTyped, slashView, stashDraft, sendTyping, renderMsgExtras (embeds), jumbo emoji
+//   sendWords / sendGif   gtMark + sendCheck before anything goes out
+//   the message boxes' keydown (sendKey), submit (cbOut), grow (prefs.chat.maxH), updatePreview, mentionView,
+//   emojiView, shortcodeTyped, slashView, their drafts, sendTyping, renderMsgExtras (embeds), jumbo emoji
 //   serverMenuAt / dmMenu (pvMenuItem), messageMenu (Quote as >>id), applySynced (applyChat), resetWipe (pv)
 //
 // Greentext: the SENDER's choice travels with the message. With prefs.chat.gt on, a message (or an edit) whose
@@ -76,8 +72,8 @@ export function gtLink(id, o) {
 }
 // message menu: ">>id" into the right composer, like clicking a post number on 4chan
 export function gtQuote(m) {
-  const ta = $(m.th ? "tText" : inSplit(S.servers.get(SP.sid), m) ? "splitText" : "text");
-  if (!ta || ta.disabled || ta.closest("form").hidden) return;
+  const { ta } = BOX[answersIn(m)];
+  if (boxShut(ta)) return;
   const pre = ta.value && !ta.value.endsWith("\n") ? "\n" : "";
   ta.focus();
   ta.setSelectionRange(ta.value.length, ta.value.length);
@@ -135,46 +131,22 @@ export function cbChips() {
 }
 
 // Asks first when the server has preview on, or the message is longer than prefs.chat.long. Resolves to go on;
-// throws cbErr() when it isn't sent (Edit: the text stays; Discard: the box was emptied).
-// o: {payload, files: composer attachments, box, chId, t: thread, edit: the message being edited, gif}
-export async function sendCheck(s, k, o) {
+// throws cbErr() when it isn't sent (Edit: all of it stays in the box; Discard: with discard, and it goes: composer/submit.js).
+// o: {payload, files: attached to it, box, chId, t: thread, edit: the message being edited, gif}
+export async function sendCheck(s, o) {
   panicCheck(s, o.chId, o.payload);
   const len = (o.payload.t || "").length;
   const long = !o.gif && prefs.chat.long > 0 && len > prefs.chat.long;
   if (!pvOn(s) && !long) return;
-  const at = { ch: s.current, th: T.id, sp: SP.chId };
-  const r = await sendCheckDialog(s, k, o, long);
-  const moved = k === "thread" ? T.id !== at.th : k === "split" ? SP.chId !== at.sp : cur() !== s || s.current !== at.ch; // somewhere else meanwhile: don't send there
-  if (r === "send" && !moved) return;
-  if (r === "discard" && !moved) cbDiscard(k, !!o.edit, !!o.gif);
-  throw cbErr();
-}
-// Discard: the box, its attachments, the reply and the draft; an edit goes back to the message as it was;
-// a GIF only isn't sent (the box keeps what's in it)
-function cbDiscard(k, editing, gif) {
-  if (gif) return toast("GIF not sent");
-  if (k === "split") { // the chat beside
-    if (editing) { cancelSplitCompose(); return toast("Edit cancelled. The message stays as it was."); }
-    $("splitText").value = ""; clearFiles(SP.attach); splitCompose(null);
-    return toast("Not sent. The message box is empty again.");
-  }
-  if (editing) { if (k === "thread") cancelThreadCompose(); else cancelCompose(); refreshComposer(k); return toast("Edit cancelled. The message stays as it was."); }
-  const ta = $(CMP[k].ta);
-  ta.value = "";
-  if (k === "thread") { clearFiles(T.attach); setThreadCompose(null); }
-  else { clearFiles(S.attach); setCompose(null); }
-  DIS.next[k] = 0;
-  refreshComposer(k);
-  stashDraft(k);
-  toast("Not sent. The message box is empty again.");
+  const r = await sendCheckDialog(s, o, long);
+  if (r !== "send") throw Object.assign(cbErr(), { discard: r === "discard" });
 }
 // the message as it will look for the others (their default view: markdown on, greentext as sent)
-function sendCheckView(s, k, o) {
+function sendCheckView(s, o) {
   const p = o.payload, e = o.edit, t = o.t || null;
   let exp = e ? e.exp || 0 : 0;
   if (!e) {
     const pp = { ...p };
-    if (pp.exp == null && DIS.next[k]) pp.exp = laterBase(pp) + DIS.next[k] * 1000;
     try { outExp(s, o.chId, t, pp); exp = pp.exp || 0; } catch { exp = 0; }
   }
   const m = {
@@ -199,10 +171,10 @@ function sendCheckView(s, k, o) {
   return log;
 }
 // → "send" | "edit" (Esc) | "discard"
-async function sendCheckDialog(s, k, o, long) {
+async function sendCheckDialog(s, o, long) {
   const p = o.payload, e = o.edit, t = o.t || null, c = s.channels.get(o.chId), files = (!e && o.files) || [], name = s.dm ? dmTitle(s) : s.name;
   const where = mkEl("span", {}, e ? "In " : "To ", t && `${t.name} in `, ...(s.dm ? [name] : [...(c ? [chanIconEl(s, c), c.name] : ["this channel"]), " · " + name]));
-  const view = sendCheckView(s, k, o), exp = e ? 0 : Number(view.dataset.exp) || 0;
+  const view = sendCheckView(s, o), exp = e ? 0 : Number(view.dataset.exp) || 0;
   const notes = [
     e && (s.eh ? { icon: "history", text: "Edit history is on here: everyone can still see what it said before." } : { icon: "edit", text: "Everyone sees it marked (edited)." }),
     p.at && !e && { icon: "alarm", text: laterNote(p.at) }, // (send later)
@@ -247,7 +219,7 @@ export function applyChat(redraw = true) {
 }
 export function wireChatbox() {
   for (const [k, id] of [["main", "pvChip"], ["thread", "tPvChip"]]) {
-    const ta = $(CMP[k].ta);
+    const { ta } = BOX[k];
     const chip = mkEl("button", { type: "button", id, class: "icon-btn pv-chip", hidden: true, "aria-label": "Preview before sending is on" },
       mkEl("span", { class: "pv-chip-ico", ico: "search" }), mkEl("span", { class: "pv-chip-txt", text: "Preview on" }));
     chip.onclick = () => pvMenu(k === "thread" ? T.s : cur(), chip);

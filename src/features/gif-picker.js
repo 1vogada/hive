@@ -2,7 +2,6 @@ import { GIF_HOST } from "../shared/messages.js";
 import { $ } from "../core/constants.js";
 import { isTouch, store, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
-import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
@@ -13,14 +12,13 @@ import { lsEmpty, lsFind, lsKeys, lsTabs } from "../kit/list.js";
 import { account } from "../account/accounts.js";
 import { accountDialog } from "../account/server-list.js";
 import { GIF_NAMES, gifFavs, gifProviders, gifSearch, toggleGifFav } from "./gifs.js";
-import { boxFor } from "../chat/incoming.js";
-import { setCompose } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
 import { curThread } from "../threads/rules.js";
-import { sendThreadGif } from "../threads/sending.js";
 import { sendCheck } from "../settings/chatbox.js";
 import { cbAnchor } from "../composer/drawer.js";
+import { laterBase } from "./send-later.js";
 import { postTarget } from "../chat/extras.js";
+import { replyInto, rowsOf } from "../composer/drafts.js";
 
 // ---------- the GIF picker ----------
 // openGifs(o): GIFs from KLIPY and GIPHY and my favourites, in a pop-up by the GIF button, a sheet on a phone (kit/menu.js
@@ -257,14 +255,18 @@ export function openGifs({ thread = false, q = "", favs = false } = {}) {
   gifFavs.load(); // (some may have been added on another device)
 }
 async function sendGif(url, th) {
-  if (th) { const t = curThread(); if (t && t.id === th.id) await sendThreadGif(url); else toast("That thread is closed, so the GIF wasn't sent"); return; }
-  const chat = GIF_HOST.test(url) && postTarget("main"); // (says why, where I may not write)
+  if (th && curThread() !== th) return toast("That thread is closed, so the GIF wasn't sent");
+  const chat = GIF_HOST.test(url) && postTarget(th ? "thread" : "main"); // (says why, where I may not write)
   if (!chat || !(await ensureName())) return;
+  const { s, d } = chat, payload = { k: "msg", t: url }, out = replyInto(d, payload);
   try {
-    const { s } = chat, payload = { k: "msg", t: url }, chId = s.current;
-    if (S.compose && S.compose.mode === "reply") payload.re = S.compose.id;
-    await sendCheck(s, "main", { payload, box: boxFor(s, chId), chId, gif: true }); // (chat box settings)
+    await sendCheck(s, { payload: d.ttl ? { ...payload, exp: laterBase(payload) + d.ttl * 1000 } : payload, box: rowsOf(d), chId: d.chId, t: d.th, gif: true }); // (chat box settings)
     chat.post(payload);
-    setCompose(null);
-  } catch (e) { if (e.keep) return; if (!e.quiet) console.error(e); toast(fbText(e, "GIF not sent")); }
+    out();
+  } catch (e) {
+    if (e.discard) toast("GIF not sent");
+    if (e.keep) return;
+    if (!e.quiet) console.error(e);
+    toast(fbText(e, "GIF not sent"));
+  }
 }

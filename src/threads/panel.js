@@ -27,12 +27,10 @@ import { threadIcon, threadSub } from "../menus/thread.js";
 import {
   curThread, fmtAgo, loadOlderThread, loadThread, mayEditThread, T, threadCount, threadLastAt, threadsIn,
 } from "./rules.js";
-import { setThreadCompose } from "./composer.js";
 import { readSoon } from "../chat/acks.js";
 import { seenDraw, seenSoon } from "../chat/seen-heads.js";
+import { boxesFollow, goneToast, writtenIn } from "../composer/boxes.js";
 import { lenCount, postNo } from "../chat/extras.js";
-import { boxMoved, goneToast, writtenIn } from "../composer/submit.js";
-import { draftCtx, draftKey, restoreDraft, stashDraft } from "../composer/drafts.js";
 import { voiceSync } from "../features/voice.js";
 import { boxLeft, useBox } from "../chat/type-on.js";
 import { topBarDraw } from "../ui/top-bar.js";
@@ -49,9 +47,9 @@ export async function openThread(s, id, to = "box") { // (to: see openChannel)
     if (there) warnFirst(() => openThread(s, id, to));
     return;
   }
-  if (curThread() !== t && draftCtx.thread !== s.id + "-" + id) { closeThread(); $("tText").value = ""; } // (its box is still as it was: closeThread)
-  T.s = s; T.id = id;
-  restoreDraft("thread");
+  if (curThread() !== t) closeThread(!!T.aside); // (still aside for a moment more: its box keeps it)
+  T.s = s; T.id = id; T.aside = null;
+  boxesFollow();
   t.unread = 0;
   $("app").classList.add("thread-open");
   $("app").classList.remove("show-members");
@@ -65,13 +63,13 @@ export async function openThread(s, id, to = "box") { // (to: see openChannel)
   again();
 }
 export async function openThreadIn(serverId, id) { const s = S.servers.get(serverId); if (s) await openThread(s, id); }
-// (aside: until the warning in front of its channel is clicked away. What was being written stays in its box, whatever is kept else)
+// aside: only until the warning in front of its channel is clicked away, so its box keeps what is being written there
 export function closeThread(aside = false) {
-  stashDraft("thread");
-  if (!aside) { draftCtx.thread = null; setThreadCompose(null); }
-  boxMoved("thread", draftCtx.thread && draftKey("thread", draftCtx.thread));
-  closeGifs(true);
+  const t = aside && curThread();
+  T.aside = t ? { s: T.s, chId: t.chId, th: t } : aside ? T.aside : null;
   T.s = null; T.id = null;
+  boxesFollow();
+  closeGifs(true);
   $("threadPane").hidden = true;
   $("app").classList.remove("thread-open");
 }
@@ -145,10 +143,8 @@ export function renderThreadHead() {
   $("threadChan").replaceChildren(...(c ? [icon(c.plain ? "unlock" : "hash"), c.name] : []));
   $("threadClosedTag").hidden = !t.closed;
   const canPost = !(threadShut = postNo(s, t, t.chId));
-  if (!canPost) setThreadCompose(null);
-  $("tComposer").hidden = !canPost;
+  $("tComposer").hidden = !canPost; // (and with it what is on top of it. What was being written waits: css/messages.css)
   voiceSync("thread"); // the 🎤 button (voice messages)
-  $("tTray").hidden = !canPost || !T.attach.length;
   $("tClosed").hidden = canPost;
   $("tReopen").hidden = !(t.closed && mayEditThread(s, t));
   postThreadHead(s, t, threadShut); // archived threads (channel features), what the strip under the messages says

@@ -9,15 +9,12 @@ import { dialogBox } from "../kit/dialog.js";
 import { composerExtras, lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft } from "../server/role-picker.js";
 import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
-import { boxFor } from "../chat/incoming.js";
 import { markSeen } from "../chat/read-markers.js";
 import { cur, curChannel } from "../render/render.js";
-import { setCompose } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
-import { setThreadCompose } from "../threads/composer.js";
 import { sendOptimistic } from "../chat/delivery.js";
-import { replyExp } from "./disappearing.js";
-import { composeOf } from "../chat/extras.js";
+import { BOX } from "../composer/boxes.js";
+import { replyInto } from "../composer/drafts.js";
 import { fileBytes } from "../chat/forwarding.js";
 import { fmtVoice, vNow, voiceTarget, voiceToggle } from "./voice.js";
 import { dmTitle } from "../dm/names.js";
@@ -62,10 +59,10 @@ async function vmsgOpen(k) {
   const tgt = voiceTarget(k);
   if (!tgt) return toast("You can't send files here");
   if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return toast("This browser can't record video messages");
-  const { s, chId, t } = tgt, ch = s.channels.get(chId), comp = composeOf(k), v = { k, tgt, state: "asking", chunks: [], bytes: 0, cams: [] };
+  const { s, chId, t } = tgt, ch = s.channels.get(chId), { re, edit } = BOX[k].d, v = { k, tgt, state: "asking", chunks: [], bytes: 0, cams: [] };
   v.show = mkEl("div", { class: "vm-show" }); v.bar = mkEl("div", { class: "vm-bar" });
   v.win = dialogBox({ id: "dlgVmsg", title: "Video message", icon: "camera", size: innerWidth <= 680 ? "full" : "lg", cls: "vm-dlg", focus: "none",
-    sub: `${comp && comp.mode === "reply" ? "Your reply in" : "To"} ${t ? t.name : s.dm ? dmTitle(s) : "#" + (ch ? ch.name : "?")}, up to a minute`,
+    sub: `${re && !edit ? "Your reply in" : "To"} ${t ? t.name : s.dm ? dmTitle(s) : "#" + (ch ? ch.name : "?")}, up to a minute`,
     tools: [{ icon: "more", label: "Camera and microphone", run: (w, b) => vmsgDevices(v, b) }], body: [v.show, v.bar],
     guard: () => (["rec", "saving", "ready"].includes(v.state) ? "Your recording isn't sent." : ""),
     acts: [{ label: "Cancel", close: true }, { label: "Send", primary: true, run: () => vmsgSend(v) }], onclose: () => vmsgEnd(v) });
@@ -247,15 +244,14 @@ async function vmsgSend(v) {
   if (!(await ensureName()) || v.gone) return false;
   const wait = t ? threadSlowLeft(s, t) : slowLeft(s, chId);
   if (wait) return no(`Slowmode: you can send again in ${fmtLeft(wait)}`);
-  const payload = { k: "msg", t: "" }, comp = composeOf(v.k);
-  if (comp && comp.mode === "reply") { payload.re = comp.id; replyExp(t ? t.box : boxFor(s, chId), payload); }
+  const payload = { k: "msg", t: "" }, out = replyInto(BOX[v.k].d, payload);
   const vmsg = { d: Math.max(0.1, Math.round(v.d * 10) / 10) };
   if (v.th) vmsg.th = v.th;
   const a = { file: v.blob, name: "video-message." + (v.type === "video/mp4" ? "mp4" : "webm"), type: v.type, size: v.blob.size, url: null, w: v.w || 0, h: v.h || 0, vmsg };
   try { sendOptimistic(s, t ? { t } : { chId }, payload, [a]); }
   catch (e) { if (!e || !e.quiet) console.error(e); return no(e && e.quiet ? e.message : "Couldn't send the video message"); }
   if (t) lastSentThread.set(t.id, Date.now()); else lastSent.set(chId, Date.now());
-  if (comp && comp.mode === "reply") { if (v.k === "thread") setThreadCompose(null); else setCompose(null); }
+  out();
   if (!t) { markSeen(s, chId); if (cur() === s && s.current === chId) composerExtras(s, curChannel()); }
   return true;
 }

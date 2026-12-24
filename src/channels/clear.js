@@ -16,11 +16,10 @@ import { updateTitle } from "../chat/notifications.js";
 import { renderRail, renderSide } from "../render/render.js";
 import { renderHead, scheduleRender } from "../render/log.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
-import { cancelCompose } from "../chat/actions.js";
 import { joinSecret } from "../chat/flows.js";
-import { curThread, T, threadsIn } from "../threads/rules.js";
+import { curThread, threadsIn } from "../threads/rules.js";
 import { renderThreadsBtn, scheduleThreadRender, threadGone } from "../threads/panel.js";
-import { cancelThreadCompose } from "../threads/composer.js";
+import { composeGone } from "../composer/drafts.js";
 import { savedChanged, savedMsgs } from "../chat/saved.js";
 import { renderInboxBadge } from "../chat/inbox.js";
 
@@ -101,8 +100,7 @@ export function clearPurge(s) {
   savedMsgs.items = savedMsgs.items.filter((x) => !(x.sv === s.id && clearedId(s, x.ch, x.id)));
   if (savedMsgs.items.length !== before) { savedMsgs.save(); savedChanged(); }
   // what showed or pointed to them
-  if (S.compose && ids.has(S.compose.id)) cancelCompose();
-  if (T.compose && ids.has(T.compose.id)) cancelThreadCompose();
+  composeGone(s, (id) => ids.has(id), "The message you were editing was cleared");
   const t = curThread();
   if (t && threads.includes(t)) threadGone("That thread was cleared");
   else if (t && boxes.some(([, b]) => b === t.box)) scheduleThreadRender();

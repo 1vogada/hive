@@ -168,9 +168,17 @@ is older than this work:
   meanwhile. A picture that is pasted follows the same rules. One module decides which box takes the letters
   (`src/chat/type-on.js`), and one sends from all three of them (`src/composer/submit.js`): Enter, Esc, ↑, attached files and a
   message that was refused are the same in the channel, a thread and the chat beside.
-- **Files in the wrong chat.** What was attached stayed in the message box when one opened another channel, and went out with the
-  next message there. It belongs to its chat now, as the words do, and waits there (`src/composer/attachments.js`). Home counts as
-  going somewhere else too: an edit that wasn't finished used to be a new message after a look at it.
+- **What one is writing, in the wrong chat.** A message box had things of its own: the reply or the edit that was on, the attached
+  files, when the next message goes out, its effect, its timer. So files went out with the next message in another channel, an
+  edit that wasn't finished was a new message after a look at Home, and a line meant to go out tomorrow took its time along into
+  another chat. All of it belongs to the chat now, as the words did before: one draft for each
+  (`src/composer/drafts.js`), and three boxes that show the draft of the chat that is in them (`src/composer/boxes.js`). A
+  message goes out in the chat it was written in, whatever is open by the time its picture is ready, with what was there when
+  Enter was pressed; Esc stops it until then. [How it works](../chat-box-settings.md#what-you-are-writing).
+- **The chat beside** has the commands that make a message (`/me`, `/later 1h`, `/effect hearts`, the server's own ones), says what
+  was picked for the next one, and its age warning looks like the one in the main chat.
+- **A moderator deletes the message I am answering or editing:** the answer isn't one any more, and the words of the edit can be
+  copied. They were stuck in the box before.
 - **The log of who changed what.** Somebody with a changed app could make a ban, a role change or a deleted channel that every
   Hive carried out but that had no line in the audit log, and after a reload old verdicts turned round. Every change has its
   line now.
@@ -212,8 +220,10 @@ same events to both and compares. Beyond that:
   lists both and nothing is done.
 - Who did something is the name the server knows, with the id beside it.
 
-**Checked:** `tools/bench/flows.mjs` has over 1,500 checks now (`keys` and `others` are new); a new case has to fail on the code from
-before its fix. The MCP server's own tests: 521. What decides who may do what was read once more against the code from before,
+**Checked:** `tools/bench/flows.mjs` has over 1,600 checks now (`keys`, `others` and `drafts` are new); a new case has to fail on the code
+from before its fix. `flows/random.mjs` plays somebody who does everything around a message box in any order (30 things, from
+words and files to another tab), while somebody else deletes, hides, closes and throws out. After each step it compares every box and the
+messages of every chat with what should be there. It found six faults that nobody had thought of. The MCP server's own tests: 521. What decides who may do what was read once more against the code from before,
 function by function.
 
 ## Left

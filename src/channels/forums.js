@@ -44,7 +44,7 @@ import {
 import { openThread, renderThread } from "../threads/panel.js";
 import { prefs } from "../settings/prefs.js";
 import { attachNo } from "../chat/extras.js";
-import { draftCtx, stashDraft } from "../composer/drafts.js";
+import { draftFor, draftPut, draftWords } from "../composer/drafts.js";
 import { cemoMsg } from "../server/emoji.js";
 import { canEditImage, openImageEditor } from "../composer/image-editor.js";
 
@@ -135,23 +135,21 @@ function mediaTile(s, t, box) {
   return tile;
 }
 // ---- a new post: title, text, tags, files (media: at least one picture or video). The first message, then the thread on it.
-// Nothing written gets lost: the words are the channel's own unsent text (composer/drafts.js, in the message box that is
-// hidden here; the title is its first line), so they outlive a reload. Its tags and files last as long as this tab.
+// Nothing written gets lost: the words are the channel's own draft (composer/drafts.js; the title is its first line), so they
+// outlive a reload. Its tags and files last as long as this tab.
 const NP_KEPT = new Map(); // server + channel → {title, text, tags: Set, files: [attachments]}
-const npBox = (s, c) => (draftCtx.main === s.id + "-" + c.id ? $("text") : null);
+const npDrafted = (s, c) => draftFor({ s, chId: c.id });
 const npAny = (d) => !!(d && (d.title.trim() || d.text.trim() || d.files.length));
 function npDraft(s, c) {
   const kept = NP_KEPT.get(s.id + c.id);
   if (kept) return kept;
-  const box = npBox(s, c), t = box ? box.value : "", cut = t.indexOf("\n"), first = cut < 0 ? t : t.slice(0, cut), fits = first.length <= THREAD_NAME_MAX;
+  const t = draftWords(npDrafted(s, c)), cut = t.indexOf("\n"), first = cut < 0 ? t : t.slice(0, cut), fits = first.length <= THREAD_NAME_MAX;
   return { title: fits ? first : "", text: fits ? (cut < 0 ? "" : t.slice(cut + 1)) : t, tags: new Set(), files: [] };
 }
 function npKeep(s, c, d) {
-  const box = npBox(s, c), any = npAny(d);
+  const any = npAny(d);
   if (any) NP_KEPT.set(s.id + c.id, d); else NP_KEPT.delete(s.id + c.id);
-  if (!box) return;
-  box.value = any && prefs.chat.drafts ? d.title + "\n" + d.text : "";
-  stashDraft("main");
+  draftPut(npDrafted(s, c), any && prefs.chat.drafts ? d.title + "\n" + d.text : "");
 }
 const npFree = (a) => { for (const u of [a.url, a.see]) if (u) URL.revokeObjectURL(u); };
 function npForget(s, c, d) {
@@ -245,7 +243,7 @@ function newPostDialog(s, c) {
       if (why.length) w.say(why.join("\n"));
     });
   };
-  const edit = (a) => openImageEditor(a, d.files, () => { drawFiles(); focusRow(a.no, ".ls-act"); });
+  const edit = (a) => openImageEditor(a, d.files, drawFiles, () => focusRow(a.no, ".ls-act"));
   const zone = fmFiles({ label: media ? "Add pictures or videos" : "Add files", icon: media ? "image" : "attach", many: true, accept: media ? "image/*,video/*" : null, add, hint: `${isTouch ? "" : "You can also drop or paste them. "}${fmtSize(maxFile()).replace(".0 ", " ")} each at most.` });
 
   const files = mayAttach && mkEl("div", { class: "np-part" }, list, zone);
