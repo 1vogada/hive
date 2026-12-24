@@ -1,5 +1,6 @@
 import { clean } from "../shared/basics.js";
-import { B64K, HEX64 } from "../shared/keys.js";
+import { INV_GRACE } from "../shared/gov-rules.js";
+import { B64K, HEX64, keyOk } from "../shared/keys.js";
 import { $, DEMO } from "../core/constants.js";
 import { clearHash, DEMO_USER, rand, secretFrom, store, toast, unb64u } from "../core/helpers.js";
 import { deriveServer, seal, unseal } from "../core/crypto.js";
@@ -29,7 +30,7 @@ export async function joinInvite(I) {
   try { res = await serverRpc("hive_invite_open", { p_token: ik.open }); }
   catch (e) { return cantJoin(e, () => joinInvite(I)); }
   try { b = await unseal(ik.key, "hive/invite/" + ik.id, res.iv, res.ct); } catch { return toast("This invite is damaged"); }
-  if (!b || b.pid !== res.server || !B64K.test(b.g || "")) return toast("This invite is damaged");
+  if (!b || b.pid !== res.server || !keyOk(b.g)) return toast("This invite is damaged");
   const known = [...S.servers.values()].find((x) => x.pid === b.pid);
   if (known && !locked(known)) { toast(`You're already in ${known.name}`); return openServer(known.id); }
   const j = { pid: b.pid, g: b.g, inv: ik.id, n: clean(b.n, 60) || "Server", at: Date.now(), ...(typeof b.ch === "string" && /^[A-Za-z0-9_-]{8,40}$/.test(b.ch) ? { ch: b.ch } : {}) };
@@ -135,11 +136,12 @@ function stopJoin(pid) {
 }
 // the window while I wait. Closing it changes nothing: Hive keeps asking, and the server's place in the rail opens it again
 export function joinDialog(j) {
-  const st = JOINS.get(j.pid), why = st && st.why, old = $("dlgJoinWait");
+  const st = JOINS.get(j.pid), why = st && st.why, old = $("dlgJoinWait"), long = Date.now() - j.at > INV_GRACE; // (after its link has ended nobody's Hive looks for a request that long)
   const o = {
     title: `Joining ${j.n}`, sub: why ? "Your request didn't go out" : `You asked ${whenText(j.at)}`, pic: serverPic({ name: j.n }, "avatar sm"), focus: "ok",
     body: why ? fmNote({ tone: "warn", text: why + " Hive also tries again by itself the next time you open it." })
-      : [fmProgress({ label: "Waiting to be let in", text: "Waiting for someone in the server to let you in" }), fmPoints([
+      : [long ? fmNote({ tone: "warn", title: "Nobody has answered for over a week", text: "The link may have ended by now. Ask whoever sent it to you for a new one and open that: you don't have to cancel this first." })
+        : fmProgress({ label: "Waiting to be let in", text: "Waiting for someone in the server to let you in" }), fmPoints([
         { icon: "users", title: "Any member's Hive can do it", text: "By itself, as soon as one of them is online. Some servers have a moderator look at every request, that can take longer." },
         { icon: "check", title: "You can close this", text: "Hive keeps asking in the background. The server shows up on the left as soon as you're in." }])],
     acts: [{ label: "Cancel request", left: true, keep: true, run: (w) => { stopJoin(j.pid); w.close(); toast("Join request cancelled"); } },

@@ -23,7 +23,7 @@ import { BACK, catchUpDue, sendTyping, setLastTyping, trackMe } from "./chat/liv
 import { askNotify, away, updateTitle } from "./chat/notifications.js";
 import { pushStart } from "./chat/push.js";
 import { closeViewer } from "./chat/files.js";
-import { addFiles, clearAttach } from "./composer/attachments.js";
+import { addFiles, clearAttach, filesPicked } from "./composer/attachments.js";
 import { jumpState, markSeen, readSync } from "./chat/read-markers.js";
 import { applyTheme, unlockAudio } from "./settings/sound-theme.js";
 import { insertAtCaret } from "./composer/mentions.js";
@@ -39,9 +39,8 @@ import { addMenu, serverMenuAt } from "./menus/server.js";
 import { homeMenu } from "./menus/dm.js";
 import { wireMe } from "./menus/me.js";
 import { wireContext } from "./menus/context.js";
-import { cancelCompose, startEdit } from "./chat/actions.js";
+import { cancelCompose, setCompose, startEdit } from "./chat/actions.js";
 import { submitComposer } from "./chat/sending.js";
-import { curThread } from "./threads/rules.js";
 import { openThreadIn } from "./threads/panel.js";
 import { wireThreads } from "./threads/composer.js";
 import { wireReceipts } from "./chat/acks.js";
@@ -69,6 +68,7 @@ import { resetBoot, resetRecheck } from "./account/resets.js";
 import { devicesStart } from "./account/devices.js";
 import { exportsStart } from "./account/backup.js";
 import { wireRowKeys } from "./chat/row-keys.js";
+import { boxNow } from "./chat/type-on.js";
 import { splitBoot, splitSeen, wireSplit } from "./features/split.js";
 import { topBarDraw, wireTopBar } from "./ui/top-bar.js";
 import { wireInstall } from "./ui/install-app.js";
@@ -135,7 +135,7 @@ export async function main() {
   $("jump").onclick = () => { const log = $("log"); log.scrollTop = log.scrollHeight; S.jumpNew = 0; jumpState(); };
   $("log").addEventListener("scroll", () => jumpState(), { passive: true });
   $("attachBtn").onclick = () => boxOff($("text")) || $("fileInput").click();
-  $("fileInput").onchange = () => { addFiles([...$("fileInput").files]); $("fileInput").value = ""; };
+  $("fileInput").onchange = () => { filesPicked($("fileInput"), $("text")); };
   $("gifBtn").onclick = () => boxOff($("text")) || openGifs();
   $("emojiBtn").onclick = () => boxOff($("text")) || openEmojiPicker(cbAnchor($("emojiBtn")), { keep: true, ta: $("text"), side: "top", align: "end", pick: (e) => insertAtCaret(e) }); // (cbAnchor: composer drawer)
   applyTheme();
@@ -144,16 +144,12 @@ export async function main() {
   document.addEventListener("keydown", unlockAudio, { once: true, capture: true });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("viewer")) { e.preventDefault(); closeViewer(); } });
 
-  // paste screenshots / files, anywhere except other text boxes
+  // paste screenshots / files, anywhere except other text boxes: they go where the letters go (a picture pasted in my notes is theirs)
   window.addEventListener("paste", (e) => {
-    const files = [...(e.clipboardData ? e.clipboardData.files : [])];
-    if (!files.length || !curChannel() || $("composer").hidden) return;
-    const t = e.target;
-    if (t && t.closest && t.closest("#threadPane")) { if (curThread() && !$("tComposer").hidden) { e.preventDefault(); addFiles(files, true); } return; }
-    if (t && t.closest && t.closest("#splitPane")) { e.preventDefault(); addFiles(files, "split"); return; }
-    if (t && t.closest && t.closest("input, dialog")) return;
+    const files = [...(e.clipboardData ? e.clipboardData.files : [])], ta = files.length && !e.defaultPrevented && curChannel() && boxNow();
+    if (!ta) return;
     e.preventDefault();
-    addFiles(files);
+    addFiles(files, ta);
   });
   // drag and drop
   const main = $("main");
@@ -165,7 +161,7 @@ export async function main() {
   main.addEventListener("drop", (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault(); dragDepth = 0; $("drop").hidden = true;
-    addFiles([...e.dataTransfer.files]);
+    addFiles([...e.dataTransfer.files], $("text"));
   });
   // anywhere else (Home, the lists beside the chat) nothing takes them: the browser would open the file instead of Hive
   window.addEventListener("dragover", (e) => { if (hasFiles(e) && !e.defaultPrevented && !e.target.closest("input[type=file]")) { e.preventDefault(); e.dataTransfer.dropEffect = "none"; } });
@@ -183,7 +179,7 @@ export async function main() {
   const ta = $("text");
   wireSubmit({
     k: "main", form: $("composer"), ta, at: () => { const s = cur(), chId = s && s.current; return chId ? { s, chId, box: boxFor(s, chId) } : null; },
-    st: () => S.compose, cancel: cancelCompose, edit: startEdit, files: () => S.attach, clear: clearAttach, send: submitComposer,
+    st: () => S.compose, cancel: cancelCompose, edit: startEdit, saved: () => setCompose(null), files: () => S.attach, clear: clearAttach, send: submitComposer,
     sent: (text, edit) => { setLastTyping(0); if (!edit) plActSent(text); }, failed: plActErr, // (plugins)
   });
   ta.addEventListener("input", () => { growTa(ta); ta.closest(".input-box").classList.toggle("silent", SILENT_RE.test(ta.value)); ta.closest(".input-box").classList.toggle("important", IMPORTANT_RE.test(ta.value)); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); plActDraft(ta.value); /* (plugins) */ });

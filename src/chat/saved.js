@@ -17,6 +17,7 @@ import { account, accountRpc } from "../account/accounts.js";
 import { sleep } from "../protected/keys.js";
 import { quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
+import { threadName, wordsFrom } from "../channels/age-warning.js";
 import { saidBy } from "../people/profiles.js";
 import { snippet } from "./files.js";
 import { ding } from "../settings/sound-theme.js";
@@ -135,7 +136,7 @@ async function drawSaved(p) {
     const remove = { icon: "x", label: "Take it out of saved", run: () => { const i = savedMsgs.at(x); if (i >= 0) savedMsgs.items.splice(i, 1); savedMsgs.save(); savedChanged(); } };
     if (!s || !d) { out.push(pnItem({ icon: "bookmark", text: s ? "It can't be opened" : "From a server you're not in (any more)", where: s ? s.name : "", when: savedWhen(x.at), off: true, acts: [remove] })); continue; }
     const c = s.channels.get(x.ch), who = clean(d.n, 30), m = s.msgs.has(x.ch) && s.msgs.get(x.ch).byId.get(x.id); // (their picture only while the message itself is here)
-    out.push(pnItem({ pic: memberAvatar(who, m ? m.s : "", "avatar", s), who, where: `${s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : clean(d.cn, 40) || "?"}`}${d.tn ? " › " + clean(d.tn, 100) : ""}`, text: clean(d.t, 200), when: savedWhen(x.at),
+    out.push(pnItem({ pic: memberAvatar(who, m ? m.s : "", "avatar", s), who, where: `${s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : clean(d.cn, 40) || "?"}`}${d.tn ? " › " + threadName(s, { chId: x.ch }, clean(d.tn, 100)) : ""}`, text: wordsFrom(s, x.ch, clean(d.t, 200)), when: savedWhen(x.at),
       badges: remOk(x.rem) ? [mkEl("span", { class: "fm-pill" + (x.remFired ? "" : " accent") }, icon("alarm"), x.remFired ? " Reminded" : " " + whenText(x.rem))] : [],
       run: () => jumpToMessage(x.sv, x.ch, x.id, x.th), acts: [{ icon: "alarm", label: remOn(x) ? "Change the reminder" : "Remind me", run: () => remindDialog(s, m && !m.deleted ? m : { id: x.id, n: who, t: clean(d.t, 200), at: x.at, vch: x.ch, th: x.th }) }, remove] }));
   }
@@ -146,7 +147,7 @@ async function drawSaved(p) {
 }
 
 // a message as a quote, on top of the windows that are about one (remind me, forward, a new time for a message)
-export const msgQuote = (s, m) => { const who = saidBy(s, m) || "Someone"; return fmQuote({ pic: memberAvatar(who, m.s || "", "avatar", s), who, when: fmtWhen(m.at), text: snippet(m, 240) }); };
+export const msgQuote = (s, m) => { const who = saidBy(s, m) || "Someone"; return fmQuote({ pic: memberAvatar(who, m.s || "", "avatar", s), who, when: fmtWhen(m.at), text: wordsFrom(s, whereOf(s, m).ch, snippet(m, 240)) }); };
 
 // ---- reminders: "Remind me…" saves the message (see saved messages) with rem: when (ms). Every open
 // Hive checks them; a due one pops up (notification + toast) once, remFired syncs with the saved list.
@@ -236,7 +237,7 @@ async function remTick() {
       if (was && was.deleted) continue; // (an event that was called off, say)
       let d = null;
       if (s) { try { d = await unseal(s.key, "hive/saved/" + x.sv, x.iv, x.ct); } catch {} }
-      const who = d ? clean(d.n, 30) : "", text = d ? clean(d.t, 160) : "a saved message";
+      const who = d ? clean(d.n, 30) : "", text = d ? wordsFrom(s, x.ch, clean(d.t, 160)) : "a saved message";
       const where = s ? (s.dm ? dmTitle(s) : s.name) : "";
       const jump = () => { window.focus(); jumpToMessage(x.sv, x.ch, x.id, x.th); };
       toast(`⏰ Reminder${where ? " · " + where : ""}: ${who ? who + ": " : ""}${text}`, { action: "Jump", run: jump, ms: 15000 });

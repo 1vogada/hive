@@ -25,7 +25,7 @@ import { renderHead, scheduleRender } from "../render/log.js";
 import { dropMessage, fmtDay, fmtTime } from "../render/message.js";
 import { cancelCompose } from "../chat/actions.js";
 import { curThread, T } from "../threads/rules.js";
-import { closeThread, renderThreadsBtn, scheduleThreadRender } from "../threads/panel.js";
+import { renderThreadsBtn, scheduleThreadRender, threadGone } from "../threads/panel.js";
 import { cancelThreadCompose } from "../threads/composer.js";
 import { cbAnchor } from "../composer/drawer.js";
 import { laterBase, laterOf } from "./send-later.js";
@@ -245,7 +245,7 @@ function expPurge() {
 // after expPurge: everything that showed or pointed to what just disappeared
 function expAfter(gone, changed, more) {
   for (const g of gone) {
-    if (g.thread) { if (curThread() === g.t) { closeThread(); toast("That thread disappeared"); } continue; }
+    if (g.thread) { if (curThread() === g.t) threadGone("That thread disappeared"); continue; }
     if (S.compose && S.compose.id === g.id) cancelCompose(); // replying to it, or editing it
     if (T.compose && T.compose.id === g.id) cancelThreadCompose();
     if (SP.compose && SP.compose.id === g.id) cancelSplitCompose();

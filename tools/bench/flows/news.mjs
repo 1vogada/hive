@@ -64,7 +64,7 @@ const WAYS = {
   },
   "forward-five": async (t) => { await chat(t); await hold(t, "#log .msg .text", "take this along"); await inMenu(t, "Forward"); return [["places to pick, with words of your own", (await (await all(t, "#dlgForward [role=option], #dlgForward .ls-row, #dlgForward .ls-o")).count()) > 1 && await has(t, "#dlgForward textarea, #dlgForward input"), await says(t)]]; },
   "draw-more": async (t) => {
-    await chat(t); await run(t, "alice", `const cv = document.createElement("canvas"); cv.width = 640; cv.height = 400; cv.getContext("2d").fillRect(40, 40, 300, 200); await addFiles([new File([await new Promise((r) => cv.toBlob(r))], "a.png", { type: "image/png" })]); return 0`);
+    await chat(t); await run(t, "alice", `const cv = document.createElement("canvas"); cv.width = 640; cv.height = 400; cv.getContext("2d").fillRect(40, 40, 300, 200); await addFiles([new File([await new Promise((r) => cv.toBlob(r))], "a.png", { type: "image/png" })], $("text")); return 0`);
     const names = `return [...document.querySelectorAll("dialog[open] button")].map((b) => b.getAttribute("aria-label") || b.title || b.innerText).join(" | ")`;
     await tap(t, "#tray img"); await t.wait(400); const a = await run(t, "alice", names); await tap(t, "dialog[open] button[aria-label=Crop]"); await tap(t, "dialog[open] button[aria-label=Mirror]"); await tap(t, "dialog[open] button", /^Done$/); await t.wait(500);
     await tap(t, "#tray img"); await t.wait(400); const b = await run(t, "alice", names); await tap(t, "dialog[open] button", "Cancel"); return [["closer, a frame to crop, a mirror", /Zoom in/.test(a) && /Crop to the frame/.test(a) && /Mirror/.test(a), a], ["then back to the original", /Back to the original/.test(b), b]];

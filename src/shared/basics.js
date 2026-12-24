@@ -39,6 +39,9 @@ export const BUCKET = "hive";
 export const ZIP_OUT_MAX = 256 * 1024;
 // a member's id: 22 base64url characters (uidOf)
 export const UID_RE = /^[A-Za-z0-9_-]{22}$/;
+// does something that somebody sent me look like this? Text only: a list with the right text in it passes re.test as well, and whatever
+// uses it next breaks off
+export const fitsRe = (re, x) => typeof x === "string" && re.test(x);
 // (bidi overrides and isolates out: "invoice\u202Efdp.exe" showed as "invoiceexe.pdf", names could run backwards)
 export function clean(s, max) { return String(s ?? "").replace(/[\u202A-\u202E\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim().slice(0, max); }
 // the same where nothing may stop: a changed app can send something that can't be made into text ({toString: null}); that is ""

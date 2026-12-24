@@ -7,7 +7,7 @@ const channels = (t, ...names) => t.ev("alice", `for (const n of ${JSON.stringif
 const post = async (t, who, text, extra = "") => { await t.ev(who, `sendOptimistic(s, { chId: s.current }, { k: "msg", t: ${JSON.stringify(text)}${extra} })`); return t.until(who, `const m = boxFor(s, s.current).rows.at(-1); return m && !m.local && m.t === ${JSON.stringify(text)} && m.id`); };
 // a picture, made there and sent; once: as view once
 const photo = async (t, who, once) => {
-  await t.ev(who, `const c = Object.assign(document.createElement("canvas"), { width: 300, height: 200 }); c.getContext("2d").fillRect(0, 0, 300, 200); await addFiles([new File([await new Promise((r) => c.toBlob(r))], "holiday.png", { type: "image/png" })])`);
+  await t.ev(who, `const c = Object.assign(document.createElement("canvas"), { width: 300, height: 200 }); c.getContext("2d").fillRect(0, 0, 300, 200); await addFiles([new File([await new Promise((r) => c.toBlob(r))], "holiday.png", { type: "image/png" })], $("text"))`);
   if (once) await t.click(who, "#tray .vof-tog");
   await t.click(who, "#composer .send");
 };

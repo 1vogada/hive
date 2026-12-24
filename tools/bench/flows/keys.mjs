@@ -401,6 +401,12 @@ export const cases = {
     t.ok("nor with a person's", (await words("[@Alice](https://evil.example/)")) === "@Alice (evil.example)", await t.text("alice", "#log .msg .text"));
     const as = await t.ev("alice", `return ["♯design", "see #design", "ask @Alice", "🧵 plans", "Bob › general › message", "PR #68", "the docs"].map((l) => { const el = document.createElement("div"); fillText(el, "[" + l + "](https://evil.example/)"); return el.textContent.slice(l.length); })`);
     t.ok("nor with a sign that only looks like the #, further into it, or like the chip of a thread or a message; other words stay as they are", as.join() === " (evil.example), (evil.example), (evil.example), (evil.example), (evil.example),,", as);
+    // which labels get the address beside them, and which don't
+    const named = async (list) => (await t.ev("alice", `return ${JSON.stringify(list)}.map(([l, u]) => { const el = document.createElement("div"); fillText(el, "[" + l + "](" + (u || "https://evil.example/x") + ")"); return [l, !!el.querySelector(".masked-host")]; })`));
+    const like = await named([["#1-plans"], ["see #1-plans"], ["\u2D4Cdesign"], ["\u4E95design"], ["\u266Edesign"], ["\uFE5Fdesign"], ["#\uFE0F\u20E3design"], ["\u00AA#design"], ["(#design)"], ["design > message"], ["design \u276F message"], ["ask \uFE6BAlice"], ["\u202Engised#"], ["\u2066the docs\u2069"], ["#design on evil.com"], ["medium.com/@anna and paypal.com", "https://medium.com/@anna"]]);
+    t.ok("every way to look like a channel, a person or a message, and words that are turned around", like.every((x) => x[1]), like.filter((x) => !x[1]));
+    const own = await named([["medium.com/@anna", "https://medium.com/@anna"], ["https://www.youtube.com/@someone", "https://www.youtube.com/@someone"], ["example.com/#about", "https://example.com/#about"], ["Install @types/node", "https://www.npmjs.com/package/@types/node"], ["the C# guide"], ["C\u266F minor"], ["Settings \u203A Privacy"], ["read more \u203A"], ["We are #1"], ["issue #12: login"], ["mail me @ work"], ["send us a message"], ["\u4E95\u4E0A\u3055\u3093"]]);
+    t.ok("an address that says itself where it goes, a package, C#, a path of a menu: left alone", own.every((x) => !x[1]), own.filter((x) => x[1]));
     t.ok("other words don't", (await words("[the new design](https://good.example/) [PR #12](https://good.example/)")) === "the new design PR #12", await t.text("alice", "#log .msg .text"));
   },
   "a name with nothing in it isn't #channel": async (t) => {

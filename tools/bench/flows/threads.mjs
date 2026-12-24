@@ -64,7 +64,7 @@ export const cases = {
   "a file for a thread, where files aren't allowed": async (t) => {
     await t.server({ people: ["bob"] }); await thread(t, "bob");
     await run(t, "alice", 'await sendGov(s, { k: "channel-perms", id: s.current, t: "r", tid: "everyone", a: 0, d: P.ATTACH }); return 0'); await t.until("bob", "return !iCan(s, P.ATTACH, s.current)");
-    await run(t, "bob", 'await addFiles([new File(["hello"], "a.txt", { type: "text/plain" })], true); return 0');
+    await run(t, "bob", 'await addFiles([new File(["hello"], "a.txt", { type: "text/plain" })], $("tText")); return 0');
     await t.p.bob.locator("#tText").fill("look at this"); await t.p.bob.keyboard.press("Enter"); await t.wait(200);
     const now = await run(t, "bob", 'return [T.attach.length, $("tText").value, curThread().box.rows.length, $("toast").innerText.trim()]');
     t.ok("it says so, and the words and the file stay in the box", now[0] === 1 && now[1] === "look at this" && now[2] === 0 && /permission to attach files/.test(now[3]), now);

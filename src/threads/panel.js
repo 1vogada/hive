@@ -13,7 +13,7 @@ import { fmtSlow } from "../server/legacy-claim.js";
 import { chanIcon } from "../channels/settings.js";
 import { isPostChan, postTagChips, postThreadHead } from "../channels/forums.js";
 import { threadArchived } from "../channels/options.js";
-import { ageNote, nsfwBlocked, warnFirst } from "../channels/age-warning.js";
+import { nsfwBlocked, warnFirst } from "../channels/age-warning.js";
 import { aiThreadHead } from "../server/ai-modes.js";
 import { saidBy } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
@@ -31,7 +31,7 @@ import { clearThreadAttach, setThreadCompose } from "./composer.js";
 import { readSoon } from "../chat/acks.js";
 import { seenDraw, seenSoon } from "../chat/seen-heads.js";
 import { lenCount, postNo } from "../chat/extras.js";
-import { boxMoved } from "../composer/submit.js";
+import { boxMoved, goneToast, writtenIn } from "../composer/submit.js";
 import { draftCtx, restoreDraft, stashDraft } from "../composer/drafts.js";
 import { voiceSync } from "../features/voice.js";
 import { boxLeft, useBox } from "../chat/type-on.js";
@@ -77,6 +77,8 @@ export function closeThread() {
 
 // by hand: its ✕, Esc in its empty box
 export function leaveThread(back = false) { closeThread(); boxLeft($("tText"), back); }
+// by itself: its messages were cleared, or it disappeared
+export function threadGone(why) { const words = writtenIn(T.s, curThread().chId, T.id); closeThread(); goneToast(why, words); }
 
 // the "🧵 name · N messages · last activity" bar under a message that has a thread
 export function threadBar(s, t) {
@@ -111,6 +113,7 @@ export function renderThreadsBtn(s) { if (cur() === s) topBarDraw(); } // (its d
 export function threadsMenu() {
   const s = cur(), c = curChannel();
   if (!s || !c) return null;
+  if (nsfwBlocked(s, c)) { warnFirst(threadsMenu, "its threads"); return null; }
   const recent = (a, b) => (threadLastAt(a) < threadLastAt(b) ? 1 : -1);
   const shut = (t) => t.closed || threadArchived(s, t); // archived ones go with the closed ones (channel features)
   const item = (t) => ({ id: t.id, label: t.name, hint: threadSub(s, t), icon: threadIcon(s, t), badge: t.unread, run: () => openThread(s, t.id) });
@@ -119,8 +122,8 @@ export function threadsMenu() {
     const open = list().filter((t) => !shut(t)).sort(recent), closed = list().filter(shut).sort(recent);
     return [...open.map(item), closed.length > 0 && { title: "Closed and archived" }, ...closed.map(item)];
   };
-  const aged = nsfwBlocked(s, c), n = aged ? 0 : list().length;
-  const menu = openMenu($("threadsBtn"), n ? items : aged ? [{ note: ageNote(s, "threads").text, icon: "age" }] : empty, { kind: "threads", label: "Threads", align: "end", wide: true, search: n > 8 && "Search threads", head: { title: "Threads", sub: chanIcon(s, c) + c.name, icon: "thread" } });
+  const n = list().length;
+  const menu = openMenu($("threadsBtn"), n ? items : empty, { kind: "threads", label: "Threads", align: "end", wide: true, search: n > 8 && "Search threads", head: { title: "Threads", sub: chanIcon(s, c) + c.name, icon: "thread" } });
   // (how many messages each one has: known once it's loaded)
   if (n) Promise.allSettled(list().filter((t) => !t.box.loaded).map((t) => loadThread(s, t))).then((r) => { if (r.length) menu.redraw(); });
   return menu;

@@ -1,7 +1,7 @@
 import { clean, cleanAny } from "../shared/basics.js";
 import { aiModeOf, P, roleEndsSet } from "../shared/governance.js";
 import {
-  chanOf, NICK_MAX, normOrder, normRole, normRoleList, rpNorm, rsApply, selfable, setChan,
+  chanOf, invitesEnd, NICK_MAX, normOrder, normRole, normRoleList, rpNorm, rsApply, selfable, setChan,
 } from "../shared/gov-rules.js";
 import { applyChanKeys, applyProt } from "../shared/keys.js";
 import { botCfgNorm, propApply } from "../shared/bots.js";
@@ -43,7 +43,7 @@ export function applyGov(s, e, actor) {
       const old = g.roster.get(m.uid) || { uid: m.uid, name: nameOf(s, m.uid), joined: null };
       const why = { id: e.id, at: e.at, by: actor, reason: modReason(m), e: g.epoch }; // e: the key version they had
       g.roster.set(m.uid, { ...old, left: true, kicked: m.k === "kick" ? why : old.kicked || null });
-      if (m.k === "ban") g.bans.set(m.uid, { ...why, name: old.name, ...(m.until ? { until: m.until } : {}) });
+      if (m.k === "ban") { g.bans.set(m.uid, { ...why, name: old.name, ...(m.until ? { until: m.until } : {}) }); invitesEnd(g, m, e.id); }
       break;
     }
     case "unban": g.bans.delete(m.uid); break;

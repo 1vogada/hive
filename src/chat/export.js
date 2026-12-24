@@ -9,6 +9,7 @@ import { dialogBox } from "../kit/dialog.js";
 import { enqueue } from "../server/lifecycle.js";
 import { handleRow } from "../server/governance.js";
 import { quietError } from "../server/role-picker.js";
+import { ageAsk } from "../channels/age-warning.js";
 import { boxFor, loadChannel } from "./incoming.js";
 import { fmtSize, snippet } from "./files.js";
 import { renderLog } from "../render/log.js";
@@ -50,7 +51,7 @@ function exportData(s, where, list, box) {
 // the window: which kind of file, how far back; it shows how far it has read, and closing it stops that. True once the file is saved
 export async function exportChannelFlow(s, chId) {
   const c = s.channels.get(chId);
-  if (!c) return false;
+  if (!c || !(await ageAsk(s, c))) return false;
   const where = s.dm ? dmTitle(s, true) : `${s.name} › #${c.name}`, way = fmProgress({ label: "Reading the messages" });
   let fmt = "txt", days = 0, stop = false;
   way.hidden = true;

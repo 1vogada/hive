@@ -280,9 +280,9 @@ export async function dmOpenWith(uid, info = {}) {
   if (!r.ek) return toast(`${peerName(uid)} needs to open a newer Hive before you can message them`);
   if (!(await ensureName())) return;
   dmNoted(r, true);
-  boxNone(); // (a new one takes a moment)
+  const stay = boxNone(); // (a new one takes a moment)
   let s;
-  try { s = await dmEnsure(r); } catch (e) { console.error(e); return toast("Couldn't open the conversation: " + e.message); }
+  try { s = await dmEnsure(r); } catch (e) { console.error(e); stay(); return toast("Couldn't open the conversation: " + e.message); }
   await openServer(s.id, dmChan(s));
   if (!inRoster(s)) await sendMeta(s, { k: "member", name: S.name, ...myProfile(s) }).catch((e) => console.error(e)); // my name and picture there
   if (!r.hello && !blockedBy(r)) { // tells their Hive about it (they may not be my friend, so not listening yet)

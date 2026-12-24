@@ -1,4 +1,4 @@
-import { clean, UID_RE } from "./basics.js";
+import { clean, fitsRe, UID_RE } from "./basics.js";
 import {
   botMarkWhy, CHAN_KINDS, CLAIM_CHECKED, CLAIM_WAIT, helperOnly, LOCKED_KINDS, META_NEED, MOD_KINDS, MOD_NEED, P,
   permsIn, RID_RE, roleEndsWhy, rolePos, SELF_KINDS, TIMEOUT_MAX, topPos,
@@ -222,7 +222,7 @@ export function chanExtraWhy(s, g, actor, m) {
   if ("guide" in m && (typeof m.guide !== "string" || m.guide.length > 2000)) return "bad guidelines";
   if ("issues" in m && typeof m.issues !== "boolean") return "bad issue mode"; // (issue mode)
   if ("issueTriage" in m && m.issueTriage !== null && m.issueTriage !== "everyone") return "bad issue triage";
-  if ("spk" in m && (!m.spk || typeof m.spk !== "object" || !UID_RE.test(m.spk.uid || "") || typeof m.spk.on !== "boolean" || (m.spk.on && ((chanOf(g, m.id) || {}).spk || []).length >= SPK_MAX))) return "bad speaker"; // (a stage's speakers: calls/stage.js)
+  if ("spk" in m && (!m.spk || typeof m.spk !== "object" || !fitsRe(UID_RE, m.spk.uid) || typeof m.spk.on !== "boolean" || (m.spk.on && ((chanOf(g, m.id) || {}).spk || []).length >= SPK_MAX))) return "bad speaker"; // (a stage's speakers: calls/stage.js)
   const aw = aiSettingWhy(s, g, m); // (AI modes)
   if (aw) return aw;
   return null;

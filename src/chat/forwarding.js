@@ -19,6 +19,7 @@ import { needsWelcome } from "../server/welcome.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
 import { canSee } from "../channels/private.js";
 import { isPostChan } from "../channels/forums.js";
+import { threadName } from "../channels/age-warning.js";
 import { panicCheck } from "../server/panic.js";
 import { saidBy } from "../people/profiles.js";
 import { pushPing } from "./push.js";
@@ -45,7 +46,7 @@ import { dmTitle } from "../dm/names.js";
 export function fwFrom(s, f) {
   const t = f.cid && f.tid && s.thr && s.thr.byId.get(f.tid), cid = t ? t.chId : f.cid, c = cid && canSee(s, cid) && s.channels.get(cid);
   const box = c && (f.tid ? t && t.box : s.msgs.get(cid)), m = (box && f.id && box.byId.get(f.id)) || null, dm = c ? s.dm : f.dm;
-  return { m, ch: dm ? "a direct message" : "#" + (c ? c.name : f.ch), tn: dm || (c && !f.tid) ? "" : c && t && !t.stub ? t.name : f.tn };
+  return { m, ch: dm ? "a direct message" : "#" + (c ? c.name : f.ch), tn: dm || (c && !f.tid) ? "" : c ? threadName(s, { chId: cid }, t && !t.stub ? t.name : f.tn) : f.tn };
 }
 // does m's text come from another server, or from who knows where?
 export const isFar = (m) => !!m.fw && (!m.fw.cid || !!m.fw.far);

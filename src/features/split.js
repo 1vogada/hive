@@ -19,13 +19,13 @@ import { saidBy } from "../people/profiles.js";
 import { boxFor, IMPORTANT_RE, loadChannel, loadOlder, SILENT_RE } from "../chat/incoming.js";
 import { sendTyping, setLastTyping } from "../chat/live.js";
 import { away, updateTitle } from "../chat/notifications.js";
-import { addFiles, renderTray } from "../composer/attachments.js";
+import { addFiles, filesPicked, renderTray } from "../composer/attachments.js";
 import { markSeen } from "../chat/read-markers.js";
 import { insertAtCaret } from "../composer/mentions.js";
 import { cur, unreadDrawn } from "../render/render.js";
 import { phoneLayout } from "../render/panes.js";
 import { appendMessage, logPlace } from "../render/message.js";
-import { openServer } from "../ui/navigation.js";
+import { goneWhy, openServer } from "../ui/navigation.js";
 import { openEmojiPicker } from "../ui/emoji-picker.js";
 import { channelMenu } from "../menus/channel.js";
 import { sendEvent } from "../chat/actions.js";
@@ -41,7 +41,7 @@ import { growTa } from "../composer/box.js";
 import { attachNo, boxOff } from "../chat/extras.js";
 import { SLASH } from "../composer/slash.js";
 import { sgClose } from "../composer/suggest.js";
-import { boxMoved, wireSubmit } from "../composer/submit.js";
+import { boxMoved, goneToast, wireSubmit, writtenIn } from "../composer/submit.js";
 import { draftIn, draftKeep } from "../composer/drafts.js";
 import { flashTo, olderTo } from "../chat/message-links.js";
 import { dmTitle } from "../dm/names.js";
@@ -179,7 +179,12 @@ const splitName = (s, chId) => { const c = s.channels.get(chId); return s.dm ? d
 export function splitHead() {
   if (!SP.sid) return;
   const s = splitS(), c = s && s.channels.get(SP.chId);
-  if (!s || !c || !canSee(s, SP.chId)) return closeSplit(); // left, deleted, or no access any more
+  if (!s || !c || !canSee(s, SP.chId)) { // left, deleted, or no access any more
+    const words = s ? writtenIn(s, SP.chId) : "", name = $("splitName").textContent;
+    closeSplit();
+    if (words) goneToast(goneWhy(name, !!c), words);
+    return;
+  }
   const was = $("splitForm").hidden, same = splitSame(), block = composerBlock(s, c), gate = nsfwBlocked(s, c), ta = $("splitText");
   $("splitIcon").replaceChildren(s.dm ? icon(s.dm.kind === "dm" ? "user" : "users") : chanIconEl(s, c));
   $("splitName").textContent = s.dm ? dmTitle(s) : c.name;
@@ -346,7 +351,6 @@ async function submitSplit(text) {
       await sendCheck(s, "split", { payload: ev, box, chId, edit: m });
       await sendEvent(s, chId, ev);
     }
-    if (SP.compose === c) splitCompose(null);
     return;
   }
   const payload = { k: "msg", t: text };
@@ -375,11 +379,11 @@ export function wireSplit() {
   $("splitMore").onclick = () => { const v = splitView(); if (v) channelMenu(v.s, v.chId, $("splitMore"), { align: "end" }); };
   $("splitBarCancel").onclick = () => { cancelSplitCompose(); ta.focus(); };
   $("splitAttach").onclick = () => boxOff(ta) || $("splitFile").click();
-  $("splitFile").onchange = () => { addFiles([...$("splitFile").files], "split"); $("splitFile").value = ""; };
+  $("splitFile").onchange = () => { filesPicked($("splitFile"), ta); };
   $("splitEmoji").onclick = () => boxOff(ta) || openEmojiPicker($("splitEmoji"), { keep: true, ta, s: splitS(), side: "top", align: "end", pick: (e) => insertAtCaret(e, ta) });
   wireSubmit({
-    k: "split", form, ta, at: () => { const s = splitS(); return s ? { s, chId: SP.chId, box: boxFor(s, SP.chId) } : null; },
-    st: () => SP.compose, cancel: cancelSplitCompose, edit: splitEdit, files: () => SP.attach, clear: clearSplitAttach, send: submitSplit,
+    k: "split", form, ta, at: () => { const s = splitS(); return s && !form.hidden ? { s, chId: SP.chId, box: boxFor(s, SP.chId) } : null; }, // (hidden: the main box has this chat)
+    st: () => SP.compose, cancel: cancelSplitCompose, edit: splitEdit, saved: () => splitCompose(null), files: () => SP.attach, clear: clearSplitAttach, send: submitSplit,
     no: (text) => {
       const word = /^\/([a-z]+)(\s|$)/i.exec(text), no = !!word && !/^(silent|important)$/i.test(word[1]) && SLASH.some((x) => x.c === word[1].toLowerCase());
       if (no) toast("Commands work in the main chat", { action: "Swap", run: splitSwap, ms: 7000 });
@@ -394,7 +398,7 @@ export function wireSplit() {
   });
   const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
   pane.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
-  pane.addEventListener("drop", (e) => { if (!hasFiles(e)) return; e.preventDefault(); if (!form.hidden && !ta.disabled) addFiles([...e.dataTransfer.files], "split"); });
+  pane.addEventListener("drop", (e) => { if (!hasFiles(e)) return; e.preventDefault(); if (!form.hidden && !ta.disabled) addFiles([...e.dataTransfer.files], ta); });
   $("splitLog").addEventListener("scroll", () => readSoon(), { passive: true });
   // width: drag, arrow keys, double-click for half and half
   const w = Number(store.get("hive-split-w"));

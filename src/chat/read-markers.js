@@ -10,7 +10,7 @@ import { idVault } from "../account/vault.js";
 import { iCan } from "../server/governance.js";
 import { quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
-import { ageNote, nsfwBlocked } from "../channels/age-warning.js";
+import { nsfwBlocked, warnFirst } from "../channels/age-warning.js";
 import { dispName, saidBy } from "../people/profiles.js";
 import { boxFor, loadOlder } from "./incoming.js";
 import { alertTag, updateTitle } from "./notifications.js";
@@ -38,10 +38,10 @@ export async function togglePin(s, m) {
 export function pinsMenu() {
   const s0 = cur(), c0 = curChannel();
   if (!s0 || !c0) return;
+  if (nsfwBlocked(s0, c0)) return warnFirst(pinsMenu, "its pins");
   const p = sidePanel("pins", { title: "Pinned messages", sub: pinsOf(s0, c0), icon: "pin", btn: $("pinsBtn"), draw: (p) => { // (of the channel that is open now)
     const s = cur(), c = curChannel();
-    if (!s || !c) return null;
-    if (nsfwBlocked(s, c)) return ageNote(s, "pins");
+    if (!s || !c || nsfwBlocked(s, c)) return null; // (its warning comes up just now)
     const box = boxFor(s, c.id), may = !s.g || !s.g.secured || iCan(s, P.MANAGE_MESSAGES, c.id);
     // the pinned message itself when it's loaded. Until then there is only the pin's own copy (pn, pt), the pinner's word for it: so it says
     // whose, and the copy doesn't stand in for a message that was changed or deleted since

@@ -8,6 +8,7 @@ import { dateMs, EH_WARN } from "../../src/shared/messages.js";
 import { b64u, fail, nameKey, unb64u } from "./core.mjs";
 import { inviteKeys, lobbyKeys, seal, sha256hex } from "./crypto.mjs";
 import { rpc } from "./db.mjs";
+import { memberName } from "./features.mjs";
 import { catName, govDefaults } from "./gov.mjs";
 import { nowSrv } from "./identity.mjs";
 import { curEpoch, writeToken } from "./keys.mjs";
@@ -43,7 +44,6 @@ export function permBits(list, what = "permissions") {
 }
 export const MGMT_LABEL = { channels: "Manage channels", roles: "Manage roles", moderate: "Moderate members", invites: "Create invites", server: "Manage server settings" };
 export const roleName = (srv, rid) => (rid === "everyone" ? "@everyone" : (srv.g.roles.get(rid) || {}).name || "a role");
-export const memberName = (srv, uid) => (srv.g.roster.get(uid) || {}).name || "#" + String(uid).slice(0, 6);
 const chName = (srv, id) => (srv.channels.has(id) ? "#" + srv.channels.get(id).name : "a channel");
 export const isoOf = (ms) => (ms ? new Date(dateMs(ms)).toISOString() : null);
 // an owned server, this bot's management ability on, it may post at all

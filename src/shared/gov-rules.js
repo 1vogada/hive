@@ -63,6 +63,12 @@ export const INV_GRACE = 7 * 864e5; // a request made in time may be answered la
 // why an invite lets nobody new in any more, "" while it still does. (It stays in the settings log for good: there can be many
 // that ended.) used: how often it was opened, as far as the database said
 export const invEnded = (g, inv, now, used = 0) => (inv.revoked ? "Revoked" : inv.exp && inv.exp <= now ? "Expired" : inv.max && Math.max(used, (g.admits.get(inv.id) || new Set()).size) >= inv.max ? "Used up" : "");
+// a ban in a protected server ends every invite there is: its own event says so ({k:"ban", …, inv: true}), so for every Hive they are over
+// the moment it counts, whoever did it and whatever became of the rest. (Every member can read the links in the settings log: whoever is
+// banned could come straight back with one, as someone new.) cut: that event; the database hears of them next (shutOut)
+export function invitesEnd(g, m, id) {
+  if (m.inv === true && g.prot) for (const [k, inv] of g.invites) if (!inv.revoked) g.invites.set(k, { ...inv, revoked: true, cut: id });
+}
 export function rpWhy(g, actor, m) {
   if (!(permsIn(g, actor) & P.MANAGE_ROLES)) return "missing Manage roles";
   if (!Array.isArray(m.groups) || m.groups.length > RP_GROUPS) return "bad role picker";

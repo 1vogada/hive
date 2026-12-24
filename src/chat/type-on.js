@@ -14,7 +14,7 @@ import { chats, onRow, seen } from "./row-keys.js";
 // - what one writes in can go away by itself: a channel or a thread is deleted, a role is taken away, a window closes. The next letters
 //   were meant for that, so they go nowhere either, until a chat is used again: clicked, opened, gone to with the keys
 let used = []; // the message boxes by when their chat was used, the last one first
-let lost = false; // that chat went away by itself, or the one that was asked for isn't there yet
+let lost = null; // something when that chat went away by itself, or the one that was asked for isn't there yet
 let clicks = 0; // how often something was clicked
 let wrote = null; // the field that is being written in: nothing was clicked since the last letter, nor Enter, Esc or Tab pressed
 const FIELD = "textarea, [contenteditable], input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=file], [type=color])";
@@ -24,7 +24,7 @@ const isBox = (el) => chats.some((c) => c.ta === el);
 const idle = (el) => isBox(el) || !(walked() || el.matches(TAKES) || el.closest("dialog"));
 const usedNow = () => used[0] || (chats.find((c) => $("main").contains(c.log) && seen(c.ta)) || {}).ta || null; // (none yet: the one in the middle, main chat or my notes)
 const chatOf = (el) => { const p = el.closest && !el.closest("#topBar, #callPanel, #mfPanel") && el.closest("#threadPane, #splitPane, #main"); return p && chats.find((x) => p.contains(x.log) && seen(x.log)); };
-const use = (ta) => { used = [ta, ...used.filter((x) => x !== ta)]; lost = false; };
+const use = (ta) => { used = [ta, ...used.filter((x) => x !== ta)]; lost = null; };
 const touched = (el) => { const c = chatOf(el); if (c) use(c.ta); };
 // something lies on it: a list that slid in over the chat, a picture, a voice message being recorded
 const covered = (ta) => { const r = ta.getBoundingClientRect(); return ![0.1, 0.5, 0.9].some((f) => document.elementFromPoint(r.left + r.width * f, r.top + r.height / 2) === ta); };
@@ -42,11 +42,24 @@ export function useBox(ta, box = true) {
   return () => { if (used[0] === ta && !lost && clicks === was && [had, document.body].includes(document.activeElement)) ta.focus(); };
 }
 // its chat was closed by hand (its ✕): the one that was used before it is it again. back: that one gets the focus at once
-export function boxLeft(ta, back = false) { used = used.filter((x) => x !== ta && seen(x)); lost = false; wrote = null; if (back) toBox(usedNow()); }
+export function boxLeft(ta, back = false) { used = used.filter((x) => x !== ta && seen(x)); lost = null; wrote = null; if (back) toBox(usedNow()); }
 // nowhere, from now on. what this box belongs to went away by itself, and another chat is in its place
 export function boxLost(ta) { if (usedNow() === ta) boxNone(); }
-// or a chat was asked for that takes a moment to open: what is typed until then is meant for that one
-export function boxNone() { lost = true; if (idle(document.activeElement)) document.activeElement.blur(); }
+// or a chat was asked for that takes a moment to open: what is typed until then is meant for that one. What this gives back is for when
+// it doesn't open: they are still where they were
+export function boxNone() {
+  const was = lost, mine = lost = {};
+  if (idle(document.activeElement)) document.activeElement.blur();
+  return () => { if (lost === mine) lost = was; };
+}
+// the message box that a pasted picture goes to, the same as the letters: null when they go nowhere, or into something else
+export function boxNow() {
+  const a = document.activeElement, to = usedNow();
+  if (isBox(a)) return a;
+  return lost || (wrote && wrote !== to) || topDialog() || $("viewer") || (a && a.matches(TAKES)) || !to || !seen(to) || covered(to) ? null : to;
+}
+// did what belongs in this box go away by itself, and nothing was used since?
+export const boxGone = (ta) => !!lost && usedNow() === ta;
 // back into the box after something that took a moment (a message was sent), unless they went on to something else meanwhile
 export function boxAgain(ta) { const a = document.activeElement; if (!lost && usedNow() === ta && (a === document.body || ta.form.contains(a))) ta.focus(); }
 

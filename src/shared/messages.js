@@ -1,4 +1,4 @@
-import { channelSlug, clean, LONG_MAX, MAX_FILES, MAX_LEN, UID_RE } from "./basics.js";
+import { channelSlug, clean, fitsRe, LONG_MAX, MAX_FILES, MAX_LEN, UID_RE } from "./basics.js";
 
 // ---------- shared rules: messages ----------
 // (src/shared/: the app and the MCP server both run this, see src/README.md)
@@ -281,7 +281,7 @@ export function cleanFw(f) {
   };
 }
 export function cleanWb(o) {
-  return o && typeof o === "object" && /^[A-Za-z0-9_-]{16}$/.test(o.id || "") && /^[A-Za-z0-9_-]{43}$/.test(o.k || "") ? { id: o.id, k: o.k } : null;
+  return o && typeof o === "object" && fitsRe(/^[A-Za-z0-9_-]{16}$/, o.id) && fitsRe(/^[A-Za-z0-9_-]{43}$/, o.k) ? { id: o.id, k: o.k } : null;
 }
 
 // --- issues (src/features/issues.js): the messages of a channel in issue mode

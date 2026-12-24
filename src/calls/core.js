@@ -1,4 +1,4 @@
-import { clean, enc, UID_RE } from "../shared/basics.js";
+import { clean, enc, fitsRe, UID_RE } from "../shared/basics.js";
 import { isBotIn, P, permsIn } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
 import { ckCur, EK_RE, layerOf } from "../shared/keys.js";
@@ -120,7 +120,7 @@ export async function callsIn(s, list, seq) {
     try { o = typeof x.iv === "string" && typeof x.ct === "string" ? await openCall(s, "call:" + s.id, x.iv, x.ct) : { ch: null, m: x }; } catch {}
     if (!sealedRight(s, o)) continue;
     x = o.m;
-    if (!CALL_ID_RE.test(x.id || "") || !EK_RE.test(x.pk || "") || !callAllowed(s, m.s, x.ch)) continue;
+    if (!fitsRe(CALL_ID_RE, x.id) || !fitsRe(EK_RE, x.pk) || !callAllowed(s, m.s, x.ch)) continue;
     if (!next.has(x.ch)) next.set(x.ch, new Map());
     const of = next.get(x.ch);
     if (of.size < 120 && !of.has(x.id)) of.set(x.id, { id: x.id, uid: m.s, n: clean(m.n, 30) || "someone", pk: x.pk, at: Number(x.at) || 0, mu: !!x.mu, df: !!x.df, v: !!x.v, sc: !!x.sc, h: !!x.h });

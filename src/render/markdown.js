@@ -38,9 +38,11 @@ export function fillInline(el, text) {
   }
   if (i < text.length) el.append(text.slice(i));
 }
-// a label that looks like a link of Hive's own: "#design", "ask @Alice", "🧵 plans", "#design › message", also with a sign that
-// only looks like the #. (Not "PR #68")
-const LIKE_OURS = /^[^\p{L}\p{N}]*[#@♯⧣⋕⌗]|[^\p{L}\p{N}][#@♯⧣⋕⌗]\p{L}|[🔓🧵›]/u;
+// a label that looks like a link of Hive's own: "#design", "see #1-plans", "ask @Alice", "🧵 plans", "design › message", also with a
+// sign that only looks like the #. (Not "PR #68", "C# guide" or "@types/node")
+const HASH = "(?:[#♮♯⧣⋕⌗ⵌ]|井(?!\\p{Script=Han}|\\p{Script=Hiragana}|\\p{Script=Katakana}))", OUR_SIGN = `(?:${HASH}|@(?![\\w.-]+/\\w))`;
+const LIKE_OURS = new RegExp(`^[^\\p{L}\\p{N}]*${OUR_SIGN}|(?<![A-Za-z0-9])${OUR_SIGN}\\p{M}*(?:\\p{L}|\\p{N}+[-_\\p{L}])|[🔓🧵]|[^\\p{L}\\p{N}\\s]\\s*message\\s*$`, "iu");
+const TURNS = /[\u202A-\u202E\u2066-\u2069]/; // what turns the words around: they can show anything
 // [label](https://…): only http(s); the real address shows on hover, and a label that looks like a
 // different address gets the real host next to it, so "[bank.com](https://evil.example)" can't fool anyone
 function maskedLink(label, href) {
@@ -53,11 +55,12 @@ function maskedLink(label, href) {
   // any address-like word in the label counts ("Log in at paypal.com now", "paypal.com.", a trailing space), after
   // folding look-alikes: NFKC (fullwidth letters), invisible format characters out, the ideographic full stops as "."
   const host = (h) => h.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
-  const norm = label.normalize("NFKC").replace(/[\p{Cf}\p{DI}]/gu, "").replace(/[\u3002\uFF0E\uFF61]/g, ".");
+  const bare = label.replace(/[\p{Cf}\p{DI}]/gu, ""), norm = bare.normalize("NFKC").replace(/[\u3002\uFF0E\uFF61]/g, ".");
   const looks = [...norm.matchAll(/(?<![\p{L}\p{N}-])((?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,})(?![\p{L}\p{N}-])/gu)].map((x) => x[1]);
   let real = u.hostname;
   try { real = decodeURIComponent(real); } catch {}
-  if (LIKE_OURS.test(norm) || looks.some((h) => host(h) !== host(u.hostname) && host(h) !== host(real))) {
+  const itself = (h) => host(h) === host(u.hostname) || host(h) === host(real); // (an address that says where it goes: "medium.com/@anna")
+  if (TURNS.test(label) || !looks.every(itself) || (!looks.length && [norm, bare].some((x) => LIKE_OURS.test(x)))) {
     const h = document.createElement("span"); h.className = "masked-host"; h.textContent = " (" + u.hostname + ")";
     a.append(h);
   }

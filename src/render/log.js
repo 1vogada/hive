@@ -5,7 +5,7 @@ import { msgSpot } from "../kit/form.js";
 import { renderGovHead } from "../server/legacy-claim.js";
 import { chanIcon, chanIconEl } from "../channels/settings.js";
 import { isPostChan, renderPosts } from "../channels/forums.js";
-import { nsfwBlocked, renderNsfwGate } from "../channels/age-warning.js";
+import { gateStays, nsfwBlocked, renderNsfwGate } from "../channels/age-warning.js";
 import { welcomeDraw } from "../server/new-server.js";
 import { aiHead, aiIntro } from "../server/ai-modes.js";
 import { boxFor, loadOlder } from "../chat/incoming.js";
@@ -67,6 +67,7 @@ export function renderLog({ keep = false } = {}) {
   pluginsView(); // (plugins)
   if (boardHold()) return; // a card is being dragged: redrawn on the drop (issue board)
   const log = $("log");
+  if (gateStays(cur(), curChannel(), log)) return; // the warning of an age-restricted channel is on screen
   // where the log was: only a redraw in place (keep) goes back there, and reading it forces a layout of the old rows.
   // A pin waiting for this frame (pinLog) counts as at the bottom; this drawing places the log itself, so it goes
   const put = keep && !pinWaits(log) && logPlace(log);

@@ -6,7 +6,7 @@ import { saidBy } from "../people/profiles.js";
 import { IMPORTANT_RE, SILENT_RE } from "../chat/incoming.js";
 import { catchUpDue } from "../chat/live.js";
 import { away } from "../chat/notifications.js";
-import { addFiles, renderTray } from "../composer/attachments.js";
+import { addFiles, filesPicked, renderTray } from "../composer/attachments.js";
 import { insertAtCaret } from "../composer/mentions.js";
 import { cur, renderSide } from "../render/render.js";
 import { openEmojiPicker } from "../ui/emoji-picker.js";
@@ -67,7 +67,7 @@ export function wireThreads() {
   $("tRules").onclick = () => { if (T.s) openWelcome(T.s); };
   $("tComposeBarCancel").onclick = () => { cancelThreadCompose(); $("tText").focus(); };
   $("tAttachBtn").onclick = () => $("tFileInput").click();
-  $("tFileInput").onchange = () => { addFiles([...$("tFileInput").files], true); $("tFileInput").value = ""; };
+  $("tFileInput").onchange = () => { filesPicked($("tFileInput"), $("tText")); };
   $("tGifBtn").onclick = () => openGifs({ thread: true });
   $("tEmojiBtn").onclick = () => openEmojiPicker(cbAnchor($("tEmojiBtn")), { keep: true, ta: $("tText"), s: T.s || cur(), side: "top", align: "end", pick: (e) => insertAtCaret(e, $("tText")) }); // (cbAnchor: composer drawer)
   // a name clicked in the thread gets mentioned in the thread's composer, not the channel's
@@ -82,7 +82,7 @@ export function wireThreads() {
   const ta = $("tText");
   wireSubmit({
     k: "thread", form: $("tComposer"), ta, at: () => { const t = curThread(); return t ? { s: T.s, chId: t.chId, th: t.id, box: t.box } : null; },
-    st: () => T.compose, cancel: cancelThreadCompose, edit: threadStartEdit, files: () => T.attach, clear: clearThreadAttach, send: submitThread,
+    st: () => T.compose, cancel: cancelThreadCompose, edit: threadStartEdit, saved: () => setThreadCompose(null), files: () => T.attach, clear: clearThreadAttach, send: submitThread,
     esc: () => leaveThread(true),
   });
   ta.addEventListener("input", () => {
@@ -99,7 +99,7 @@ export function wireThreads() {
   pane.addEventListener("drop", (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
-    if (curThread() && !$("tComposer").hidden) addFiles([...e.dataTransfer.files], true);
+    if (curThread() && !$("tComposer").hidden) addFiles([...e.dataTransfer.files], $("tText"));
   });
 
   const back = (ev) => {

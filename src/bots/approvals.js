@@ -23,7 +23,7 @@ import { authorize, iCan, PERM_INFO } from "../server/governance.js";
 import { OW_INFO } from "../server/gov-apply.js";
 import { nameOf } from "../server/rekey.js";
 import { fmtSlow } from "../server/legacy-claim.js";
-import { createInvite, revokeInvite, shutOut } from "../protected/invites.js";
+import { BAN_ENDS, createInvite, revokeInvite, shutOut } from "../protected/invites.js";
 import { quietError } from "../server/role-picker.js";
 import { fmtDate, openServerSettings, renderServerSettings, SD, srvGo, uidTag } from "../server/settings-dialog.js";
 import { chanTwin } from "../channels/new-channel.js";
@@ -250,9 +250,9 @@ async function baApprove(s, p) {
       if (a.k === "invite") { const out = {}; await createInvite(s, a.exp, a.max, a.ch && s.channels.has(a.ch) ? a.ch : null, out); if (out.row) rows.push(Number(out.row.id)); }
       else if (a.k === "invite-revoke") { const inv = s.g.invites.get(a.id); if (!inv) throw quietError("that invite is gone"); await revokeInvite(s, inv); }
       else {
-        const row = await sendGov(s, baEvent(a));
+        const row = await sendGov(s, { ...baEvent(a), ...(a.k === "ban" && s.g.prot ? BAN_ENDS : {}) });
         rows.push(Number(row.id));
-        if ((a.k === "kick" || a.k === "ban") && s.g.prot) { const { inv, err } = await shutOut(s, a.k === "ban"); ran.note += inv + (err ? ` The server key didn't change (${err.message}): Server settings → Overview → Reset server key.` : ""); }
+        if ((a.k === "kick" || a.k === "ban") && s.g.prot) { const { inv, err } = await shutOut(s, a.uid, a.k === "ban"); ran.note += inv + (err ? ` The server key didn't change (${err.message}): Server settings → Overview → Reset server key.` : ""); }
         if (a.k === "channel-settings" && "ai" in a) ckSoon(s, 300); // a new channel key for the new AI mode (AI modes)
       }
     } catch (e) { stop = e.refusal ? refusalText(e.refusal) : e.message || String(e); break; }

@@ -68,7 +68,6 @@ export async function submitThread(text) {
       await sendCheck(s, "thread", { payload: ev, box: t.box, chId: t.chId, t, edit: m }); // (chat box settings)
       await sendThreadEvent(s, t, ev);
     }
-    if (T.compose === st) setThreadCompose(null); // (see submitComposer)
     return;
   }
   const lat = laterCmd(text, "thread"); // (send later)

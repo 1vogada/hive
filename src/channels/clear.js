@@ -19,7 +19,7 @@ import { ask, confirmBox } from "../ui/dialogs.js";
 import { cancelCompose } from "../chat/actions.js";
 import { joinSecret } from "../chat/flows.js";
 import { curThread, T, threadsIn } from "../threads/rules.js";
-import { closeThread, renderThreadsBtn, scheduleThreadRender } from "../threads/panel.js";
+import { renderThreadsBtn, scheduleThreadRender, threadGone } from "../threads/panel.js";
 import { cancelThreadCompose } from "../threads/composer.js";
 import { savedChanged, savedMsgs } from "../chat/saved.js";
 import { renderInboxBadge } from "../chat/inbox.js";
@@ -104,7 +104,7 @@ export function clearPurge(s) {
   if (S.compose && ids.has(S.compose.id)) cancelCompose();
   if (T.compose && ids.has(T.compose.id)) cancelThreadCompose();
   const t = curThread();
-  if (t && threads.includes(t)) { closeThread(); toast("That thread was cleared"); }
+  if (t && threads.includes(t)) threadGone("That thread was cleared");
   else if (t && boxes.some(([, b]) => b === t.box)) scheduleThreadRender();
   if (S.current === s.id) {
     if (s.current && boxes.some(([chId]) => chId === s.current)) { scheduleRender(); renderHead(); }

@@ -6,12 +6,13 @@ import {
 import { isBotIn, P, permsIn } from "../../../src/shared/governance.js";
 import { CH_MODES, TTL_STEPS } from "../../../src/shared/messages.js";
 import { fail } from "../core.mjs";
+import { memberName } from "../features.mjs";
 import { inRoster } from "../gov.mjs";
 import { nowSrv, rand, VO_GRACE, VO_MAX, voNow } from "../identity.mjs";
 import { catOrderNow, chanSetActs, layoutOf, layoutPlan, parseLayout, permActs, reorder } from "../layouts.mjs";
 import {
-  actText, findCat, findMember, findRole, isoOf, manage, memberName, MGMT_LABEL, MGMT_NOTE, mgmtServer, permBits,
-  permNames, propChunks, propOut, roleName, WHY,
+  actText, findCat, findMember, findRole, isoOf, manage, MGMT_LABEL, MGMT_NOTE, mgmtServer, permBits, permNames,
+  propChunks, propOut, roleName, WHY,
 } from "../manage.mjs";
 import { refreshMeta } from "../meta.mjs";
 import { ensureMember, insertMeta, mayWrite } from "../posting.mjs";

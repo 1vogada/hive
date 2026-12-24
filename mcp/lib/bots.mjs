@@ -1,6 +1,7 @@
 import { BOT_ABL, BOT_CMD, BOT_MGMT_NO, botWhy, botWordOf } from "../../src/shared/bots.js";
 import { isBotIn } from "../../src/shared/governance.js";
 import { fail } from "./core.mjs";
+import { memberName } from "./features.mjs";
 import { chanRef, label } from "./servers.mjs";
 
 // ---------- bot settings: this server as a bot (the rules, the app's own: src/shared/bots.js) ----------
@@ -14,7 +15,7 @@ export function botConfigOut(srv, name = "Claude") {
   const word = (c && c.word) || botWordOf((g.roster.get(srv.me) || {}).name || name), chs = (l) => l && l.filter((id) => srv.channels.has(id)).map((id) => chanRef(srv.channels.get(id)));
   if (!c) return { configured: false, paused: false, word, rate: null, channels: null, abilities: Object.fromEntries(Object.keys(BOT_ABL).map((k) => [k, !BOT_MGMT_NO[k]])), apply_without_approval: false, commands: Object.fromEntries(Object.keys(BOT_CMD).map((k) => [k, { on: true, channels: null }])) };
   return { configured: true, paused: !c.on, word, rate: c.rate, channels: chs(c.ch), abilities: { ...c.abl }, apply_without_approval: !!c.direct, commands: Object.fromEntries(Object.entries(c.cmd).map(([k, v]) => [k, { on: v.on, channels: chs(v.ch) }])),
-    set_by: c.by ? (g.roster.get(c.by) || {}).name || "#" + c.by.slice(0, 6) : null, set_at: c.at || null };
+    set_by: c.by ? memberName(srv, c.by) : null, set_at: c.at || null };
 }
 // a tool call this MCP server's bot settings don't allow: a clear error (kind: as botWhy's; ch: the channel)
 export function botRefuse(srv, kind, ch = null) {

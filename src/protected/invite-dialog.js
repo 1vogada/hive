@@ -1,4 +1,4 @@
-import { clean, UID_RE } from "../shared/basics.js";
+import { clean, fitsRe, UID_RE } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
 import { INV_GRACE, INV_LABEL, invEnded, invRoleable } from "../shared/gov-rules.js";
 import { B64K, EK_RE, layerOf } from "../shared/keys.js";
@@ -184,14 +184,14 @@ export async function lobbyRow(s, row) {
     if (l.L !== "x") return;
     try { p = await unseal(s.kx, s.knockRoom, l.iv, row.ct); } catch { return; }
     const ver = await verifyEvent(s.lobCtx, row, p);
-    if (!ver.ok || p.k !== "knock" || !EK_RE.test(p.ek || "")) return;
+    if (!ver.ok || p.k !== "knock" || !fitsRe(EK_RE, p.ek)) return;
     s.knocks.set(ver.uid, { uid: ver.uid, ek: p.ek, row: Number(row.id), at: row.created_at });
   } else {
     const invId = s.lobbyRooms.get(row.room), lob = invId && s.lobbies.get(invId);
     if (!lob) return;
     try { p = await unseal(lob.key, row.room, row.iv, row.ct); } catch { return; }
     const ver = await verifyEvent(s.lobCtx, row, p);
-    if (!ver.ok || p.k !== "join" || p.inv !== invId || !EK_RE.test(p.ek || "")) return;
+    if (!ver.ok || p.k !== "join" || p.inv !== invId || !fitsRe(EK_RE, p.ek)) return;
     s.joinReqs.set(id, { req: id, uid: ver.uid, ek: p.ek, n: clean(p.name, 30) || "someone", inv: invId, at: row.created_at });
   }
   protSoon(s);

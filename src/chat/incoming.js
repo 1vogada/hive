@@ -8,7 +8,7 @@ import { toast } from "../core/helpers.js";
 import { plainUnzip } from "../core/crypto.js";
 import { S } from "../core/state.js";
 import { PACK_KEYS } from "../ui/emoji-packs.js";
-import { enqueue } from "../server/lifecycle.js";
+import { enqueue, sentHere } from "../server/lifecycle.js";
 import { authAt, handleRow, metaArrived } from "../server/governance.js";
 import { govChanged } from "../server/rekey.js";
 import { gateEvent, govMsg, mentionsMyRole } from "../server/row-gate.js";
@@ -42,6 +42,7 @@ import { laterHold } from "../features/send-later.js";
 import { voArrived, voAt, voSeenRow } from "../features/view-once.js";
 import { ehKeep } from "../features/edit-history.js";
 import { vofMsg } from "../features/view-once-files.js";
+import { writtenIn } from "../composer/submit.js";
 import { onVote } from "../features/polls.js";
 import { onCheck } from "../features/checklists.js";
 import { msgExtras } from "./extras-wiring.js";
@@ -124,7 +125,7 @@ export async function handleRowInner(s, row, live) {
     // waiting for it go after this one
     s.keyGot = false;
     const ck = !!m && m.k === "chan-keys" && o.L !== "x"; // a private channel's key (channel features)
-    const open = S.current === s.id && s.channels.get(s.current); // (this may delete it)
+    const open = s.ready && S.current === s.id && s.channels.get(s.current), words = open ? writtenIn(s, open.id) : ""; // (this may delete it)
     let got = ck && await absorbChanKeys(s, m);
     await metaArrived(s, row, m, o.L);
     if (s.keyGot) { got = true; s.keyGot = false; }
@@ -138,7 +139,7 @@ export async function handleRowInner(s, row, live) {
         pickChannel(s);
         renderSide(); renderHead();
         if (s.current === before) { /* still there */ }
-        else if (open && !(m && m.s === s.me)) channelGone(s, open.name, s.channels.has(open.id));
+        else if (open && !sentHere(m)) channelGone(s, open.name, s.channels.has(open.id), words);
         else if (s.current) openChannel(s, s.current, "here"); else renderLog();
       }
       govChanged(s);

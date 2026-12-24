@@ -1,11 +1,11 @@
 import { $ } from "../core/constants.js";
-import { clearHash, copy, store, toast } from "../core/helpers.js";
+import { clearHash, store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { backCloses, closeTop } from "../kit/float.js";
 import { closePanel } from "../kit/panel.js";
 import { sideGroups } from "../server/lifecycle.js";
 import { canSee } from "../channels/private.js";
-import { afterWarning, nsfwBlocked } from "../channels/age-warning.js";
+import { afterWarning, gateFocus, nsfwBlocked } from "../channels/age-warning.js";
 import { boxFor, loadChannel, loadOlder, pastSilent } from "../chat/incoming.js";
 import { away, updateTitle } from "../chat/notifications.js";
 import { jumpState, markSeen, readAt } from "../chat/read-markers.js";
@@ -16,6 +16,7 @@ import { renderMembers, renderTyping } from "../render/members.js";
 import { setCompose } from "../chat/actions.js";
 import { curThread, T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
+import { goneToast } from "../composer/submit.js";
 import { restoreDraft, stashDraft } from "../composer/drafts.js";
 import { openHome } from "../dm/home.js";
 import { boxLost, boxNone, useBox } from "../chat/type-on.js";
@@ -70,12 +71,14 @@ export async function openChannel(s, chId, to = "box") {
   S.marker = { chId, at: readAt(chId) };
   S.jumpNew = 0;
   renderRail(); renderSide(); renderHead(); renderTyping(); renderMembers(); // (member list tabs follow the channel)
-  const again = to === "nowhere" ? boxLost($("text")) : to === "wait" ? boxNone() : useBox($("text"), to === "box");
+  const again = ["nowhere", "wait"].includes(to) ? null : useBox($("text"), to === "box");
+  if (to === "nowhere") boxLost($("text")); else if (to === "wait") boxNone();
   // already loaded, or still loading from an earlier call: the renderLog right here draws all there is, so the log
   // isn't drawn a second time below (that came a moment later, before any rows still loading were in). A channel
   // switch used to build every row twice
   const had = boxFor(s, chId).loaded;
   renderLog();
+  if (shut && to === "box") gateFocus();
   if (!shut) await loadChannel(s, chId);
   const here = () => S.current === s.id && s.current === chId;
   if (!had) await pastSilent(s, chId, boxFor(s, chId), () => here() && loadOlder(s, chId));
@@ -94,11 +97,10 @@ export async function openChannel(s, chId, to = "box") {
 // the same from anywhere: null when it is the open one already
 export const goToChannel = (s, chId, to) => (S.current !== s.id ? openServer(s.id, chId, to) : s.current !== chId ? openChannel(s, chId, to) : null);
 
-// the channel I was in was deleted, or is hidden from me now, and s.current is another one: that opens. Nobody is left wondering where
-// they are, or where what they were writing went
-export function channelGone(s, name, hidden = false) {
-  const c = S.compose, text = (c && c.mode === "edit" ? c.prev || "" : $("text").value).trim();
-  if (name) toast(hidden ? `You can't see #${name} any more` : `#${name} was deleted`, text ? { action: "Copy what you wrote", run: () => copy(text, "Copied"), ms: 10000 } : { ms: 5000 });
+// the channel I was in was deleted, or is hidden from me now, and s.current is another one: that opens. words: what I was writing in it (writtenIn)
+export const goneWhy = (name, hidden) => (hidden ? `You can't see #${name} any more` : `#${name} was deleted`);
+export function channelGone(s, name, hidden = false, words = "") {
+  if (name) goneToast(goneWhy(name, hidden), words);
   if (s.current) openChannel(s, s.current, "nowhere"); else { renderHead(); renderLog(); }
 }
 

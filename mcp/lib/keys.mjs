@@ -1,3 +1,4 @@
+import { fitsRe } from "../../src/shared/basics.js";
 import { chanOf } from "../../src/shared/gov-rules.js";
 import { aiModeOf } from "../../src/shared/governance.js";
 import { ckAt, ckCur, ckIdOk, ckOf, keyOk, KID_RE, layerOf } from "../../src/shared/keys.js";
@@ -94,7 +95,7 @@ export function chanLayer(srv, chId) {
 // wraps to me in a chan-keys event; whatever the replay makes of the event, a key only counts for the
 // version whose authorized kid it matches (ckVerKey)
 export async function absorbChanKeys(srv, m) {
-  if (!ckIdOk(m.id) || !Array.isArray(m.w) || !KID_RE.test(m.kid || "") || ckHave(srv, m.id, m.kid)) return false;
+  if (!ckIdOk(m.id) || !Array.isArray(m.w) || !fitsRe(KID_RE, m.kid) || ckHave(srv, m.id, m.kid)) return false;
   for (const w of m.w.slice(0, 5000)) {
     if (!w || w.u !== srv.me) continue;
     const x = await unwrapFrom(srv.who, ckCtx(srv, m.id), m.epk, w);

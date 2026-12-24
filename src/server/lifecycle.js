@@ -164,8 +164,12 @@ export function leaveServer(s, at) { // at: when I left it (another device of mi
   } else renderRail();
 }
 
+const SENT = new Set(); // the signatures of what was sent into a log from here
+// was it done by hand on this page? (Not by another device of mine)
+export const sentHere = (m) => !!m && SENT.has(m.sig);
 export async function sendMeta(s, obj, who = null) {
   const payload = await signEvent(s, s.metaRoom, { ...obj, by: s.lme, n: S.name }, who);
+  SENT.add(payload.sig);
   // key events are sealed with kx (layer "x"), everything else with the current server key
   const row = await sendSealed(s, s.metaRoom, payload, KEY_KINDS.has(obj.k) ? "x" : null);
   await enqueue(s, () => handleRow(s, row, false));

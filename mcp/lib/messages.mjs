@@ -11,7 +11,7 @@ import { fail, log } from "./core.mjs";
 import { plainUnzip } from "./crypto.mjs";
 import { rest, ROW, ts } from "./db.mjs";
 import {
-  addVote, clView, issueModeAt, issueOn, issueState, nameSaid, pollOut, pollTally, rpText, rpView, whoIs,
+  addVote, clView, issueModeAt, issueOn, issueState, memberName, nameSaid, pollOut, pollTally, rpText, rpView, whoIs,
 } from "./features.mjs";
 import { cleanFiles, fileType, VOF_GRACE, VOF_MAX, vofKinds, vofText } from "./files.mjs";
 import { authAt, mayRead } from "./gov.mjs";
@@ -313,7 +313,7 @@ export function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   }
   if (m.edited) o.edited = true;
   if (m.gt) o.greentext = true; // the sender has greentext on: their lines starting with ">" are 4chan-style greentext, not quotes
-  if (m.reacts.size) o.reactions = [...m.reacts].map(([e, who]) => ({ emoji: e, count: who.size, by: [...who].map(([u, n]) => nameSaid((srv.g.roster.get(u) || {}).name || n, u)), by_ids: [...who.keys()], ...(who.has(srv.me) ? { mine: true } : {}) }));
+  if (m.reacts.size) o.reactions = [...m.reacts].map(([e, who]) => ({ emoji: e, count: who.size, by: [...who].map(([u, n]) => memberName(srv, u, n)), by_ids: [...who.keys()], ...(who.has(srv.me) ? { mine: true } : {}) }));
   if (m.files.length) o.attachments = m.files.map((f, i) => ({ index: i, name: f.name, type: fileType(f), size: f.size, ...(f.w ? { width: f.w, height: f.h } : {}) }));
   if (pins && pins.has(m.id)) o.pinned = true;
   if (m.dice) o.dice = m.dice; // a /roll result: {spec, sides, rolls, mod, total} (the text says the same)

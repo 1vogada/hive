@@ -1,4 +1,4 @@
-import { UID_RE } from "./basics.js";
+import { fitsRe, UID_RE } from "./basics.js";
 import { aiModeOf, aiNewVer, aiShut, P, permsIn } from "./governance.js";
 import { invExtra, invExtraWhy, invRoleGive } from "./gov-rules.js";
 
@@ -13,8 +13,7 @@ export const PROT_KINDS = new Set(["protect", "keys", "invite", "invite-revoke",
 export const EK_RE = /^[A-Za-z0-9_-]{87}$/;   // a raw P-256 public key (65 bytes)
 export const HEX64 = /^[0-9a-f]{64}$/;
 export const B64K = /^[A-Za-z0-9_-]{43}$/;    // 32 bytes
-// a key that somebody sent me: text only. A list with the key in it passes B64K too, and nothing opens with it afterwards
-export const keyOk = (k) => typeof k === "string" && B64K.test(k);
+export const keyOk = (k) => fitsRe(B64K, k); // a key that somebody sent me
 // the database refused a write because the server key changed (refetch the keys, try again)
 export const isStale = (e) => !!e && (e.hint === "hive-stale" || /key changed/i.test(e.message || ""));
 // a row's iv says which key sealed it: x: (key events), e<version>: (a server key version), c<version>: (a channel key),
@@ -81,14 +80,14 @@ export function protWhy(s, g, e, actor) {
     if (actor !== g.owner) return "only the owner can protect the server";
     if (g.prot) return "already protected";
     if (m.pid !== s.pid || e.srv !== s.pid) return "not this server";
-    return (m.e === 0 || m.e === 1) && wrapList(m.w) && (m.kid == null || HEX64.test(m.kid)) ? null : "bad key version";
+    return (m.e === 0 || m.e === 1) && wrapList(m.w) && (m.kid == null || fitsRe(HEX64, m.kid)) ? null : "bad key version";
   }
   if (!g.prot) return "the server isn't protected";
   if (k === "keys") {
     if (!Number.isInteger(m.e) || !wrapList(m.w) || typeof m.epk !== "string") return "bad key event";
     if (m.rot) {
       if (m.e !== g.epoch + 1) return "not the next key version";
-      if (m.kid != null && !HEX64.test(m.kid)) return "bad key commitment";
+      if (m.kid != null && !fitsRe(HEX64, m.kid)) return "bad key commitment";
       return actor === g.owner || (permsIn(g, actor) & MOD_PERMS) ? null : "missing Kick, Ban or Manage server";
     }
     if (m.e !== g.epoch) return "not the current key version";
@@ -98,7 +97,7 @@ export function protWhy(s, g, e, actor) {
   if (k === "invite") {
     if (!(permsIn(g, actor) & P.CREATE_INVITE)) return "missing Create invite";
     const okExp = m.exp === null || Number.isFinite(m.exp), okMax = m.max === null || (Number.isInteger(m.max) && m.max > 0);
-    return HEX64.test(m.id || "") && B64K.test(m.i || "") && B64K.test(m.g || "") && okExp && okMax && !g.invites.has(m.id) ? invExtraWhy(g, actor, m) : "bad invite";
+    return fitsRe(HEX64, m.id) && keyOk(m.i) && keyOk(m.g) && okExp && okMax && !g.invites.has(m.id) ? invExtraWhy(g, actor, m) : "bad invite";
   }
   if (k === "invite-revoke") {
     const inv = g.invites.get(m.id);
@@ -112,13 +111,13 @@ export function applyProt(g, e, actor) {
   const m = e.m;
   const noteWraps = () => {
     for (const w of m.w.slice(0, 5000)) {
-      if (!w || !UID_RE.test(w.u)) continue;
+      if (!w || !fitsRe(UID_RE, w.u)) continue;
       g.access.set(w.u, Math.max(g.access.get(w.u) ?? -1, m.e));
       if (w.m) g.maccess.set(w.u, Math.max(g.maccess.get(w.u) ?? -1, m.e));
       if (w.o && actor === g.owner) g.oFrom.set(w.u, actor); // only the owner has it to give
     }
   };
-  const kid = HEX64.test(m.kid || "") ? m.kid : null; // what this version's key hashes to (learnKey); older apps sent none
+  const kid = fitsRe(HEX64, m.kid) ? m.kid : null; // what this version's key hashes to (learnKey); older apps sent none
   switch (m.k) {
     case "protect": g.prot = { pid: m.pid, at: e.id }; g.epoch = m.e; g.dbE = m.e; g.epochs = [{ e: m.e, at: e.id, kid }]; noteWraps(); break;
     case "keys": {
@@ -126,7 +125,7 @@ export function applyProt(g, e, actor) {
       if (m.rot) { g.epoch = m.e; g.dbE = Number.isInteger(m.de) && m.de > 0 ? m.de : m.e; g.epochs = [...g.epochs, { e: m.e, at: e.id, kid }]; }
       noteWraps();
       const a = m.admit;
-      if (a && typeof a === "object" && typeof a.inv === "string" && UID_RE.test(a.u || "")) {
+      if (a && typeof a === "object" && typeof a.inv === "string" && fitsRe(UID_RE, a.u)) {
         g.gave = invRoleGive(g, a, (g.admits.get(a.inv) || new Set()).size, Date.parse(e.at) || 0) ? e.id : 0; // (invites that give a role)
         g.admits.set(a.inv, new Set([...(g.admits.get(a.inv) || []), a.u]));
         if (a.req != null) g.reqDone.add(String(a.req));
@@ -144,7 +143,7 @@ export function chanKeyWhy(s, g, e, actor) {
   if (!g.prot) return "the server isn't protected";
   const c = s.channels.get(m.id);
   if (typeof m.id !== "string" || !c || c.plain) return "no such channel";
-  if (!Number.isInteger(m.cv) || m.cv < 1 || !wrapList(m.w) || typeof m.epk !== "string" || !KID_RE.test(m.kid || "")) return "bad channel key event";
+  if (!Number.isInteger(m.cv) || m.cv < 1 || !wrapList(m.w) || typeof m.epk !== "string" || !fitsRe(KID_RE, m.kid)) return "bad channel key event";
   if (!ckAllowed(g, actor, m.id)) return "can't see the channel";
   if (m.w.slice(0, 5000).some((w) => w && aiShut(g, w.u, m.id))) return "wraps the key to an AI member of a user-only channel"; // an older app (AI modes)
   const cur = ckCur(g, m.id), v0 = cur ? cur.v : 0;
@@ -159,6 +158,6 @@ export function applyChanKeys(g, e, actor) {
   const m = e.m, old = ckOf(g, m.id) || { vers: [], access: new Map() };
   const prev = m.prev && typeof m.prev.iv === "string" && typeof m.prev.ct === "string" ? { iv: m.prev.iv, ct: m.prev.ct } : null;
   const ck = { vers: m.rot ? [...old.vers, { v: m.cv, at: e.id, kid: m.kid, prev, by: actor, ai: aiModeOf(g, m.id) }] : old.vers, access: new Map(old.access) }; // ai: the mode it was made in (AI modes)
-  for (const w of m.w.slice(0, 5000)) if (w && UID_RE.test(w.u)) ck.access.set(w.u, Math.max(ck.access.get(w.u) ?? -1, m.cv));
+  for (const w of m.w.slice(0, 5000)) if (w && fitsRe(UID_RE, w.u)) ck.access.set(w.u, Math.max(ck.access.get(w.u) ?? -1, m.cv));
   g.ckeys.set(m.id, ck);
 }

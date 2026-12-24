@@ -1,3 +1,4 @@
+import { fitsRe } from "../shared/basics.js";
 import { aiNewVer } from "../shared/governance.js";
 import { ckAllowed, ckCur, ckDue, ckIdOk, ckOf, keyOk, KID_RE, layerOf } from "../shared/keys.js";
 import { b64u, unb64u } from "../core/helpers.js";
@@ -14,6 +15,7 @@ import { renderRail, renderSide } from "../render/render.js";
 import { channelGone, pickChannel } from "../ui/navigation.js";
 import { curThread, T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
+import { writtenIn } from "../composer/submit.js";
 
 // --- the channel keys (protected servers)
 const ckCtx = (s, ch) => s.pid + "|ch|" + ch;
@@ -47,7 +49,7 @@ export function ckHold(s, row, chId, box) {
 // wraps to me in a chan-keys event (whatever the replay makes of it: keys only decrypt)
 export async function absorbChanKeys(s, m) {
   // (a channel id, never "__proto__": this runs before the event is authorized and writes s.ks.c[m.id])
-  if (!ckIdOk(m.id) || !Array.isArray(m.w) || !KID_RE.test(m.kid || "") || ckHave(s, m.id, m.kid)) return false;
+  if (!ckIdOk(m.id) || !Array.isArray(m.w) || !fitsRe(KID_RE, m.kid) || ckHave(s, m.id, m.kid)) return false;
   for (const w of m.w.slice(0, 5000)) {
     if (!w || w.u !== s.me) continue;
     const x = await unwrapFrom(ckCtx(s, m.id), m.epk, w);
@@ -141,6 +143,7 @@ export function chanSeeChanged(s) {
   if (!s.channels) return;
   const was = s.seeWas || (s.seeWas = new Map());
   let hidCur = false, changed = false;
+  const words = S.current === s.id && s.current ? writtenIn(s, s.current) : "";
   for (const chId of s.channels.keys()) {
     const now = canSee(s, chId), before = was.get(chId);
     was.set(chId, now);
@@ -162,7 +165,7 @@ export function chanSeeChanged(s) {
     const was = s.channels.get(s.current);
     s.current = null; pickChannel(s);
     renderSide();
-    channelGone(s, was ? was.name : "", true);
+    channelGone(s, was ? was.name : "", true, words);
   } else if (changed) { renderRail(); if (S.current === s.id) renderSide(); updateTitle(); }
   if (s.g && s.g.prot) ckSoon(s);
 }

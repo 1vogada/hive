@@ -28,7 +28,6 @@ export async function submitComposer(text) {
       await sendCheck(s, "main", { payload: ev, box: boxFor(s, chId), chId, edit: m }); // preview before sending (chat box settings)
       await sendEvent(s, chId, ev);
     }
-    if (S.compose === c) setCompose(null); // (else another chat is open by now, with a reply of its own)
     return;
   }
   const lat = laterCmd(text, "main"); // "/later 1h hi" or the ⏰ button: posted now, shown at that time (send later)

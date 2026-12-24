@@ -18,6 +18,7 @@ import { fmtWhen } from "../render/message.js";
 import { jumpToMessage } from "./message-links.js";
 import { urlsIn, VIDEO_URL, YT_RE } from "../features/embeds.js";
 import { eachChat } from "./all-chats.js";
+import { dmTitle } from "../dm/names.js";
 import { canJumpDate, jumpDateDialog } from "./jump-date.js";
 
 // ---- 10. search: the whole server (every channel, plus open threads), loaded + fetched history.
@@ -82,7 +83,7 @@ export function openSearchPanel(prefill) {
   } }, ico && icon(ico), label)));
   // channels I can't see aren't searched, nor those whose age warning I haven't clicked through
   const seen = () => s.chOrder.filter((ch) => s.channels.has(ch) && canSee(s, ch) && !nsfwBlocked(s, s.channels.get(ch)));
-  const aged = () => s.chOrder.filter((ch) => canSee(s, ch) && nsfwBlocked(s, s.channels.get(ch))).map((ch) => "#" + s.channels.get(ch).name);
+  const aged = () => s.chOrder.filter((ch) => canSee(s, ch) && nsfwBlocked(s, s.channels.get(ch))).map((ch) => (s.dm ? dmTitle(s) : "#" + s.channels.get(ch).name));
   const p = sidePanel("search", { title: "Search", sub: s.name, icon: "search", btn: $("searchBtn"), top: [box, tips],
     tools: canJumpDate(s, s.current) ? [{ icon: "calendar", label: "Jump to a date in this channel", run: () => jumpDateDialog() }] : [], // (jump to a date)
     draw: () => {

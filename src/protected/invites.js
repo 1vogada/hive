@@ -1,17 +1,13 @@
-import { P } from "../shared/governance.js";
 import { invEnded } from "../shared/gov-rules.js";
-import { B64K } from "../shared/keys.js";
 import { b64u, copy, fileWord, inviteUrl, sideBySide, toast, unb64u } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { aesKey, hkdfHex, hkdfRaw, seal, sha256hex } from "../core/crypto.js";
 import { mkEl } from "../kit/el.js";
 import { whenText } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
-import { iCan } from "../server/governance.js";
 import { gated, locked, serverRpc, withWrite } from "./keys.js";
 import { rotateKey, tokenHash } from "./wraps.js";
 import { quietError } from "../server/role-picker.js";
-import { sendMany } from "../server/send-many.js";
 import { serverPic } from "../render/render.js";
 import { ask } from "../ui/dialogs.js";
 import { nowSrv } from "../features/disappearing.js";
@@ -50,30 +46,28 @@ export async function createInvite(s, exp, max, chId = null, out = null, { role 
   if (out) out.row = row;
   return inviteLink(b64u(I));
 }
+// What the settings log says is what counts: nobody's Hive lets anyone in with an invite that is revoked there. The database hears of it
+// as well, so that whoever opens the link is told at once. It takes the link's own key for that, or a moderator's (an app that was
+// changed can have put another link in the log)
+const linkOff = async (s, inv) => serverRpc("hive_invite_revoke", { p_id: inv.id, p_auth: (await inviteKeys(unb64u(inv.i))).revoke })
+  .catch((e) => { const mod = s.ks.m[s.g.epoch] || s.ks.o; if (!mod || !/can.t revoke/.test(e.message)) throw e; return serverRpc("hive_invite_revoke", { p_id: inv.id, p_auth: mod }); });
 export async function revokeInvite(s, inv) {
-  const ik = await inviteKeys(unb64u(inv.i));
-  await serverRpc("hive_invite_revoke", { p_id: inv.id, p_auth: ik.revoke });
+  await linkOff(s, inv).catch((e) => { if (!/can.t revoke|Unknown invite/.test(e.message)) throw e; }); // (no connection: nothing is done yet)
   await sendGov(s, { k: "invite-revoke", id: inv.id });
 }
-// Somebody was kicked or banned in a protected server: everyone who is left gets a new key. After a ban the open invites end
-// first: they could read every link in the settings log, and come straight back with one as someone new. The settings log
-// hears of those last: with many of them the database wants a break, and the key can't wait for that.
+// Somebody was kicked or banned in a protected server: everyone who is left gets a new key. A ban has ended every invite as well: its
+// event says so (BAN_ENDS), and the links that were still open stop opening before the key changes.
 // → {inv: what to say about the invites, err: why the key didn't change, or null}
-export async function shutOut(s, ban) {
-  const gone = ban ? await banRevokeInvites(s) : [], n = gone.length, out = { inv: "", err: null };
+export const BAN_ENDS = { inv: true }; // (invitesEnd in src/shared/gov-rules.js)
+export async function shutOut(s, uid, ban) {
+  const at = ban && (s.g.bans.get(uid) || {}).id, over = [...s.g.invites.values()].filter((inv) => at && inv.cut === at && !(inv.exp && inv.exp <= nowSrv()));
+  const open = over.filter((inv) => !invEnded(s.g, { ...inv, revoked: false }, nowSrv())), n = open.length, out = { inv: "", err: null };
+  const off = (list) => sideBySide(list, 6, (inv) => linkOff(s, inv).catch(() => linkOff(s, inv)).catch((e) => console.error(e))); // (a second try, for a phone on a train)
   if (n) out.inv = ` ${n} open invite${n === 1 ? " was" : "s were"} revoked too (they could have come back with one as someone new): make a new one when you need it.`;
+  await off(open);
   try { await rotateKey(s); } catch (e) { console.error(e); out.err = e; }
-  const told = (inv) => { const v = s.g.invites.get(inv.id); return v && !v.revoked && sendGov(s, { k: "invite-revoke", id: inv.id }); };
-  sendMany(s, gone.filter((inv) => inv.by === s.me || iCan(s, P.MANAGE_SERVER)), told).catch((e) => console.error(e));
+  off(over.filter((inv) => !open.includes(inv))); // (used up, says the settings log: any member's app can write that)
   return out;
-}
-// every invite that still lets somebody in stops working in the database (whoever has the link may do that) → which ones
-export async function banRevokeInvites(s) {
-  const gone = [], ended = s.invGone; // (ended: by me, and the settings log doesn't say so yet)
-  await sideBySide([...s.g.invites.values()].filter((inv) => B64K.test(inv.i || "") && !ended.has(inv.id) && !invEnded(s.g, inv, nowSrv())), 6, async (inv) => {
-    try { await serverRpc("hive_invite_revoke", { p_id: inv.id, p_auth: (await inviteKeys(unb64u(inv.i))).revoke }); ended.add(inv.id); gone.push(inv); } catch (e) { console.error(e); }
-  });
-  return gone;
 }
 // the copy-invite buttons: a legacy server's secret link, or a new 7-day invite
 export async function copyInvite(s) {

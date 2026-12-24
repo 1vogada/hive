@@ -12,6 +12,7 @@ import { curThread, T } from "../threads/rules.js";
 import { vofTray } from "../features/view-once-files.js";
 import { boxOff } from "../chat/extras.js";
 import { canEditImage, openImageEditor } from "./image-editor.js";
+import { boxGone, useBox } from "../chat/type-on.js";
 import { SP } from "../features/split.js";
 
 // ---------- composer attachments ----------
@@ -62,20 +63,34 @@ export async function attachOf(original) {
   }
   return a;
 }
-// toThread: add them to the open thread's composer instead of the channel's
-export async function addFiles(list, toThread = false) {
-  if (toThread === "split" ? !SP.sid : toThread ? !curThread() : !curChannel()) return;
-  if (boxOff($(toThread === "split" ? "splitText" : toThread ? "tText" : "text"))) return; // (they would wait there for the next chat I may write in)
-  const into = toThread === "split" ? SP.attach : toThread ? T.attach : S.attach; // ("split": the chat beside)
-  for (const original of list) {
-    if (into.length >= MAX_FILES) { toast(`Max ${MAX_FILES} files per message`); break; }
-    const a = await attachOf(original);
-    if (a.why) toast(a.why); else into.push(a);
-  }
-  if (toThread === "split") { if (into === SP.attach) renderTray($("splitTray"), SP.attach); $("splitText").focus(); return; }
-  if (toThread) { renderTray($("tTray"), T.attach); $("tText").focus(); return; }
-  renderTray();
-  $("text").focus();
+// files for a message: ta is the message box they go with (the channel's, a thread's, the one of the chat beside). They show up one by one,
+// as each is ready. From the first moment on one writes in that box, unless one goes on to something else meanwhile
+const TRAY = { text: ["tray", () => S.attach, () => !!curChannel()], tText: ["tTray", () => T.attach, () => !!curThread()], splitText: ["splitTray", () => SP.attach, () => !!SP.sid] };
+const READYING = new Map(); // a message box's id → until all its files are ready
+export const filesReady = (ta) => READYING.get(ta.id);
+// what was picked with the button beside a box. Its chat may have gone away while the browser's file window was open: they aren't for the
+// one that is there now
+export function filesPicked(input, ta) {
+  const list = [...input.files];
+  input.value = "";
+  if (list.length && boxGone(ta)) return toast("Not added: the chat you picked them for isn't there any more");
+  return addFiles(list, ta);
+}
+export function addFiles(list, ta) {
+  const [tray, now, open] = TRAY[ta.id];
+  if (!open() || boxOff(ta)) return; // (they would wait there for the next chat I may write in)
+  const into = now(), again = useBox(ta);
+  const all = Promise.resolve(READYING.get(ta.id)).then(async () => {
+    for (const original of list) {
+      if (into.length >= MAX_FILES) { toast(`Max ${MAX_FILES} files per message`); break; }
+      const a = await attachOf(original);
+      if (a.why) toast(a.why); else into.push(a);
+      if (into === now()) renderTray($(tray), into); // (else its chat is gone, and these with it)
+    }
+    again();
+  }).catch((e) => console.error(e));
+  READYING.set(ta.id, all);
+  return all;
 }
 export function clearAttach() {
   for (const a of S.attach) if (a.url) URL.revokeObjectURL(a.url);

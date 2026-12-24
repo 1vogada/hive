@@ -11,7 +11,8 @@ import { authAt, iCan } from "./gov.mjs";
 // server's own identity, so whoever goes by that name has their id after it, as in the app (otherName)
 const idTag = (uid) => "#" + String(uid).slice(0, 6);
 export const nameSaid = (n, uid = "") => (likeYou(n) ? `${n} ${uid ? idTag(uid) : "(a person's name)"}` : n);
-export const whoIs = (srv, uid, said = "") => (uid === srv.me ? "you" : nameSaid((srv.g.roster.get(uid) || {}).name || said || idTag(uid), uid));
+export const memberName = (srv, uid, said = "") => nameSaid((srv.g.roster.get(uid) || {}).name || said || idTag(uid), uid);
+export const whoIs = (srv, uid, said = "") => (uid === srv.me ? "you" : memberName(srv, uid, said));
 // polls (app.js "5. polls"): {q, a: [2-10 answers], multi, end: ms|null, anon?: true}; votes {k:"vote", ref, answers,
 // an?: 1}. Per sender the latest vote (highest row id) from before the end counts, [] takes it back. An anonymous
 // poll's votes are signed with a one-off key per voter and poll and carry no name: nobody, this tool included, can

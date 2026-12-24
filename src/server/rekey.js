@@ -1,8 +1,10 @@
 import { channelSlug, clean, enc, UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { INV_LABEL, NICK_MAX, normOrder, normRole, normRoleList, panicJoinNo, selfable } from "../shared/gov-rules.js";
+import {
+  INV_LABEL, invEnded, NICK_MAX, normOrder, normRole, normRoleList, panicJoinNo, selfable,
+} from "../shared/gov-rules.js";
 import { modReason, uidKnown, warnFind } from "../shared/gov-check.js";
-import { b64u, store, toast, unb64u } from "../core/helpers.js";
+import { b64u, store, unb64u } from "../core/helpers.js";
 import { canon, ECDSA_SIG, ID, importPk } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { redrawMenu } from "../kit/menu.js";
@@ -35,6 +37,7 @@ import { nameIs } from "../chat/flows.js";
 import { MODE_INFO } from "../channels/notify-types.js";
 import { fmtTtl } from "../features/disappearing.js";
 import { voNorm, voRecheck } from "../features/view-once.js";
+import { goneToast, writtenIn } from "../composer/submit.js";
 import { DM } from "../dm/friends.js";
 import { dmGovChanged } from "../dm/groups.js";
 import { clearPurge } from "../channels/clear.js";
@@ -172,7 +175,10 @@ export function describeMeta(s, m) {
     case "role-self": { const a = (Array.isArray(m.add) ? m.add : []).map(role), r = (Array.isArray(m.rm) ? m.rm : []).map(role); return [a.length && "picked " + a.join(", "), r.length && "dropped " + r.join(", ")].filter(Boolean).join(" and ") || "picked no roles"; }
     case "self-roles": { const l = (Array.isArray(m.roles) ? m.roles : []).filter((rid) => selfable(g, rid)).map(role); return l.length ? `picked their roles: ${l.join(", ")}` : "cleared their self-assigned roles"; }
     case "kick": return `kicked ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : "");
-    case "ban": return `banned ${nameOf(s, m.uid)}` + (m.until ? ` until ${fmtEnd(m.until)}` : "") + (modReason(m) ? `: ${modReason(m)}` : "");
+    case "ban": {
+      const open = m.inv === true && g.prot ? [...g.invites.values()].filter((v) => !invEnded(g, v, m.ts || 0)).length : 0;
+      return `banned ${nameOf(s, m.uid)}` + (m.until ? ` until ${fmtEnd(m.until)}` : "") + (open ? ` and revoked ${open === 1 ? "the open invite" : `all ${open} open invites`}` : "") + (modReason(m) ? `: ${modReason(m)}` : "");
+    }
     case "unban": return `unbanned ${nameOf(s, m.uid)}`;
     case "warn": return `warned ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : ""); // (warnings)
     case "unwarn": return m.wid === "*" ? `cleared ${nameOf(s, m.uid)}'s warnings` : `removed a warning from ${nameOf(s, m.uid)}` + (warnFind(g, m.uid, m.wid) ? `: ${warnFind(g, m.uid, m.wid).reason || "no reason"}` : "");
@@ -234,9 +240,10 @@ export function govChanged(s) {
 export function serverGone(s) {
   if (s.gone || !S.servers.has(s.id)) return;
   s.gone = true;
+  const words = writtenIn(s);
   if (SD.s === s) closeServerSettings();
   leaveServer(s);
-  toast(`"${s.name}" was deleted by its owner`);
+  goneToast(`"${s.name}" was deleted by its owner`, words);
 }
 // ---- my own entry in a server's roster: what everyone there sees of me
 // My name and profile are the same everywhere (but for a nickname and one picture per server), yet every server has a copy of
@@ -293,9 +300,10 @@ function rosterNext(s) {
   if (r && !r.left) s.wasIn = true;
   if (rosterLeft(s, r)) { // off the member list, so off this device too: it would only join me again
     s.gone = true;
+    const words = writtenIn(s);
     if (SD.s === s) closeServerSettings();
     leaveServer(s, Date.parse(r.leftAt)); // (then, not now: I may have come back since, or been added to the group again, without having said so there yet)
-    toast(`You left "${s.name}"`);
+    goneToast(`You left "${s.name}"`, words);
     return null;
   }
   if (locked(s)) return null; // protected, and I don't have its key (yet): nothing I post would count. (After rosterLeft: a key from after I left is one that nobody gave me)
@@ -352,10 +360,10 @@ export function selfRemoved(s) {
   if (r && !r.left) s.joining = false;
   const kick = r && r.left && r.kicked;
   if (!ban && (!kick || s.joining)) return false;
-  const why = (ban || kick).reason;
+  const why = (ban || kick).reason, words = writtenIn(s);
   s.gone = true;
   if (SD.s === s) closeServerSettings();
   leaveServer(s);
-  toast(`You were ${ban ? "banned" : "kicked"} from "${s.name}"` + (ban && ban.until ? ` until ${fmtEnd(ban.until)}` : "") + (why ? `: ${why}` : ""));
+  goneToast(`You were ${ban ? "banned" : "kicked"} from "${s.name}"` + (ban && ban.until ? ` until ${fmtEnd(ban.until)}` : "") + (why ? `: ${why}` : ""), words);
   return true;
 }

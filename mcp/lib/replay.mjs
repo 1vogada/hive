@@ -2,7 +2,8 @@ import { channelSlug, clean, cleanAny, enc } from "../../src/shared/basics.js";
 import { botCfgNorm, propApply } from "../../src/shared/bots.js";
 import { chanExtraPatch, govWhy, modReason, rekeyState, warnSet } from "../../src/shared/gov-check.js";
 import {
-  chanOf, NICK_MAX, normOrder, normRole, normRoleList, orderIds, panicApply, rpNorm, rsApply, selfable, setChan,
+  chanOf, invitesEnd, NICK_MAX, normOrder, normRole, normRoleList, orderIds, panicApply, rpNorm, rsApply, selfable,
+  setChan,
 } from "../../src/shared/gov-rules.js";
 import { AUTH_KINDS, endExpired, GOV_KINDS, roleEndsSet } from "../../src/shared/governance.js";
 import { applyChanKeys, applyProt, EK_RE, KEY_KINDS } from "../../src/shared/keys.js";
@@ -36,7 +37,7 @@ function applyGov(srv, e, actor) {
       const old = g.roster.get(m.uid) || { uid: m.uid, name: "#" + m.uid.slice(0, 6) };
       const why = { id: e.id, by: actor, reason: modReason(m), e: g.epoch };
       g.roster.set(m.uid, { ...old, left: true, kicked: m.k === "kick" ? why : old.kicked || null });
-      if (m.k === "ban") g.bans.set(m.uid, { ...why, ...(m.until ? { until: m.until } : {}) });
+      if (m.k === "ban") { g.bans.set(m.uid, { ...why, ...(m.until ? { until: m.until } : {}) }); invitesEnd(g, m, e.id); }
       break;
     }
     case "unban": g.bans.delete(m.uid); break;

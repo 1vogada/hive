@@ -39,7 +39,7 @@ export const cases = {
     await run(t, "bob", `closePanel(); quickSwitcher(); return 0`); await p.keyboard.type("~pepper"); await t.wait(200);
     t.ok("Ctrl+K doesn't know its threads", /Nothing found/.test(await all(t, "#dlgQuick")), await all(t, "#dlgQuick")); await p.keyboard.press("Escape"); await p.keyboard.press("Escape");
     await run(t, "bob", `await openChannel(s, "adults000001"); return 0`);
-    for (const b of ["#pinsBtn", "#threadsBtn"]) { await p.locator(b).click(); await t.wait(250); const said = await all(t, "#mfPanel, .mn"); t.ok(`${b} on top of it: only what to do first`, hidden(said) && /Click Continue in the channel first/.test(said), said); await p.keyboard.press("Escape"); await t.wait(150); }
+    for (const b of ["#pinsBtn", "#threadsBtn"]) { await p.locator(b).click(); await t.wait(250); const said = await all(t, "#toast.show"); t.ok(`${b} on top of it: only what to do first, and nothing lies over Continue`, /^Click Continue first, then its (pins|threads) open$/.test(said) && !(await all(t, "#mfPanel, .mn")), [said, await all(t, "#mfPanel, .mn")]); }
     t.ok("and nothing of it counts as read by all that", (await warned(t)) && (await inside(t)).join() === "3,false", await inside(t));
   },
   "on the way to something in it: the warning first, then that": async (t) => {
@@ -57,6 +57,38 @@ export const cases = {
     // somewhere else first: the thread isn't what one is on the way to any more
     await back(); await run(t, "bob", `await openThreadIn(s.id, "${TH}"); await openChannel(s, chan("design").id); await openChannel(s, "adults000001"); return 0`); await go();
     t.ok("another channel in between: Continue opens only the channel", !(await there()).thread);
+    for (const [b, what] of [["#pinsBtn", "#mfPanel"], ["#threadsBtn", ".mn"]]) { await back(); await run(t, "bob", `await openChannel(s, "adults000001"); return 0`); await p.locator(b).click(); await go(); const said = await all(t, what); t.ok(`${b}, Continue: they open`, /PEPPER/.test(said), said); await p.keyboard.press("Escape"); await t.wait(150); }
+  },
+  "its export, a forward out of it, a reminder and saved messages": async (t) => {
+    await adults(t); const p = t.p.bob, shut = `store.del("hive-nsfw-ok-" + s.id + "-adults000001")`, hidden = (x) => !/PEPPER/i.test(x);
+    await run(t, "bob", `window.__file = ""; const f = URL.createObjectURL; URL.createObjectURL = (b) => { if (b.type.startsWith("text/plain")) b.text().then((x) => { window.__file = x; }); return f(b); }; exportChannelFlow(s, "adults000001"); return 0`); await t.wait(300);
+    t.ok("its export asks first", /Age-restricted channel \| #adults may contain/.test(await all(t, "dialog[open]")) && !(await p.locator("#dlgExport").isVisible()), await all(t, "dialog[open]")); await t.click("bob", "#dlgConfirmCancel"); await t.wait(300);
+    t.ok("Cancel: there is none", !(await p.locator("#dlgExport").isVisible()) && (await run(t, "bob", `return nsfwBlocked(s, chan("adults"))`)));
+    await run(t, "bob", `deleteChannel(s, "adults000001"); return 0`).catch(() => {}); await t.wait(200); await t.click("bob", "#dlgConfirm button", "Export the messages"); await t.wait(400); const twice = await all(t, "dialog[open]"); await t.click("bob", "#dlgConfirmOk"); await t.wait(400); await t.click("bob", "#dlgExport button", /^Export$/);
+    t.ok("from the question before it is deleted: the same, and Continue goes on to it", /Age-restricted channel/.test(twice) && /PEPPER list/.test(await t.until("bob", `return window.__file`)), twice); await t.wait(600); await run(t, "bob", `for (const d of document.querySelectorAll("dialog[open]")) d.close(); ${shut}; return 0`);
+    await run(t, "alice", `const th = s.thr.byId.get("${TH}"), m = th.box.rows.at(-1); await sendEvent(s, chan("general").id, { k: "msg", t: "just hello", fw: { id: m.id, cid: "adults000001", tid: th.id, tn: th.name, ch: "adults", n: "Alice", s: s.me, at: m.at, sv: s.pid } }); return 0`); await t.until("bob", `return boxFor(s, chan("general").id).rows.some((m) => m.fw)`); await run(t, "bob", `await openChannel(s, chan("general").id); return 0`); await t.wait(200);
+    t.ok("a forward out of its thread doesn't say what that is called", /#adults › a thread/.test(await all(t, "#log")) && hidden(await all(t, "#log")), await all(t, "#log"));
+    await run(t, "bob", `const m = boxFor(s, "adults000001").rows[0]; await remindAt(s, m, Date.now() + 1500, false); await toggleSaved(s, s.thr.byId.get("${TH}").box.rows[0]); openSaved(); return 0`); await t.wait(500); const list = await all(t, "#mfPanel");
+    t.ok("saved messages: whose and where, not what", hidden(list) && (list.match(/Age-restricted: open the channel to read it/g) || []).length === 2 && /#adults › a thread/.test(list), list);
+    await p.locator("#mfPanel .pn-item").first().hover(); await p.locator("#mfPanel button[title='Remind me'], #mfPanel button[title='Change the reminder']").first().click(); await t.wait(300); t.ok("nor does the window for a reminder", hidden(await all(t, "dialog[open]")) && /Age-restricted/.test(await all(t, "dialog[open]")), await all(t, "dialog[open]")); await p.keyboard.press("Escape");
+    const told = await t.until("bob", `return __told.find((x) => /Reminder/.test(x))`, 9000); t.ok("nor the reminder itself", !!told && hidden(told) && /Age-restricted/.test(told) && hidden(await run(t, "bob", `return $("toast").innerText`)), told);
+  },
+  "the archive of an issue channel": async (t) => {
+    await adults(t); const p = t.p.bob; await run(t, "alice", `await sendGov(s, { k: "channel-settings", id: "adults000001", issues: true }); const m = boxFor(s, "adults000001").rows[0]; await issueSet(s, m, "done"); await issueArchive(s, "adults000001", [m]); return 0`); await t.until("bob", `return issueMode(s, "adults000001")`);
+    await run(t, "bob", `await openChannel(s, "adults000001"); openIssueArchive(); return 0`); await t.wait(300); t.ok("before Continue: only what to do first", !(await all(t, "#mfPanel")) && /^Click Continue first, then its archived issues open$/.test(await all(t, "#toast.show")), [await all(t, "#mfPanel"), await all(t, "#toast.show")]);
+    await p.locator("#log button", { hasText: "Continue" }).click(); await t.wait(600); t.ok("then they are there", /Archived issues/.test(await all(t, "#mfPanel")) && /PEPPER/.test(await all(t, "#mfPanel")), await all(t, "#mfPanel"));
+  },
+  "the warning itself: its keys, Go back, and the chat beside": async (t) => {
+    await adults(t); const p = t.p.bob, at = () => p.evaluate(() => (document.activeElement.innerText || "").replace(/\s+/g, " ").slice(0, 40)), here = () => run(t, "bob", `return s.channels.get(s.current).name`), shut = () => run(t, "bob", `store.del("hive-nsfw-ok-" + s.id + "-adults000001"); return 0`);
+    await run(t, "bob", `await openChannel(s, chan("design").id); await openChannel(s, chan("general").id); await openChannel(s, chan("design").id); return 0`); await p.locator("#channelList li", { hasText: "adults" }).first().click(); await t.wait(200);
+    const first = await at(); await p.keyboard.press("Tab"); const a = await at(); await p.keyboard.press("Tab"); const b = await at(); t.ok("Tab goes from the warning to its buttons", /^Age-restricted channel/.test(first) && a === "Go back" && b === "Continue", [first, a, b]);
+    await p.locator("#log button", { hasText: "Go back" }).click(); await t.wait(200); t.ok("Go back: where one was, not the first channel", (await here()) === "design", await here());
+    await run(t, "bob", `openHome(); return 0`); await t.wait(150); await run(t, "bob", `await openServer(s.id, "adults000001"); return 0`); await p.locator("#log button", { hasText: "Go back" }).click(); await t.wait(200); t.ok("from Home: Home", (await run(t, "bob", `return S.home`)) === true);
+    await run(t, "bob", `await openServer(s.id, chan("general").id); return 0`); await p.setViewportSize({ width: 1500, height: 820 }); await run(t, "bob", `openSplit(s, "adults000001"); return 0`); await t.wait(300); const was = await all(t, "#splitPane"); await t.click("bob", "#splitLog button", "Open it there"); await t.wait(200); await p.locator("#log button", { hasText: "Continue" }).click(); await t.wait(500);
+    const both = await run(t, "bob", `return [SP.chId === "adults000001", $("splitPane").hidden]`); t.ok("opened from the chat beside, Continue: the messages are there on both sides", /age-restricted/.test(was) && /PEPPER/.test(await all(t, "#log")) && !/age-restricted/.test(await all(t, "#splitPane")), [was, both, await all(t, "#splitPane")]);
+    // whoever may takes the restriction off while somebody looks at the warning
+    await run(t, "bob", `closeSplit(); return 0`); await shut(); await p.reload(); await t.until("bob", `return !!(s && s.g && s.current && chan("adults"))`, 15000); await run(t, "bob", `await openChannel(s, "adults000001"); return 0`); const up = await warned(t); await run(t, "alice", `await sendGov(s, { k: "channel-settings", id: "adults000001", nsfw: false }); return 0`);
+    t.ok("the restriction goes while one looks at it: the messages come", up && !!(await t.until("bob", `return !nsfwBlocked(s, chan("adults")) && /PEPPER for/.test($("log").innerText)`, 3000)), await all(t, "#log"));
   },
   "Esc at the warning, and Esc with a side panel open": async (t) => {
     await adults(t); const p = t.p.bob; await run(t, "bob", `await openChannel(s, "adults000001"); return 0`); await p.keyboard.press("Escape"); await t.wait(150);
@@ -87,5 +119,6 @@ export const cases = {
     await run(t, "alice", `const g = ${G}, c = dmChan(g); await sendGov(g, { k: "channel-settings", id: c, nsfw: true }); store.set("hive-nsfw-ok-" + g.id + "-" + c, "1"); await sendEvent(g, c, { k: "msg", t: "PEPPER" }); return 0`); await t.until("bob", `const g = ${G}; return g.unread.get(dmChan(g)) === 1`);
     await run(t, "bob", "openHome(); return 0"); await t.wait(400); const row = await all(t, "#channelList li[data-dm]");
     t.ok("Home doesn't show its last message", /Trio/.test(row) && /Age-restricted: open the group to read it/.test(row) && !/PEPPER/.test(row), row);
+    await run(t, "bob", `const g = ${G}; await openServer(g.id, dmChan(g)); openSearchPanel("pepper"); return 0`); await t.wait(400); const found = await all(t, "#mfPanel"); t.ok("search says which group it left out", /Not searched: Trio\./.test(found), found);
   },
 };

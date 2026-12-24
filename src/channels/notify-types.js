@@ -9,7 +9,7 @@ import { menuAdd } from "../kit/menu-parts.js";
 import { can } from "../server/governance.js";
 import { isPostChan } from "./forums.js";
 import { chanHeadExtras } from "./options.js";
-import { afterWarning, nsfwBlocked } from "./age-warning.js";
+import { afterWarning, gateLifted, nsfwBlocked } from "./age-warning.js";
 import { mentionsMe } from "../chat/incoming.js";
 import { curThread, T, threadUnreadIn } from "../threads/rules.js";
 import { closeThread, openThread, renderThreadHead } from "../threads/panel.js";
@@ -81,6 +81,7 @@ export function channelRowExtras(s, chId, li, unread) {
   }
 }
 export function renderHeadExtras(s, c) {
+  gateLifted(s, c); // (age gate: the restriction was taken off while its warning is up)
   if (c && (isPostChan(s, c.id) || nsfwBlocked(s, c))) $("composer").hidden = true; // forum / media: "New post" instead; age gate (channel features)
   chanHeadExtras(s, c); // guidelines, the ℹ button (channel features)
   issueHead(s, c); // the issue filter bar (issue mode)
