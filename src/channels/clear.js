@@ -100,7 +100,7 @@ export function clearPurge(s) {
   savedMsgs.items = savedMsgs.items.filter((x) => !(x.sv === s.id && clearedId(s, x.ch, x.id)));
   if (savedMsgs.items.length !== before) { savedMsgs.save(); savedChanged(); }
   // what showed or pointed to them
-  composeGone(s, (id) => ids.has(id), "The message you were editing was cleared");
+  composeGone(s, (id) => ids.has(id), "was cleared");
   const t = curThread();
   if (t && threads.includes(t)) threadGone("That thread was cleared");
   else if (t && boxes.some(([, b]) => b === t.box)) scheduleThreadRender();

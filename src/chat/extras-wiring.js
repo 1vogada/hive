@@ -18,7 +18,7 @@ import { wireLater } from "../features/send-later.js";
 import { updatePreview } from "./extras.js";
 import { mfxArrived, mfxDraw, wireMfx } from "../features/message-effects.js";
 import { slashCommand } from "../composer/slash.js";
-import { draftsKeep } from "../composer/drafts.js";
+import { draftsKeep, wireDrafts } from "../composer/drafts.js";
 import { jumpToLink, jumpToMessage, msgLinkUrl, parseMsgLink } from "./message-links.js";
 import { renderFwHead } from "./forwarding.js";
 import { pollTally, renderPoll } from "../features/polls.js";
@@ -105,6 +105,7 @@ export function wireMsgExtras() {
   account.set = function (...a) { aSet.apply(this, a); savedMsgs.reload(); };
   account.clear = function (...a) { aClear.apply(this, a); savedMsgs.reload(); };
   savedMsgs.load();
+  wireDrafts();
   addEventListener("pagehide", draftsKeep);
   document.addEventListener("visibilitychange", () => { if (document.hidden) draftsKeep(); });
   updatePreview("main"); updatePreview("thread");

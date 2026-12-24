@@ -246,7 +246,7 @@ function expPurge() {
 // after expPurge: everything that showed or pointed to what just disappeared
 function expAfter(gone, changed, more) {
   for (const g of gone) if (g.thread && curThread() === g.t) threadGone("That thread disappeared");
-  for (const s of new Set(gone.map((g) => g.s))) composeGone(s, (id) => goneSet(s).has(id), "The message you were editing disappeared"); // answering it, or editing it
+  for (const s of new Set(gone.map((g) => g.s))) composeGone(s, (id) => goneSet(s).has(id), "disappeared"); // answering it, or editing it
   const sv = splitView(); // the chat beside
   if (sv && changed.has(sv.box)) splitChat(sv.s, sv.chId);
   const s = cur();

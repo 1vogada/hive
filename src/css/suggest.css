@@ -1,6 +1,6 @@
 /* ===== what comes up while you type (composer/suggest.js): commands, names, emoji, in every message box. Its rows have the measures of a menu's ===== */
 .sg {
-  position: absolute; z-index: 40; bottom: calc(100% + 6px); left: 16px; width: min(660px, 100% - 32px); max-height: min(384px, var(--sg-room, 384px)); container: sg / inline-size;
+  position: absolute; z-index: 40; bottom: calc(100% + 6px + var(--sg-up, 0px)); left: 16px; width: min(660px, 100% - 32px); max-height: min(384px, var(--sg-room, 384px)); container: sg / inline-size;
   display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--btn-line); border-radius: var(--r-pop); background: var(--panel); color: var(--text); box-shadow: var(--menu-shadow);
   font-size: var(--fs-row); line-height: 1.3; user-select: none; -webkit-user-select: none; transform-origin: 24px 100%;
 }

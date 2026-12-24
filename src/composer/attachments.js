@@ -2,19 +2,21 @@ import { clean, MAX_FILES } from "../shared/basics.js";
 import { IMG_TYPES } from "../shared/messages.js";
 import { rand, toast } from "../core/helpers.js";
 import { icon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
 import { bigPath, maxFile, needsBig } from "../account/trusted.js";
+import { quietError } from "../server/role-picker.js";
 import { encryptFile, fmtSize } from "../chat/files.js";
 import { stripMeta } from "./strip-meta.js";
 import { vofTray } from "../features/view-once-files.js";
 import { BOX, boxWith, inBox } from "./boxes.js";
-import { boxOff } from "../chat/extras.js";
-import { draftsLeft } from "./drafts.js";
+import { boxOff, boxShut } from "../chat/extras.js";
 import { canEditImage, openImageEditor } from "./image-editor.js";
 import { useBox } from "../chat/type-on.js";
 
 // ---------- composer attachments ----------
+const SHRINKS = /^image\/(png|jpeg|webp)$/;
 async function shrinkImage(file) {
-  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return file;
+  if (!SHRINKS.test(file.type)) return file;
   const bmp = await createImageBitmap(file);
   const big = Math.max(bmp.width, bmp.height);
   if (file.size <= 4 * 1024 * 1024 && big <= 4096) { bmp.close(); return file; }
@@ -44,44 +46,45 @@ export async function cleanedFile(file) {
   } catch { return null; }
 }
 
-// a file as something to send: a huge picture smaller, without its location, with its measures and an address to show it by
-// → {file, name, type, size, url, w, h}, or {why}: why it can't be added
-export async function attachOf(original) {
+// a file as something to send: {name, type, size, file, url: an address to show it by, w, h}. What it is called and what it is are known at
+// once, so it can go out right away: uploadAttachments waits for the rest. While it is being made ready (a huge picture smaller, its
+// location out, its measures) wait is a promise, and there is no file yet. why: that didn't work, so it can't be sent
+export function attachOf(original) {
+  const { size } = original, type = original.type || "application/octet-stream";
+  const a = { name: clean(original.name, 120) || (IMG_TYPES.has(type) ? "image.png" : "file"), type, size, file: null, url: null, w: 0, h: 0, off: false, why: "", wait: null };
+  if (!size) a.why = `${a.name} is empty`;
+  else if (size > maxFile() && !SHRINKS.test(type)) a.why = `${a.name} is over ${fmtSize(maxFile())}`;
+  else a.wait = oneByOne = oneByOne.then(() => makeReady(a, original)).catch((e) => { console.error(e); a.why = `Couldn't read ${a.name}`; }).then(() => { a.wait = null; });
+  return a;
+}
+let oneByOne = Promise.resolve(); // (ten photos at once would be too much for a phone)
+async function makeReady(a, original) {
   let f = original;
   try { f = await shrinkImage(original); } catch {}
   if (f.size <= maxFile()) f = await cleanedFile(f);
-  if (!f) return { why: `${original.name || "That picture"} looks damaged, so its location can't be taken out. Not added` };
-  if (f.size > maxFile()) return { why: `${original.name || "That file"} is over ${fmtSize(maxFile())}` };
-  if (!f.size) return { why: `${original.name || "That file"} is empty` };
-  const a = { file: f, name: clean(f.name, 120) || (IMG_TYPES.has(f.type) ? "image.png" : "file"), type: f.type || "application/octet-stream", size: f.size, url: null, w: 0, h: 0 };
-  if (IMG_TYPES.has(a.type)) {
-    a.url = URL.createObjectURL(f);
-    try { const bmp = await createImageBitmap(f); a.w = bmp.width; a.h = bmp.height; bmp.close(); } catch {}
-  }
-  return a;
+  if (!f) { a.why = `${a.name} can't be sent: it looks damaged, so its location can't be taken out`; return; }
+  if (f.size > maxFile()) { a.why = `${a.name} is over ${fmtSize(maxFile())}`; return; }
+  Object.assign(a, { file: f, name: clean(f.name, 120) || a.name, type: f.type || a.type, size: f.size });
+  if (!IMG_TYPES.has(a.type)) return;
+  filePic(a);
+  try { const bmp = await createImageBitmap(f); a.w = bmp.width; a.h = bmp.height; bmp.close(); } catch {}
 }
+// its address, as long as somebody looks at it. off: nobody does any more, it is on its way or was taken out
+const filePic = (a) => { if (!a.off && !a.url && a.file && IMG_TYPES.has(a.type)) a.url = URL.createObjectURL(a.file); };
+function fileOff(a) { a.off = true; if (a.url) URL.revokeObjectURL(a.url); a.url = null; }
 
 // ---- the files of a draft (drafts.js): they belong to its chat, so no message takes along what was meant for another one, and wait
-// there while its box is somewhere else, until a reload. d.ready: a promise while some are still being made ready. d.n: how often all of
-// them were taken off, what was on its way then doesn't come in any more
+// there while its box is somewhere else, until a reload
 export const takesFiles = (ta) => !!boxWith(ta); // (my notes have their own)
-// all of them off
-export function clearFiles(d) {
-  takeFiles(d);
-  d.n++; d.ready = null;
-}
-// they go out with a message, or are taken off
-export function takeFiles(d, list = d.files) {
-  const rest = d.files.filter((a) => !list.includes(a));
-  for (const a of d.files.splice(0)) if (a.url && !rest.includes(a)) { URL.revokeObjectURL(a.url); a.url = null; }
-  d.files.push(...rest);
-  d.vo1 = false; // (view-once attachments)
+// they go out with a message, or are taken off: all of them, or these
+export function takeFiles(d, list = [...d.files]) {
+  for (const a of list) { const i = d.files.indexOf(a); if (i >= 0) d.files.splice(i, 1); fileOff(a); }
+  if (!d.files.length) d.vo1 = false; // (view-once attachments)
   renderTray(d);
 }
-// they couldn't: they are back
+// they couldn't go: they are back
 export function giveFiles(d, files) {
-  for (const a of files) if (IMG_TYPES.has(a.type)) a.url = URL.createObjectURL(a.file);
-  d.files.push(...files);
+  for (const a of files) if (!a.why) { a.off = false; filePic(a); d.files.push(a); }
   renderTray(d);
 }
 // the browser's window to pick files, for box ta. Another chat may be there once they are picked (this one was deleted): they aren't for that
@@ -92,54 +95,61 @@ export function filesPicked(input, ta) {
   if (list.length && other) return toast("Not added: the chat you picked them for isn't open any more");
   return addFiles(list, ta);
 }
-// ta: the message box they go with. They show up one by one, as each is ready. From the first moment on one writes in that box, unless one
-// goes on to something else meanwhile
+// ta: the message box they go with. From now on one writes in that one, unless one goes on to something else meanwhile. (While an edit is on
+// it is no place for them, as the words of the next message aren't: a message that is out keeps the files it has)
 export function addFiles(list, ta) {
   const b = boxWith(ta), d = b && b.d;
-  if (!d || !d.key || boxOff(ta)) return; // (they would wait there until I may write in it again)
-  const { n, files } = d, again = useBox(ta);
-  const all = Promise.resolve(d.ready).then(async () => {
-    for (const original of list) {
-      if (d.n !== n) return;
-      if (files.length >= MAX_FILES) { toast(`Max ${MAX_FILES} files per message`); break; }
-      const a = await attachOf(original);
-      if (d.n !== n) { if (a.url) URL.revokeObjectURL(a.url); return; }
-      if (a.why) toast(a.why); else files.push(a);
-      renderTray(d);
-    }
-    again();
-  }).catch((e) => console.error(e)).then(() => { if (d.ready === all) { d.ready = null; draftsLeft(); } });
-  d.ready = all;
-  return all;
+  if (!list.length || !d || !d.key || boxOff(ta)) return; // (they would wait there until I may write in it again)
+  if (d.edit) return toast("A message that is out can't get more files. Save the edit first, then send them");
+  const again = useBox(ta), free = Math.max(0, MAX_FILES - d.files.length), all = list.slice(0, free).map(attachOf), bad = all.filter((a) => a.why);
+  if (list.length > free) toast(`Max ${MAX_FILES} files per message`); else if (bad.length) toast(bad[0].why);
+  const good = all.filter((a) => !a.why);
+  d.files.push(...good);
+  renderTray(d);
+  for (const a of good) a.wait.then(() => fileReady(d, a));
+  return Promise.all(good.map((a) => a.wait)).then(again);
+}
+// (it may have been taken off again, or be on its way: then uploadAttachments says why it can't be sent)
+function fileReady(d, a) {
+  if (!d.files.includes(a)) return;
+  if (a.why) { toast(a.why); takeFiles(d, [a]); } else renderTray(d);
+}
+// files dropped anywhere on a chat (pane) go with the message in its box k, and it says so while they are over it
+export function wireDrop(pane, k) {
+  const here = (e) => !!e.dataTransfer && [...e.dataTransfer.types].includes("Files") && !!BOX[k].d.key && !e.defaultPrevented;
+  const say = mkEl("div", { class: "drop", hidden: true }, mkEl("div", { text: "Drop to add to your message" }));
+  let depth = 0;
+  const off = () => { depth = 0; say.hidden = true; };
+  pane.append(say);
+  pane.addEventListener("dragenter", (e) => { if (!here(e)) return; e.preventDefault(); if (boxShut(BOX[k].ta)) return; depth++; say.hidden = false; });
+  pane.addEventListener("dragover", (e) => { if (here(e)) e.preventDefault(); });
+  pane.addEventListener("dragleave", () => { if (--depth <= 0) off(); });
+  pane.addEventListener("drop", (e) => { if (!here(e)) return; e.preventDefault(); off(); addFiles([...e.dataTransfer.files], BOX[k].ta); });
 }
 // (nothing to draw while its box is in another chat)
 export function renderTray(d) { const k = inBox(d); if (k) trayDraw(k); }
 export function trayDraw(k) {
-  const { tray, ta, d } = BOX[k], list = d.files;
-  tray.textContent = "";
-  tray.hidden = !list.length;
-  list.forEach((a, i) => {
-    const item = document.createElement("div"); item.className = "tray-item";
-    const sym = () => { const ico = document.createElement("div"); ico.className = "tray-ico"; ico.append(icon("file")); return ico; };
-    if (a.url) { const img = document.createElement("img"); img.src = a.url; img.alt = a.name; img.onerror = () => img.replaceWith(sym()); item.append(img); // (a damaged one: like any file)
-      if (canEditImage(a)) { // (edit a picture before sending)
-        const b = document.createElement("button"); b.type = "button"; b.className = "tray-edit"; b.append(icon("edit")); b.title = "Edit: crop, draw, blur"; b.setAttribute("aria-label", "Edit " + a.name);
-        img.classList.add("can-edit"); img.title = "Edit: crop, draw, blur";
-        img.onclick = b.onclick = () => openImageEditor(a, list, () => renderTray(d), () => ta.focus());
-        item.append(b);
-      }
-    }
-    else item.append(sym());
-    const nm = document.createElement("div"); nm.className = "tray-name"; nm.textContent = a.name; nm.title = `${a.name} · ${fmtSize(a.size)}`;
-    const off = document.createElement("button"); off.className = "tray-x"; off.append(icon("x")); off.title = "Remove"; off.setAttribute("aria-label", "Remove " + a.name);
-    off.onclick = () => { if (a.url) URL.revokeObjectURL(a.url); list.splice(i, 1); renderTray(d); };
-    item.append(nm, off);
-    tray.append(item);
-  });
+  const { tray, ta, d } = BOX[k], list = d.files, at = document.activeElement, cls = tray.contains(at) && at.matches(":focus-visible") && "." + at.classList[0], i = cls ? [...tray.querySelectorAll(cls)].indexOf(at) : 0;
+  tray.hidden = !list.length || !!d.edit; // (they wait for the next message, like its words)
+  tray.replaceChildren(...list.map((a) => {
+    const sym = () => mkEl("div", { class: "tray-ico" + (a.wait ? " wait" : ""), title: a.wait ? "Getting it ready…" : null }, icon(IMG_TYPES.has(a.type) ? "image" : "file")), edit = canEditImage(a) && "Edit: crop, draw, blur";
+    const pic = a.url ? mkEl("img", { src: a.url, alt: a.name, class: edit ? "can-edit" : null, title: edit || null }) : sym();
+    if (a.url) pic.onerror = () => pic.replaceWith(sym()); // (a damaged one: like any file)
+    const open = () => openImageEditor(a, list, () => renderTray(d), () => ta.focus()); // (edit a picture before sending)
+    if (edit) pic.onclick = open;
+    return mkEl("div", { class: "tray-item" }, pic, edit && mkEl("button", { type: "button", class: "tray-edit", ico: "edit", title: edit, "aria-label": "Edit " + a.name, onclick: open }),
+      mkEl("div", { class: "tray-name", text: a.name, title: `${a.name} · ${fmtSize(a.size)}` }),
+      mkEl("button", { type: "button", class: "tray-x", ico: "x", title: "Remove", "aria-label": "Remove " + a.name, onclick: () => takeFiles(d, [a]) }));
+  }));
   vofTray(tray, d); // the "view once" toggle (view-once attachments)
+  if (!cls) return; // (someone goes through them with the keys: on with the next one)
+  const now = tray.hidden ? [] : tray.querySelectorAll(cls);
+  (now[Math.min(i, now.length - 1)] || ta).focus();
 }
+// they go up, each when it is ready. One that can't be sent (.why): nothing does
 export async function uploadAttachments(s, c, list) {
   const out = [];
+  for (const a of list) { await a.wait; if (a.why) throw quietError(a.why); }
   for (const a of list) {
     const bytes = new Uint8Array(await a.file.arrayBuffer());
     const big = needsBig(bytes.length); // over 10 MB: trusted accounts only, in the big files bucket

@@ -86,31 +86,30 @@ export function vofMsg(s, msg, vf) {
 }
 
 // --- out: the composers (payload.vo1 until the upload, then the files go to vf: vofMove in deliverLocal)
-export function vofOut(d, files, payload) {
-  if (!d.vo1 || !files.length) return;
-  const c = d.s.channels.get(d.chId), bad = files.find((a) => !vofKind(a));
-  if (c && c.plain) throw quietError("View once isn't available in open (unencrypted) channels");
-  if (payload.at) throw quietError("A view-once attachment can't be sent later");
-  if (bad) throw quietError(`View once works for pictures, videos and text files, not ${bad.name}`);
+// why files can't be seen once in channel chId, or ""
+function vofNo(s, chId, files) {
+  const c = s.channels.get(chId), bad = files.find((a) => !vofKind(a));
+  return c && c.plain ? "View once isn't available in open (unencrypted) channels" : bad ? `View once works for pictures, videos and text files, not ${bad.name}` : "";
+}
+export function vofOut(s, chId, { vo1, files }, payload) {
+  if (!vo1 || !files.length) return;
+  const no = vofNo(s, chId, files) || (payload.at ? "A view-once attachment can't be sent later" : "");
+  if (no) throw quietError(no); // (it doesn't go out as one that stays: that is up to them)
   payload.vo1 = true; // outExp: exp = at the latest 7 days from now
 }
 export function vofMove(p) { if (p.vo1) { p.vf = p.f; delete p.f; delete p.vo1; } }
 
 // --- the toggle, first in the attach tray (trayDraw's hook)
 export function vofTray(tray, d) {
-  tray.classList.remove("vof-on");
-  if (!d.files.length) { d.vo1 = false; return; }
-  const c = d.s.channels.get(d.chId), bad = d.files.find((a) => !vofKind(a));
-  const why = c && c.plain ? "View once isn't available in open (unencrypted) channels: anyone with the app's public key can read them."
-    : bad ? `View once works for pictures, videos and text files, not ${bad.name}.` : "";
-  if (why) d.vo1 = false;
-  const on = d.vo1;
-  tray.classList.toggle("vof-on", on);
-  const b = mkEl("button", { type: "button", class: "vof-tog" + (on ? " on" : ""), "aria-pressed": on ? "true" : "false", "aria-disabled": why ? "true" : null,
-    title: why || (on ? "View once is on: each person can open it one time, it's gone for them when they close it, and for everyone once all have opened it (at the latest after 7 days). "
-      : "View once: each person can open it one time only. ") + (why ? "" : VOF_LIMITS) },
-    mkEl("span", { class: "vof-one", "aria-hidden": "true", text: "1" }), mkEl("span", { class: "vof-tog-txt", text: on ? "View once: on" : "View once" }));
-  b.onclick = () => { if (why) return toast(why); d.vo1 = !d.vo1; renderTray(d); };
+  tray.classList.toggle("vof-on", d.vo1);
+  if (!d.files.length) return;
+  // (it is on, and a file came that can't be seen once: it stays on, says so, and sending does too. It can only be switched off)
+  const why = vofNo(d.s, d.chId, d.files), on = d.vo1;
+  const b = mkEl("button", { type: "button", class: "vof-tog" + (on ? " on" : "") + (on && why ? " bad" : ""), "aria-pressed": on ? "true" : "false", "aria-disabled": why && !on ? "true" : null,
+    title: why ? why + (on ? ". Take that out, or click here to send all of it the usual way" : "") : (on ? "View once is on: each person can open it one time, it's gone for them when they close it, and for everyone once all have opened it (at the latest after 7 days). "
+      : "View once: each person can open it one time only. ") + VOF_LIMITS },
+    mkEl("span", { class: "vof-one", "aria-hidden": "true", text: "1" }), mkEl("span", { class: "vof-tog-txt", text: !on ? "View once" : why ? "View once: not all" : "View once: on" }));
+  b.onclick = () => { if (why && !on) return toast(why); d.vo1 = !on; renderTray(d); };
   tray.prepend(b);
 }
 

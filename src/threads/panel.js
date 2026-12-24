@@ -8,7 +8,6 @@ import { icon, iconGlyph } from "../ui/icons.js";
 import { actsAs, mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { msgSpot } from "../kit/form.js";
-import { closeGifs } from "../features/gif-picker.js";
 import { fmtSlow } from "../server/legacy-claim.js";
 import { chanIcon } from "../channels/settings.js";
 import { isPostChan, postTagChips, postThreadHead } from "../channels/forums.js";
@@ -69,7 +68,6 @@ export function closeThread(aside = false) {
   T.aside = t ? { s: T.s, chId: t.chId, th: t } : aside ? T.aside : null;
   T.s = null; T.id = null;
   boxesFollow();
-  closeGifs(true);
   $("threadPane").hidden = true;
   $("app").classList.remove("thread-open");
 }

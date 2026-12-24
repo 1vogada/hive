@@ -37,9 +37,10 @@ import { laterBase, laterSend } from "../features/send-later.js";
 import { voSet } from "../features/view-once.js";
 import { ehSet } from "../features/edit-history.js";
 import { vofMove } from "../features/view-once-files.js";
-import { draftDraw } from "../composer/boxes.js";
+import { boxShows, copyBack, draftDraw } from "../composer/boxes.js";
 import { sendNo } from "./extras.js";
-import { draftIf } from "../composer/drafts.js";
+import { toChat } from "../composer/submit.js";
+import { draftIf, draftKeep } from "../composer/drafts.js";
 import { plActErr } from "../plugins/activity.js";
 import { issueMode } from "../features/issues.js";
 import { inSplit, logFor, splitAdopted, splitChat, splitView } from "../features/split.js";
@@ -116,16 +117,18 @@ export function srvReceipts(s, el) {
 
 // ---- optimistic sending
 // where: {chId} for a channel or {t: thread}; attach: files from the message box (uploaded here). ttl false: what was picked with ⏱ for the next
-// message there isn't for this one (a call's line), or is in it already. back: see laterSend
+// message there isn't for this one (a call's line), or is in it already. back: puts all of it in its message box again (see laterSend), false when
+// something else is there by now
 export function sendOptimistic(s, where, payload, attach = [], { ttl = true, back = null } = {}) {
   const t = where.t || null, chId = t ? t.chId : where.chId, d = ttl && draftIf({ s, chId, th: t });
   panicCheck(s, chId, payload);
   // the ⏱ (one message), then the channel's timer: shown on the "sending" copy too
-  if (d && d.ttl) { payload.exp ??= laterBase(payload) + d.ttl * 1000; d.ttl = 0; draftDraw(d); }
+  if (d && d.ttl) { payload.exp ??= laterBase(payload) + d.ttl * 1000; d.ttl = 0; draftDraw(d); draftKeep(d); }
   outExp(s, chId, t, payload);
   if (payload.at) return laterSend(s, where, payload, attach, back); // send later: no "sending" copy in the log, it goes to Scheduled
   payload.cn = rand(9);
   const m = localMsg(s, where, payload, attach);
+  m.back = back;
   expTrack(m.exp);
   drawLocal(s, m, true);
   return deliverLocal(s, m);
@@ -149,19 +152,21 @@ export function localMsg(s, where, payload, attach) {
   return m;
 }
 export async function deliverLocal(s, m) {
-  const { where, payload, attach } = m.send, cn = m.cn, first = obBehind(s, m), no = first ? "" : sendNo(s, where, payload, attach);
+  const { where, payload, attach } = m.send, cn = m.cn, first = obBehind(s, m), may = () => { const no = sendNo(s, where, payload, attach); if (no) throw quietError(no); }; // (it would reach nobody)
   if (first) return obPark(s, m, first.obFor); // after the ones that are waiting already (outbox.js)
-  if (no) return failLocal(s, m, no, true); // (it would reach nobody)
   try {
+    may();
     if (DEMO && store.get("hive-demo-fail-once")) { store.del("hive-demo-fail-once"); throw new Error("Simulated failure (hive-demo-fail-once)"); }
     if (attach.length && !payload.f && !payload.vf) {
       await ckBeforeSend(s, where.t ? where.t.chId : where.chId); // files go under the channel's newest key
       try { payload.f = await uploadAttachments(s, s.channels.get(where.t ? where.t.chId : where.chId) || {}, attach); vofMove(payload); } // (view-once attachments: f → vf)
       catch (e) {
-        if (e && e.noKey) throw e;
+        if (e && (e.noKey || e.quiet)) throw e; // (.quiet: one of them can't be sent, and it says why)
         const msg = String(e && (e.message || e.error) || e);
         throw new Error(/bucket/i.test(msg) ? "Image uploads aren't set up yet: run setup-storage.sql in Supabase" : "Upload failed: " + msg);
       }
+      if (m.off) return;
+      may(); // (that took a while)
     }
     if (where.t) await sendThreadEvent(s, where.t, payload); else await sendEvent(s, where.chId, payload);
     // my own app left it out (what I may do, or the channel's key, changed while it was on its way), so every app does
@@ -169,13 +174,24 @@ export async function deliverLocal(s, m) {
     obDone(cn);
     pushPing(s, where.t ? where.t.chId : where.chId, where.t || null, payload);
   } catch (e) {
-    if (!m.local) return; // the row got in after all
+    if (!m.local || m.off) return; // the row got in after all, or it was taken back
     if (obNetErr(e) || (m.obGo && obBrake(e)) || (e && e.noKey)) return obPark(s, m, e && e.noKey ? "key" : ""); // goes out by itself later
-    if (!e || !e.quiet) console.error(e);
-    plActErr(); // (plugins)
-    failLocal(s, m, String(e && (e.message || e.error) || e || "error").slice(0, 300), !!(e && e.quiet));
-    if (/upload|set up|too long/i.test(m.error)) toast(m.error);
+    if (!e || !e.quiet) { console.error(e); plActErr(); } // (plugins)
+    const why = String(e && (e.message || e.error) || e || "error").slice(0, 300), at = { s, chId: where.t ? where.t.chId : where.chId, th: where.t || null }, d = draftIf(at);
+    // a file that can't be sent stays out of the next try
+    const good = attach.filter((a) => !a.why), none = attach.length > 0 && !good.length && !payload.t;
+    if (good.length < attach.length) Object.assign(m, { upNames: good.map((a) => a.name), send: { where, payload, attach: good }, less: true });
+    if (none) dropLocal(s, m); else failLocal(s, m, why, !!(e && e.quiet));
+    // (said where they are by now, when that is another chat, or this one is gone)
+    if (!d || !boxShows(d)) toChat(at, `Your message wasn't sent. ${why}`, payload.t || ""); else if (none || /upload|set up|too long/i.test(why)) toast(why);
   }
+}
+// its files aren't up yet (big ones take a while): until they are it can be taken back, and is in the message box again
+const upLeft = (m) => m.state === "sending" && !!m.send && m.send.attach.length > 0 && !m.send.payload.f && !m.send.payload.vf;
+function upStop(s, m) {
+  if (!upLeft(m)) return toast("Too late, it is on its way");
+  m.off = true; dropLocal(s, m);
+  if (!(m.back && m.back())) toast("Not sent", m.t ? copyBack(m.t) : undefined);
 }
 // it stays in the log, red, with Retry. own: why is in the app's own words, so it stands there too (else only in the menu and the tooltip)
 export function failLocal(s, m, error, own = false) {
@@ -262,6 +278,7 @@ export function localDecorate(s, m, row, body, acts) {
   if (m.upNames && m.upNames.length) {
     const u = document.createElement("div"); u.className = "local-files";
     setIconText(u, (m.state === "sending" ? "⏫ Uploading… " : "📎 ") + m.upNames.join(", "));
+    if (upLeft(m)) u.append(" · ", mkEl("button", { type: "button", class: "link-btn", text: "Cancel", title: "Don't send it: it goes back into the message box", onclick: (e) => { e.stopPropagation(); upStop(s, m); } }));
     body.append(u);
   }
   if (m.state === "sending") return;
@@ -270,7 +287,7 @@ export function localDecorate(s, m, row, body, acts) {
   const why = document.createElement("span"); why.textContent = wait ? `${OB_FOR[m.obFor]}, then it sends itself` + (m.obFiles ? ". Keep this tab open, its files aren't saved" : "") : m.own ? fbText(quietError(m.error), "Couldn't send") : "Couldn't send"; why.title = wait && m.obFor === "key" ? NO_CHAN_KEY : m.own ? "" : m.error || "";
   if (wait) st.append(icon("hourglass"));
   const btn = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "link-btn"; b.textContent = label; b.onclick = (e) => { e.stopPropagation(); fn(); }; return b; };
-  st.append(why, " · ", ...(wait && m.obFor === "slow" ? [] : [btn(wait ? "Try now" : "Retry", () => (wait ? obNow(s, m) : retryLocal(s, m))), " · "]), btn("Delete", () => dropLocal(s, m))); // (slowmode: trying now changes nothing)
+  st.append(why, " · ", ...(wait && m.obFor === "slow" ? [] : [btn(wait ? "Try now" : m.less ? "Send without it" : "Retry", () => (wait ? obNow(s, m) : retryLocal(s, m))), " · "]), btn("Delete", () => dropLocal(s, m))); // (slowmode: trying now changes nothing)
   body.append(st);
 }
 // what a waiting one waits for (m.obFor, outbox.js)
@@ -282,6 +299,7 @@ export function localMenu(s, m, at) {
     wait && m.obFor !== "slow" && { label: "Try now", icon: "refresh", run: () => obNow(s, m) },
     bad && { label: "Send again", icon: "refresh", run: () => retryLocal(s, m) },
     m.t && { label: "Copy text", icon: "copy", run: () => copy(m.t, "Message copied") },
+    upLeft(m) && { label: "Don't send it", hint: "It goes back into the message box", icon: "x", run: () => upStop(s, m) },
     m.state !== "sending" && "-",
     m.state !== "sending" && { label: "Delete", icon: "trash", danger: true, run: () => dropLocal(s, m) },
   ], { kind: "local", label: "Message", head: { title: bad ? "Couldn't send" : wait ? OB_FOR[m.obFor] : "Sending…", sub: bad ? m.error || "" : wait ? "It sends itself when " + (m.obFor === "key" ? "someone who has it opens Hive" : m.obFor === "slow" ? "it may" : "you're back") : "", icon: bad ? "warn" : "hourglass" } });

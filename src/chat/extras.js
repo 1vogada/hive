@@ -15,18 +15,17 @@ import { panicNo } from "../server/panic.js";
 import { IMPORTANT_RE, SILENT_RE } from "./incoming.js";
 import { cur, curChannel } from "../render/render.js";
 import { fillText } from "../render/highlight.js";
-import { canPostInThread, curThread } from "../threads/rules.js";
+import { canPostInThread } from "../threads/rules.js";
 import { sendOptimistic } from "./delivery.js";
 import { prefs } from "../settings/prefs.js";
 import { cbChips, cbOut } from "../settings/chatbox.js";
 import { DISAPPEAR_RE, disDraw } from "../features/disappearing.js";
 import { laterDraw } from "../features/send-later.js";
 import { growTa } from "../composer/box.js";
-import { BOX } from "../composer/boxes.js";
+import { BOX, picksDraw } from "../composer/boxes.js";
 import { EFFECT_RE, mfxShow } from "../features/message-effects.js";
 import { slashCommand, slashStarts } from "../composer/slash.js";
 import { sgClose } from "../composer/suggest.js";
-import { splitPicks } from "../features/split.js";
 
 // ---------- messaging extras ----------
 // Composer extras (formatting preview, slash commands, drafts), message links, forwarding, polls,
@@ -45,6 +44,7 @@ export const boxOff = (ta) => { const off = boxShut(ta), c = curChannel(); if (o
 // why nothing of mine (a tick in a checklist, a move in a game) would arrive in channel chId, or in its thread t, right now; ""
 // when it would. Every app drops what comes in past a lock, so it would stay "sending" for good
 export function lockNo(s, t, chId) {
+  if (S.servers.get(s.id) !== s) return s.dm ? "That conversation isn't open any more" : "You aren't in that server any more";
   const c = s.channels.get(chId), lock = c ? composerBlock(s, c) : "That channel is gone";
   if (lock) return lock.replace(/^[^\p{L}]+/u, ""); // (without its icon)
   return !t ? "" : t.gone || !(s.thr && s.thr.byId.get(t.id) === t) ? "That thread is gone" : asNow(s, () => canPostInThread(s, t, s.me)) ? "" : "This thread is closed";
@@ -72,7 +72,7 @@ export function postTarget(k) {
   const no = postNo(s, t, chId);
   if (no) { toast(no); return null; }
   return { s, d, post: (payload) => {
-    const away = t ? curThread() !== t && (curThread() ? "another thread is open now" : "the thread isn't open any more") : BOX[k].d !== d && "another channel is open now";
+    const away = BOX[k].d !== d && (t ? (BOX[k].d.key ? "another thread is open now" : "the thread isn't open any more") : "another channel is open now");
     const why = away || postNo(s, t, chId), wait = why ? 0 : t ? threadSlowLeft(s, t) : slowLeft(s, chId);
     if (why || wait) throw Object.assign(quietError(why || `you can post again in ${fmtLeft(wait)} (slowmode)`), { plain: true }); // (plain: "you're timed out" is about me, not about the network)
     sendOptimistic(s, t ? { t } : { chId }, payload);
@@ -91,7 +91,7 @@ export function boxLook(k) {
 export function refreshComposer(k) {
   boxLook(k);
   disDraw(k); laterDraw(k); mfxShow(k);
-  if (k === "split") splitPicks();
+  picksDraw(k);
   updatePreview(k);
   sgClose(k);
 }

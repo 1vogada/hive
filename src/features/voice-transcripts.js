@@ -3,7 +3,7 @@ import { toast } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { fileBytes } from "../chat/forwarding.js";
-import { cleanVoice, fmtVoice, VOICE_TX_MAX, vrec } from "./voice.js";
+import { cleanVoice, fmtVoice, VOICE_TX_MAX } from "./voice.js";
 import { PL, plGranted } from "../plugins/plugins.js";
 import { PL_USER_ONLY } from "../plugins/overlay.js";
 import { plPrivacySoon, plQuery, plUse } from "../plugins/permissions.js";
@@ -233,7 +233,7 @@ export async function vtxRecStart(rr) {
   if (!r || !rr.stream) return;
   if (!vtxSR() || !vtxTrackOk()) { rr.txWhy = vtxWhy("unsupported", vtxLangOf(r)); return; } // (said in the preview)
   const lang = vtxLangOf(r), v = await vtxAvail(lang);
-  if (vrec !== rr || rr.state !== "rec" || !rr.stream) return;
+  if (rr.gone || rr.state !== "rec" || !rr.stream) return;
   if (v !== "available") { rr.txWhy = vtxWhy(v, lang); return; }
   const track = rr.stream.getAudioTracks()[0];
   if (!track) return;
@@ -258,8 +258,6 @@ export function vtxRecEditor(rr) {
   if (rr.txEl) rr.txEl.remove();
   rr.txEl = null;
   if (!rr.tx && !rr.txWhy) return;
-  const box = rr.panel && rr.panel.closest(".input-box");
-  if (!box) return;
   const id = "vtxEdit" + rr.id;
   const ta = mkEl("textarea", { id, class: "voice-tx-in", rows: "2", maxlength: String(VOICE_TX_MAX), placeholder: "No words were recognized. Type the transcript, or leave it empty to send none.", spellcheck: "true" });
   ta.value = rr.txText || "";
@@ -270,7 +268,7 @@ export function vtxRecEditor(rr) {
     : mkEl("div", { class: "voice-tx-edit" }, mkEl("div", { class: "voice-tx-head" }, mkEl("label", { for: id, text: "Transcript, sent with it (encrypted)" }), rm), ta);
   rr.txInput = rr.txOff || !rr.tx ? null : ta;
   ta.onkeydown = (e) => { if (e.key === "Escape") { e.stopPropagation(); } };
-  box.append(rr.txEl);
+  rr.panel.append(rr.txEl); // (css/voice.css: it stands above the panel)
 }
 // the voice field to send: with tx when there is one to send
 export function vtxRecVoice(rr) {

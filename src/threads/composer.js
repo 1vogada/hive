@@ -3,7 +3,6 @@ import { S } from "../core/state.js";
 import { openWelcome } from "../server/welcome.js";
 import { catchUpDue } from "../chat/live.js";
 import { away } from "../chat/notifications.js";
-import { addFiles } from "../composer/attachments.js";
 import { cur, renderSide } from "../render/render.js";
 import { threadMenu } from "../menus/thread.js";
 import { insertMention } from "../chat/actions.js";
@@ -27,16 +26,6 @@ export function wireThreads() {
     e.stopPropagation();
     insertMention(m.n, true);
   }, true);
-
-  // files dropped on the panel go into the thread's composer
-  const pane = $("threadPane");
-  const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
-  pane.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
-  pane.addEventListener("drop", (e) => {
-    if (!hasFiles(e)) return;
-    e.preventDefault();
-    if (curThread() && !$("tComposer").hidden) addFiles([...e.dataTransfer.files], $("tText"));
-  });
 
   const back = (ev) => {
     if (document.hidden) return;

@@ -6,7 +6,7 @@
 .gt-link { color: var(--link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; cursor: pointer; }
 .gt-link:hover { text-decoration-thickness: 2px; }
 .composer textarea { font-size: var(--cb-font, inherit); max-height: var(--cb-maxh, 180px); }
-.cb-no-attach #attachBtn, .cb-no-attach #tAttachBtn, .cb-no-gif #gifBtn, .cb-no-gif #tGifBtn, .cb-no-emoji #emojiBtn, .cb-no-emoji #tEmojiBtn,
+.cb-no-attach :is(#attachBtn, #tAttachBtn, #splitAttach), .cb-no-gif #gifBtn, .cb-no-gif #tGifBtn, .cb-no-emoji :is(#emojiBtn, #tEmojiBtn, #splitEmoji),
 .cb-no-poll #pollBtn, .cb-no-poll #tPollBtn, .cb-no-check #checklistBtn, .cb-no-check #tChecklistBtn, .cb-no-fmt #previewBtn, .cb-no-fmt #tPreviewBtn { display: none; }
 @media (hover: hover) and (pointer: fine) { .cb-no-send .composer .send { display: none; } } /* touch screens keep it */
 .input-box .pv-chip { display: inline-flex; align-items: center; gap: 4px; align-self: center; height: 26px; margin: 0 2px; padding: 0 8px;
@@ -22,7 +22,8 @@
 .pv-files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .pv-file { display: flex; flex-direction: column; gap: 2px; width: 124px; border: 1px solid var(--line); border-radius: var(--r-md); padding: 6px; font-size: var(--fs-cap); background: var(--panel); min-width: 0; }
 .pv-file img { width: 100%; height: 80px; object-fit: cover; border-radius: var(--r-sm); }
-.pv-file-ico { font-size: 30px; text-align: center; line-height: 80px; }
+.pv-file-ico { font-size: 30px; text-align: center; line-height: 80px; } .pv-file-ico.wait { opacity: .5; }
+.pv-notes:empty { display: none; }
 .pv-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pv-file-size { color: var(--muted); }
 

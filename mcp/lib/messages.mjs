@@ -3,8 +3,8 @@ import { chanOf, cleanRp, panicLinkNo } from "../../src/shared/gov-rules.js";
 import { isBotIn, P, permsIn } from "../../src/shared/governance.js";
 import {
   cardOf, CARDS, cardText, cleanChecklist, cleanDice, cleanEvent, cleanFw, cleanGame, cleanPin, cleanPoll, cleanWb,
-  clEvent, clKeep, clState, evtPoll, expField, gifOnly, govFx, issKeep, mayDelete, mayEdit, oneEmoji, rowPlain,
-  textLimit, threadStart, waitIn,
+  clEvent, clKeep, clState, editFits, editText, evtPoll, expField, gifOnly, govFx, issKeep, mayDelete, mayEdit,
+  oneEmoji, rowPlain, textLimit, threadStart, waitIn,
 } from "../../src/shared/messages.js";
 import { botOver, mediaNo, postsOnly, rowGate, SLOW_GRACE, slowFor, slowSoon } from "../../src/shared/rows.js";
 import { fail, log } from "./core.mjs";
@@ -151,7 +151,7 @@ function govMsg(srv, msg, gate, pt = false) {
 }
 function applyFx(msg, f) {
   if (f.k === "edit") {
-    if (f.t == null || !mayEdit(msg, f)) return;
+    if (!editFits(f.t, msg.files.length > 0 || !!msg.vof) || !mayEdit(msg, f)) return;
     if (!msg.editAt || f.at >= msg.editAt) { msg.t = f.t; msg.gt = f.gt === true; msg.edited = true; msg.editAt = f.at; }
   } else if (f.k === "del") {
     if (mayDelete(msg, f)) msg.deleted = true;
@@ -231,7 +231,7 @@ export function buildChannel(srv, ch, events) {
       if (ev.kind === "edit" && gate.ok && panicLinkNo(authAt(srv, Number(ev.id), Date.parse(ev.at) || Date.now()), String(p.s || ""), ch.id, p)) return; // (the panic button: no link edited in)
       const f = {
         k: ev.kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: ev.at, rid: ev.id,
-        t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, textLimit(gate)) : null, gt: p.gt === true,
+        t: editText(p, textLimit(gate)), gt: p.gt === true,
         e: oneEmoji(p.e), on: p.on !== false,
       };
       govFx(f, gate, p);

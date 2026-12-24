@@ -21,7 +21,7 @@ const MFX_LATE = 10 * 60e3, MFX_GAP = 1500; // a burst of effect messages: one a
 export const MFX_OPTS = Object.entries(MFX).map(([k, [name]]) => [k, name]);
 const mfxFresh = new Map(); // live messages whose effect hasn't played here yet → their server
 const mfxPlayed = new WeakSet();
-const cleanMfx = (v) => (typeof v === "string" && Object.prototype.hasOwnProperty.call(MFX, v) ? v : null);
+export const cleanMfx = (v) => (typeof v === "string" && Object.prototype.hasOwnProperty.call(MFX, v) ? v : null);
 const mfxOf = (m) => m.mfx || (m.local && m.send && cleanMfx(m.send.payload.ef)) || null;
 
 // ---- sending: what was picked for the next message (its draft's ef), or "/effect <name> <text>"

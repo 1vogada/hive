@@ -1,3 +1,4 @@
+import { isImage } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
 import { CLOCK } from "../core/identity.js";
@@ -33,6 +34,7 @@ import { growTa } from "../composer/box.js";
 import { answersIn, BOX } from "../composer/boxes.js";
 import { boxShut, updatePreview } from "../chat/extras.js";
 import { codeAt, sgClose } from "../composer/suggest.js";
+import { draftsSwitched } from "../composer/drafts.js";
 import { isFar } from "../chat/forwarding.js";
 import { dmTitle } from "../dm/names.js";
 import { cemoOut } from "../server/emoji.js";
@@ -138,9 +140,10 @@ export async function sendCheck(s, o) {
   const len = (o.payload.t || "").length;
   const long = !o.gif && prefs.chat.long > 0 && len > prefs.chat.long;
   if (!pvOn(s) && !long) return;
-  const r = await sendCheckDialog(s, o, long);
+  const r = await (asked = asked.catch(() => {}).then(() => sendCheckDialog(s, o, long))); // (one after the other: two chats can have something to ask)
   if (r !== "send") throw Object.assign(cbErr(), { discard: r === "discard" });
 }
+let asked = Promise.resolve();
 // the message as it will look for the others (their default view: markdown on, greentext as sent)
 function sendCheckView(s, o) {
   const p = o.payload, e = o.edit, t = o.t || null;
@@ -159,43 +162,62 @@ function sendCheckView(s, o) {
   prefs.chat.md = true; prefs.chat.gtView = "sender"; // how the others see it by default, not my own view
   try { appendMessage(s, o.box, m, log); } finally { prefs.chat.md = md; prefs.chat.gtView = gv; }
   for (const x of log.querySelectorAll(".day, .actions, .new-line")) x.remove();
-  const files = e ? e.files || [] : o.files || [];
-  if (files.length) {
-    const body = log.querySelector(".msg > .body") || log;
-    const box = mkEl("div", { class: "pv-files" });
-    for (const f of files) box.append(mkEl("div", { class: "pv-file", title: `${f.name} · ${fmtSize(f.size || 0)}` },
-      f.url ? mkEl("img", { src: f.url, alt: "" }) : mkEl("span", { class: "pv-file-ico", ico: "file" }),
-      mkEl("span", { class: "pv-file-name", text: f.name }), mkEl("span", { class: "pv-file-size", text: fmtSize(f.size || 0) })));
-    body.append(box);
-  }
   return log;
 }
-// → "send" | "edit" (Esc) | "discard"
+// what is attached, under its words. One that is still being made ready shows its picture once it is; one that can't be sent is out (.why)
+function sendCheckFiles(files) {
+  return mkEl("div", { class: "pv-files", hidden: !files.length }, files.map((f) => mkEl("div", { class: "pv-file", title: `${f.name} · ${fmtSize(f.size || 0)}` },
+    f.url ? mkEl("img", { src: f.url, alt: "" }) : mkEl("span", { class: "pv-file-ico" + (f.wait ? " wait" : ""), ico: isImage(f) ? "image" : "file" }),
+    mkEl("span", { class: "pv-file-name", text: f.name }), mkEl("span", { class: "pv-file-size", text: f.wait ? "Getting it ready…" : fmtSize(f.size || 0) }))));
+}
+// → "send" | "edit" (Esc) | "discard". One looks at the message first: it has the focus, so what was typed on after Enter does nothing here,
+// not even a second Enter that comes at once
 async function sendCheckDialog(s, o, long) {
-  const p = o.payload, e = o.edit, t = o.t || null, c = s.channels.get(o.chId), files = (!e && o.files) || [], name = s.dm ? dmTitle(s) : s.name;
+  const p = o.payload, e = o.edit, t = o.t || null, c = s.channels.get(o.chId), files = (e ? e.files : o.files) || [], name = s.dm ? dmTitle(s) : s.name;
   const where = mkEl("span", {}, e ? "In " : "To ", t && `${t.name} in `, ...(s.dm ? [name] : [...(c ? [chanIconEl(s, c), c.name] : ["this channel"]), " · " + name]));
   const view = sendCheckView(s, o), exp = e ? 0 : Number(view.dataset.exp) || 0;
-  const notes = [
+  const good = () => files.filter((f) => !f.why), many = (list) => `${list.length} ${list.length > 1 ? "attachments" : "attachment"}, ${fmtSize(list.reduce((n, f) => n + (f.size || 0), 0))}`;
+  const notes = () => [
     e && (s.eh ? { icon: "history", text: "Edit history is on here: everyone can still see what it said before." } : { icon: "edit", text: "Everyone sees it marked (edited)." }),
     p.at && !e && { icon: "alarm", text: laterNote(p.at) }, // (send later)
     p.sl && { icon: "bell-off", text: "Silent: nobody gets a notification." },
     p.im && { icon: "alert", tone: "warn", text: "Important: notifies everyone, even people who muted this." },
     s.vo && !e ? { icon: "eye", text: "View-once mode: it disappears once everyone has seen it." } : exp && { icon: "timer", text: `Disappears for everyone ${fmtIn(exp - laterBase(p))} after it's sent.` },
     p.gt && { icon: "quote", text: "Your > lines show as greentext, as set in Settings → Messages." },
-    files.length > 0 && { icon: "attach", text: `${files.length} ${files.length > 1 ? "attachments" : "attachment"}, ${fmtSize(files.reduce((n, f) => n + (f.size || 0), 0))}.` },
+    p.vo1 && { icon: "eye", text: "View once: each person can open what is attached one time." },
+    !e && good().length > 0 && { icon: "attach", text: many(good()) + (good().some((f) => f.wait) ? ". It goes out as soon as they are ready." : ".") },
+    ...(e ? [] : files.filter((f) => f.why).map((f) => ({ icon: "alert", tone: "warn", text: `Not attached: ${f.why}` }))),
     long && { icon: "text", text: `A long message: ${(p.t || "").length.toLocaleString()} characters.` },
-  ].filter(Boolean);
-  const r = await dialogBox({
-    id: "dlgSendCheck", size: "md", cls: "pv-dlg", icon: e ? "edit" : p.at ? "alarm" : "send", title: e ? "Save this edit?" : p.at ? "Schedule this message?" : "Send this message?", sub: where, focus: "ok",
-    body: [view, notes.length > 0 && fmPoints(notes),
+  ];
+  const under = view.querySelector(".msg > .body") || view, said = mkEl("div", { class: "pv-notes" });
+  let shown = null;
+  const draw = () => {
+    const now = sendCheckFiles(good()), all = fmPoints(notes());
+    if (shown) shown.replaceWith(now); else under.append(now);
+    shown = now;
+    said.hidden = !all.childElementCount; said.replaceChildren(all);
+  };
+  draw();
+  for (const f of files) if (f.wait) f.wait.then(draw);
+  const w = dialogBox({
+    id: "dlgSendCheck", size: "md", cls: "pv-dlg", icon: e ? "edit" : p.at ? "alarm" : "send", title: e ? "Save this edit?" : p.at ? "Schedule this message?" : "Send this message?", sub: where, focus: () => view,
+    body: [view, said,
       pvOn(s) && fmTick({ title: `Stop asking in ${name}`, desc: "Your messages go out right away. To switch it on again: Settings → Chat box.", set: (on) => setPv(s, !on, true) })],
     acts: [
       { label: e ? "Cancel edit" : "Discard", tip: e ? "The message stays as it was" : "Don't send it, and empty the message box", left: true, danger: !e, cls: "ghost", run: () => "discard" },
       { label: "Edit", tip: "Back to the message box, with your text (Esc)", id: "dlgSendCheckCancel", run: () => "edit" },
       { label: e ? "Save edit" : p.at ? "Schedule" : "Send", tip: "Enter", primary: true, run: () => "send" }],
-  }).done;
-  return r || "edit";
+  }), at = performance.now();
+  w.el.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter" || ev.isComposing) return;
+    const soon = performance.now() - at < PV_SOON;
+    if (!soon && ev.target.closest("button, a, input, summary, .spoiler")) return; // (they do what they are for)
+    ev.preventDefault(); ev.stopPropagation();
+    if (!soon && !ev.repeat) w.form.requestSubmit();
+  }, true);
+  return (await w.done) || "edit";
 }
+const PV_SOON = 400; // ms
 
 // ---- applying: every change takes effect at once (no reload)
 export function setChat(key, v, redraw = false) {
@@ -209,7 +231,8 @@ export function applyChat(redraw = true) {
   for (const [key, cls] of [["bAttach", "attach"], ["bGif", "gif"], ["bEmoji", "emoji"], ["bPoll", "poll"], ["bCheck", "check"], ["bFmt", "fmt"], ["bSend", "send"]]) app.classList.toggle("cb-no-" + cls, !c[key]);
   app.style.setProperty("--cb-maxh", c.maxH + "px");
   if (c.font) app.style.setProperty("--cb-font", c.font + "px"); else app.style.removeProperty("--cb-font");
-  for (const id of ["text", "tText"]) { const ta = $(id); if (ta) { ta.spellcheck = c.spell; growTa(ta); } }
+  for (const { ta } of Object.values(BOX)) { ta.spellcheck = c.spell; growTa(ta); }
+  draftsSwitched(); // ("Keep drafts")
   sgClose(); // (one of its lists may be off now)
   cbChips();
   updatePreview("main"); updatePreview("thread");

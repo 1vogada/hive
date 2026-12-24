@@ -1,5 +1,4 @@
 import { GIF_HOST } from "../shared/messages.js";
-import { $ } from "../core/constants.js";
 import { isTouch, store, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
@@ -13,30 +12,30 @@ import { account } from "../account/accounts.js";
 import { accountDialog } from "../account/server-list.js";
 import { GIF_NAMES, gifFavs, gifProviders, gifSearch, toggleGifFav } from "./gifs.js";
 import { ensureName } from "../chat/flows.js";
-import { curThread } from "../threads/rules.js";
 import { sendCheck } from "../settings/chatbox.js";
 import { cbAnchor } from "../composer/drawer.js";
 import { laterBase } from "./send-later.js";
+import { BOX } from "../composer/boxes.js";
 import { postTarget } from "../chat/extras.js";
 import { replyInto, rowsOf } from "../composer/drafts.js";
 
 // ---------- the GIF picker ----------
 // openGifs(o): GIFs from KLIPY and GIPHY and my favourites, in a pop-up by the GIF button, a sheet on a phone (kit/menu.js
 // openPop). A click sends one, its star keeps it. Where they come from: gifs.js.
-//   thread  it goes to the open thread (else to the open chat)
+//   k       the message box it is for ("main", "thread"): it goes out in the chat that is in it, and as the answer that is on there
 //   q       what to look for at once (/gif cat)      favs  starts with my favourites
 // Keys: letters search, wherever the focus is. ↓ goes from the search box into the GIFs, the arrows from one to the next, Enter
 // sends it, Tab goes on to its star. On a computer its left and top edge can be dragged, and its corner: the size is kept.
 const GIF_WORDS = ["hello", "yes", "no", "thanks", "lol", "wow", "sad", "love", "party", "good night"]; // to click, before anything is typed
 const GIF_COL = 140, GIF_GAP = 6, GIF_W = 300, GIF_H = 260; // px: a column at least; between two; the pop-up at least
 const GIF_LONG = 12e3, GIF_SOON = 900; // ms: longer than that is no answer; how long the quicker one waits for the other
-let gifNow = null; // the open one: {thread, close(), stars()}
-// threadOnly: only when it is the thread's (that thread was closed)
-export function closeGifs(threadOnly = false) { if (gifNow && (!threadOnly || gifNow.thread)) gifNow.close(); }
+let gifNow = null; // the open one: {k, close(), stars()}
+// k: the one of message box k (another chat is in it now)
+export function closeGifs(k) { if (gifNow && gifNow.k === k) gifNow.close(); }
 export function gifsStarred() { if (gifNow) gifNow.stars(); } // the account's favourites came in, or someone signed in or out
 
-export function openGifs({ thread = false, q = "", favs = false } = {}) {
-  const th = thread ? curThread() : null, ta = $(th ? "tText" : "text"), own = cbAnchor($(th ? "tGifBtn" : "gifBtn"));
+export function openGifs({ k = "main", q = "", favs = false } = {}) {
+  const { ta, d, gif } = BOX[k], own = cbAnchor(gif);
   const btn = own && own.getClientRects().length ? own : { getBoundingClientRect: () => ta.getBoundingClientRect() }; // (no GIF button there: by the text box)
   const phone = menuAsSheet(), sources = gifProviders(), off = store.json("hive-gif-off", []), on = new Set(sources.filter((p) => !(Array.isArray(off) && off.includes(p))));
   const size = { w: +store.get("hive-gif-width") || 0, h: +store.get("hive-gif-height") || 0 };
@@ -95,7 +94,7 @@ export function openGifs({ thread = false, q = "", favs = false } = {}) {
   function tile(g) {
     const ok = g.w > 0 && g.h > 0, name = String(g.title || "").trim() || "GIF";
     const img = mkEl("img", { src: g.preview || g.url, alt: "", loading: "lazy", draggable: "false", referrerpolicy: "no-referrer", style: `aspect-ratio:${ok ? `${g.w} / ${g.h}` : "1"}` });
-    const pick = mkEl("button", { type: "button", class: "gf-pick", tabindex: "-1", title: name, "aria-label": name, onclick: () => { lv.close(); sendGif(g.url, th); } }, img);
+    const pick = mkEl("button", { type: "button", class: "gf-pick", tabindex: "-1", title: name, "aria-label": name, onclick: () => { lv.close(); sendGif(g.url, k, d); } }, img);
     const star = mkEl("button", { type: "button", class: "gf-star", tabindex: "-1", "aria-label": "Favourite" }); // (beside the other button, not in it: a click on it sends nothing)
     const it = { g, name, tall: ok ? g.h / g.w : 1, col: 0, pick, star, el: mkEl("div", { class: "gf-tile" }, pick, star), wait: false, paint: () => { const yes = gifFavs.has(g.url); star.replaceChildren(icon(yes ? "star-fill" : "star")); star.classList.toggle("on", yes); star.setAttribute("aria-pressed", String(yes)); star.title = yes ? "Remove from favourites" : "Add to favourites"; } };
     img.onerror = () => { img.remove(); pick.append(mkEl("span", { style: img.getAttribute("style") }, name)); }; // (its name instead of a broken picture)
@@ -104,7 +103,7 @@ export function openGifs({ thread = false, q = "", favs = false } = {}) {
     return it;
   }
   const starred = async (it) => {
-    if (!account.token) { const back = { thread, q: find.input.value.trim(), favs: mine }; lv.close(); if ((await toggleGifFav(it.g)) !== null) openGifs(back); return; } // (the window to sign in comes first)
+    if (!account.token) { const back = { k, q: find.input.value.trim(), favs: mine }; lv.close(); if ((await toggleGifFav(it.g)) !== null) openGifs(back); return; } // (the window to sign in comes first)
     if (it.wait) return;
     it.wait = true;
     try { const yes = await toggleGifFav(it.g); it.paint(); if (yes !== null) live.textContent = yes ? "Added to your favourites" : "Removed from your favourites"; } finally { it.wait = false; }
@@ -171,7 +170,7 @@ export function openGifs({ thread = false, q = "", favs = false } = {}) {
 
   // ---- my favourites, newest first. One whose star was taken off stays until the list is drawn again
   function showMine(had) {
-    if (!account.token) return say(lsEmpty({ icon: "star", title: "Keep the GIFs you like", text: "Sign in, and your favourites are there on all your devices.", act: { label: "Sign in or create an account", primary: true, run: async () => { lv.close(); if (await accountDialog("signin", { reason: "Sign in to save favourites on all your devices." })) openGifs({ thread, favs: true }); } } }));
+    if (!account.token) return say(lsEmpty({ icon: "star", title: "Keep the GIFs you like", text: "Sign in, and your favourites are there on all your devices.", act: { label: "Sign in or create an account", primary: true, run: async () => { lv.close(); if (await accountDialog("signin", { reason: "Sign in to save favourites on all your devices." })) openGifs({ k, favs: true }); } } }));
     if (!gifFavs.loaded && gifFavs.failed) return say(lsEmpty({ icon: "alert", title: "Your favourites didn't load", text: navigator.onLine === false ? "You're offline." : "Hive's server didn't answer.", act: { label: "Try again", run: () => { gifFavs.failed = false; start(); } } }));
     if (!gifFavs.loaded) { gifFavs.load(); return say(waiting()); }
     const has = st.q.toLowerCase().split(/\s+/).filter(Boolean), list = gifFavs.list().sort((a, c) => (c.at || 0) - (a.at || 0)).filter((f) => has.every((w) => String(f.title || "").toLowerCase().includes(w)));
@@ -250,13 +249,13 @@ export function openGifs({ thread = false, q = "", favs = false } = {}) {
   lv = openPop(btn, (x) => { lv = x; paintSize(); return el; }, { ...AT, cls: "gf-pop", kind: "gifs", label: "GIFs", fill: true, stay: true, back: ta, focus: () => (isTouch ? el : find.hidden ? tabs.querySelector(".on") : find.input),
     onclose: () => { clearTimeout(typeT); st.stop.abort(); if (see) see.disconnect(); gifNow = null; } });
   lv.el.id = "gifPanel";
-  gifNow = { thread: !!th, close: () => lv.close(), stars: () => { if (mine) start(); else for (const it of st.items) it.paint(); } };
+  gifNow = { k, close: () => lv.close(), stars: () => { if (mine) start(); else for (const it of st.items) it.paint(); } };
   if (see) see.observe(body); else soon();
   gifFavs.load(); // (some may have been added on another device)
 }
-async function sendGif(url, th) {
-  if (th && curThread() !== th) return toast("That thread is closed, so the GIF wasn't sent");
-  const chat = GIF_HOST.test(url) && postTarget(th ? "thread" : "main"); // (says why, where I may not write)
+async function sendGif(url, k = "main", was = BOX[k].d) {
+  if (BOX[k].d !== was) return toast(`Another ${k === "thread" ? "thread" : "channel"} is open now, so the GIF wasn't sent`);
+  const chat = GIF_HOST.test(url) && postTarget(k); // (says why, where I may not write)
   if (!chat || !(await ensureName())) return;
   const { s, d } = chat, payload = { k: "msg", t: url }, out = replyInto(d, payload);
   try {

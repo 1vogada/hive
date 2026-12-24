@@ -234,7 +234,8 @@ function newPostDialog(s, c) {
     coming += take.length; drawFiles();
     adding = adding.then(async () => {
       for (const f of take) {
-        const a = await attachOf(f);
+        const a = attachOf(f);
+        await a.wait;
         coming--;
         if (a.why) why.push(a.why); else if (gone && !NP_KEPT.has(s.id + c.id)) npFree(a); else { a.no = rand(6); if (VIDEO_TYPES.has(a.type)) a.see = URL.createObjectURL(a.file); d.files.push(a); }
       }

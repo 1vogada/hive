@@ -21,6 +21,10 @@ export function mayEdit(msg, f) {
   return f.s === msg.s || (!!msg.ls && f.s === msg.ls) || (!!f.lme && f.lme === (msg.ls || msg.s));
 }
 export const mayDelete = (msg, f) => mayEdit(msg, f) || (!!f.sec && !!f.v && !!f.mm);
+// the words that an edit (p) brings, at most max characters. null: none, so it changes nothing. "" takes the words of a message away, which
+// only one with files can be without (editFits)
+export const editText = (p, max) => (typeof p.t !== "string" || (p.t && !p.t.trim()) ? null : p.t.slice(0, max));
+export const editFits = (t, files) => t != null && (t !== "" || files);
 // a row of channel c that isn't encrypted: an open channel, or one from before the channel was encrypted
 export const rowPlain = (c, id) => !!c && (c.plain || (c.encAt > 0 && Number(id) < c.encAt));
 // a message with files (view-once ones included)

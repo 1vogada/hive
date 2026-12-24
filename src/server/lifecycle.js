@@ -28,7 +28,7 @@ import { applyServerSetting } from "../chat/delivery.js";
 import { obFlush, obLeft } from "../chat/outbox.js";
 import { connStatus, onAck } from "../chat/acks.js";
 import { SEEN, seenKey } from "../chat/seen-heads.js";
-import { draftsLeft } from "../composer/drafts.js";
+import { draftsForget, draftsLeft } from "../composer/drafts.js";
 import { dmChannel, dmInit, dmLeft } from "../dm/direct.js";
 import { openHome } from "../dm/home.js";
 import { onCallMsg } from "../calls/core.js";
@@ -157,7 +157,7 @@ export function leaveServer(s, at) { // at: when I left it (another device of mi
   saveServers();
   store.del("hive-chan-" + s.id);
   obLeft(s); // what waited to be sent there
-  draftsLeft(); // and the files of what I was writing there
+  if (s.dm) draftsLeft(); else draftsForget(s); // and what I was writing there (a conversation can be opened again)
   store.del(closedKey(s));
   pluginsServerLeft(s.id); // its server plugins stop, their data on this device goes (plugins)
   if (S.current === s.id) {

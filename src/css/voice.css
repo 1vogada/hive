@@ -1,6 +1,6 @@
 /* ---------- voice messages: the 🎤 button, the recorder over the message box, the player (voice messages in app.js) ---------- */
 .voice-btn[hidden] { display: none; }
-.input-box.voice-on { position: relative; }
+.input-box.voice-on { position: relative; } .input-box.voice-on > :not(.voice-rec) { visibility: hidden; } /* (nobody types under it, and Tab passes it by) */
 .composer.voice-active > .send { display: none; }
 .voice-rec { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 2px; min-width: 0;
   border-radius: inherit; background: var(--box, var(--panel)); color: var(--box-text, var(--text)); }

@@ -17,13 +17,15 @@ import { vofOut } from "../features/view-once-files.js";
 import { inBox } from "../composer/boxes.js";
 import { attachNo, postNo } from "./extras.js";
 import { mfxCmd } from "../features/message-effects.js";
-import { draftGive, draftHad, draftOut, draftTake, rowsOf } from "../composer/drafts.js";
+import { editFailed } from "../composer/submit.js";
+import { draftGive, draftHad, draftOut, draftTake, editOff, editTake, rowsOf } from "../composer/drafts.js";
 import { plActSent } from "../plugins/activity.js";
 
 // ---------- sending ----------
 // The words of draft d go out in its chat, as text (the :codes: in them are emoji already), whatever is open by then. edit: they are that edit's (d.edit).
 // raw: how they stand in the box, where they are taken out. had: what goes along with them (draftHad). It throws why it can't be: .quiet (the
-// message says it), .keep (called off in the preview), .discard (to be thrown away). Nothing is lost then, all of it is still in the draft
+// message says it), .keep (called off in the preview), .discard (to be thrown away). Nothing is lost then, all of it is still in the draft.
+// Once it is done the box is free for the next message, and this one goes on by itself: it stands in the log, grey until it is there
 export async function sendWords(d, text, { edit = null, raw = text, had = draftHad(d) } = {}) {
   const { s, chId, th: t } = d, box = rowsOf(d);
   const may = () => { const no = postNo(s, t, chId); if (no) throw quietError(no); }; // (a draft, or the right to write went away while it was written)
@@ -31,11 +33,13 @@ export async function sendWords(d, text, { edit = null, raw = text, had = draftH
   if (edit) {
     const m = box.byId.get(edit.id);
     if (!m || m.deleted) throw quietError(m ? "That message was deleted" : "That message isn't here any more");
-    if (text === m.t) return;
+    if (text === m.t) return editOff(d);
     const ev = gtMark({ k: "edit", ref: edit.id, t: text });
     await sendCheck(s, { payload: ev, box, chId, t, edit: m }); // preview before sending (chat box settings)
     may();
-    if (t) await sendThreadEvent(s, t, ev); else await sendEvent(s, chId, ev);
+    if (d.edit !== edit) return; // (called off, or the message is gone)
+    editTake(d, raw);
+    saveEdit(s, t, chId, m, ev).catch((err) => editFailed(d, m.id, raw, err));
     return;
   }
   // "/later 1h hi": posted now, shown at that time. "/disappear 1h hi": gone after an hour. "/effect confetti hi". Or what was picked for it with ⏰ ⏱ ✨
@@ -49,7 +53,7 @@ export async function sendWords(d, text, { edit = null, raw = text, had = draftH
   if (!payload.t && !files.length) throw quietError("Write your message after " + text); // (a command alone)
   if (re && !replyGone(s, re)) { payload.re = re.id; replyExp(box, payload); }
   gtMark(payload); // greentext (chat box settings)
-  vofOut(d, files, payload); // the tray's "view once" (view-once attachments)
+  vofOut(s, chId, out, payload); // the tray's "view once" (view-once attachments)
   // (asked again after the preview, which may have been open for a while)
   const check = () => {
     may();
@@ -64,6 +68,8 @@ export async function sendWords(d, text, { edit = null, raw = text, had = draftH
   check();
   await sendCheck(s, { payload, files, box, chId, t }); // preview before sending
   check();
+  const bad = files.find((a) => a.why); // (it said there that this one can't be sent, so it isn't among them any more)
+  if (bad) { out.files = files.filter((a) => !a.why); if (!payload.t && !out.files.length) throw quietError(bad.why); }
   const here = inBox(d);
   if (here === "main") plActSent(payload.t); // (plugins)
   const taken = draftTake(d, raw, out);
@@ -73,4 +79,14 @@ export async function sendWords(d, text, { edit = null, raw = text, had = draftH
   sendOptimistic(s, t ? { t } : { chId }, payload, taken.files, { ttl: false, back: () => draftGive(d, taken) });
   if (here && !t) markSeen(s, chId);
   if (here === "main") composerExtras(s, curChannel());
+}
+// my message m is being changed: grey until it is
+async function saveEdit(s, t, chId, m, ev) {
+  const was = m.t, grey = (on) => { for (const row of document.querySelectorAll(`.log > .msg[data-id="${CSS.escape(m.id)}"]`)) row.classList.toggle("pending", on); };
+  grey(true);
+  try {
+    if (t) await sendThreadEvent(s, t, ev); else await sendEvent(s, chId, ev);
+    // my own app left it out (what I may do here changed while it was on its way), so every app does
+    if (m.t === was && !m.deleted) throw quietError("Something changed here while it was on its way");
+  } finally { grey(false); }
 }

@@ -1,6 +1,6 @@
 import { clean, PLAIN_IV } from "../shared/basics.js";
 import {
-  cleanPin, expField, govFx, mayDelete, mayEdit, oneEmoji, rowPlain, textLimit, waitIn,
+  cleanPin, editFits, editText, expField, govFx, mayDelete, mayEdit, oneEmoji, rowPlain, textLimit, waitIn,
 } from "../shared/messages.js";
 import { mediaNo } from "../shared/rows.js";
 import { $, HISTORY, MAX_PAGES, PAGE } from "../core/constants.js";
@@ -74,10 +74,11 @@ export function insertSorted(arr, msg) {
   arr.splice(i, 0, msg);
   return i;
 }
+export const hasFiles = (m) => m.files.length > 0 || !!(m.vf && m.vf.length); // (vf: view-once attachments)
 export function applyFx(msg, f) {
   if (f.rid && (msg.fxRows ||= []).length < 400) msg.fxRows.push(f.rid); // its edit, reaction and pin rows: a real delete takes them too
   if (f.k === "edit") {
-    if (f.t == null || !mayEdit(msg, f)) return;
+    if (!editFits(f.t, hasFiles(msg)) || !mayEdit(msg, f)) return;
     ehKeep(msg, f); // (edit history)
     if (!msg.editAt || f.at >= msg.editAt) { msg.t = f.t; msg.gt = f.gt === true; msg.edited = true; msg.editAt = f.at; } // an edit brings its own greentext flag
   } else if (f.k === "del") {
@@ -279,7 +280,7 @@ export async function handleRowInner(s, row, live) {
   if (kind === "edit" || kind === "del" || kind === "react") {
     const f = {
       k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at, rid: id,
-      t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, textLimit(gate)) : null, gt: p.gt === true, // an edit: the editor's limit at its row
+      t: editText(p, textLimit(gate)), gt: p.gt === true, // an edit: the editor's limit at its row
       e: oneEmoji(p.e) || cemoTok(p.e), on: p.on !== false, // (custom server emoji: a <:name:id> token)
     };
     govFx(f, gate, p);

@@ -1,17 +1,24 @@
 import { $ } from "../core/constants.js";
-import { copy, toast } from "../core/helpers.js";
+import { copy, isTouch, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
+import { closeGifs } from "../features/gif-picker.js";
 import { saidBy } from "../people/profiles.js";
 import { trayDraw } from "./attachments.js";
+import { insertAtCaret } from "./mentions.js";
 import { cur } from "../render/render.js";
 import { curThread, T } from "../threads/rules.js";
-import { laterChips } from "../features/send-later.js";
+import { fmtTtl } from "../features/disappearing.js";
+import { laterChips, laterFmt } from "../features/send-later.js";
 import { EH_EDIT_NOTE } from "../features/edit-history.js";
 import { refreshComposer } from "../chat/extras.js";
+import { mfxName } from "../features/message-effects.js";
+import { toChat } from "./submit.js";
+import { undoStart } from "./undo.js";
 import {
-  blank, draftFor, draftKeep, draftKey, draftsLeft, editLost, editOff, editWords, replyOff, rowsOf,
+  blank, draftFor, draftKeep, draftKey, draftPut, draftsLeft, editLost, editOff, editWords, replyOff, rowsOf,
 } from "./drafts.js";
+import { voiceDraw } from "../features/voice.js";
 import { inSplit, SP, splitAt } from "../features/split.js";
 
 // ---------- the three message boxes ----------
@@ -52,25 +59,66 @@ export function boxesFollow() {
     if (d.edit) d.edit.t = b.ta.value; else d.t = b.ta.value;
     b.d = blank(); draftKeep(d);
   }
-  for (const [b, at] of go) { const d = b.d = draftFor(at); b.ta.value = d.edit ? d.edit.t : d.t; }
-  for (const [b] of go) boxDraw(b.k);
+  for (const [b, at] of go) { const d = b.d = draftFor(at); b.ta.value = d.edit ? d.edit.t : d.t; undoStart(b); }
+  for (const [b] of go) { boxDraw(b.k); closeGifs(b.k); } // (a GIF that is picked goes out at once: not in another chat)
   laterChips();
   draftsLeft();
 }
 // other words in box k, not typed ones. Everything that listens to it hears of them (nobody is told that I'm typing: submit.js)
 export function boxPut(k, t) { const { ta } = BOX[k]; ta.value = t; ta.dispatchEvent(new CustomEvent("input", { detail: "put" })); }
+// does somebody see draft d right now, in a box that they can write in?
+export const boxShows = (d) => { const k = inBox(d); return !!k && !BOX[k].ta.disabled && BOX[k].ta.offsetParent !== null; };
+// a window that makes words for the message in box k (a table, a formula, a time) is opening. → (text, {block: on lines of its own, old: {from, to}, the
+// piece that it replaces}) puts them in, at the caret. By then another chat can be in that box (its channel was deleted, a notification was
+// clicked): they go to where they were made for all the same
+export function intoBox(k) {
+  const { d, ta } = BOX[k], { edit } = d, was = ta.value, at = { s: d.s, chId: d.chId, th: d.th };
+  const gap = (before, block) => (!before || (block ? /\n$/ : /\s$/).test(before) ? "" : block ? "\n" : " ");
+  return (text, { block = false, old = null } = {}) => {
+    const now = inBox(d), same = (v) => old && v.slice(old.from, old.to) === was.slice(old.from, old.to);
+    if (now && d.edit === edit) {
+      const { ta } = BOX[now];
+      if (same(ta.value)) ta.setSelectionRange(old.from, old.to); else text = gap(ta.value.slice(0, ta.selectionStart), block) + text;
+      insertAtCaret(text, ta);
+      if (!isTouch) ta.focus();
+      return;
+    }
+    const v = edit ? edit.t : d.t, t = same(v) ? v.slice(0, old.from) + text + v.slice(old.to) : v + gap(v, block) + text;
+    if (d.edit !== edit) return toChat(at, "The message you made that for isn't being edited any more", text, false);
+    if (edit) edit.t = t; else draftPut(d, t);
+    toChat(at, "It was added to the message you were writing", text);
+  };
+}
 
 // ---- what a box shows of its draft
-export function boxDraw(k) { composeDraw(k); trayDraw(k); busyDraw(k); refreshComposer(k); }
+export function boxDraw(k) { composeDraw(k); trayDraw(k); busyDraw(k); voiceDraw(k); refreshComposer(k); }
 export function draftDraw(d) { const k = inBox(d); if (k) boxDraw(k); }
 function composeDraw(k) {
-  const { bar, barText, d } = BOX[k];
-  bar.hidden = !d.edit && !d.re;
+  const { bar, barText, d, ta } = BOX[k], on = !!(d.edit || d.re);
+  bar.hidden = !on;
+  if (on) ta.setAttribute("aria-describedby", barText.id); else ta.removeAttribute("aria-describedby"); // (a screen reader says it with the box)
   if (d.edit) barText.replaceChildren(mkEl("b", { text: "Editing message" }), ...(d.s.eh ? [" · " + EH_EDIT_NOTE] : []), " · Esc to cancel"); // (edit history)
   else if (d.re) barText.replaceChildren("Replying to ", mkEl("b", { text: d.re.n }));
 }
+// what was picked for the next message is said in words above the box, when no button on it shows that: it is behind the ^, or this box has none
+const PICKS = {
+  later: { none: 0, say: (v) => "goes out " + laterFmt(v), main: "laterBtn", thread: "tLaterBtn" },
+  ef: { none: "", say: (v) => "comes with " + mfxName(v), main: "effectBtn", thread: "tEffectBtn" },
+  ttl: { none: 0, say: (v) => "disappears after " + fmtTtl(v), main: "disappearBtn", thread: "tDisappearBtn" },
+};
+const btnShows = (id) => { const b = id && $(id); return !!b && !b.closest(".cb-drawer") && b.offsetParent !== null; };
+export function picksDraw(k) {
+  const { d, bar } = BOX[k], id = { main: "picks", thread: "tPicks", split: "splitPicks" }[k], what = d.edit ? [] : Object.keys(PICKS).filter((x) => d[x] && !btnShows(PICKS[x][k]));
+  let line = $(id);
+  if (!line && !what.length) return;
+  if (!line) bar.before(line = mkEl("div", { id, class: "later-bar picks" }, mkEl("span", {}), mkEl("button", { type: "button", class: "link-btn", text: "Take that off" })));
+  line.hidden = !what.length;
+  const words = what.map((x) => PICKS[x].say(d[x]));
+  line.firstChild.textContent = "Your next message " + (words.length > 1 ? words.slice(0, -1).join(", ") + " and " : "") + words.slice(-1);
+  line.lastChild.onclick = () => draftPick(d, Object.fromEntries(what.map((x) => [x, PICKS[x].none])));
+}
 // something was picked for the next message of draft d, in a menu that was opened for it: when it goes out, an effect, a timer
-export function draftPick(d, what) { Object.assign(d, what); draftDraw(d); const k = inBox(d); if (k) BOX[k].ta.focus(); }
+export function draftPick(d, what) { Object.assign(d, what); draftDraw(d); draftKeep(d); const k = inBox(d); if (k) BOX[k].ta.focus(); }
 // something is on its way out of it: nothing else goes until then. When that takes a moment the button says so
 export function busyDraw(k) { const { send, d: { go } } = BOX[k]; send.disabled = !!go; send.classList.toggle("busy", !!go && go.slow); }
 

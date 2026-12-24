@@ -116,8 +116,9 @@
 .input-box.too-long, .input-box.too-long:focus-within { border-color: var(--bad); }
 .composer .send { height: 44px; flex: none; padding: 0 14px; }
 .composer .send:disabled { opacity: .6; cursor: default; }
-.composer .send.busy .send-txt::after { content: "…"; }
+.composer .send.busy::after { content: none; } .composer .send.busy .send-txt::after { content: "…"; }
 .send-ico { display: none; }
+.composer.slim .send { width: 44px; padding: 0; } .composer.slim .send-txt { display: none; } .composer.slim .send-ico { display: inline; }
 
 /* files waiting to be sent */
 .tray {
@@ -127,6 +128,7 @@
 .compose-bar:not([hidden]) + .tray { border-top-left-radius: 0; border-top-right-radius: 0; }
 .tray-item { position: relative; width: 96px; flex: none; }
 .tray-item img, .tray-ico { width: 96px; height: 72px; object-fit: cover; border-radius: 6px; background: var(--panel); display: grid; place-items: center; font-size: 28px; }
+.tray-ico.wait { color: var(--muted); } .tray-ico.wait > .ui-ico { animation: tray-wait 1.2s ease-in-out infinite alternate; } @keyframes tray-wait { from { opacity: .35; } } @media (prefers-reduced-motion: reduce) { .tray-ico.wait > .ui-ico { animation: none; } }
 .tray-name { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
 .tray-x {
   position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; padding: 0; border-radius: 50%;

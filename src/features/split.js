@@ -15,7 +15,6 @@ import { gateBeside, nsfwBlocked } from "../channels/age-warning.js";
 import { chanAi } from "../server/ai-modes.js";
 import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
 import { away, updateTitle } from "../chat/notifications.js";
-import { addFiles } from "../composer/attachments.js";
 import { markSeen } from "../chat/read-markers.js";
 import { cur, unreadDrawn } from "../render/render.js";
 import { phoneLayout } from "../render/panes.js";
@@ -26,14 +25,12 @@ import { T, threadMsg } from "../threads/rules.js";
 import { readSoon } from "../chat/acks.js";
 import { seenDraw, seenSoon } from "../chat/seen-heads.js";
 import { quickSwitcher } from "../ui/quick-switcher.js";
-import { appendTtlNote, fmtTtl, ttlNotes } from "./disappearing.js";
-import { laterFmt } from "./send-later.js";
-import { BOX, boxesFollow, draftPick, goneToast, writtenIn } from "../composer/boxes.js";
-import { mfxName } from "./message-effects.js";
+import { appendTtlNote, ttlNotes } from "./disappearing.js";
+import { boxesFollow, goneToast, writtenIn } from "../composer/boxes.js";
 import { wireBox } from "../composer/submit.js";
 import { flashTo, olderTo } from "../chat/message-links.js";
 import { dmTitle } from "../dm/names.js";
-import { boxLeft } from "../chat/type-on.js";
+import { boxLeft, useBox } from "../chat/type-on.js";
 
 // ---------- two chats side by side ----------
 // A second pane next to the chat (#splitPane): one channel, DM or group that stays open while the main chat goes
@@ -77,7 +74,10 @@ export function openSplit(s, chId) {
   if (isPostChan(s, chId)) return toast("Post channels only open in the main chat");
   if (!splitRoom()) return toast(phoneLayout() ? "This needs a wider screen" : "Not enough room beside this chat. Make the window wider, or hide the member list or the channels");
   splitSet(s.id, chId);
-  splitLoad();
+  const loaded = splitLoad();
+  if (!splitAt()) return; // (the same chat in both: one goes on in the main one)
+  const again = useBox($("splitText"));
+  loaded.then(() => { if (splitIs(s, chId)) again(); });
 }
 function splitSet(sid, chId) {
   SP.sid = sid; SP.chId = chId; SP.n = -1;
@@ -278,24 +278,12 @@ export function splitSeen() {
 }
 
 // ---- its message box
-// what was picked for the next message in this chat, with the buttons that only the main box has (⏰ ✨ ⏱): said here, for it goes along
-export function splitPicks() {
-  const { d, bar } = BOX.split, what = d.edit ? [] : [d.later && "goes out " + laterFmt(d.later), d.ef && "comes with " + mfxName(d.ef), d.ttl && "disappears after " + fmtTtl(d.ttl)].filter(Boolean);
-  let line = $("splitPicks");
-  if (!line) bar.before(line = mkEl("div", { id: "splitPicks", class: "later-bar picks" }, mkEl("span", {}),
-    mkEl("button", { type: "button", class: "link-btn", text: "Take that off", onclick: () => draftPick(BOX.split.d, { later: 0, ef: "", ttl: 0 }) })));
-  line.hidden = !what.length;
-  line.firstChild.textContent = "Your next message " + (what.length > 1 ? what.slice(0, -1).join(", ") + " and " : "") + what.slice(-1);
-}
 export function wireSplit() {
-  const pane = $("splitPane"), ta = $("splitText"), form = $("splitForm"), grip = $("splitGrip");
+  const pane = $("splitPane"), grip = $("splitGrip");
   $("splitX").onclick = leaveSplit;
   $("splitSwap").onclick = splitSwap;
   $("splitMore").onclick = () => { const v = splitView(); if (v) channelMenu(v.s, v.chId, $("splitMore"), { align: "end" }); };
   wireBox("split");
-  const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
-  pane.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
-  pane.addEventListener("drop", (e) => { if (!hasFiles(e)) return; e.preventDefault(); if (!form.hidden && !ta.disabled) addFiles([...e.dataTransfer.files], ta); });
   $("splitLog").addEventListener("scroll", () => readSoon(), { passive: true });
   // width: drag, arrow keys, double-click for half and half
   const w = Number(store.get("hive-split-w"));

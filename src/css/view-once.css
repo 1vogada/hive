@@ -3,6 +3,7 @@
   background: var(--panel); border: 1px dashed var(--line); color: var(--muted); font-size: 11px; line-height: 1.2; text-align: center; }
 .vof-tog:hover { color: var(--text); border-color: var(--muted); }
 .vof-tog.on { background: var(--accent); border: 1px solid var(--accent); color: var(--on-accent); }
+.vof-tog.bad { background: none; border-color: var(--bad); color: var(--bad); }
 .vof-tog[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .vof-one { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 2px solid currentColor; border-radius: 50%; font-weight: 700; font-size: var(--fs-cap); line-height: 1; flex: none; }
 .tray.vof-on .tray-item img { filter: blur(6px) saturate(.7); }

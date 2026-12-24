@@ -5,11 +5,10 @@ import { fmField, fmLabel, fmPick, fmPreview } from "../kit/form.js";
 import { lsKeys, lsTabs } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
 import { myMaxLen } from "../server/row-gate.js";
-import { insertAtCaret } from "../composer/mentions.js";
 import { texInline, texNode } from "../render/tex.js";
 import { tableAt, tblCells } from "../render/tables.js";
 import { cbAnchor } from "../composer/drawer.js";
-import { BOX } from "../composer/boxes.js";
+import { BOX, intoBox } from "../composer/boxes.js";
 import { boxOff } from "../chat/extras.js";
 import { cmpButton } from "../composer/extra-buttons.js";
 
@@ -17,19 +16,6 @@ import { cmpButton } from "../composer/extra-buttons.js";
 // The Σ button in the message box: a grid to type a table in, or a formula with the usual parts to click and a live
 // preview. Both only put text in the box (render/tables.js and render/tex.js draw it); "/table 3x4" and "/maths" open them.
 // With the caret in a table or a formula, or right behind it, the same menu opens that one again.
-// (also a time: times.js) where the caret is: on a line of its own (block) or as a word, and typing goes on behind it
-export function putIn(k, text, block = false) {
-  const ta = BOX[k].ta, before = ta.value.slice(0, ta.selectionStart ?? ta.value.length);
-  insertAtCaret((!before || (block ? /\n$/ : /\s$/).test(before) ? "" : block ? "\n" : " ") + text, ta);
-  if (!isTouch) ta.focus();
-}
-// in place of what stands there (old: {from, to})
-function putOver(k, text, old) {
-  const ta = BOX[k].ta;
-  ta.setSelectionRange(old.from, old.to);
-  insertAtCaret(text, ta);
-  if (!isTouch) ta.focus();
-}
 
 // ---- a table
 const TB_COLS = 20, TB_ROWS = 60; // (a message can have 200 rows)
@@ -77,7 +63,7 @@ export function tableDialog(k, arg = "", old = null) {
   const cell = (r, c) => grid.querySelector(`.tb-c[data-r="${r}"][data-c="${c}"]`), hand = (kind, i) => grid.querySelector(`.tb-h[data-${kind}="${i}"]`);
   const words = () => t.rows.some((r) => r.some((x) => x.trim())), nameOf = (c) => t.rows[0][c].trim() || `Column ${c + 1}`;
   // how much still fits in the message
-  const { s, chId } = BOX[k].d, room = myMaxLen(s, chId) - BOX[k].ta.value.length + (old ? old.to - old.from : 0);
+  const put = intoBox(k), { s, chId } = BOX[k].d, room = myMaxLen(s, chId) - BOX[k].ta.value.length + (old ? old.to - old.from : 0);
   let due = 0, long = false, w = null;
   // what follows from what is in the cells: how they line up, what a screen reader calls them, the preview
   const follow = () => {
@@ -177,7 +163,7 @@ export function tableDialog(k, arg = "", old = null) {
     body: [grid, fmLabel({ label: "How it will look" }, look)], focus: () => (isTouch ? null : cell(0, 0)),
     acts: [{ label: "Cancel", close: true }, { label: old ? "Update the table" : "Add to message", primary: true, run: () => tableText(t) }] });
   follow();
-  w.done.then((x) => { if (x) { if (old) putOver(k, x, old); else putIn(k, x + "\n", true); } });
+  w.done.then((x) => { if (x) put(old ? x : x + "\n", { block: true, old }); });
 }
 
 // ---- a formula
@@ -214,6 +200,7 @@ function mathsText(tex, own) {
   return own ? `$$${t}$$` : t.endsWith("\\") || !texInline(`$${t}$`) ? `\${${t}}$` : `$${t}$`;
 }
 export function mathsDialog(k, tex = "", old = null) {
+  const put = intoBox(k);
   let how = old && !old.own ? "in" : "own", tab = "basics", told = 0;
   const show = mkEl("div", { class: "tx-show", role: "region", "aria-label": "How it will look", "aria-live": "polite" }), parts = mkEl("div", { class: "tx-parts", role: "group" });
   const alone = () => (box.value.includes("$") ? "A $ in it, so it goes on a line of its own" : box.value.trim().length > TX_WORD ? `Longer than ${TX_WORD} characters, so it goes on a line of its own` : "");
@@ -263,7 +250,7 @@ export function mathsDialog(k, tex = "", old = null) {
       return mathsText(box.value, how === "own" || !!alone());
     } }] });
   fill(); draw();
-  w.done.then((x) => { if (x) { if (old) putOver(k, x, old); else putIn(k, x.startsWith("`") ? x + "\n" : x + " ", x.startsWith("`")); } });
+  w.done.then((x) => { const block = !!x && x.startsWith("`"); if (x) put(old ? x : x + (block ? "\n" : " "), { block, old }); });
 }
 export function wireTableMaths() {
   for (const k of ["main", "thread"]) cmpButton(k, { id: "sheetBtn", tid: "tSheetBtn", ico: "sigma", title: "Add a table or a formula (or type /table, /maths)", run: (b) => {

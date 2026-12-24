@@ -6,14 +6,21 @@ import { prefs } from "../settings/prefs.js";
 // (resizable message box, 4 Dec 2026) the box grows with its text up to prefs.chat.maxH; dragging its top edge
 // (.box-grip) sets a height of its own, kept per device (hive-box-h-<textarea id>; 0 or none: grow as before). The box
 // never drops below that height, and still grows past it up to the larger of the two.
-const BOX_MIN = 42;
+const BOX_MIN = 42, LOG_MIN = 56, SLIM = 380; // px: the box at least; what stays of the messages above it; a form narrower than that is "slim"
 const boxMax = () => Math.max(BOX_MIN + 20, Math.min(600, Math.round((window.visualViewport ? visualViewport.height : innerHeight) * 0.6)));
 const boxH = (ta) => { const h = Number(store.get("hive-box-h-" + ta.id)) || 0; return h > BOX_MIN ? Math.min(h, boxMax()) : 0; };
+// how high it can get where it is: in a low window (a phone on its side) the messages above it have little to spare, and Send stays in sight
+function boxRoom(ta) {
+  const pane = ta.closest(".main, .split-pane, .thread-pane"), log = pane && pane.querySelector(".log:not([hidden])");
+  if (!log || !ta.offsetHeight) return Infinity;
+  const over = Math.max(0, ta.form.getBoundingClientRect().bottom - pane.getBoundingClientRect().bottom); // (it is out of the window already)
+  return Math.max(BOX_MIN, ta.offsetHeight + log.clientHeight - over - LOG_MIN);
+}
 export function growTa(ta) {
-  const fix = boxH(ta), cap = Math.max(prefs.chat.maxH, fix);
+  const fix = boxH(ta), room = boxRoom(ta), cap = Math.min(room, Math.max(prefs.chat.maxH, fix));
   ta.style.maxHeight = fix ? cap + "px" : "";
   ta.style.height = "auto";
-  ta.style.height = Math.max(fix, Math.min(ta.scrollHeight, cap)) + "px";
+  ta.style.height = Math.min(room, Math.max(fix, Math.min(ta.scrollHeight, cap))) + "px";
   const g = ta.closest(".composer") && ta.closest(".composer").querySelector(".box-grip");
   if (g) g.setAttribute("aria-valuenow", String(Math.round(ta.getBoundingClientRect().height)));
 }
@@ -66,7 +73,13 @@ export function wireBoxGrips() {
       h = nh;
     }).observe(log);
   }
-  const regrow = () => { for (const id of ["text", "tText", "splitText"]) if ($(id)) growTa($(id)); };
+  const all = ["text", "tText", "splitText"].map($), regrow = () => all.forEach(growTa);
   addEventListener("resize", regrow);
   if (window.visualViewport) visualViewport.addEventListener("resize", regrow);
+  // one that got wider or narrower breaks its lines elsewhere. A narrow one needs its width for the words: Send is an icon there (css/messages.css)
+  if (window.ResizeObserver) for (const ta of all) {
+    const { form } = ta;
+    let w = 0;
+    new ResizeObserver(() => { if (form.clientWidth === w) return; w = form.clientWidth; form.classList.toggle("slim", w > 0 && w < SLIM); growTa(ta); }).observe(form);
+  }
 }

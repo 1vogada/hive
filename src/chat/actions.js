@@ -94,5 +94,5 @@ export function insertMention(name, intoThread = false) {
 export function startReply(m) { const k = answersIn(m); if (!m.local && !boxOff(BOX[k].ta)) composeReply(k, m); }
 // can I edit m? It has words of its own, or a picture that can get some: those of a poll, a list or a game are only there for apps that
 // don't know it
-export const canEdit = (s, m) => m.s === s.me && !m.deleted && !m.local && (!!m.t || m.files.length > 0) && !(m.poll || m.cl || m.game || m.wb || m.dice || m.cr || m.rp);
+export const canEdit = (s, m) => m.s === s.me && !m.deleted && !m.local && (!!m.t || m.files.length > 0) && !(m.poll || m.cl || m.game || m.wb || m.dice || m.cr || m.rp || m.fw); // (forwarded: they are somebody else's words)
 export function startEdit(m) { const k = answersIn(m); if (!m.local && !boxOff(BOX[k].ta)) composeEdit(k, m); }

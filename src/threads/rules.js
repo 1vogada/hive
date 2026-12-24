@@ -1,7 +1,7 @@
 import { clean, PLAIN_IV } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import {
-  expField, govFx, oneEmoji, rowPlain, textLimit, THREAD_NAME_MAX, threadStart, waitIn,
+  editText, expField, govFx, oneEmoji, rowPlain, textLimit, THREAD_NAME_MAX, threadStart, waitIn,
 } from "../shared/messages.js";
 import { $, HISTORY } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
@@ -227,7 +227,7 @@ async function handleThreadRow(s, t, row, live) {
   if (kind === "edit" || kind === "del" || kind === "react") {
     const f = {
       k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at, rid: id,
-      t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, textLimit(gate)) : null, gt: p.gt === true, // an edit: the editor's limit at its row
+      t: editText(p, textLimit(gate)), gt: p.gt === true, // an edit: the editor's limit at its row
       e: oneEmoji(p.e) || cemoTok(p.e), on: p.on !== false, // (custom server emoji: a <:name:id> token)
     };
     govFx(f, gate, p);

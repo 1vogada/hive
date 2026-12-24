@@ -6,7 +6,7 @@ import { closeMenu, menuEl, openMenu } from "../kit/menu.js";
 import { cbLayNorm, prefs } from "../settings/prefs.js";
 import { openUserSettings } from "../settings/page.js";
 import { setChat } from "../settings/chatbox.js";
-import { BOX } from "./boxes.js";
+import { BOX, picksDraw } from "./boxes.js";
 
 // ---- composer drawer: the message box's buttons in a bar and a ^ drawer (like the Windows tray's hidden icons)
 // The buttons right of the text are slots (CB_SLOTS, plus the plugins' pinned buttons); 📎 attach and Send are not and
@@ -138,6 +138,7 @@ export function cbFit(k) {
   if (had && ui.dr.hidden && ui.dr.contains(had) && !ui.chev.hidden) ui.chev.focus({ preventScroll: true });
   else if (had && had !== document.activeElement && had.isConnected && cbShown(had) && (!document.activeElement || document.activeElement === document.body)) had.focus({ preventScroll: true });
   if (st.mo) st.mo.takeRecords(); // our own changes don't ask for another round
+  picksDraw(k); // (a button that shows what was picked went behind the ^, or came back)
 }
 export function cbFitSoon(k) { // once per batch of changes, before the next paint (a microtask, not a frame: no flash)
   const st = CB_FIT[k];
@@ -246,6 +247,7 @@ function cbWireSlot(k, b) {
   if (b._cbk) return;
   b._cbk = k;
   b.classList.add("cb-slot");
+  b._at = () => { const { dr, chev } = CB_FIT[k].ui; return !dr.hidden || !dr.contains(b) ? null : isTouch ? chev : BOX[k].ta; }; // (a menu that it opened closes: the drawer has by then. kit/float.js spotOf)
   cbDragWire(b, CB_FIT[k].drag);
   b.addEventListener("contextmenu", (e) => {
     e.preventDefault(); e.stopPropagation();

@@ -42,7 +42,7 @@ import { voArrived } from "./view-once.js";
 import { growTa } from "../composer/box.js";
 import { BOX, draftPick } from "../composer/boxes.js";
 import { boxShut, sendNo } from "../chat/extras.js";
-import { notSent } from "../composer/submit.js";
+import { toChat } from "../composer/submit.js";
 import { draftFor, draftKey, draftWords } from "../composer/drafts.js";
 import { boxScan, moreToScan, scanMore } from "../chat/all-chats.js";
 import { inboxSoon } from "../chat/inbox.js";
@@ -289,7 +289,7 @@ export async function laterSend(s, where, payload, attach, back = null) {
     toast("⏰ Scheduled for " + laterFmt(payload.at), { action: "Scheduled…", run: () => laterList(at) });
   } catch (e) {
     if (!e || !e.quiet) console.error(e);
-    notSent(at, "Couldn't schedule the message: " + String((e && (e.message || e.error)) || e || "error").slice(0, 200), payload.t, !!back && back());
+    toChat(at, "Couldn't schedule the message: " + String((e && (e.message || e.error)) || e || "error").slice(0, 200), payload.t, !!back && back());
   }
 }
 // my messages that are still waiting: in a box (and, for a channel, its loaded threads), or everywhere this app has loaded

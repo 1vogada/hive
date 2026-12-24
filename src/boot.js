@@ -24,7 +24,7 @@ import { closeViewer } from "./chat/files.js";
 import { addFiles, takesFiles } from "./composer/attachments.js";
 import { jumpState, markSeen, readSync } from "./chat/read-markers.js";
 import { applyTheme, unlockAudio } from "./settings/sound-theme.js";
-import { cur, curChannel, renderAll, unreadDrawn } from "./render/render.js";
+import { cur, renderAll, unreadDrawn } from "./render/render.js";
 import { wireSideDrag } from "./render/sidebar.js";
 import { shutDrawers, toggleSide, wireSideLayout } from "./render/panes.js";
 import { renderHead } from "./render/log.js";
@@ -42,9 +42,9 @@ import { newsBoot } from "./features/whats-new.js";
 import { wireComfort } from "./settings/sync.js";
 import { openUserSettings } from "./settings/page.js";
 import { wireChatbox } from "./settings/chatbox.js";
-import { boxShut } from "./chat/extras.js";
 import { wireBox } from "./composer/submit.js";
 import { jumpToLink, msgLinkFromHash } from "./chat/message-links.js";
+import { wireVoice } from "./features/voice.js";
 import { wireMsgExtras } from "./chat/extras-wiring.js";
 import { DM, friendsList } from "./dm/friends.js";
 import { dmList } from "./dm/names.js";
@@ -137,26 +137,15 @@ export async function main() {
     e.preventDefault();
     addFiles(files, ta);
   });
-  // drag and drop
-  const main = $("main");
-  let dragDepth = 0;
-  const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
-  main.addEventListener("dragenter", (e) => { if (!hasFiles(e) || !curChannel()) return; e.preventDefault(); if (boxShut($("text"))) return; dragDepth++; $("drop").hidden = false; });
-  main.addEventListener("dragover", (e) => { if (hasFiles(e) && curChannel()) e.preventDefault(); });
-  main.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").hidden = true; } });
-  main.addEventListener("drop", (e) => {
-    if (!hasFiles(e)) return;
-    e.preventDefault(); dragDepth = 0; $("drop").hidden = true;
-    addFiles([...e.dataTransfer.files], $("text"));
-  });
-  // anywhere else (Home, the lists beside the chat) nothing takes them: the browser would open the file instead of Hive
-  window.addEventListener("dragover", (e) => { if (hasFiles(e) && !e.defaultPrevented && !e.target.closest("input[type=file]")) { e.preventDefault(); e.dataTransfer.dropEffect = "none"; } });
+  // files dropped anywhere but on a chat (composer/attachments.js wireDrop: Home, the lists beside it): nothing takes them, or the browser would open the file instead of Hive
+  window.addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files") && !e.defaultPrevented && !e.target.closest("input[type=file]")) { e.preventDefault(); e.dataTransfer.dropEffect = "none"; } });
   const app = $("app");
   if (store.get("hive-members") === "0") app.classList.add("no-members");
   wireSideLayout();
   wireThreads();
   wireSplit();
   wireReceipts();
+  wireVoice();
   wireCalls();
   wireProfiles();
   $("openSide").onclick = toggleSide; // desktop: collapse/expand the channel list; phone: the drawer

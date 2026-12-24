@@ -122,11 +122,15 @@ function sgMake(b) {
   addEventListener("resize", () => sgFit(b));
   if (window.visualViewport) visualViewport.addEventListener("resize", () => sgFit(b));
 }
-// no higher than what is free above the message box (a phone's keyboard leaves little)
+// It stands above the message box and what goes along with the message (the reply, its files, what was picked), and is no higher than what is
+// free there. A phone's keyboard leaves little: then it lies on those
+const SG_LOW = 170; // px
 function sgFit(b) {
   if (!b.view) return;
-  const vv = window.visualViewport, top = Math.max(vv ? vv.offsetTop : 0, b.form.parentElement.getBoundingClientRect().top);
-  b.el.style.setProperty("--sg-room", Math.max(110, Math.round(b.form.getBoundingClientRect().top - top - 12)) + "px");
+  const vv = window.visualViewport, pane = b.form.parentElement, top = Math.max(vv ? vv.offsetTop : 0, pane.getBoundingClientRect().top), y = b.form.getBoundingClientRect().top;
+  const along = [...pane.children].find((x) => x.matches(".compose-bar, .tray, .picks") && x.offsetHeight), up = along ? y - along.getBoundingClientRect().top : 0, on = y - up - top - 12 >= SG_LOW ? up : 0;
+  b.el.style.setProperty("--sg-up", Math.round(on) + "px");
+  b.el.style.setProperty("--sg-room", Math.max(110, Math.round(y - on - top - 12)) + "px");
 }
 function sgDraw(b, v) {
   if (!b.el) sgMake(b);

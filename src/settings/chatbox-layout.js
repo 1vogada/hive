@@ -1,4 +1,4 @@
-import { isTouch, store, toast } from "../core/helpers.js";
+import { isTouch, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
@@ -16,7 +16,6 @@ import {
   CB_SLOTS, CB_SW, CBD, cbDragWire, cbLay, cbLayMove, cbName, cbSlotEls, cbSlotItems,
 } from "../composer/drawer.js";
 import { mdPreview, togglePreview } from "../chat/extras.js";
-import { draftsLeft } from "../composer/drafts.js";
 import { dmList, dmTitle, groupAvatarEl, peerAvatarEl } from "../dm/names.js";
 
 // ---- the message box's buttons (composer/drawer.js), as a picture of the box: the drawer open above it, the bar in it. The
@@ -147,8 +146,7 @@ export function usChatbox(el) {
       sw("emoticons", "Turn :) into emoji", "Text faces become emoji when you send.", ":) 🙂  :D 😄  ;) 😉  :P 😛  :( 🙁  <3 ❤️. Not in `code`."),
       fmSwitch({ title: "Formatting preview under the box", desc: "How your **bold** and lists will look, while you type.", on: mdPreview.on, set: (on) => { if (mdPreview.on !== on) togglePreview(); } }),
       sw("spell", "Spellcheck", "Your browser underlines spelling mistakes."),
-      sw("drafts", "Keep drafts per channel", "Text you haven't sent waits in its channel or thread, in this browser.", "An edit, attached files and what you picked for the message (a time, an effect, a timer) wait there too, until you reload Hive. Off: the box empties when you switch, and saved drafts are deleted.",
-        { after: (on) => { if (on) return; for (const key of store.keys("hive-draft-")) store.del(key); draftsLeft(); } })),
+      sw("drafts", "Keep drafts per channel", "Text you haven't sent waits in its channel or thread, in this browser.", "So does what it answers and what you picked for it (a time, an effect, a timer). An edit and attached files wait too, until you reload Hive. Off: the box empties when you switch, and saved drafts are deleted.")),
     previewCard(),
     fmGroup({ foot: keptWhere() },
       fmRow({ title: "How messages look", icon: "chat", desc: "Layout, bubbles, formatting, greentext and quick reactions", go: () => usGo("messages") }),
