@@ -218,7 +218,7 @@ export async function handleRowInner(s, row, live) {
     expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
     botMsgMark(s, box, row, msg, gate); // a bot's message its settings don't allow: folded (bot settings)
-    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, chId, false) || panicDrop(s, row, msg.s, chId, p))) return refuseLocal(s, box, p.cn); // too soon for the slowmode
+    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, chId, false) || panicDrop(s, row, msg.s, chId, p))) return refuseLocal(s, box, msg, p, chId); // too soon for the slowmode
     msgExtras(s, msg, p, live); // poll, forwarded-from
     if (laterHold(s, box, chId, null, msg, row, p)) return; // send later: not due yet, hidden until its time (or placed at it)
     if (live) pluginMsgLive(s, chId, msg); // (plugins)

@@ -15,8 +15,7 @@ server. On a computer; a phone has no room for it.
 - **⋯** on top of it is the menu of its channel or conversation. The buttons on top of the main chat (Search, Pinned messages,
   Saved messages...) are about the main chat.
 - What you see there counts as read. What you are writing [stays with its chat](chat-box-settings.md#what-you-are-writing), also
-  when you swap the two. What was picked for the next message with ⏰ ✨ ⏱ stands on top of the message box there, with
-  **Take that off**.
+  when you swap the two.
 - A click on the line above a reply goes to the message it answers in the same pane, also when that one has to be loaded first.
 - Drag the line between them for the width, double-click it for half and half. Both together need 600 px: in a narrower window
   the side hides and comes back when there is room. It is there again after a reload; **✕** closes it.

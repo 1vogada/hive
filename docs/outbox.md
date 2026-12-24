@@ -7,7 +7,7 @@ under each one.
 - It also waits when you close Hive or restart: the text is kept on your device, like a draft, for up to 30 days, and goes
   out the next time Hive opens with internet. Signing in with another account or a Hive reset removes it.
 - **Files wait only while the tab is open** (they are too big to keep). Hive says so under the message, and the browser asks
-  before you leave.
+  before you leave. While they go up, **Cancel** takes the message [back into the box](chat-box-settings.md#after-enter).
 - What you write after it in the same channel or thread waits behind it. Slowmode is respected, a thread's and the panic
   button's too: the next one says "Waiting its turn (slowmode)".
 - **What you may no longer send** when its turn comes isn't sent: you were timed out meanwhile, the thread was closed, files
@@ -22,7 +22,7 @@ under each one.
   it over while their Hive is open. What you write until then waits too, with "Waiting for this channel's key, then it sends
   itself", and the channel says so where its messages will be.
 - Nothing else makes a message wait (too long, for example): that is "Couldn't send" with Retry. Scheduled messages
-  (/later), edits and reactions don't wait: they tell you that they didn't go through.
+  (/later), edits and reactions don't wait: they tell you that they didn't go through, and what you wrote is in the box again.
 
 Code: `src/chat/outbox.js`, called from `deliverLocal` in `src/chat/delivery.js`. In demo mode localStorage
 `hive-as-<name>:hive-offline-demo` = "1" plays a lost connection.

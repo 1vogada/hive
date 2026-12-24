@@ -17,7 +17,7 @@ import { memberAvatar, openServerSettings, rosterAll, srvGo } from "../server/se
 import { ckBeforeSend } from "../channels/keys.js";
 import { scmdApply } from "../server/commands.js";
 import { badgeApply } from "../server/badges.js";
-import { panicCheck } from "../server/panic.js";
+import { panicCheck, panicNo } from "../server/panic.js";
 import { dispName } from "../people/profiles.js";
 import { boxFor, fxCame, insertSorted } from "./incoming.js";
 import { pushPing } from "./push.js";
@@ -25,7 +25,7 @@ import { uploadAttachments } from "../composer/attachments.js";
 import { cur } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
 import { avatarOpens, patchMessage, renderMessage } from "../render/message.js";
-import { sendEvent } from "./actions.js";
+import { rowLost, sendEvent } from "./actions.js";
 import { curThread, T } from "../threads/rules.js";
 import { sendThreadEvent } from "../threads/sending.js";
 import { renderThreadMessage, scheduleThreadRender } from "../threads/panel.js";
@@ -161,13 +161,16 @@ export async function deliverLocal(s, m) {
     if (DEMO && store.get("hive-demo-fail-once")) { store.del("hive-demo-fail-once"); throw new Error("Simulated failure (hive-demo-fail-once)"); }
     if (attach.length && !payload.f && !payload.vf) {
       await ckBeforeSend(s, where.t ? where.t.chId : where.chId); // files go under the channel's newest key
-      try { payload.f = await uploadAttachments(s, s.channels.get(where.t ? where.t.chId : where.chId) || {}, attach); vofMove(payload); } // (view-once attachments: f → vf)
+      try {
+        const f = await uploadAttachments(s, s.channels.get(where.t ? where.t.chId : where.chId) || {}, attach, () => !m.off);
+        if (m.off) return;
+        payload.f = f; vofMove(payload); // (view-once attachments: f → vf)
+      }
       catch (e) {
         if (e && (e.noKey || e.quiet)) throw e; // (.quiet: one of them can't be sent, and it says why)
         const msg = String(e && (e.message || e.error) || e);
         throw new Error(/bucket/i.test(msg) ? "Image uploads aren't set up yet: run setup-storage.sql in Supabase" : "Upload failed: " + msg);
       }
-      if (m.off) return;
       may(); // (that took a while)
     }
     if (where.t) await sendThreadEvent(s, where.t, payload); else await sendEvent(s, where.chId, payload);
@@ -192,10 +195,12 @@ export async function deliverLocal(s, m) {
 // its files aren't up yet (big ones take a while): until they are it can be taken back, and is in the message box again
 const upLeft = (m) => m.state === "sending" && !!m.send && m.send.attach.length > 0 && !m.send.payload.f && !m.send.payload.vf;
 function upStop(s, m) {
+  if (m.off) return; // (clicked twice)
   if (!upLeft(m)) return toast("Too late, it is on its way");
-  const { where: { t = null, chId } } = m.send;
+  const { where, payload, attach } = m.send, { t = null, chId } = where;
   m.off = true; dropLocal(s, m);
-  if (!(m.back && m.back())) return toast("Not sent", m.t ? copyBack(m.t) : undefined);
+  // (its box has something else by now, or it has none: a voice message)
+  if (!(m.back && m.back())) return toast("Not sent", m.t ? copyBack(m.t) : { action: "Undo", ms: 7000, run: () => { try { sendOptimistic(s, where, { ...payload }, attach); } catch (e) { toast(e.message); } } });
   const k = inBox(draftIf({ s, chId: t ? t.chId : chId, th: t }));
   if (k) useBox(BOX[k].ta); // (one goes on with it there)
 }
@@ -205,10 +210,12 @@ export function failLocal(s, m, error, own = false) {
   Object.assign(m, { state: "failed", error, own });
   drawLocal(s, m, false);
 }
-// handleRow's hook: every app leaves this message of mine out (too soon for slowmode, or a link while the panic button is on)
-export function refuseLocal(s, box, cn) {
-  const m = box.local && box.local.get(cn);
-  if (m) failLocal(s, m, sendNo(s, m.send.where, m.send.payload) || "It came too soon for slowmode", true);
+// handleRow's hook: every app leaves message msg (its payload: p) out: too soon for slowmode, or a link while the panic button is on. Mine says so, in its
+// row or, when it has none (a scheduled or forwarded one), to whoever sent it (rowTaken)
+export function refuseLocal(s, box, msg, p, chId) {
+  if (msg.s !== s.me) return;
+  const m = box.local && box.local.get(p.cn), why = panicNo(s, chId, p) || "It came too soon for slowmode";
+  if (m) failLocal(s, m, sendNo(s, m.send.where, m.send.payload) || why, true); else rowLost(s, msg.id, why);
 }
 function localBox(s, m) {
   if (m.th) { const t = s.thr && s.thr.byId.get(m.th); return t ? t.box : null; }

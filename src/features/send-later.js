@@ -290,7 +290,7 @@ export async function laterSend(s, where, payload, attach, back = null) {
     toast("⏰ Scheduled for " + laterFmt(payload.at), { action: "Scheduled…", run: () => laterList(at) });
   } catch (e) {
     if (!e || !e.quiet) console.error(e);
-    toChat(at, "Couldn't schedule the message: " + String((e && (e.message || e.error)) || e || "error").slice(0, 200), payload.t, !!back && back());
+    toChat(at, fbText(e, "Couldn't schedule the message"), payload.t, !!back && back());
   }
 }
 // my messages that are still waiting: in a box (and, for a channel, its loaded threads), or everywhere this app has loaded

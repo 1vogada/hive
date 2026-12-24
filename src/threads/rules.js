@@ -195,7 +195,7 @@ async function handleThreadRow(s, t, row, live) {
     expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
     botMsgMark(s, box, row, msg, gate); // (bot settings)
-    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, t.chId, true) || panicDrop(s, row, msg.s, t.chId, p))) return refuseLocal(s, box, p.cn); // too soon for the thread slowmode
+    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, t.chId, true) || panicDrop(s, row, msg.s, t.chId, p))) return refuseLocal(s, box, msg, p, t.chId); // too soon for the thread slowmode
     msgExtras(s, msg, p, live); // poll, forwarded-from
     if (laterHold(s, box, t.chId, t, msg, row, p)) return; // send later (see the channel's)
     if (msg.s === s.me) joinThread(s, t); // posting makes me a participant

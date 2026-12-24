@@ -1,6 +1,6 @@
 // a voice message belongs to the chat it is recorded in, like words and files: it waits there, goes along when the chat changes its place, and the
 // microphone is never on without its panel in sight (src/features/voice.js; the player and the transcript: docs/voice-messages.md)
-import { hush, line, on, picks, run, says, seen, thread, to, waits, WIDE } from "../writing.mjs";
+import { hush, line, on, picks, run, says, seen, thread, to, uploads, waits, WIDE } from "../writing.mjs";
 
 const press = (t, id = "voiceBtn", who = "alice") => t.p[who].evaluate((x) => document.getElementById(x).click(), id); // (it can be in the ^ drawer)
 const record = async (t, ms = 1200, id = "voiceBtn", who = "alice") => { await press(t, id, who); await t.until(who, `return !!vrec && vrec.state === "rec"`); await t.wait(ms); };
@@ -33,6 +33,10 @@ export const cases = {
     await run(t, "alice", `openSplit(s, chan("design").id); return 0`); await t.wait(300); await record(t); await p.locator("#splitText").click(); await p.keyboard.type("beside"); await key("Escape"); await t.wait(150); const kept = [await panel(t), await mic(t)]; await key("Control+k"); await t.wait(250); await key("Escape"); await t.wait(200); const win = await panel(t); await t.click("alice", "#composer .voice-stop"); await ready(t); await t.wait(100); await key("Escape"); await t.wait(150);
     t.ok("Esc in another box, or in a window, isn't for it. Esc on its buttons is", kept.join() === "main:Stop,true" && win === "main:Stop" && (await panel(t)) === "" && (await line(t)) === "Voice message discarded Undo", [kept, win, await panel(t), await line(t)]);
     await hush(t); await record(t); await run(t, "alice", `await openChannel(s, chan("general").id); return 0`); await press(t); await t.wait(100); const twice = await line(t); await to(t, "design"); await t.wait(200); await hush(t); await run(t, "alice", `await sendGov(s, { k: "delete-channel", id: chan("general").id }); return 0`); await t.wait(400); t.ok("one at a time, and none is left of a channel that is gone", twice === "You're already recording a voice message" && !(await mic(t)) && !(await panel(t)), [twice, await mic(t), await panel(t), await line(t)]);
+  },
+  "called off while it goes up": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"), row = () => t.text("alice", "#log .local-files"); await p.setViewportSize(WIDE); await uploads(t, 900); await record(t); await t.click("alice", "#composer .voice-stop"); await ready(t); await t.click("alice", "#composer .voice-send"); await t.wait(200); const up = await row(); await t.click("alice", "#log .local-files .link-btn", "Cancel"); await t.wait(1100); const off = [await line(t), (await voices(t, "general")).length, (await row()).length];
+    await t.click("alice", "#toast button"); await t.wait(1300); t.ok("Cancel, and Undo sends it after all", /^Uploading… voice-message/.test(up.join()) && off.join() === "Not sent Undo,0,0" && (await voices(t, "general")).join() === "voice" && !(await row()).length, [up, off, await voices(t, "general"), await row()]);
   },
   "drafts aren't kept": async (t) => {
     await t.server({ people: ["bob"] }); const p = await t.page("alice"); await p.setViewportSize(WIDE); await run(t, "alice", `prefs.chat.drafts = false; applyChat(false); return 0`); await record(t); await to(t, "design"); await t.wait(300); const said = [await panel(t), await mic(t), await line(t)]; await to(t, "general"); await t.wait(200); t.ok("on to another channel: it is thrown away, which is said", said.join() === ",false,Voice message discarded" && (await panel(t)) === "", [said, await panel(t)]);

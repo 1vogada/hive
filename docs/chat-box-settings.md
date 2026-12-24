@@ -57,16 +57,38 @@ with your account) and takes effect at once.
 Every channel, thread and direct message has a draft of its own. It is what stands in the message box there, and it waits
 there when you go somewhere else:
 
-- the words, and the message they answer: also after a reload, on this device. (**Keep drafts per channel** off in Settings →
-  Chat box: a draft ends when you go to another chat, and the ones that were kept are deleted.)
-- an edit you haven't saved, the files you attached, and what you picked for the next message with ⏰, ✨ and ⏱: until a reload.
+- the words, the message they answer, and what you picked for the next message with ⏰, ✨ and ⏱: also after a reload, on this
+  device. With Hive open in two tabs both have the same draft, and once it is sent in one it is gone from the other.
+  (**Keep drafts per channel** off in Settings → Chat box: a draft ends when you go to another chat, and the ones that were
+  kept are deleted.)
+- an edit you haven't saved, the files you attached and a [voice message](voice-messages.md): until a reload.
 
 Nothing of it goes along into another chat, whichever box its chat is in: the main one, a thread's or the one
-[beside](split-view.md). A message belongs to its chat from the moment you press Enter: when you go on to another channel
-while a picture is still being made ready, it goes out where you wrote it. When it can't, Hive says why and has the way back
-(**Go there**), or the words when that chat is gone (**Copy what you wrote**). What you write, attach, pick or answer after
-Enter is for the message after it. **Esc** stops one that waits for its picture, and all of it stays in the box.
+[beside](split-view.md). When you leave a server, its drafts go from this device too.
+
+What you picked for the next message is said above the box when no button in sight shows it ("Your next message goes out today
+at 20:00 and comes with hearts"), with **Take that off**. **Ctrl+Z** takes back what you typed or put in with a menu, a word
+at a time, and only in this chat: what you wrote in another one, and what has gone out, doesn't come back into the box.
+
+### After Enter
+
+A message leaves the box as soon as you press Enter, also one with a big photo: it stands in the chat, faded, with
+"Uploading…" and the names of its files. The box is free, and what you write, attach, pick or answer from then on is for the
+next message. It goes out where you wrote it, wherever you are by then.
+
+- **Cancel** beside the upload puts it back into the box, with all that belongs to it. (When something else is in there by then,
+  its words can be copied; without words there is **Undo**.) Once its files are up it is a message like any other.
+- **A file that can't be sent**, one that is damaged for example, so that its location can't be taken out: before Enter it goes
+  from the box, and Hive says why. After Enter the message waits, in red, for **Send without it** or **Delete**.
+- **An edit** shows its new words at once, faded until they are saved. If that fails, the old words are there again and the edit
+  is back in the box.
+- **It can't go any more**: you were timed out meanwhile, or the thread was closed. It says why, with **Retry**. When you are
+  somewhere else, a line at the bottom says so and has the way back (**Go there**), or the words when that chat is gone (**Copy
+  what you wrote**).
+- **No internet:** [it waits](outbox.md) and goes out by itself.
 
 Code: `src/composer/drafts.js` (a draft and all that belongs to it), `boxes.js` (the three message boxes, and whose draft is in
-each), `submit.js` (their keys, and Enter), `src/chat/sending.js` (it goes out). Tests: `tools/bench/flows/drafts.mjs`, and
-`random.mjs`, which plays somebody who does all of this in any order and compares everything after each step.
+each), `submit.js` (their keys, and Enter), `undo.js` (Ctrl+Z), `src/chat/sending.js` and `delivery.js` (it goes out). Tests, in
+`tools/bench/flows/`: `drafts.mjs` (before Enter), `enter.mjs` (after it), `undo.mjs`, `voice.mjs`, `boxes.mjs` (how the boxes
+look and how much room they take), and `random.mjs`, which plays somebody who does all of this in any order and compares
+everything after each step. What they share is in `tools/bench/writing.mjs`.

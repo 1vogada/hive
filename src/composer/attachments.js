@@ -146,11 +146,12 @@ export function trayDraw(k) {
   const now = tray.hidden ? [] : tray.querySelectorAll(cls);
   (now[Math.min(i, now.length - 1)] || ta).focus();
 }
-// they go up, each when it is ready. One that can't be sent (.why): nothing does
-export async function uploadAttachments(s, c, list) {
+// they go up, each when it is ready. One that can't be sent (.why): nothing does. still(): false when it was called off, then the rest stays here
+export async function uploadAttachments(s, c, list, still = () => true) {
   const out = [];
   for (const a of list) { await a.wait; if (a.why) throw quietError(a.why); }
   for (const a of list) {
+    if (!still()) return out;
     const bytes = new Uint8Array(await a.file.arrayBuffer());
     const big = needsBig(bytes.length); // over 10 MB: trusted accounts only, in the big files bucket
     const path = big ? await bigPath(s.id) : `${s.id}/${rand(18)}`;

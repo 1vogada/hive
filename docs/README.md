@@ -39,6 +39,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Editing a picture before sending](picture-editor.md): crop, turn, draw, arrows, text, blur, cover
 - [Sending when back online](outbox.md): messages written without internet wait and go out by themselves
 - [Two chats side by side](split-view.md): one chat stays open while you're in another
+- [Voice messages](voice-messages.md): record, listen, send; one that isn't sent waits in its chat
 - [Video messages](video-messages.md): a short clip from your camera
 - [Tables and maths](tables-and-maths.md): tables and formulas drawn in messages
 - [Whiteboard](whiteboard.md): draw together live, then post the result as a picture

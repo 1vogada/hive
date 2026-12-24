@@ -44,8 +44,9 @@ export async function sendEvent(s, chId, payload) {
 }
 // A row that doesn't pass the gate (row-gate.js) counts in nobody's app, in mine neither. Whoever sent one of mine hears that
 // instead of "done": a window or a menu can have been open since before I was timed out
-export function rowLost(s, id) { const l = (s.lost ||= new Set()); if (l.size > 500) l.clear(); l.add(id); }
-export function rowTaken(s, t, chId, row, signed) { if (s.lost && s.lost.has(String(row.id))) throw quietError(lockNo(s, t, chId) || (clockWrong(signed, row) ? CLOCK_WRONG : "you may not do that here")); }
+// (why: when it isn't what I may do there now)
+export function rowLost(s, id, why = "") { const l = (s.lost ||= new Map()); if (l.size > 500) l.clear(); l.set(id, why); }
+export function rowTaken(s, t, chId, row, signed) { const id = String(row.id); if (s.lost && s.lost.has(id)) throw quietError(s.lost.get(id) || lockNo(s, t, chId) || (clockWrong(signed, row) ? CLOCK_WRONG : "you may not do that here")); }
 
 export async function react(s, m, e) {
   const no = reactNo(s, m);
