@@ -29,7 +29,9 @@ import { voiceDrop } from "../features/voice.js";
 // A chat keeps the same one as long as Hive knows the chat: a window that was opened for it can hold on to it
 const DRAFTS = new Map(); // key → its draft
 export function blank() {
-  return { key: "", s: null, chId: null, th: null, t: "", re: null, edit: null, files: [], vo1: false, later: 0, ef: "", ttl: 0, voice: null, go: null, hist: null, was: "", at: 0, soon: 0 };
+  const d = { key: "", s: null, chId: null, th: null, t: "", re: null, edit: null, files: [], vo1: false, later: 0, ef: "", ttl: 0, voice: null, go: null, hist: null, was: "", at: 0, soon: 0 };
+  d.was = draftNow(d, "");
+  return d;
 }
 export const draftKey = ({ s, chId, th }) => (th ? "hive-draft-t-" + s.id + "-" + th.id : "hive-draft-" + s.id + "-" + chId);
 // the draft of a chat: {s, chId, th}, or a draft itself. Without a chat: an empty one that nothing is kept of
@@ -55,7 +57,7 @@ export function draftPut(d, t) {
 
 // ---- in localStorage
 const keptAt = (key) => { const o = store.json(key, null); return o ? Number(o.at) || 1 : 0; };
-const draftNow = (d) => JSON.stringify([draftWords(d), d.re && [d.re.id, d.re.n, d.re.x], d.later, d.ef, d.ttl]);
+function draftNow(d, t = draftWords(d)) { return JSON.stringify([t, d.re && [d.re.id, d.re.n, d.re.x], d.later, d.ef, d.ttl]); }
 // what is there counts when it is newer than what this tab knows: another one may have written in this chat meanwhile, or sent it
 function draftLoad(d) {
   if (prefs.chat.drafts && keptAt(d.key) !== d.at) {
@@ -64,6 +66,7 @@ function draftLoad(d) {
     d.t = typeof o.t === "string" ? o.t.slice(0, LONG_MAX) : "";
     d.re = r && typeof r.id === "string" && /^\d{1,18}$/.test(r.id) ? { id: r.id, n: clean(r.n, 30) || "someone", x: Number(r.x) || 0 } : null;
     d.later = num(o.later, Date.now() + 2 * LATER_MAX); d.ttl = num(o.ttl, LATER_MAX / 1000); d.ef = cleanMfx(o.ef) || ""; // (a time that has passed stays: sending says so)
+    d.was = draftNow(d, d.t);
   }
   const m = d.re && rowsOf(d).byId.get(d.re.id);
   if (d.re && (replyGone(d.s, d.re) || (m && m.deleted))) d.re = null;
@@ -149,6 +152,7 @@ export function draftGive(at, { raw, files, ...rest }) {
   Object.assign(d, rest);
   giveFiles(d, files);
   draftPut(d, raw); draftDraw(d);
+  d.hist = null; // (undo begins here)
   return true;
 }
 
@@ -189,7 +193,7 @@ export function editGive(at, id, raw) {
   const d = draftFor(at), k = inBox(d);
   if (d.edit || draftWords(d).trim()) return false;
   d.t = ""; d.edit = { id, t: raw };
-  if (k) boxPut(k, raw);
+  if (k) { boxPut(k, raw); d.edit.hist = null; }
   draftDraw(d);
   return true;
 }

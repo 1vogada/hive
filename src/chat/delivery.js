@@ -37,12 +37,13 @@ import { laterBase, laterSend } from "../features/send-later.js";
 import { voSet } from "../features/view-once.js";
 import { ehSet } from "../features/edit-history.js";
 import { vofMove } from "../features/view-once-files.js";
-import { boxShows, copyBack, draftDraw } from "../composer/boxes.js";
+import { BOX, boxShows, copyBack, draftDraw, inBox } from "../composer/boxes.js";
 import { sendNo } from "./extras.js";
 import { toChat } from "../composer/submit.js";
 import { draftIf, draftKeep } from "../composer/drafts.js";
 import { plActErr } from "../plugins/activity.js";
 import { issueMode } from "../features/issues.js";
+import { useBox } from "./type-on.js";
 import { inSplit, logFor, splitAdopted, splitChat, splitView } from "../features/split.js";
 
 // ---------- delivery status: sending → sent → delivered (→ read) ----------
@@ -152,7 +153,8 @@ export function localMsg(s, where, payload, attach) {
   return m;
 }
 export async function deliverLocal(s, m) {
-  const { where, payload, attach } = m.send, cn = m.cn, first = obBehind(s, m), may = () => { const no = sendNo(s, where, payload, attach); if (no) throw quietError(no); }; // (it would reach nobody)
+  const { where, payload, attach } = m.send, cn = m.cn, first = obBehind(s, m);
+  const no = () => { const why = sendNo(s, where, payload, attach); return why && quietError(why); }, may = () => { const e = no(); if (e) throw e; }; // (it would reach nobody)
   if (first) return obPark(s, m, first.obFor); // after the ones that are waiting already (outbox.js)
   try {
     may();
@@ -173,8 +175,9 @@ export async function deliverLocal(s, m) {
     if (m.local) return m.state === "sending" ? failLocal(s, m, "Something changed here while it was on its way. Try again", true) : undefined;
     obDone(cn);
     pushPing(s, where.t ? where.t.chId : where.chId, where.t || null, payload);
-  } catch (e) {
+  } catch (err) {
     if (!m.local || m.off) return; // the row got in after all, or it was taken back
+    const e = no() || err; // (without the server's key it can't be sealed either, but that I was kicked is why)
     if (obNetErr(e) || (m.obGo && obBrake(e)) || (e && e.noKey)) return obPark(s, m, e && e.noKey ? "key" : ""); // goes out by itself later
     if (!e || !e.quiet) { console.error(e); plActErr(); } // (plugins)
     const why = String(e && (e.message || e.error) || e || "error").slice(0, 300), at = { s, chId: where.t ? where.t.chId : where.chId, th: where.t || null }, d = draftIf(at);
@@ -190,8 +193,11 @@ export async function deliverLocal(s, m) {
 const upLeft = (m) => m.state === "sending" && !!m.send && m.send.attach.length > 0 && !m.send.payload.f && !m.send.payload.vf;
 function upStop(s, m) {
   if (!upLeft(m)) return toast("Too late, it is on its way");
+  const { where: { t = null, chId } } = m.send;
   m.off = true; dropLocal(s, m);
-  if (!(m.back && m.back())) toast("Not sent", m.t ? copyBack(m.t) : undefined);
+  if (!(m.back && m.back())) return toast("Not sent", m.t ? copyBack(m.t) : undefined);
+  const k = inBox(draftIf({ s, chId: t ? t.chId : chId, th: t }));
+  if (k) useBox(BOX[k].ta); // (one goes on with it there)
 }
 // it stays in the log, red, with Retry. own: why is in the app's own words, so it stands there too (else only in the menu and the tooltip)
 export function failLocal(s, m, error, own = false) {
@@ -276,18 +282,18 @@ export function localDecorate(s, m, row, body, acts) {
   row.classList.add(m.state === "failed" ? "failed" : "pending");
   acts.hidden = true;
   if (m.upNames && m.upNames.length) {
-    const u = document.createElement("div"); u.className = "local-files";
-    setIconText(u, (m.state === "sending" ? "⏫ Uploading… " : "📎 ") + m.upNames.join(", "));
+    const names = mkEl("span"), u = mkEl("div", { class: "local-files" }, names); // (a lot of names are cut off, "Cancel" never is)
+    setIconText(names, (m.state === "sending" ? "⏫ Uploading… " : "📎 ") + m.upNames.join(", ")); names.title = m.upNames.join("\n");
     if (upLeft(m)) u.append(" · ", mkEl("button", { type: "button", class: "link-btn", text: "Cancel", title: "Don't send it: it goes back into the message box", onclick: (e) => { e.stopPropagation(); upStop(s, m); } }));
     body.append(u);
   }
   if (m.state === "sending") return;
   const wait = m.state === "queued";
   const st = document.createElement("div"); st.className = "local-status" + (wait ? " wait" : "");
-  const why = document.createElement("span"); why.textContent = wait ? `${OB_FOR[m.obFor]}, then it sends itself` + (m.obFiles ? ". Keep this tab open, its files aren't saved" : "") : m.own ? fbText(quietError(m.error), "Couldn't send") : "Couldn't send"; why.title = wait && m.obFor === "key" ? NO_CHAN_KEY : m.own ? "" : m.error || "";
+  const why = document.createElement("span"); why.textContent = wait ? `${OB_FOR[m.obFor]}, then it sends itself` + (m.obFiles ? ". Keep this tab open, its files aren't saved" : "") : m.less ? m.error : m.own ? fbText(quietError(m.error), "Couldn't send") : "Couldn't send"; why.title = wait && m.obFor === "key" ? NO_CHAN_KEY : m.own ? "" : m.error || "";
   if (wait) st.append(icon("hourglass"));
   const btn = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "link-btn"; b.textContent = label; b.onclick = (e) => { e.stopPropagation(); fn(); }; return b; };
-  st.append(why, " · ", ...(wait && m.obFor === "slow" ? [] : [btn(wait ? "Try now" : m.less ? "Send without it" : "Retry", () => (wait ? obNow(s, m) : retryLocal(s, m))), " · "]), btn("Delete", () => dropLocal(s, m))); // (slowmode: trying now changes nothing)
+  st.append(why, "\u00a0· ", ...(wait && m.obFor === "slow" ? [] : [btn(wait ? "Try now" : m.less ? "Send without it" : "Retry", () => (wait ? obNow(s, m) : retryLocal(s, m))), "\u00a0· "]), btn("Delete", () => dropLocal(s, m))); // (slowmode: trying now changes nothing)
   body.append(st);
 }
 // what a waiting one waits for (m.obFor, outbox.js)

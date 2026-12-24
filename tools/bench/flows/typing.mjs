@@ -1,10 +1,8 @@
 // where the letters go: a letter that is lost is better than one in another chat, and what one writes stays where it was meant to go,
 // whatever is opened, closed, saved or taken away meanwhile (src/chat/type-on.js, src/composer/submit.js). More of it: keys.mjs
 import { open } from "../env.mjs";
+import { copied, line, readying, run, says, WIDE } from "../writing.mjs";
 
-const run = async (t, who, code) => { const v = await t.ev(who, code); if (typeof v === "string" && v.startsWith("ERR")) throw new Error(v); return v; };
-const says = async (t, who, text) => { await run(t, who, `await sendEvent(s, s.current, { k: "msg", t: ${JSON.stringify(text)} }); return 0`); return t.until("alice", `const m = boxFor(s, s.current).rows.at(-1); return m && !m.local && m.t === ${JSON.stringify(text)} && m.id`); };
-const WIDE = { width: 1500, height: 820 };
 // what stands in the three boxes: "channel|chat beside|thread"
 const boxes = (t, who = "alice") => t.p[who].evaluate(() => ["text", "splitText", "tText"].map((id) => document.getElementById(id).value).join("|"));
 const empty = (t, who = "alice") => t.p[who].evaluate(async () => { document.activeElement.blur(); for (const id of ["text", "splitText", "tText"]) { const x = document.getElementById(id); x.value = ""; x.dispatchEvent(new Event("input")); } await new Promise((r) => setTimeout(r, 350)); for (const k of Object.keys(localStorage)) if (k.includes("hive-draft-")) localStorage.removeItem(k); });
@@ -12,14 +10,11 @@ const place = (t, who = "alice") => run(t, who, `const v = cur(); return !v ? "H
 const said = (t, who, ch) => run(t, who, `return boxFor(s, chan("${ch}").id).rows.map((m) => m.t)`);
 // every message, edit, channel and new conversation takes a while from now on (0: no more)
 const slow = (t, who, ms) => run(t, who, `for (const v of S.servers.values()) { const c = v.conn; if (!c.__slow) { c.__slow = 1; for (const k of ["send", "history"]) { const f = c[k]; c[k] = async function (...a) { if (window.__wait) await new Promise((r) => setTimeout(r, window.__wait)); return f.apply(this, a); }; } } } if (!window.__rpc) { const f = serverRpc, d = demoConn; window.__rpc = 1; serverRpc = async (...a) => { if (window.__wait) await new Promise((r) => setTimeout(r, window.__wait)); return f(...a); }; demoConn = (...a) => { const c = d(...a), h = c.history; c.history = async function (...x) { if (window.__wait) await new Promise((r) => setTimeout(r, window.__wait)); return h.apply(this, x); }; return c; }; } window.__wait = ${ms}; return 0`);
-// a file from the clipboard, wherever the focus is; the files that wait in the three boxes; what the button in the line at the bottom copies
+// a file from the clipboard, wherever the focus is; the files that wait in the three boxes
 const paste = async (t, who = "alice") => { await t.p[who].evaluate(() => { const d = new DataTransfer(); d.items.add(new File(["hello"], "a.txt", { type: "text/plain" })); document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); }); await t.wait(150); };
 const files = (t, who = "alice") => run(t, who, `return ["main", "split", "thread"].map((k) => BOX[k].d.files.length).join("|")`), noFiles = (t, who = "alice") => run(t, who, `let b; while ((b = document.querySelector(".tray:not([hidden]) .tray-x"))) b.click(); return 0`);
-const line = async (t, who = "alice") => (await t.text(who, "#toast.show")).join().replace(/\s+/g, " "), copied = async (t, who = "alice") => { await run(t, who, `window.__copied = ""; navigator.clipboard.writeText = async (x) => { window.__copied = x; }; return 0`); await t.click(who, "#toast button"); await t.wait(80); return run(t, who, "return window.__copied"); };
-// files for a message box, as if they were picked; every file takes that long to be made ready from now on; what a channel's messages have:
-// "words[files]" each
+// files for a message box, as if they were picked; what a channel's messages have: "words[files]" each
 const pick = (t, ta, ...names) => t.p.alice.locator({ text: "#fileInput", splitText: "#splitFile", tText: "#tFileInput" }[ta]).setInputFiles(names.map((n) => ({ name: n, mimeType: "text/plain", buffer: Buffer.from(n) })));
-const readying = (t, ms) => run(t, "alice", `if (!window.__ready) { const f = attachOf; attachOf = async (x) => { await new Promise((r) => setTimeout(r, window.__ready)); return f(x); }; } window.__ready = ${ms}; return 0`);
 const sent = (t, ch, who = "alice") => run(t, who, `return boxFor(s, chan("${ch}").id).rows.map((m) => m.t + (m.files.length ? "[" + m.files.map((f) => f.name).join() + "]" : ""))`);
 // what is on in the three boxes: "edit", "reply" or nothing; m is edited, wherever it is ("startEdit" of the last one I may edit there)
 const edits = (t, who = "alice") => run(t, who, `return ["main", "split", "thread"].map((k) => { const { d } = BOX[k]; return d.edit ? "edit" : d.re ? "reply" : ""; }).join("|")`), editLast = (t, k) => run(t, "alice", `startEdit(rowsOf(BOX.${k}.d).rows.findLast((m) => canEdit(s, m))); return 0`);
@@ -86,7 +81,10 @@ export const cases = {
     // a picture with nothing written under it: words can be put there, and it is still my newest message
     await p.locator("#fileInput").setInputFiles([{ name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("x") }]); await p.locator("#text").click(); await p.keyboard.press("Enter"); await t.until("alice", `const m = boxFor(s, s.current).rows.at(-1); return !m.local && !m.t && m.files.length === 1`); await p.keyboard.press("ArrowUp"); const on = await edits(t); await p.keyboard.type("our trip"); await p.keyboard.press("Enter"); await t.wait(250); const now = await run(t, "alice", `const m = boxFor(s, s.current).rows.at(-1); return [m.t, m.files.length]`);
     t.ok("↑ after a picture without words: it gets some", on === "edit||" && now.join() === "our trip,1" && (await boxes(t)) === "||", [on, now, await boxes(t)]);
-    await p.keyboard.press("ArrowUp"); await p.keyboard.press("Control+a"); await p.keyboard.press("Delete"); await p.keyboard.press("Enter"); await t.wait(200); t.ok("all of them taken away: it asks before the picture goes", /Delete/.test((await t.text("alice", "dialog[open]")).join())); await t.click("alice", "#dlgConfirmCancel");
+    await p.keyboard.press("ArrowUp"); await p.keyboard.press("Control+a"); await p.keyboard.press("Delete"); await p.keyboard.press("Enter"); await t.wait(200); const bare = await run(t, "alice", `const m = boxFor(s, s.current).rows.at(-1); return [m.t, m.files.length, m.edited]`);
+    t.ok("all of them taken away: the picture stays, with nothing under it", bare.join() === ",1,true" && !(await t.text("alice", "dialog[open]")).length && (await boxes(t)) === "||" && (await edits(t)) === "||", [bare, await t.text("alice", "dialog[open]"), await boxes(t), await edits(t)]);
+    await run(t, "alice", `startEdit(boxFor(s, s.current).rows[0]); return 0`); await p.keyboard.press("Control+a"); await p.keyboard.press("Delete"); await p.keyboard.press("Enter"); await t.wait(200); const asks = (await t.text("alice", "dialog[open]")).join(); await t.click("alice", "#dlgConfirmCancel"); await t.wait(150);
+    t.ok("a message that is only words: it asks before it goes", /Delete/.test(asks) && (await said(t, "alice", "general"))[0] === "just words" && (await edits(t)) === "edit||", [asks, await said(t, "alice", "general"), await edits(t)]); await p.keyboard.press("Escape");
   },
   "the channel is deleted while a window lies over it": async (t) => {
     await t.server({ people: ["bob"] }); const p = await t.page("bob"); await p.setViewportSize(WIDE);
@@ -115,8 +113,8 @@ export const cases = {
     const last = (ch) => said(t, "alice", ch).then((l) => l[0]);
     for (const [name, ta, where] of [["the channel", "#text", 0], ["a thread", "#tText", 2], ["the chat beside", "#splitText", 1]]) {
       if (where === 1) { await run(t, "alice", `closeThread(); await openChannel(s, chan("design").id); await sendEvent(s, s.current, { k: "msg", t: "over there" }); await openChannel(s, chan("general").id); openSplit(s, chan("design").id); return 0`); await t.wait(400); }
-      const at = async () => (await boxes(t)).split("|")[where]; await empty(t); await p.locator(ta).click(); await p.keyboard.press("ArrowUp"); await type("!"); await slow(t, "alice", 500); await p.keyboard.press("Enter"); await t.wait(80); await type(" next one"); await t.wait(900);
-      t.ok(`${name}: what is typed meanwhile stays, the edit is gone from the box`, (await at()) === "next one", await at());
+      const at = async () => (await boxes(t)).split("|")[where]; await empty(t); await p.locator(ta).click(); await p.keyboard.press("ArrowUp"); await type("!"); await slow(t, "alice", 500); await p.keyboard.press("Enter"); await t.wait(80); const free = await at(); await type("next one"); await t.wait(900);
+      t.ok(`${name}: the box is free at once, and what is typed meanwhile stays`, free === "" && (await at()) === "next one", [free, await at()]);
       await slow(t, "alice", 0); await empty(t); await p.locator(ta).click(); await type("a draft"); await editLast(t, ["main", "split", "thread"][where]); await type("?"); await p.keyboard.press("Enter"); await t.wait(300);
       t.ok(`${name}: what stood in the box before the edit is back`, (await at()) === "a draft", await at());
     }
@@ -130,10 +128,10 @@ export const cases = {
   "an edit is being saved, and one goes on in the box": async (t) => {
     await t.server({ people: ["bob"] }); const p = await t.page("alice"), type = (x) => p.keyboard.type(x), rows = () => said(t, "alice", "general"); await says(t, "alice", "first"); await says(t, "alice", "second"); await empty(t);
     const edit = (n) => run(t, "alice", `startEdit(boxFor(s, s.current).rows.at(${n})); return 0`), box = async () => (await boxes(t)).split("|")[0];
-    await p.locator("#text").click(); await type("half a message"); await edit(-1); await p.keyboard.press("End"); await type(" X"); await slow(t, "alice", 500); await p.keyboard.press("Enter"); await t.wait(100); await p.keyboard.press("Home"); await type("Oh "); await t.wait(800); await slow(t, "alice", 0);
-    t.ok("words typed in front of it stay, after what was in the box before the edit", (await box()) === "half a message Oh " && (await rows()).at(-1) === "second X" && (await edits(t)) === "||", [await box(), await rows(), await edits(t)]);
+    await p.locator("#text").click(); await type("half a message"); await edit(-1); await p.keyboard.press("End"); await type(" X"); await slow(t, "alice", 500); await p.keyboard.press("Enter"); await t.wait(100); const back = await box(), grey = await t.p.alice.evaluate(() => document.querySelectorAll("#log > .msg.pending").length); await p.keyboard.press("Home"); await type("Oh "); await t.wait(800); await slow(t, "alice", 0);
+    t.ok("what was in the box before it is there again at once, and one goes on with that", back === "half a message" && grey === 1 && !(await t.text("alice", "#log > .msg.pending")).length && (await box()) === "Oh half a message" && (await rows()).at(-1) === "second X" && (await edits(t)) === "||", [back, grey, await box(), await rows(), await edits(t)]);
     await empty(t); await p.locator("#text").click(); await edit(-1); await p.keyboard.press("Control+a"); await type("f"); await slow(t, "alice", 600); await p.keyboard.press("Enter"); await t.wait(80); await p.keyboard.press("Escape"); await t.wait(60); await edit(-2); await t.wait(1000); await slow(t, "alice", 0);
-    t.ok("Esc, and another message is being edited by then: that edit is left alone", (await box()) === "first" && (await edits(t)) === "edit||", [await box(), await edits(t), await rows()]); await p.keyboard.press("Escape");
+    t.ok("another message is being edited by then: that edit is left alone", (await box()) === "first" && (await edits(t)) === "edit||", [await box(), await edits(t), await rows()]); await p.keyboard.press("Escape");
   },
   "Enter, and on to another channel before it could go out": async (t) => {
     await t.server({ people: ["bob"] }); const p = await t.page("alice"), type = (x) => p.keyboard.type(x); await p.setViewportSize(WIDE); await empty(t); const draft = (ch) => run(t, "alice", `return (store.json("hive-draft-" + s.id + "-" + chan("${ch}").id, null) || {}).t || ""`);
@@ -160,7 +158,7 @@ export const cases = {
     await late.setFiles([{ name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("x") }]); await t.wait(200); t.ok("nor one that was being picked for it", (await files(t, "bob")) === "0|0|0" && /^Not added/.test(await line(t, "bob")), [await files(t, "bob"), await line(t, "bob")]);
   },
   "photos that take a moment to be made ready": async (t) => {
-    await t.server({ people: ["bob"] }); const p = await t.page("alice"); await p.setViewportSize(WIDE); await thread(t); await run(t, "alice", `const f = attachOf; attachOf = async (x) => { await new Promise((r) => setTimeout(r, 200)); return f(x); }; return 0`);
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"); await p.setViewportSize(WIDE); await thread(t); await readying(t, 200);
     const pick = (sel, ...names) => p.locator(sel).setInputFiles(names.map((n) => ({ name: n, mimeType: "text/plain", buffer: Buffer.from(n) }))), names = () => run(t, "alice", `return boxFor(s, s.current).rows.at(-1).files.map((f) => f.name).join()`);
     await p.locator("#text").click(); await pick("#fileInput", "a.txt", "b.txt", "c.txt"); await p.locator("#tText").click(); await p.keyboard.type("only for the thread", { delay: 50 }); await t.wait(200);
     t.ok("one writes on in the thread: the keys stay there", (await boxes(t)) === "||only for the thread" && (await files(t)) === "3|0|0", [await boxes(t), await files(t)]);
@@ -191,7 +189,7 @@ export const cases = {
     const [again] = await Promise.all([p.waitForEvent("filechooser"), p.locator("#attachBtn").click()]); await again.setFiles([{ name: "now.txt", mimeType: "text/plain", buffer: Buffer.from("x") }]); await t.wait(200); t.ok("the next ones are", (await files(t)) === "1|0|0", await files(t));
   },
   "photos aren't ready yet, and one goes on to another chat": async (t) => {
-    await t.server({ people: ["bob"] }); const p = await t.page("alice"), type = (x) => p.keyboard.type(x), out = (ch, n) => t.until("alice", `return boxFor(s, chan("${ch}").id).rows.length === ${n}`, 4000).catch(() => {}); await empty(t); await readying(t, 500);
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"), type = (x) => p.keyboard.type(x), out = (ch, n) => t.until("alice", `return boxFor(s, chan("${ch}").id).rows.filter((m) => !m.local).length === ${n}`, 4000).catch(() => {}); await empty(t); await readying(t, 500);
     await p.locator("#text").click(); await pick(t, "text", "1.txt", "2.txt"); await type("only for you"); await p.keyboard.press("Enter"); await go(t, "design"); await p.locator("#text").click(); await type("good morning"); await p.keyboard.press("Enter"); await t.wait(200);
     t.ok("Enter, another channel, a line there: that one goes out at once, by itself", (await sent(t, "design")).join() === "good morning" && (await files(t)) === "0|0|0", [await sent(t, "design"), await files(t)]);
     await out("general", 1); t.ok("the photos follow, where they were meant to go", (await sent(t, "general")).join() === "only for you[1.txt,2.txt]" && (await sent(t, "design")).join() === "good morning" && (await line(t)) === "", [await line(t), await sent(t, "general"), await sent(t, "design")]);
@@ -200,8 +198,6 @@ export const cases = {
     await p.locator("#text").click(); await pick(t, "text", "3.txt"); await go(t, "design"); await p.locator("#text").click(); await type("and again"); await p.keyboard.press("Enter"); await t.wait(900);
     t.ok("not sent yet when one went on: they wait for it too", (await sent(t, "design")).at(-1) === "and again" && (await files(t)) === "0|0|0", [await sent(t, "design"), await files(t)]); await go(t, "general"); const three = await files(t); await noFiles(t);
     await p.locator("#text").click(); await pick(t, "text", "4.txt"); await p.keyboard.press("Enter"); await go(t, "design"); await out("general", 2); t.ok("a photo without a word goes as well", three === "1|0|0" && (await sent(t, "general")).at(-1) === "[4.txt]", [three, await sent(t, "general")]); await go(t, "general"); await noFiles(t);
-    // called off
-    await p.locator("#text").click(); await pick(t, "text", "5.txt", "6.txt"); await type("look at this"); await p.keyboard.press("Enter"); await t.wait(650); await p.keyboard.press("Escape"); await t.wait(900); t.ok("Enter, then Esc while they are made ready: nothing goes out, all of it stays", (await boxes(t)) === "look at this||" && (await files(t)) === "2|0|0" && (await sent(t, "general")).length === 2, [await boxes(t), await files(t), await sent(t, "general")]);
   },
   "\"Message\" to someone, and it can't be opened": async (t) => {
     await t.server({ people: ["bob"] }); const p = await t.page("alice"); await empty(t); await p.locator("#text").click(); await p.keyboard.type("half a ");

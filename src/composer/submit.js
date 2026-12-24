@@ -104,7 +104,7 @@ async function submit(k) {
       if (!m) throw quietError("That message isn't here any more");
       if (!hasFiles(m)) return void await deleteMessage(s, m);
     }
-    if (!text && !had.files.length) { idle = true; return; }
+    if (!text && !edit && !had.files.length) { idle = true; return; }
     if (text.length > max) throw quietError(tooLongText(s, max));
     if (!(await ensureName()) || off()) return;
     await sendWords(d, text, { edit, raw, had });

@@ -34,8 +34,9 @@ const OUTBOX_KEY = "hive-outbox"; // [{sv, me, ch, th, at, left, p}] (in the wip
 const OUTBOX_MAX = 200, OUTBOX_DAYS = 30, OB_TRIES = [4000, 8000, 15000, 30000, 60000];
 const obList = () => { const l = store.json(OUTBOX_KEY, []); return Array.isArray(l) ? l.filter((e) => e && e.p && typeof e.p.cn === "string") : []; };
 const obSave = (l) => { try { if (l.length) store.set(OUTBOX_KEY, JSON.stringify(l)); else store.del(OUTBOX_KEY); return true; } catch { return false; } };
-// the network, not a refusal
+// the network, not a refusal (those say it themselves: "You're timed out until 9:41" is none of the network's)
 export function obNetErr(e) {
+  if (e && (e.quiet || e.plain)) return false;
   const m = String((e && (e.message || e.error)) || e || "");
   return /failed to fetch|fetch failed|networkerror|network ?error|network request|network connection|load failed|reach the server|timed? ?out|offline|err_internet|HTTP 5\d\d/i.test(m);
 }

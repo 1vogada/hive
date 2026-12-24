@@ -38,7 +38,8 @@ import { vmsgSync } from "./video-message.js";
 // reuploadFiles (forwarding), renderFiles, snippet.
 export const VOICE_MAX = 300, VOICE_MIN = 0.5, VOICE_PEAKS = 64, VOICE_SPEEDS = [1, 1.5, 2], VOICE_TX_MAX = 4000;
 const VOICE_TYPES = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm", "audio/ogg;codecs=opus"];
-// a recording, d.voice of its draft: {id, d, state: asking|rec|saving|ready, panel, stream, mr, ctx, an, ..., gone: it was thrown away or sent}
+// a recording, d.voice of its draft: {id, d, state: asking|rec|saving|ready, panel, seen: when that was last in sight, stream, mr, ctx, an, ...,
+// gone: it was thrown away or sent}
 let vrec = null; // the one that has the microphone, or asks for it
 const vplay = new Map(); // player key (file path, or "rec:<id>" for the preview) -> state, shared by its redraws
 export let vNow = null; // the player that's playing (only one at a time)
@@ -93,9 +94,9 @@ export function voiceDraw(k) {
   box.classList.toggle("voice-on", !!r); form.classList.toggle("voice-active", !!r); // (the form's own Send hides meanwhile)
   if (r && r.panel.parentElement !== box) box.append(r.panel);
   if (had && !r && !ta.disabled && !isTouch) ta.focus();
-  if (vrec && (vrec.d.edit || !inBox(vrec.d))) voiceAway(vrec);
+  if (vrec && vrec.d.edit) voiceAway(vrec);
 }
-// its panel isn't in sight any more: the microphone goes off, and what was recorded waits in its chat
+// its panel isn't in sight any more (voiceTick): the microphone goes off, and what was recorded waits in its chat
 function voiceAway(r) {
   const { d } = r;
   if (r.state !== "rec" || performance.now() - r.t0 < VOICE_MIN * 1000) return void voiceDrop(d);
@@ -121,7 +122,8 @@ async function voiceStart(k) {
   let stream;
   try { stream = await md.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
   catch (e) { return failed(micError(e)); }
-  if (r.gone) { for (const x of stream.getTracks()) x.stop(); return; } // thrown away meanwhile
+  if (!inBox(d)) voiceDrop(d);
+  if (r.gone) { for (const x of stream.getTracks()) x.stop(); return; } // thrown away meanwhile, or one is somewhere else
   r.stream = stream;
   const want = VOICE_TYPES.find((x) => { try { return MediaRecorder.isTypeSupported(x); } catch { return false; } }) || "";
   try { r.mr = new MediaRecorder(stream, want ? { mimeType: want, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 }); }
@@ -139,17 +141,18 @@ async function voiceStart(k) {
   } catch { r.ctx = null; r.an = null; }
   try { r.mr.start(1000); }
   catch (e) { console.error(e); return failed("Couldn't start recording"); }
-  r.t0 = performance.now();
+  r.t0 = r.seen = performance.now();
   r.state = "rec";
   r.tick = setInterval(() => voiceTick(r), 60);
   r.cap = setTimeout(() => { if (r.state === "rec") { voiceStop(r); toast("Voice messages can be 5 minutes at most"); } }, VOICE_MAX * 1000);
   voicePanel(r);
   vtxRecStart(r).catch((e) => console.warn("transcript:", e && e.name)); // (voice transcripts: only with voice:attach)
 }
+const VOICE_HID = 400; // ms out of sight: another chat is open, or its pane is hidden (a window too narrow for two). It isn't just changing places
 function voiceTick(r) {
   if (r.gone || r.state !== "rec") return;
-  if (!r.panel.offsetParent) return voiceAway(r); // (the chat beside, in a window that got too narrow for two)
-  const sec = (performance.now() - r.t0) / 1000;
+  const now = performance.now(), sec = (now - r.t0) / 1000;
+  if (r.panel.offsetParent) r.seen = now; else if (now - r.seen > VOICE_HID) return voiceAway(r);
   if (sec >= VOICE_MAX) { voiceStop(r); toast("Voice messages can be 5 minutes at most"); return; }
   let lvl = 0;
   if (r.an) {

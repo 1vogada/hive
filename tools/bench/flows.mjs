@@ -22,7 +22,7 @@ if (!URL_) { console.error("usage: node tools/bench/flows.mjs <hive url> [area,a
 const DIR = new URL("./flows/", import.meta.url), areas = readdirSync(DIR).filter((f) => f.endsWith(".mjs")).map((f) => f.slice(0, -4)).filter((a) => !AREAS || AREAS.split(",").includes(a));
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, NAMES = { alice: "Alice", bob: "Bob", carol: "Carol", dave: "Dave" };
 let bad = 0, n = 0;
-const browser = await launch();
+const browser = await launch(["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--mute-audio"]); // (a microphone that beeps, and nothing is played)
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function kit(ctx, errors, name) {

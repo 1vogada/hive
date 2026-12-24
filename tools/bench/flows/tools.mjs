@@ -61,7 +61,8 @@ export const cases = {
     }
     t.ok("nothing is kept of it", !(await t.ev("bob", `await savedMsgs.load(); return savedMsgs.items.length`)));
     await page.locator("#composer .send").click(); await t.wait(200);
-    t.ok("what I wrote for the edit is still in the box", (await page.locator("#text").inputValue()) === "written with care" && /was deleted/.test((await t.text("alice", "#toast")).join()), await t.text("alice", "#toast"));
+    const said = (await t.text("alice", "#toast")).join(); await t.ev("alice", `navigator.clipboard.writeText = async (x) => { window.__copied = x; }`); await t.click("alice", "#toast button"); await t.wait(80);
+    t.ok("what I wrote for the edit can be copied, and isn't sent as a message", /was deleted/.test(said) && (await t.ev("alice", "return window.__copied")) === "written with care" && (await page.locator("#text").inputValue()) === "", [said, await t.ev("alice", "return window.__copied"), await page.locator("#text").inputValue()]);
   },
   "a reminder that came due while Hive was closed": async (t) => {
     await t.server({ people: [] });
