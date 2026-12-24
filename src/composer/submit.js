@@ -25,7 +25,7 @@ import { cbOut, sendKey } from "../settings/chatbox.js";
 import { cbAnchor } from "./drawer.js";
 import { disDraw } from "../features/disappearing.js";
 import { laterDraw } from "../features/send-later.js";
-import { BOX, boxDraw, boxShows, busyDraw, composeCancel, composeEdit, copyBack, inBox } from "./boxes.js";
+import { BOX, boxDraw, boxShows, busyDraw, composeCancel, composeEdit, goneToast, inBox } from "./boxes.js";
 import { boxLook, boxOff, postNo, togglePreview, updatePreview } from "../chat/extras.js";
 import { slashCommand, slashElse } from "./slash.js";
 import { sgAgain, sgWire } from "./suggest.js";
@@ -60,12 +60,13 @@ function goLet(d, go = d.go) {
   return true;
 }
 // something about what was written in chat {s, chId, th}: it didn't go out, for one. While one sees it there (kept), saying so is enough. Else there is
-// the way back to it, or, when it couldn't be seen there either, its words to copy
+// the way back to it, or, when it couldn't be seen there either, its words to copy (with those of a line like that a moment ago)
 const chatOpens = ({ s, chId, th }) => S.servers.get(s.id) === s && s.channels.has(chId) && canSee(s, chId) && (!th || threadsIn(s, chId).includes(th)) && !postNo(s, th, chId);
 export function toChat(at, line, words, kept = true) {
   const { s, chId, th } = at, d = draftIf(at);
-  toast(line, kept && d && boxShows(d) ? undefined : kept && prefs.chat.drafts && chatOpens(at) ? { action: "Go there", run: () => (th ? openThread(s, th.id) : openServer(s.id, chId)), ms: 10000 }
-    : words.trim() ? copyBack(words) : undefined);
+  if (kept && d && boxShows(d)) toast(line);
+  else if (kept && prefs.chat.drafts && chatOpens(at)) toast(line, { action: "Go there", run: () => (th ? openThread(s, th.id) : openServer(s.id, chId)), ms: 10000 });
+  else goneToast(line, words.trim());
 }
 // an edit couldn't be saved, or a message didn't go. what: "" while it is seen there
 const sayWhy = (d, what, err) => { const why = err.quiet || WHY.test(err.message || "") ? err.message : ""; return !boxShows(d) ? `Your ${what === "edit" ? "edit wasn't saved" : "message wasn't sent"}. ${why || "Check your connection"}` : why || `Couldn't ${what === "edit" ? "save the edit" : "send"}, check your connection`; };

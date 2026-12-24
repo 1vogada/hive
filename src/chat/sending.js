@@ -7,8 +7,12 @@ import { IMPORTANT_RE, SILENT_RE } from "./incoming.js";
 import { setLastTyping } from "./live.js";
 import { markSeen } from "./read-markers.js";
 import { curChannel } from "../render/render.js";
+import { scheduleRender } from "../render/log.js";
+import { patchMessage } from "../render/message.js";
 import { sendEvent } from "./actions.js";
+import { curThread } from "../threads/rules.js";
 import { sendThreadEvent } from "../threads/sending.js";
+import { scheduleThreadRender } from "../threads/panel.js";
 import { sendOptimistic } from "./delivery.js";
 import { gtMark, sendCheck } from "../settings/chatbox.js";
 import { disappearCmd, outExp, replyExp, replyGone } from "../features/disappearing.js";
@@ -20,6 +24,7 @@ import { mfxCmd } from "../features/message-effects.js";
 import { editFailed } from "../composer/submit.js";
 import { draftGive, draftHad, draftOut, draftTake, editOff, editTake, rowsOf } from "../composer/drafts.js";
 import { plActSent } from "../plugins/activity.js";
+import { splitChat } from "../features/split.js";
 
 // ---------- sending ----------
 // The words of draft d go out in its chat, as text (the :codes: in them are emoji already), whatever is open by then. edit: they are that edit's (d.edit).
@@ -33,7 +38,7 @@ export async function sendWords(d, text, { edit = null, raw = text, had = draftH
   if (edit) {
     const m = box.byId.get(edit.id);
     if (!m || m.deleted) throw quietError(m ? "That message was deleted" : "That message isn't here any more");
-    if (text === m.t) return editOff(d);
+    if (text === textNow(m)) return editOff(d);
     const ev = gtMark({ k: "edit", ref: edit.id, t: text });
     await sendCheck(s, { payload: ev, box, chId, t, edit: m }); // preview before sending (chat box settings)
     may();
@@ -80,13 +85,21 @@ export async function sendWords(d, text, { edit = null, raw = text, had = draftH
   if (here && !t) markSeen(s, chId);
   if (here === "main") composerExtras(s, curChannel());
 }
-// my message m is being changed: grey until it is
+// ---- an edit that is being saved. The message shows its new words at once, grey until they are saved
+const SAVING = new WeakMap(); // message → {t: its new words, done: a promise}
+export const isSaving = (m) => SAVING.has(m);
+export const textNow = (m) => { const e = SAVING.get(m); return e ? e.t : m.t; };
 async function saveEdit(s, t, chId, m, ev) {
-  const was = m.t, grey = (on) => { for (const row of document.querySelectorAll(`.log > .msg[data-id="${CSS.escape(m.id)}"]`)) row.classList.toggle("pending", on); };
-  grey(true);
-  try {
+  const before = SAVING.get(m), e = { t: ev.t, done: null };
+  const draw = () => { if (t) { if (curThread() === t) scheduleThreadRender(); return; } if (S.current === s.id && s.current === chId && !patchMessage(s, chId, m, "edit")) scheduleRender(); splitChat(s, chId); };
+  SAVING.set(m, e); draw();
+  e.done = (async () => {
+    if (before) await before.done.catch(() => {}); // (one after the other, so the last one stays)
+    const was = m.t;
+    if (ev.t === was) return;
     if (t) await sendThreadEvent(s, t, ev); else await sendEvent(s, chId, ev);
     // my own app left it out (what I may do here changed while it was on its way), so every app does
     if (m.t === was && !m.deleted) throw quietError("Something changed here while it was on its way");
-  } finally { grey(false); }
+  })();
+  try { await e.done; } finally { if (SAVING.get(m) === e) { SAVING.delete(m); draw(); } }
 }

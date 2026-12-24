@@ -278,11 +278,12 @@ function laterLand(s, box, chId, t, m) {
 export async function laterSend(s, where, payload, attach, back = null) {
   const t = where.t || null, chId = t ? t.chId : where.chId, at = { s, chId, th: t };
   try {
-    const no = sendNo(s, where, payload, attach);
-    if (no) throw quietError(no);
+    const may = () => { const no = sendNo(s, where, payload, attach); if (no) throw quietError(no); };
+    may();
     if (attach.length && !payload.f) {
       await ckBeforeSend(s, chId);
       payload.f = await uploadAttachments(s, s.channels.get(chId) || {}, attach);
+      may(); // (that took a while)
     }
     if (t) await sendThreadEvent(s, t, payload); else await sendEvent(s, chId, payload);
     laterChips();

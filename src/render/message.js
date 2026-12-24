@@ -27,6 +27,7 @@ import { renderTimer, scheduleRender } from "./log.js";
 import { fillText } from "./highlight.js";
 import { emojiMenu, messageMenu } from "../menus/message.js";
 import { canEdit, insertMention, react, startEdit, startReply } from "../chat/actions.js";
+import { isSaving, textNow } from "../chat/sending.js";
 import { canStartThread, threadOf } from "../threads/rules.js";
 import { startThreadFlow } from "../threads/sending.js";
 import { threadBar } from "../threads/panel.js";
@@ -143,7 +144,7 @@ export function appendMessage(s, box, m, logEl) {
   const iss = !m.th && !m.local && m.vch && issueMode(s, m.vch) ? issueOf(s, box, m) : null; // (issue mode)
   const cont = !newLine && !m.re && !iss && log._last && log._last.s === m.s && log._last.n === m.n && when - new Date(log._last.at) < GROUP_MS;
   const row = document.createElement("div");
-  row.className = "msg" + (cont ? " cont" : " first") + (mine ? " mine" : "") + (!mine && mentionsMe(m.t, m.ev, s) ? " mention" : "");
+  row.className = "msg" + (cont ? " cont" : " first") + (mine ? " mine" : "") + (!mine && mentionsMe(m.t, m.ev, s) ? " mention" : "") + (isSaving(m) ? " pending" : "");
   row.dataset.id = m.id;
   if (cont && log._lastRow && log._lastRow.isConnected) log._lastRow.classList.add("mb-nx"); // (message style: the bubble before this one in a run)
 
@@ -191,15 +192,16 @@ export function appendMessage(s, box, m, logEl) {
   const dice = diceOf(m); // a /roll result: the card instead of its text (dice)
   const crec = !dice && crOf(m); // what a DM keeps of a call (calls)
   const rpk = !dice && !crec && rpOf(m); // a role picker message: its card (role picker)
+  const words = textNow(m); // (an edit of mine that is being saved)
   let text = null;
-  if (m.t || m.edited || pinned) {
+  if (words || m.edited || pinned) {
     text = document.createElement("div"); text.className = "text";
     if (dice) text.append(diceCard(m, dice)); else if (crec) text.append(crCard(s, m, crec)); else if (rpk) text.append(rpCard(s, m, rpk)); else
-    fillText(text, m.t, msgFmt(s, box, m)); // greentext, markdown on/off (chat box settings)
+    fillText(text, words, msgFmt(s, box, m)); // greentext, markdown on/off (chat box settings)
     if (!mine && highlightKeywords(text)) row.classList.add("keyword");
     text.dataset.es = msgPack(m);   // the message itself: sender's emoji style
     emojify(text, text.dataset.es, true);
-    if (prefs.chat.jumbo && m.t && m.t.length <= 60 && ONLY_EMOJI.test(m.t) && EMOJI_TEST.test(m.t)) text.classList.add("jumbo");
+    if (prefs.chat.jumbo && words && words.length <= 60 && ONLY_EMOJI.test(words) && EMOJI_TEST.test(words)) text.classList.add("jumbo");
     if (m.edited) text.append(ehTag(s, box, m)); // a button while edit history is on and there's something to show
     if (m.pt && encAtOf(s, m)) text.append(mkEl("span", { class: "edited pre-enc", ico: "unlock", title: "Sent before this channel was encrypted: stored as plain text, which anyone with the app's public key can read" })); // (encrypting an open channel)
     if (pinned) { const e = document.createElement("span"); e.className = "edited"; e.append(icon("pin")); e.title = "Pinned"; text.append(e); }
@@ -207,7 +209,7 @@ export function appendMessage(s, box, m, logEl) {
     if (m.im) { const e = document.createElement("span"); e.className = "edited important-tag"; setIconText(e, "❗ important"); e.title = "Important: notifies everyone, even if they muted this"; e.dataset.es = S.emoji; emojify(e); text.append(e); }
     body.append(text);
   }
-  const long = !!(text && m.t && (m.t.length > 1500 || m.t.split("\n").length > 25)); // long messages: folded
+  const long = !!(text && words && (words.length > 1500 || words.split("\n").length > 25)); // long messages: folded
   if (m.exp) (text && !long ? text : body).append(expTag(m.exp)); // ⏱ and how long it has left (under a folded text, not inside it)
   if (long) collapseLong(m, text);
   if (m.t) renderGifs(m, body, text);

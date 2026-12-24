@@ -3,6 +3,7 @@ import { store, toast, userKey } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { boxFor } from "../chat/incoming.js";
 import { giveFiles, takeFiles } from "./attachments.js";
+import { textNow } from "../chat/sending.js";
 import { prefs } from "../settings/prefs.js";
 import { expTrack, replyExp, replyGone } from "../features/disappearing.js";
 import { LATER_MAX } from "../features/send-later.js";
@@ -68,6 +69,10 @@ function draftLoad(d) {
     d.later = num(o.later, Date.now() + 2 * LATER_MAX); d.ttl = num(o.ttl, LATER_MAX / 1000); d.ef = cleanMfx(o.ef) || ""; // (a time that has passed stays: sending says so)
     d.was = draftNow(d, d.t);
   }
+  reStill(d);
+}
+// it was put away for a while: is what it answers still there?
+function reStill(d) {
   const m = d.re && rowsOf(d).byId.get(d.re.id);
   if (d.re && (replyGone(d.s, d.re) || (m && m.deleted))) d.re = null;
   if (d.re && d.re.x) expTrack(d.re.x);
@@ -150,6 +155,7 @@ export function draftGive(at, { raw, files, ...rest }) {
   const d = draftFor(at);
   if (draftWords(d).trim() || d.re || d.files.length || d.later || d.ef || d.ttl) return false;
   Object.assign(d, rest);
+  reStill(d);
   giveFiles(d, files);
   draftPut(d, raw); draftDraw(d);
   d.hist = null; // (undo begins here)
@@ -201,7 +207,7 @@ export function editGive(at, id, raw) {
 export function editLost(d, why) {
   const m = rowsOf(d).byId.get(d.edit.id), v = editWords(d);
   editOff(d);
-  if (why && v.trim() && (!m || m.t !== v)) goneToast(why, v.trim());
+  if (why && v.trim() && (!m || textNow(m) !== v)) goneToast(why, v.trim());
 }
 // messages are gone: nothing answers or edits them any more. test(d, id): is it one of them? why: "was deleted" ("": I did that, so I know)
 function composeLost(test, why) {

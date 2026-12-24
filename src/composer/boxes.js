@@ -7,6 +7,7 @@ import { saidBy } from "../people/profiles.js";
 import { trayDraw } from "./attachments.js";
 import { insertAtCaret } from "./mentions.js";
 import { cur } from "../render/render.js";
+import { textNow } from "../chat/sending.js";
 import { curThread, T } from "../threads/rules.js";
 import { fmtTtl } from "../features/disappearing.js";
 import { laterChips, laterFmt } from "../features/send-later.js";
@@ -136,9 +137,10 @@ export function composeEdit(k, m) {
   if (!d.key) return;
   if (d.edit && d.edit.id !== m.id) editLost(d, "The edit was cancelled");
   if (!d.edit) {
-    d.t = ta.value; d.edit = { id: m.id, t: m.t };
-    boxPut(k, m.t); boxDraw(k);
-    ta.setSelectionRange(m.t.length, m.t.length);
+    const t = textNow(m); // (it may still be being saved, from the last time)
+    d.t = ta.value; d.edit = { id: m.id, t };
+    boxPut(k, t); boxDraw(k);
+    ta.setSelectionRange(t.length, t.length);
   }
   ta.focus();
 }
@@ -158,7 +160,7 @@ export function writtenIn(s, chId, th) {
     if (!d.key || d.s !== s || (chId && d.chId !== chId) || (th && (!d.th || d.th.id !== th))) continue;
     const m = d.edit && rowsOf(d).byId.get(d.edit.id);
     out.add((d.edit ? d.t : ta.value).trim());
-    if (d.edit && (!m || m.t !== editWords(d))) out.add(ta.value.trim());
+    if (d.edit && (!m || textNow(m) !== editWords(d))) out.add(ta.value.trim());
   }
   out.delete("");
   return [...out].join("\n\n");
