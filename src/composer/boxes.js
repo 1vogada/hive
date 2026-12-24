@@ -121,7 +121,7 @@ export function picksDraw(k) {
   const { d, bar } = BOX[k], id = { main: "picks", thread: "tPicks", split: "splitPicks" }[k], what = d.edit ? [] : Object.keys(PICKS).filter((x) => d[x] && !btnShows(PICKS[x][k]));
   let line = $(id);
   if (!line && !what.length) return;
-  if (!line) bar.before(line = mkEl("div", { id, class: "later-bar picks" }, mkEl("span", {}), mkEl("button", { type: "button", class: "link-btn", text: "Take that off" })));
+  if (!line) bar.before(line = mkEl("div", { id, class: "later-bar picks" }, mkEl("span", {}), "\u00a0· ", mkEl("button", { type: "button", class: "link-btn", text: "Take that off" })));
   line.hidden = !what.length;
   line.firstChild.textContent = "Your next message " + picksSay(d, what);
   line.lastChild.onclick = () => draftPick(d, Object.fromEntries(what.map((x) => [x, PICKS[x].none])));
@@ -129,8 +129,8 @@ export function picksDraw(k) {
 // I may not write in box k right now (a timeout, an announcement channel, a block): why. "": I may. It says so where the words would stand. While there are
 // some, a line above it does: they stay, and can be copied
 export function boxLock(k, why) {
-  const { ta } = BOX[k];
-  if (ta.disabled !== !!why) ta.disabled = !!why;
+  const { ta, send } = BOX[k];
+  if (ta.disabled !== !!why) { ta.disabled = !!why; send.setAttribute("aria-disabled", String(!!why)); }
   if (why) ta.placeholder = why;
   lockDraw(k);
 }
@@ -138,7 +138,7 @@ function lockDraw(k) {
   const { ta, bar } = BOX[k], id = { main: "boxShut", split: "splitShut" }[k], on = ta.disabled && !!ta.value.trim();
   let line = $(id);
   if (!line && !on) return; // (nor in a thread: its box goes away then, and what stands there instead says why)
-  if (!line) bar.before(line = mkEl("div", { id, class: "later-bar shut" }, mkEl("span", {}), mkEl("button", { type: "button", class: "link-btn", text: "Copy what you wrote", onclick: () => copy(ta.value, "Copied") })));
+  if (!line) bar.before(line = mkEl("div", { id, class: "later-bar shut" }, mkEl("span", {}), "\u00a0· ", mkEl("button", { type: "button", class: "link-btn", text: "Copy what you wrote", onclick: () => copy(ta.value, "Copied") })));
   line.hidden = !on;
   if (on) setIconText(line.firstChild, ta.placeholder);
 }

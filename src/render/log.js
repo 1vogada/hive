@@ -98,7 +98,7 @@ export function renderLog({ keep = false } = {}) {
     const p = document.createElement("p");
     if (c && s.dm) dmIntro(s, h, p);
     else if (c) {
-      h.textContent = `Welcome to ${chanIcon(s, c)}${c.name}`;
+      h.replaceChildren("Welcome to ", ...(chanIcon(s, c) === "#" ? ["#"] : [chanIconEl(s, c), " "]), c.name);
       p.textContent = aiIntro(s, c); // what the channel's mode means (AI modes)
     } else {
       h.textContent = "No channels yet";

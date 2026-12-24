@@ -26,9 +26,9 @@
   background: var(--accent); color: var(--on-accent); font-size: 12px; line-height: 1; cursor: pointer; }
 .voice-play:hover { filter: brightness(1.08); }
 .voice-play.busy { opacity: .7; cursor: progress; }
-.voice-wave { flex: 1; min-width: 0; height: 28px; display: flex; align-items: center; gap: 1px; cursor: pointer; border-radius: 4px; touch-action: manipulation; }
+.voice-wave { flex: 1; min-width: 0; overflow: hidden; height: 28px; display: flex; align-items: center; gap: 1px; cursor: pointer; border-radius: 4px; touch-action: manipulation; }
 .voice-wave:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
-.voice-wave i { flex: 1 1 0; min-width: 1px; border-radius: 1px; background: var(--muted); opacity: .45; pointer-events: none; }
+.voice-wave i { flex: 1 1 0; min-width: 0; border-radius: 1px; background: var(--muted); opacity: .45; pointer-events: none; }
 .voice-wave i.on { background: var(--accent); opacity: 1; }
 .voice-dur { flex: none; min-width: 30px; text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .voice-speed { flex: none; height: 22px; min-width: 34px; padding: 0 6px; border: 1px solid var(--line); border-radius: 11px;

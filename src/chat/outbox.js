@@ -60,7 +60,7 @@ export const unsentIn = (s, chId = null, th = null) => [...(th ? [] : s.msgs), .
 
 // it waits: kept, drawn, tried again later. what: for the channel's key ("key") or its turn ("slow"), not for the internet
 export function obPark(s, m, what = "") {
-  Object.assign(m, { state: "queued", error: "", obFor: what, exp: 0 });
+  Object.assign(m, { state: "queued", error: "", obFor: what, exp: 0, run: null });
   obKeep(s, m);
   drawLocal(s, m);
   obRetry(s, obBox(s, m));

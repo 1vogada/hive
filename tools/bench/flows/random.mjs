@@ -88,7 +88,7 @@ function player({ seed, drafts, home, ids, dm }) {
   const mineAs = (m, r) => [...(m.rows || []), ...m.sched].find((z) => !z.id && says(z) === said(r)), unsent = (m) => { const b = boxOfChat(m); return b ? b.rows.filter((r) => r.local) : []; };
   function under(sel, test = () => true) {
     const k = pick(usable()), m = k && open()[k], b = k && pick([...$({ main: "log", split: "splitLog", thread: "threadLog" }[k]).querySelectorAll(sel)].filter((y) => test(y.textContent) && boxOfChat(m).byId.has(y.closest(".msg").dataset.id))); if (!b) return null; // (one that was called off a moment ago may still be drawn)
-    const r = boxOfChat(m).byId.get(b.closest(".msg").dataset.id), y = mineAs(m, r); if (!y) fail({ "not out yet, but not of mine": said(r) }); return y ? [k, m, y, b] : null;
+    const r = boxOfChat(m).byId.get(b.closest(".msg").dataset.id), y = mineAs(m, r); if (!y) fail({ "not out yet, but not of mine": said(r) }); return y ? [k, m, y, b, r] : null;
   }
   const key = (k, y, more = {}) => $(EL[k].ta).dispatchEvent(new KeyboardEvent("keydown", { key: y, bubbles: true, cancelable: true, ...more }));
   // what the other tab does with the draft of chat m: o is in localStorage then, or nothing is (it was sent there)
@@ -129,9 +129,9 @@ function player({ seed, drafts, home, ids, dm }) {
     slow: () => { if (gate) return; gate = {}; gate.on = new Promise((r) => { gate.off = r; }); return "files from now on"; },
     // those on their way go out, each in its chat. One that can't any more stays there, in red, or waits its turn. Its chat is gone: its words are to be copied, if they weren't already
     ready: async () => { if (!gate) return; quietLine(); gate.off(); gate = null; raw.clear(); await settle(); await delivered(); const l = flying.splice(0), gone = l.filter(({ m, y, v }) => !y.told && (M.get(m.key) !== m || srv(m) !== v)); if (gone.length && l.every((z) => z.y.told || gone.includes(z))) { await until(() => $("toast").classList.contains("show"), 3000); await wait(100 * l.length); copies(gone.map(({ y }) => y.t).filter(Boolean)); } return "all files"; },
-    cancel: () => { const u = under(".local-files .link-btn"); if (!u) return; const [k, m, y, b] = u, i = flying.findIndex((z) => z.y === y); quietLine(); b.click(); if (on("toast") && /^Too late/.test($("toast").textContent)) return k + " too late"; if (i >= 0) flying.splice(i, 1); comes(m, y); return `${k} "${y.t}"`; },
-    again: () => { const u = under(".local-status .link-btn", (x) => x !== "Delete"); if (!u) return; const [k, m, y, b] = u, what = b.textContent; b.click(); if (y.f.some((f) => raw.has(f))) flying.push({ m, y, v: srv(m) }); return `${k} "${y.t}": ${what}`; }, // (it goes, or can't once more)
-    trash: () => { const u = under(".local-status .link-btn", (x) => x === "Delete"); if (!u) return; const [k, m, y, b] = u; b.click(); drop(m, y); return `${k} "${y.t}"`; },
+    cancel: () => { const u = under(".local-files .link-btn"); if (!u) return; const [k, m, y, b, r] = u, i = flying.findIndex((z) => z.y === y), off = r.called; quietLine(); b.click(); if (off || tooLate()) return `${k} "${y.t}": ${off ? "it was already" : "too late"}`; if (i >= 0) flying.splice(i, 1); comes(m, y); return `${k} "${y.t}"`; },
+    again: () => { const u = under(".local-status .link-btn", (x) => x !== "Delete"); if (!u) return; const [k, m, y, b] = u, what = b.textContent; b.click(); if (y.f.some((f) => raw.has(f)) && !flying.some((z) => z.y === y)) flying.push({ m, y, v: srv(m) }); return `${k} "${y.t}": ${what}`; }, // (it goes, or can't once more)
+    trash: () => { const u = under(".local-status .link-btn", (x) => x === "Delete"); if (!u) return; const [k, m, y, b] = u, i = flying.findIndex((z) => z.y === y); quietLine(); b.click(); if (tooLate()) return `${k} "${y.t}": too late`; if (i >= 0) flying.splice(i, 1); drop(m, y); return `${k} "${y.t}"`; },
     unsay: async () => { const k = pick(usable()), m = k && open()[k], r = k && rowIn(m, (y) => y.s === srv(m).me); if (!r) return; await deleteMessage(srv(m), r, true); const y = m.rows && m.rows.find((z) => z.id === r.id); if (y) y.del = true; forget(m, r.id); return k; },
     tab: () => { const m = drafts && pick([...M.values()].filter(there)); if (!m) return; const w = "tab" + ++n; elsewhere(m, { t: w, re: null }); return `another one wrote ${w} in ${nm(m)}`; },
     tabsent: () => { const m = drafts && pick([...M.values()].filter((y) => there(y) && (y.t.trim() || y.re))); if (!m) return; elsewhere(m, null); return `another one sent it in ${nm(m)}`; },
@@ -151,7 +151,7 @@ function player({ seed, drafts, home, ids, dm }) {
       await addServer(secret); await until(() => S.servers.get(id) && S.servers.get(id).ready && S.servers.get(id).current); }, name + ", and I come back"); },
   };
   // what is being written in the chats that go away is to be copied from the line that says so
-  const quietLine = () => { copied = null; goneSaid.words = []; $("toast").classList.remove("show"); };
+  const quietLine = () => { copied = null; goneSaid.words = []; $("toast").classList.remove("show"); $("toast").textContent = ""; }, tooLate = () => /^Too late/.test($("toast").textContent);
   // (also of my messages there that aren't out: when one of its chats is open, or I'm thrown out. Else a deleted chat says it for those that wait or are in red, and one that is on its way says it when it gets there)
   function losing(test, how) {
     quietLine(); const l = Object.values(open()).filter((m) => m && test(m)), all = l.length || how === "kicked";
@@ -175,7 +175,8 @@ function player({ seed, drafts, home, ids, dm }) {
     },
     // in the end what still waits for its files goes out
     async end() { if (gate) { hist.push("ready " + (await mine.ready())); await after(); await delivered(); } return { bad: tidy, top: top() }; },
-    async came() { const a = asked; asked = null; if (!(await until(a.came, 8000))) fail({ "never came": hist.at(-1) }); await wait(30); if (a.then) await a.then(); await after(); await delivered(); return { bad: tidy, top: top() }; },
+    // rows: what they stored for it
+    async came(rows) { const a = asked; asked = null; if (!(await until(a.came, 8000))) { if (rows.some(([sid, id, iv]) => !demoRows(sid).some((r) => r.id === id && r.iv === iv))) return { lost: true, top: top() }; fail({ "never came": hist.at(-1) }); } await wait(30); if (a.then) await a.then(); await after(); await delivered(); return { bad: tidy, top: top() }; },
     hist, home,
   };
 }
@@ -191,13 +192,15 @@ async function play(t, { seed, steps, drafts = true, protect = false }) {
   await run("bob", `await dmOpenWith(uid("Alice"), s.g.roster.get(uid("Alice"))); return 0`); await t.until("bob", "return !!(cur() && cur().dm)"); const dm = await run("bob", `await sendEvent(cur(), cur().current, { k: "msg", t: "mine here" }); return cur().id`);
   const p = await t.page("bob"); await p.setViewportSize({ width: 1500, height: 820 }); await p.bringToFront(); await t.wait(150);
   await p.evaluate(([src, o]) => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); window.__player = __e("(" + src + ")")(o); }, [player.toString(), { seed, drafts, ids: made, dm }]);
-  let bad = null, done = 0;
-  while (done < steps && !bad) {
+  // (the demo's database is one entry of localStorage: when two tabs store something in the same instant one of the two is lost. The game ends there)
+  await run("alice", `const f = demoInsert; window.__rows = []; demoInsert = (...a) => { const r = f(...a); __rows.push([r.server, r.id, r.iv]); return r; }; return 0`);
+  let bad = null, done = 0, lost = false;
+  while (done < steps && !bad && !lost) {
     const r = await p.evaluate((n) => __player.steps(n), Math.min(steps - done, 40)); done += r.n; bad = r.bad; t.top = Math.max(t.top || 0, r.top);
-    if (r.ask) { t.srv = r.ask.sid; await run("alice", r.ask.code + "; return 0"); const c = await p.evaluate(() => __player.came()); bad = c.bad; t.top = Math.max(t.top, c.top); }
+    if (r.ask) { t.srv = r.ask.sid; const rows = await run("alice", `__rows.length = 0; ${r.ask.code}; return __rows`), c = await p.evaluate((l) => __player.came(l), rows); bad = c.bad; lost = !!c.lost; t.top = Math.max(t.top, c.top); }
   }
-  if (!bad) { const e = await p.evaluate(() => __player.end()); bad = e.bad; t.top = Math.max(t.top || 0, e.top); }
-  t.ok(`${done} steps: everything is where it was meant to be`, !bad, bad);
+  if (!bad && !lost) { const e = await p.evaluate(() => __player.end()); bad = e.bad; t.top = Math.max(t.top || 0, e.top); }
+  t.ok(`${done} steps: everything is where it was meant to be${lost ? " (then the demo's database lost something)" : ""}`, !bad, bad);
 }
 
 export const cases = Object.fromEntries((SEEDS ? seeds(SEEDS) : [1, 2, 3, 4]).flatMap((seed, i) => (KIND ? [KIND] : SEEDS ? Object.keys(KINDS) : [Object.keys(KINDS)[i % 3]]).map((kind) => [`random steps, number ${seed} (${kind})`, (t) => play(t, { seed, steps: Number(STEPS) || 120, ...KINDS[kind] })])));

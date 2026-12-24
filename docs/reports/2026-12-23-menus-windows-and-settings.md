@@ -159,8 +159,8 @@ After those two were live, most of what stood under "Left" was done as well:
 Then two agents that hadn't seen it went through it, one as somebody who uses it, one as somebody who wants to do harm. They
 found about fifty things, and fixing them turned up more. Two others did the same with what had changed by then: 22 more. Two more
 after those: 32, most of them small. Then one found that photos went out in the chat one had gone on to, and that led to the biggest
-change of this part: how a message is written and sent. Two more looked only at that: 35 points. Much of all this is older than this
-work:
+change of this part: how a message is written and sent. Two more looked only at that: 35 points. The last one at what happens to a
+message after Enter: 20. Much of all this is older than this work:
 
 - **Letters in the wrong chat.** When a channel was deleted or hidden from me while I wrote in it, the rest of the sentence went
   into the channel that opened instead, and Enter sent it there. The same with a thread, the chat beside, a window. Now it goes
@@ -181,6 +181,13 @@ work:
   **Cancel** beside them puts all of it back. An edit shows its new words before they are saved. What can't
   go any more (timed out meanwhile, a closed thread, slowmode, a file that can't be sent) says why where one is by then, and nothing
   that was written is lost ([after Enter](../chat-box-settings.md#after-enter)).
+- **What couldn't go out** could get lost: called off while something else was in the box, in red when the page was reloaded, waiting
+  when its channel was deleted. Now it stays in its chat, with **Send** and **Delete**, until one does something about it, and when the
+  chat goes away its words can be copied with the rest ([page](../outbox.md)). A file that is never read (it is still in somebody's
+  cloud) held up every message after it, in every chat, and Hive said it waited for the internet. A message that never went out
+  counted for the slowmode, and one in red with a timer disappeared while nobody had got it.
+- **When it goes out, its effect, its timer** counted for words only. A poll or a GIF picked for tomorrow went out at once. They count
+  for whatever goes out next in that chat now, and the windows for it say so ([page](../send-later.md)).
 - **Two tabs** had a draft each for the same chat: what was sent in one still stood in the other's box, and went out a second time.
   They have the same one now, as it is typed.
 - **Ctrl+Z** brought back what had been in the box of another chat, or what had just been sent. Every chat has its own history now
@@ -234,8 +241,8 @@ same events to both and compares. Beyond that:
   lists both and nothing is done.
 - Who did something is the name the server knows, with the id beside it.
 
-**Checked:** `tools/bench/flows.mjs` has over 1,800 checks now (`keys`, `others`, `drafts`, `enter`, `undo`, `voice` and `boxes` are new); a new
-case has to fail on the code from before its fix. `flows/random.mjs` plays somebody who does everything around a message box in any order
+**Checked:** `tools/bench/flows.mjs` has over 1,800 checks now (`keys`, `others`, `drafts`, `enter`, `unsent`, `undo`, `voice` and `boxes` are new); a
+new case has to fail on the code from before its fix. `flows/random.mjs` plays somebody who does everything around a message box in any order
 (over 40 things, from words and files that take a while to another tab), while somebody else deletes, hides, closes and throws out. After each
 step it compares every box and the messages of every chat with what should be there. It found eight faults that nobody had thought of. The MCP
 server's own tests: 521. What decides who may do what was read once more against the code from before,

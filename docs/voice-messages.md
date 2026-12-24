@@ -4,8 +4,10 @@
   microphone the first time. The time and a line that moves with your voice show that it hears you; which microphone it takes is
   your browser's choice.
 - **Stop**, then listen to it (**1×**, 1.5×, 2×) and **Send**. At most 5 minutes: it stops there by itself. A reply that is on goes
-  along with it, and so does the timer you picked with ⏱; what you picked with ⏰ and ✨ is for the next message you write.
-- **The bin or Esc** throws it away, and the line at the bottom has **Undo** for some seconds. So has **Cancel** while it goes up.
+  along with it, and so does what you picked for your next message there with ⏰, ✨ and ⏱: the panel says so, and with ⏰ its
+  button is **Schedule**.
+- **The bin or Esc** throws it away, and the line at the bottom has **Undo** for some seconds. **Cancel**, while it goes up, leaves
+  it in the chat, not sent, with **Send** and **Delete**.
 - **It belongs to its chat**, like [everything you write](chat-box-settings.md#what-you-are-writing). Go to another channel while it
   records, or edit a message, and it stops: the microphone is never on without its panel in sight. What was recorded waits in
   its chat, and Hive says so. Two chats that change places ([⇄](split-view.md)) don't stop it. After a reload it is gone.

@@ -168,7 +168,7 @@ export const filesHere = ({ send: { payload, attach } }) => attach.length > 0 &&
 const LATE = 5 * 60e3; // a scheduled one whose time passes while it is on its way goes out at once; this much later somebody is asked first
 export async function deliverLocal(s, m) {
   const { where, payload, attach } = m.send, { t = null } = where, chId = t ? t.chId : where.chId, cn = m.cn, first = obBehind(s, m);
-  const run = m.run = {}, off = () => m.run !== run; // (off: it was called off, and maybe it is on its way once more)
+  const run = m.run = {}, off = () => m.run !== run; // (run: it is on its way. off: it was called off, and maybe it is on its way once more)
   const no = () => { const why = sendNo(s, where, payload, attach); return why && quietError(why); }, may = () => { const e = no(); if (e) throw e; }; // (it would reach nobody)
   if (first) return obPark(s, m, first.obFor); // after the ones that are waiting already (outbox.js)
   try {
@@ -222,9 +222,10 @@ export function loseLocal(s, m, why, own = false, none = false, loud = false) {
 // ---- called off: its files aren't up yet (big ones take a while). All of it is in its message box again; when it can't be there, because something else
 // is by now, or it never was (a voice message), it stays where it is, to be sent or deleted
 const upLeft = (m) => m.state === "sending" && filesHere(m);
+// it can't be held back any more. (A button of its row can still stand there for a moment when this isn't so any more)
+const tooLate = (m) => (m.run ? !upLeft(m) : !m.send) && (toast("Too late, it is on its way"), true);
 function upStop(s, m) {
-  if (!m.local || (m.run && !upLeft(m))) return toast("Too late, it is on its way");
-  if (!m.run) return; // (clicked twice)
+  if (tooLate(m) || !m.run) return; // (clicked twice)
   const { t = null, chId } = m.send.where;
   m.run = null;
   if (!m.back || !m.back()) { m.called = true; return failLocal(s, m, "", true); }
@@ -234,7 +235,7 @@ function upStop(s, m) {
 }
 // it stays in the log, red, with Retry, also after a reload. own: why is in the app's own words, so it stands there too (else only in the menu and the tooltip)
 function failLocal(s, m, error, own = false) {
-  Object.assign(m, { state: "failed", error, own, exp: 0 });
+  Object.assign(m, { state: "failed", error, own, exp: 0, run: null });
   obKeep(s, m);
   drawLocal(s, m);
 }
@@ -274,6 +275,7 @@ async function retryLocal(s, m) {
 export function dropLocal(s, m) {
   const box = localBox(s, m);
   if (!box || !m.local) return;
+  Object.assign(m, { local: false, run: null });
   obDone(m.cn);
   if (box.local) box.local.delete(m.cn);
   const i = box.rows.indexOf(m);
@@ -282,13 +284,17 @@ export function dropLocal(s, m) {
   drawLocal(s, m);
 }
 // I don't want it any more: in no tab
-function trashLocal(s, m) { if (m.obKept) obTrash(m.cn); dropLocal(s, m); }
+function trashLocal(s, m) {
+  if (tooLate(m)) return;
+  if (m.obKept) obTrash(m.cn);
+  dropLocal(s, m);
+}
 // laterHold's hook: my scheduled message is stored, so it isn't here any more. → true when it was
 export function heldLocal(s, box, cn) {
   const m = typeof cn === "string" && box.local ? box.local.get(cn) : null;
   obSeen(box, cn);
   if (!m) return false;
-  dropLocal(s, m); Object.assign(m, { local: false, back: null });
+  dropLocal(s, m); m.back = null;
   return true;
 }
 // handleRow's hook: the row is my message that is already showing locally → swap it in place
@@ -364,7 +370,7 @@ export function localMenu(s, m, at) {
     upLeft(m) && { label: "Don't send it", icon: "x", run: () => upStop(s, m) },
     m.state !== "sending" && "-",
     m.state !== "sending" && { label: "Delete", icon: "trash", danger: true, run: () => trashLocal(s, m) },
-  ], { kind: "local", label: "Message", head: { title: bad ? (m.called ? "Not sent" : m.send.payload.at ? "Couldn't schedule it" : "Couldn't send") : wait ? OB_FOR[m.obFor] : "Sending…", sub: bad ? tip || m.error || "" : wait ? "It sends itself when " + (m.obFor === "key" ? "someone who has it opens Hive" : m.obFor === "slow" ? "it may" : "you're back") : "", icon: bad && !m.called ? "warn" : "hourglass" } });
+  ], { kind: "local", label: "Message", head: { title: bad ? (m.called ? "Not sent" : m.send.payload.at ? "Couldn't schedule it" : "Couldn't send") : wait ? OB_FOR[m.obFor] : "Sending…", sub: bad ? tip || m.error || "" : wait ? (m.send.payload.at ? "It is scheduled when " : "It sends itself when ") + (m.obFor === "key" ? "someone who has it opens Hive" : m.obFor === "slow" ? "it may" : "you're back") : "", icon: bad && !m.called ? "warn" : "hourglass" } });
 }
 
 // ---- the status line on my own last message

@@ -115,7 +115,7 @@
 .len-count.over { color: var(--bad); font-weight: 600; }
 .input-box.too-long, .input-box.too-long:focus-within { border-color: var(--bad); }
 .composer .send { height: 44px; flex: none; padding: 0 14px; }
-.composer .send:disabled { opacity: .6; cursor: default; }
+.composer .send:is(:disabled, [aria-disabled="true"]) { opacity: .6; cursor: default; }
 .composer .send.busy::after { content: none; } .composer .send.busy .send-txt::after { content: "…"; }
 .send-ico { display: none; }
 .composer.slim .send { width: 44px; padding: 0; } .composer.slim .send-txt { display: none; } .composer.slim .send-ico { display: inline; }
