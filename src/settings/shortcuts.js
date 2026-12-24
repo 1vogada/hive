@@ -61,7 +61,7 @@ function escMarkRead(e) {
   if (!s || !chanInView(s, s.current) || menuEl || $("viewer") || $("mfPanel") || sideDrag) return;
   const t = e.target;
   if (t && t.closest && t.closest("input, select, [contenteditable], textarea:not(#text)")) return;
-  const ta = boxNow(), k = ta && Object.keys(BOX).find((x) => BOX[x].ta === ta);
+  const ta = t !== $("text") && boxNow(), k = ta && Object.keys(BOX).find((x) => BOX[x].ta === ta); // (from the box itself: it had nothing on, wireBox)
   if (k && composeCancel(k)) return e.preventDefault();
   const { d } = BOX.main;
   if ($("text").value.trim() || d.re || d.edit || d.files.length || d.ready || sgOpen()) return;

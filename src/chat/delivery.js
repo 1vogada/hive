@@ -242,7 +242,7 @@ const upLeft = (m) => m.state === "sending" && filesHere(m);
 // it can't be held back any more. (A button of its row can still stand there for a moment when this isn't so any more)
 const tooLate = (m) => (m.run ? !upLeft(m) : !m.send) && (toast("Too late, it is on its way"), true);
 function upStop(s, m) {
-  if (tooLate(m) || m.state !== "sending") return; // (clicked twice)
+  if (tooLate(m) || !m.local || m.state === "failed") return; // (clicked twice. When it began to wait just now, because the connection is gone, it is called off all the same)
   const { t = null, chId } = m.send.where;
   if (m.run) m.run.stop();
   m.run = null;
@@ -306,11 +306,13 @@ export function dropLocal(s, m) {
   box.byId.delete(m.id);
   drawLocal(s, m);
 }
-// I don't want it any more: in no tab
+// I don't want it any more: in no tab. When it was tried, it may have got there without an answer: then it goes there too (outbox.js obMine), right now if
+// that can be, else as soon as its row comes by
 function trashLocal(s, m) {
   if (tooLate(m)) return;
-  if (m.obKept) obTrash(m.cn);
+  if (m.obKept || m.tried) obTrash(m.cn);
   dropLocal(s, m);
+  if (m.tried) obLook(s, m).catch(() => {});
 }
 // laterHold's hook: my scheduled message msg is stored, so it isn't here any more. → true when it was
 export function heldLocal(s, box, msg, cn) {

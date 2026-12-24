@@ -101,24 +101,27 @@ async function obSync(s, box, m) {
   const t = m.send.where.t, chId = obChan(m);
   if (!box.loaded) {
     if (navigator.onLine === false) throw new Error("offline");
-    if (t && t.stub) await loadChannel(s, chId); // (what became of the thread meanwhile stands there)
-    await (t ? loadThread(s, t) : loadChannel(s, chId));
+    if (t && t.stub) await loadChannel(s, chId, true); // (what became of the thread meanwhile stands there)
+    await (t ? loadThread(s, t, true) : loadChannel(s, chId, true));
   }
   await enqueue(s, () => {});
   const last = t ? box.tLastId : box.lastId;
   if (last == null) { if (t && box.loaded) return; throw new Error("offline"); } // (a thread nobody has written in yet has no last row)
   const room = t ? t.room : s.channels.get(chId).room, first = box.rows.find((r) => !r.local);
   await readForward(s, room, last, true);
-  if (m.local && m.tried && box.more && (!first || Date.parse(first.at) > m.tried) && await obThere(s, m, room, chId)) { obSeen(box, m.cn); dropLocal(s, m); }
+  if (!m.tried || !box.more || (first && Date.parse(first.at) <= m.tried) || (box.cns && box.cns.has(m.cn))) return;
+  const id = await obThere(s, m, room, chId);
+  if (!id) return;
+  if (m.local) { obSeen(box, m.cn); dropLocal(s, m); } else obMine(s, box, { id: String(id), s: s.me, vch: chId, th: m.th, t: m.t }, m.cn); // (deleted by now: trashLocal)
 }
-// it was tried in an earlier visit, and what came since then isn't all loaded: did it get there? (Up to a page of rows from that moment on)
+// it was tried in an earlier visit, and what came since then isn't all loaded: did it get there? → its row. (Up to a page of rows from that moment on)
 async function obThere(s, m, room, chId) {
   const from = await s.conn.idAt(room, new Date(m.tried - 30e3).toISOString()), c = s.channels.get(chId);
   for (const r of from ? await s.conn.history(room, { afterId: from - 1 }) : []) {
     const o = rowPlain(c, r.id) ? { p: await plainUnzip(JSON.parse(r.ct)).catch(() => null) } : await openRow(s, room, r, chId);
-    if (o && o.p && o.p.cn === m.cn && o.p.s === s.me) return true;
+    if (o && o.p && o.p.cn === m.cn && o.p.s === s.me) return r.id;
   }
-  return false;
+  return 0;
 }
 // how long slowmode still holds it back: sooner, every app would leave it out (slowDrop)
 export function obSlowLeft(s, m) {

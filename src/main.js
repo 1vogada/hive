@@ -93,6 +93,7 @@ import "./people/pictures.js";
 import "./people/crop.js";
 import "./people/edit-profile.js";
 import "./chat/incoming.js";
+import "./chat/loading.js";
 import "./server/settings-logs.js";
 import "./chat/live.js";
 import "./chat/notifications.js";

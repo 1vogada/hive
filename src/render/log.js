@@ -2,13 +2,15 @@ import { $, DEMO } from "../core/constants.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { msgSpot } from "../kit/form.js";
+import { lsWait } from "../kit/list.js";
 import { renderGovHead } from "../server/legacy-claim.js";
 import { chanIcon, chanIconEl } from "../channels/settings.js";
 import { isPostChan, renderPosts } from "../channels/forums.js";
 import { gateStays, nsfwBlocked, renderNsfwGate } from "../channels/age-warning.js";
 import { welcomeDraw } from "../server/new-server.js";
 import { aiHead, aiIntro } from "../server/ai-modes.js";
-import { boxFor, loadOlder } from "../chat/incoming.js";
+import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
+import { boxIn, loadFailed, olderBtn } from "../chat/loading.js";
 import { updateTitle } from "../chat/notifications.js";
 import { cur, curChannel } from "./render.js";
 import { appendMessage, logPlace, pinDrop, pinWaits } from "./message.js";
@@ -85,13 +87,11 @@ export function renderLog({ keep = false } = {}) {
   const box = c ? boxFor(s, s.current) : null;
   if (c && nsfwBlocked(s, c)) return renderNsfwGate(s, c, log); // age-restricted, not clicked through yet (channel features)
   if (c && isPostChan(s, c.id)) return renderPosts(s, c, log, box, keep ? prevTop : 0); // forum / media channel (channel features)
-  if (c && issueBoardOn(s, c.id)) return renderIssueBoard(s, c, log, box, keep ? prevTop : 0); // List | Board: the board (issue board)
-  if (box && box.more) {
-    const b = document.createElement("button");
-    b.className = "older"; b.textContent = "Load older messages";
-    b.onclick = () => { b.disabled = true; b.textContent = "Loading…"; loadOlder(s, s.current); };
-    log.append(b);
-  } else {
+  if (c && issueBoardOn(s, c.id) && !box.failed) return renderIssueBoard(s, c, log, box, keep ? prevTop : 0); // List | Board: the board (issue board)
+  if (box && box.failed) log.append(loadFailed(box, () => loadChannel(s, c.id), $("text")));
+  else if (box && box.more) log.append(olderBtn(() => loadOlder(s, c.id)));
+  else if (box && !boxIn(box)) log.append(lsWait(3));
+  else {
     const intro = document.createElement("div");
     intro.className = "intro";
     const h = document.createElement("h2");

@@ -10,13 +10,14 @@ import { openMenu } from "../kit/menu.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { saidBy, youOr } from "../people/profiles.js";
 import { boxFor, loadOlder } from "../chat/incoming.js";
+import { boxIn, olderBtn } from "../chat/loading.js";
 import { snippet } from "../chat/files.js";
 import { jumpState } from "../chat/read-markers.js";
 import { renderLog, scheduleRender } from "../render/log.js";
 import { fillText } from "../render/highlight.js";
 import { fmtWhen } from "../render/message.js";
 import { sendEvent } from "../chat/actions.js";
-import { loadThread, threadCount, threadOf } from "../threads/rules.js";
+import { countThread, threadCount, threadOf } from "../threads/rules.js";
 import { openThread } from "../threads/panel.js";
 import { msgFmt } from "../settings/chatbox.js";
 import { nowSrv } from "./disappearing.js";
@@ -97,7 +98,7 @@ export function renderIssueBoard(s, c, log, box, top) {
     const l = cols.get(k).reverse(); // newest first
     const list = mkEl("div", { class: "iss-col-list", role: "list", "aria-label": ISS_ST[k].label });
     for (const [m, i] of l) list.append(boardCard(s, c, box, m, i, replies.get(m.id) || 0));
-    if (!l.length) list.append(mkEl("p", { class: "iss-col-empty", text: box.loaded ? "No issues" : "Loading…" }));
+    if (!l.length) list.append(mkEl("p", { class: "iss-col-empty", text: boxIn(box) ? "No issues" : "Loading…" }));
     board.append(mkEl("section", { class: "iss-col iss-" + k, "data-st": k, "aria-label": `${ISS_ST[k].label}: ${l.length}` },
       mkEl("h3", { class: "iss-col-head" }, mkEl("i", { class: "iss-dot", "aria-hidden": "true" }), mkEl("span", { text: ISS_ST[k].label }), mkEl("span", { class: "n", text: String(l.length) })),
       list));
@@ -105,7 +106,7 @@ export function renderIssueBoard(s, c, log, box, top) {
   const foot = mkEl("div", { class: "iss-board-foot" },
     mkEl("p", { text: box.more ? `The columns cover the ${loaded} messages loaded so far.` : `The columns cover every message of #${c.name} (${loaded}).` }),
     mkEl("p", { id: "issBoardHint", class: "iss-board-hint", text: isTouch ? "Hold a card, then drag it to another column. Hold and let go for its menu." : "Drag a card to another column, or focus it and use ← →. Enter opens its menu." }));
-  if (box.more) foot.append(mkEl("button", { type: "button", class: "older", text: "Load older messages", onclick: (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = "Loading…"; loadOlder(s, c.id); } }));
+  if (box.more) foot.append(olderBtn(() => loadOlder(s, c.id)));
   log.append(mkEl("div", { class: "iss-board-wrap" }, board), foot); // (the wrapper: a container query, narrow → swipe)
   const key = s.id + "|" + c.id;
   board.scrollLeft = BOARD.left.get(key) || 0;
@@ -145,8 +146,8 @@ function boardCard(s, c, box, m, i, nRe) {
   if (nRe) foot.append(mkEl("span", { class: "iss-card-n", title: `${nRe} repl${nRe === 1 ? "y" : "ies"}` }, icon("reply"), String(nRe)));
   const t = threadOf(s, m.id);
   if (t) {
-    if (!t.box.loaded) loadThread(s, t);
-    const n = t.box.loaded ? threadCount(t) : null;
+    countThread(s, t);
+    const n = boxIn(t.box) ? threadCount(t) : null;
     foot.append(mkEl("button", { type: "button", class: "iss-card-n iss-card-btn", title: "Open thread: " + t.name, onclick: () => openThread(s, t.id) }, icon("thread"), n == null ? "" : String(n)));
   }
   const rx = m.reacts ? [...m.reacts].filter(([, w]) => w.size).sort((a, b) => b[1].size - a[1].size) : [];

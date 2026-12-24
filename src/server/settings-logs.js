@@ -6,6 +6,7 @@ import { rosterSync } from "./rekey.js";
 import { keyPrepass } from "../protected/wraps.js";
 import { lobbyCatchUp, protSoon } from "../protected/invite-dialog.js";
 import { readForward } from "../chat/incoming.js";
+import { loadAgain } from "../chat/loading.js";
 import { readSync } from "../chat/read-markers.js";
 import { resetSeen } from "../account/resets.js";
 
@@ -92,6 +93,7 @@ export async function catchUp(s) {
       if (box.lastId == null || !s.channels.has(chId)) continue; // not loaded (yet)
       box.lastId = (await readForward(s, s.channels.get(chId).room, box.lastId, true)).last;
     }
+    loadAgain(s);
   } catch (e) { console.error(e); }
   finally { s.catching = false; }
   if (s.rosterTry) s.rosterTry.at = 0; // my name or profile that couldn't be posted meanwhile: now

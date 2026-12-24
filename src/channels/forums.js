@@ -29,7 +29,8 @@ import { CK_MISSING, ckBeforeSend, ckMissing } from "./keys.js";
 import { archLabel, chSaid, guideRead, threadArchived } from "./options.js";
 import { panicNo } from "../server/panic.js";
 import { dispName } from "../people/profiles.js";
-import { boxFor, loadOlder } from "../chat/incoming.js";
+import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
+import { boxIn, loadFailed, olderBtn } from "../chat/loading.js";
 import { pushPing } from "../chat/push.js";
 import { fileUrl, fmtSize, snippet } from "../chat/files.js";
 import { attachOf, uploadAttachments } from "../composer/attachments.js";
@@ -40,7 +41,7 @@ import { fmtTime } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { sendEvent } from "../chat/actions.js";
 import {
-  curThread, fmtAgo, loadThread, mayEditThread, threadCount, threadLastAt, threadsIn,
+  countThread, curThread, fmtAgo, mayEditThread, threadCount, threadLastAt, threadsIn,
 } from "../threads/rules.js";
 import { openThread, renderThread } from "../threads/panel.js";
 import { prefs } from "../settings/prefs.js";
@@ -104,30 +105,31 @@ export function renderPosts(s, c, log, box, top) {
   posts.sort((a, b) => postRank(s, a) - postRank(s, b) || (when(a) < when(b) ? 1 : when(a) > when(b) ? -1 : 0));
   const list = mkEl("div", { class: type === "media" ? "post-grid" : "post-list" });
   posts.forEach((t, i) => list.append(type === "media" ? mediaTile(s, t, box) : postCard(s, t, box, i < 40)));
-  log.append(posts.length ? list : !box.loaded ? lsWait(3) : v.tag ? lsEmpty({ icon: "tag", title: "No posts with that tag", act: { label: "Show all", run: () => { v.tag = null; again('.post-filter [data-tag=""]'); } } })
+  if (box.failed) log.append(loadFailed(box, () => loadChannel(s, c.id), null, "posts"));
+  log.append(posts.length ? list : box.failed ? "" : !boxIn(box) ? lsWait(3) : v.tag ? lsEmpty({ icon: "tag", title: "No posts with that tag", act: { label: "Show all", run: () => { v.tag = null; again('.post-filter [data-tag=""]'); } } })
     : ckMissing(s, c.id) ? lsEmpty({ icon: "lock", title: "Waiting for this channel's key", text: CK_MISSING })
     : lsEmpty({ icon: type === "media" ? "image" : "chat", title: "No posts yet", text: !may || no ? "What people post here shows in this place." : type === "media" ? "Post a picture or a video, and it hangs here for everyone." : "Start the first one: a title, and what it is about." }));
-  if (box.more) log.append(mkEl("button", { type: "button", class: "older", text: "Load older posts", onclick: (e) => { e.target.disabled = true; loadOlder(s, c.id); } }));
+  if (box.more) log.append(olderBtn(() => loadOlder(s, c.id), "Load older posts"));
   emojify(log);
   log.scrollTop = top || 0;
 }
 // archived and closed posts go below the open ones (see auto-archive)
 const postRank = (s, t) => (t.closed || threadArchived(s, t) ? 1 : 0);
 function postCard(s, t, box, load) {
-  if (load && !t.box.loaded) loadThread(s, t); // for the count and the last activity
+  if (load) countThread(s, t); // (and for the last activity)
   const op = box.byId.get(t.ref), n = Math.max(0, threadCount(t));
   const arch = threadArchived(s, t);
   const card = mkEl("button", { type: "button", class: "post-card" + (t.unread ? " unread" : "") + (t.closed || arch ? " closed" : ""), onclick: () => openThread(s, t.id) },
     mkEl("div", { class: "post-title" }, mkEl("b", { text: t.name }), t.closed ? mkEl("span", { class: "muted small" }, " ", icon("lock"), " closed") : arch ? mkEl("span", { class: "muted small" }, " ", icon("archive"), " archived") : null),
     postTagChips(s, t),
     op && !op.deleted ? mkEl("div", { class: "post-snip", text: snippet(op, 180) }) : null,
-    mkEl("div", { class: "post-meta muted small" }, apart([dispName(s, t.starter, t.starterN), t.box.loaded ? `${n}${t.box.more ? "+" : ""} repl${n === 1 ? "y" : "ies"}` : "", "active " + fmtAgo(threadLastAt(t)), t.unread ? `${t.unread} new` : ""].filter(Boolean).join(" · "))));
+    mkEl("div", { class: "post-meta muted small" }, apart([dispName(s, t.starter, t.starterN), boxIn(t.box) ? `${n}${t.box.more ? "+" : ""} repl${n === 1 ? "y" : "ies"}` : "", "active " + fmtAgo(threadLastAt(t)), t.unread ? `${t.unread} new` : ""].filter(Boolean).join(" · "))));
   const img = mediaOf(op);
   if (img && isImage(img)) { const th = mkEl("img", { class: "post-thumb", alt: "" }); fileUrl(s, img).then((u) => { th.src = u; }).catch(() => th.remove()); card.prepend(th); }
   return card;
 }
 function mediaTile(s, t, box) {
-  if (!t.box.loaded) loadThread(s, t);
+  countThread(s, t);
   const op = box.byId.get(t.ref), f = mediaOf(op);
   const tile = mkEl("button", { type: "button", class: "media-tile" + (t.unread ? " unread" : ""), title: t.name, onclick: () => openThread(s, t.id) });
   if (isImage(f)) { const im = mkEl("img", { alt: t.name }); fileUrl(s, f).then((u) => { im.src = u; }).catch(() => {}); tile.append(im); }

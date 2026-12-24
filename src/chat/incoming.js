@@ -22,6 +22,7 @@ import { chanInView } from "../channels/age-warning.js";
 import { panicDrop } from "../server/panic.js";
 import { botMsgMark } from "../bots/settings.js";
 import { nickOf } from "../people/nicknames.js";
+import { loadNo, loadOnce } from "./loading.js";
 import { alertFor, away, updateTitle } from "./notifications.js";
 import { cleanFiles } from "./files.js";
 import { bumpJump, markSeen, readSeen } from "./read-markers.js";
@@ -57,7 +58,7 @@ import { onGame } from "../plugins/games.js";
 import { issueChanged, issueModeAt, issueRow } from "../features/issues.js";
 import { taskRow } from "../features/tasks.js";
 import { heardMsg, unheard } from "./row-says.js";
-import { splitSees } from "../features/split.js";
+import { splitCame, splitSees } from "../features/split.js";
 
 // ---------- incoming rows ----------
 export function boxFor(s, chId) {
@@ -311,18 +312,22 @@ export const SILENT_RE = /^\s*[\/@]silent(\s+|$)/i;
 // "/important hi" or "@important hi" notifies even people who muted the server or channel
 export const IMPORTANT_RE = /^\s*[\/@]important(\s+|$)/i;
 
-export async function loadChannel(s, chId) {
+// The newest page of a channel (loading.js). quiet: nobody asked for it just now, so nobody is told when it doesn't work
+export function loadChannel(s, chId, quiet = false) {
   const box = boxFor(s, chId);
-  if (box.loaded) return;
-  box.loaded = true;
-  const c = s.channels.get(chId);
-  try {
-    const rows = await s.conn.history(c.room, {});
+  return loadOnce(s, box, async () => {
+    const rows = await s.conn.history(s.channels.get(chId).room, {});
     box.more = rows.length >= HISTORY;
     box.lastId = rows.reduce((m, r) => Math.max(m, Number(r.id)), box.lastId || 0); // catchUp goes on from here
-    await enqueue(s, async () => { box.batch = true; for (const r of rows) await handleRow(s, r, false); box.batch = false; });
+    await enqueue(s, async () => { box.batch = true; try { for (const r of rows) await handleRow(s, r, false); } finally { box.batch = false; } });
     ackLoaded(s, box, chId); // receipts: live rows are acked as they come, these came from the history
-  } catch (e) { console.error(e); box.loaded = false; box.batch = false; toast("Couldn't load messages"); }
+  }, (was) => {
+    const here = S.current === s.id && s.current === chId;
+    if (box.failed) return quiet || loadNo(here || splitSees(s, chId), was, "Couldn't load messages");
+    if (!was) return; // (who opened it draws it)
+    if (here) openChannel(s, chId, "here");
+    splitCame(s, chId);
+  });
 }
 
 // A whole page of rows that show nothing by themselves (votes, reactions to something older) isn't an empty channel or thread:

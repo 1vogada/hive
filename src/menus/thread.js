@@ -2,6 +2,7 @@ import { copy, isTouch } from "../core/helpers.js";
 import { menuAdd, menuKind, openKind } from "../kit/menu-parts.js";
 import { postTagsList, taggable } from "../channels/forums.js";
 import { threadArchived } from "../channels/options.js";
+import { boxIn } from "../chat/loading.js";
 import { curThread, fmtAgo, mayEditThread, threadCount, threadLastAt } from "../threads/rules.js";
 import { renameThreadFlow, setThreadClosed } from "../threads/sending.js";
 import { leaveThread, openThread } from "../threads/panel.js";
@@ -12,7 +13,7 @@ import { msgLinkUrl } from "../chat/message-links.js";
 // a ⋯ too), or a post in a forum or media channel. c: {s, t}
 export const threadSub = (s, t) => {
   const n = threadCount(t);
-  return [t.box.loaded && `${n}${t.box.more ? "+" : ""} message${n === 1 && !t.box.more ? "" : "s"}`, fmtAgo(threadLastAt(t)), t.closed ? "closed" : threadArchived(s, t) && "archived"].filter(Boolean).join(" · ");
+  return [boxIn(t.box) && `${n}${t.box.more ? "+" : ""} message${n === 1 && !t.box.more ? "" : "s"}`, fmtAgo(threadLastAt(t)), t.closed ? "closed" : threadArchived(s, t) && "archived"].filter(Boolean).join(" · ");
 };
 export const threadIcon = (s, t) => (t.closed ? "lock" : threadArchived(s, t) ? "archive" : "thread");
 export const threadMenu = (s, t, at, o) => (t && !t.stub && !t.lost && !t.gone ? openKind("thread", at, { s, t }, o) : null);

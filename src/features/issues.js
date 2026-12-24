@@ -159,7 +159,7 @@ async function issueArchiveDone(s, chId) {
   const c = s.channels.get(chId);
   if (!c || !issueMode(s, chId)) return toast("Issue mode isn't on in this channel");
   const box = boxFor(s, chId);
-  if (!box.loaded) await loadChannel(s, chId);
+  await loadChannel(s, chId);
   for (let i = 0; i < 10 && box.more; i++) { const was = box.firstId; await loadOlder(s, chId); if (box.firstId === was) break; }
   const mod = !s.g.secured || iCan(s, P.MANAGE_MESSAGES, chId);
   const list = issueOver(s, chId);

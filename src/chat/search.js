@@ -12,6 +12,7 @@ import { canSee } from "../channels/private.js";
 import { nsfwBlocked } from "../channels/age-warning.js";
 import { saidBy } from "../people/profiles.js";
 import { boxFor, loadChannel, loadOlder } from "./incoming.js";
+import { boxIn } from "./loading.js";
 import { snippet } from "./files.js";
 import { cur } from "../render/render.js";
 import { fmtWhen } from "../render/message.js";
@@ -87,7 +88,7 @@ export function openSearchPanel(prefill) {
   const p = sidePanel("search", { title: "Search", sub: s.name, icon: "search", btn: $("searchBtn"), top: [box, tips],
     tools: canJumpDate(s, s.current) ? [{ icon: "calendar", label: "Jump to a date in this channel", run: () => jumpDateDialog() }] : [], // (jump to a date)
     draw: () => {
-      const no = aged(), more = [seen().some((ch) => boxFor(s, ch).more) && mkEl("div", { class: "srch-more" }, fmBtn({ label: "Search older messages too", icon: "history", small: true, fb: { busy: "Loading older messages…", done: "Loaded" }, run: async () => {
+      const no = aged(), off = seen().filter((ch) => boxFor(s, ch).failed).length, more = [off > 0 && mkEl("div", { class: "srch-more srch-off" }, mkEl("p", { class: "pn-say" }, `${off} channel${off === 1 ? "" : "s"} couldn't be loaded, so ${off === 1 ? "it isn't" : "they aren't"} searched.`), fmBtn({ label: "Try again", icon: "refresh", small: true, run: load })), seen().some((ch) => boxFor(s, ch).more) && mkEl("div", { class: "srch-more" }, fmBtn({ label: "Search older messages too", icon: "history", small: true, fb: { busy: "Loading older messages…", done: "Loaded" }, run: async () => {
         for (const ch of seen()) if (boxFor(s, ch).more) await loadOlder(s, ch);
         run();
       } })), no.length > 0 && mkEl("p", { class: "pn-say" }, `Not searched: ${no.slice(0, 3).join(", ")}${no.length > 3 ? ` and ${no.length - 3} more` : ""}. ${no.length === 1 ? "It is age-restricted, and you haven't opened it" : "They are age-restricted, and you haven't opened them"} yet.`)];
@@ -102,7 +103,7 @@ export function openSearchPanel(prefill) {
     clearTimeout(timer);
     const q = input.value.trim(), chs = new Set(seen());
     S.lastSearch = q;
-    busy = [...chs].some((ch) => !boxFor(s, ch).loaded);
+    busy = [...chs].some((ch) => { const b = boxFor(s, ch); return !boxIn(b) && !b.failed; });
     found = [];
     if (q) {
       const f = parseSearch(q);
@@ -112,11 +113,12 @@ export function openSearchPanel(prefill) {
     state = `${found.length} result${found.length === 1 ? "" : "s"}` + (found.length > 100 ? ", the newest 100 shown" : "") + (busy ? ". Still loading channels…" : "");
     if (p.isConnected) p.draw();
   }
+  async function load() {
+    for (const ch of seen()) if (s.channels.has(ch)) await loadChannel(s, ch, true);
+    if (p.isConnected) run();
+  }
   p._run = run;
   run();
   input.focus();
-  (async () => {
-    for (const ch of seen()) if (!boxFor(s, ch).loaded && s.channels.has(ch)) await loadChannel(s, ch);
-    if (p.isConnected) run();
-  })();
+  load();
 }

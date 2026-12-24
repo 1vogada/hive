@@ -131,7 +131,7 @@ export async function clearChannelFlow(s, chId) {
   if (s.dm) return toast("Direct messages can't be cleared.");
   if (!mayClear(s, chId)) return toast("Only people with Manage messages in #" + c.name + " can clear it.");
   const box = boxFor(s, chId);
-  if (!box.loaded) await loadChannel(s, chId);
+  await loadChannel(s, chId);
   const n = box.rows.filter((m) => !m.local).length, nt = threadsIn(s, chId).length;
   if (!n && !nt && !box.more) return toast(`#${c.name} has no messages to clear.`);
   const where = s.name, auth = s.g.prot && (s.ks.m[s.g.epoch] || s.ks.o);

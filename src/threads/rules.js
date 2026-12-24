@@ -22,6 +22,7 @@ import { botMsgMark } from "../bots/settings.js";
 import {
   applyFx, boxFor, fxCame, fxWait, insertSorted, mentionsMe, pastSilent, readForward,
 } from "../chat/incoming.js";
+import { loadNo, loadOnce } from "../chat/loading.js";
 import { alertFor, away } from "../chat/notifications.js";
 import { cleanFiles } from "../chat/files.js";
 import { renderSide } from "../render/render.js";
@@ -309,25 +310,25 @@ function applyThreadFx(s, t, f) {
   }
 }
 
-// History of a thread, loaded once: when its panel opens, or when its bar is on screen (for the count).
-export function loadThread(s, t) {
+// History of a thread, loaded once: when its panel opens, or when its bar is on screen (countThread). quiet: as in loadChannel
+export function loadThread(s, t, quiet = false) {
   const box = t.box;
-  if (box.loaded) return box.loading || Promise.resolve();
-  box.loaded = true;
-  box.loading = (async () => {
-    try {
-      const rows = await s.conn.history(t.room, {});
-      box.more = rows.length >= HISTORY;
-      trackThreadIds(box, rows);
-      await enqueue(s, async () => { box.batch = true; try { for (const r of rows) await handleRow(s, r, false); } finally { box.batch = false; } });
-      ackLoaded(s, box, t.chId); // receipts, like loadChannel
-      await pastSilent(s, t.chId, box, () => loadOlderThread(s, t));
-    } catch (e) { console.error(e); box.loaded = false; if (curThread() === t) toast("Couldn't load the thread"); }
-    refreshThreadBar(s, t);
-    if (curThread() === t) renderThread();
-  })();
-  return box.loading;
+  return loadOnce(s, box, async () => {
+    const rows = await s.conn.history(t.room, {});
+    box.more = rows.length >= HISTORY;
+    trackThreadIds(box, rows);
+    await enqueue(s, async () => { box.batch = true; try { for (const r of rows) await handleRow(s, r, false); } finally { box.batch = false; } });
+    ackLoaded(s, box, t.chId); // receipts, like loadChannel
+    await pastSilent(s, t.chId, box, () => loadOlderThread(s, t));
+  }, (was) => {
+    if (!box.failed) refreshThreadBar(s, t);
+    if (curThread() !== t) return;
+    if (box.failed && !quiet) loadNo(true, was, "Couldn't load the thread");
+    renderThread();
+  });
 }
+// it is drawn somewhere with its number of messages: they are read for that, once (loading.js)
+export function countThread(s, t) { if (!t.box.loaded && !t.box.failed) loadThread(s, t, true); }
 export async function loadOlderThread(s, t) {
   const box = t.box;
   if (box.tFirstId == null) return;

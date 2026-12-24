@@ -110,7 +110,7 @@ const mayEncrypt = (s, chId) => !encWhyNot(s, chId);
 // every page of the channel's history (so every thread start and every file), as far as it goes
 async function encLoadAll(s, chId) {
   const box = boxFor(s, chId);
-  if (!box.loaded) await loadChannel(s, chId);
+  await loadChannel(s, chId);
   for (let i = 0; box.more && i < 30; i++) { const was = box.firstId; await loadOlder(s, chId); if (box.firstId === was) break; }
   return box;
 }
@@ -128,7 +128,7 @@ async function encryptChannelFlow(s, chId) {
   const why = encWhyNot(s, chId);
   if (why) return toast(why);
   const box = boxFor(s, chId);
-  if (!box.loaded) await loadChannel(s, chId);
+  await loadChannel(s, chId);
   const auth = s.g.prot && (s.ks.m[s.g.epoch] || s.ks.o);
   const delWhy = !mayClear(s, chId) ? "You need Manage messages in #" + c.name + " to delete them." : !auth ? "This device doesn't have the server's moderator key." : CLR.sql === false ? "The database doesn't have setup-clear.sql." : "";
   const n = box.rows.filter((m) => !m.local).length, nt = threadsIn(s, chId).length;

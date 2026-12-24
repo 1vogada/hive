@@ -34,7 +34,7 @@ export async function boxScan(p, back, lost, draw, done) {
       if (!s.channels.has(ch) || !canSee(s, ch)) continue;
       const box = boxFor(s, ch);
       try {
-        if (!box.loaded) await loadChannel(s, ch);
+        await loadChannel(s, ch);
         for (let i = 0; box.more && p.isConnected && i < 20 && (i < back || lost(s, box, ch)); i++) { const was = box.firstId; await loadOlder(s, ch); if (box.firstId === was) break; }
       } catch (e) { console.error(e); }
     }

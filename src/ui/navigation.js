@@ -7,6 +7,7 @@ import { sideGroups } from "../server/lifecycle.js";
 import { canSee } from "../channels/private.js";
 import { afterWarning, gateFocus, nsfwBlocked } from "../channels/age-warning.js";
 import { boxFor, loadChannel, loadOlder, pastSilent } from "../chat/incoming.js";
+import { boxIn } from "../chat/loading.js";
 import { away, updateTitle } from "../chat/notifications.js";
 import { jumpState, markSeen, readAt } from "../chat/read-markers.js";
 import { cur, renderAll, renderRail, renderSide } from "../render/render.js";
@@ -67,15 +68,15 @@ export async function openChannel(s, chId, to = "box") {
   renderRail(); renderSide(); renderHead(); renderTyping(); renderMembers(); // (member list tabs follow the channel)
   const again = ["nowhere", "wait"].includes(to) ? null : useBox($("text"), to === "box");
   if (to === "nowhere") boxLost($("text")); else if (to === "wait") boxNone();
-  // already loaded, or still loading from an earlier call: the renderLog right here draws all there is, so the log
-  // isn't drawn a second time below (that came a moment later, before any rows still loading were in). A channel
+  // already loaded: the renderLog right here draws all there is, so the log isn't drawn a second time below. A channel
   // switch used to build every row twice
-  const had = boxFor(s, chId).loaded;
+  const box = boxFor(s, chId), had = boxIn(box);
+  box.failed = false; // (asked for anew: loading.js)
   renderLog();
   if (shut && to === "box") gateFocus();
   if (!shut) await loadChannel(s, chId);
   const here = () => S.current === s.id && s.current === chId;
-  if (!had) await pastSilent(s, chId, boxFor(s, chId), () => here() && loadOlder(s, chId));
+  await pastSilent(s, chId, box, () => here() && loadOlder(s, chId));
   if (here()) {
     if (!had) renderLog();
     renderHead();

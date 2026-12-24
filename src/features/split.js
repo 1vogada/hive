@@ -14,6 +14,7 @@ import { isPostChan } from "../channels/forums.js";
 import { chanInView, gateBeside, nsfwBlocked } from "../channels/age-warning.js";
 import { chanAi } from "../server/ai-modes.js";
 import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
+import { boxIn, loadFailed, olderBtn } from "../chat/loading.js";
 import { away, updateTitle } from "../chat/notifications.js";
 import { markSeen } from "../chat/read-markers.js";
 import { cur, unreadDrawn } from "../render/render.js";
@@ -91,12 +92,16 @@ export async function splitLoad() {
   const s = splitS(), chId = SP.chId;
   splitFit();
   if (!s || $("splitPane").hidden) return;
+  const box = boxFor(s, chId), had = boxIn(box);
+  box.failed = false; // (asked for anew)
   renderSplit();
   splitSeen();
-  if (nsfwBlocked(s, s.channels.get(chId)) || boxFor(s, chId).loaded) return;
+  if (nsfwBlocked(s, s.channels.get(chId)) || had) return;
   await loadChannel(s, chId);
-  if (splitIs(s, chId)) { renderSplit(); splitSeen(); }
+  splitCame(s, chId);
 }
+// what it shows has been loaded (also after it couldn't be), or that didn't work
+export function splitCame(s, chId) { if (splitIs(s, chId)) { renderSplit(); splitSeen(); } }
 function closeSplit(keep = false) {
   if (!SP.sid) return;
   SP.sid = ""; SP.chId = "";
@@ -207,18 +212,15 @@ function renderSplit(keep = false) {
   log._last = null; log._markerDone = true;
   SP.n = rows.length;
   if (nsfwBlocked(s, c)) return log.append(gateBeside(s, c, splitSwap));
-  if (box.more) {
-    const b = mkEl("button", { type: "button", class: "older", text: "Load older messages" });
-    b.onclick = async () => {
-      b.disabled = true; b.textContent = "Loading…";
-      await loadOlder(s, chId);
-      if (!splitIs(s, chId)) return;
-      const below = log.scrollHeight - log.scrollTop;
-      renderSplit(true);
-      log.scrollTop = log.scrollHeight - below;
-    };
-    log.append(b);
-  } else log.append(mkEl("div", { class: "intro" }, mkEl("h2", { text: splitName(s, chId) }), mkEl("p", { text: box.loaded ? "This is the start." : "Loading…" })));
+  if (box.failed) log.append(loadFailed(box, () => loadChannel(s, chId), $("splitText")));
+  else if (box.more) log.append(olderBtn(async () => {
+    await loadOlder(s, chId);
+    if (!splitIs(s, chId)) return;
+    const below = log.scrollHeight - log.scrollTop;
+    renderSplit(true);
+    log.scrollTop = log.scrollHeight - below;
+  }));
+  else log.append(mkEl("div", { class: "intro" }, mkEl("h2", { text: splitName(s, chId) }), mkEl("p", { text: boxIn(box) ? "This is the start." : "Loading…" })));
   const notes = ttlNotes(s, chId, box);
   let ni = 0;
   for (const m of rows) {

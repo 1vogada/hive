@@ -38,6 +38,10 @@ export const uploads = (t, ms, who = "alice") => run(t, who, `if (!s.conn.__up) 
 export const net = (t, how, who = "alice") => run(t, who, `const f = window.__send ||= s.conn.send, wait = (ms) => new Promise((r) => setTimeout(r, ms)); s.conn.send = ${{
   off: `async () => { throw new TypeError("Failed to fetch"); }`, on: "f; obFlush(s)", quiet: "f", refuse: `async () => { await wait(1200); throw new Error("refused"); }`,
 }[how] || `async (...a) => { await wait(${how}); return f.apply(s.conn, a); }`}; return 0`);
+// the same for all that who asks for, reading too: the internet is gone ("off"), the server doesn't answer ("down"), it is there again and nobody has noticed ("")
+export const cut = (t, how, who = "alice") => { t.fine = /Failed to fetch|unavailable right now|Couldn't reach the server/; return run(t, who, `demoNet = () => { ${{
+  off: `throw new TypeError("Failed to fetch");`, down: `throw Object.assign(new Error("The database is unavailable right now"), { code: "hive-brake", hint: "hive-brake" });`, "": "",
+}[how]} }; return 0`); };
 export const once = (t, who = "alice") => { t.fine = /Simulated failure/; return run(t, who, `store.set("hive-demo-fail-once", "1"); return 0`); }; // the next one can't be sent
 // the next thing that Alice sends gets there, but she doesn't hear of it, only of err (code)
 export const lost = (t, err = `new TypeError("Failed to fetch")`) => run(t, "alice", `const f = window.__send ||= s.conn.send; s.conn.send = async (...a) => {
