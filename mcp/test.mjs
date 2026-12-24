@@ -840,6 +840,26 @@ section("1g1b. invites that give a role (module replay)");
     && has(run(inv(9, 1, O, { role: RL, exp: T + 2 * H }), admit(10, 24 * 10, B)), B) === ""
     && has(run(inv(9, 1, O, { role: RL, exp: T + 2 * H }), admit(10, 24, B)), B) === RL
     && has(run(inv(9, 1, O, { role: RL }), ev(10, 1, { k: "role", rid: RL, name: "Low", perms: P.SEND | P.BAN }, O), admit(11, 2, B)), B) === "");
+  // a ban in a protected server ends every invite there is, when its event says so (an older Hive ends them one by one)
+  const out = (m, by = O) => run(inv(9, 1, O, { role: RL }), ev(10, 1, { k: "member", name: "C" }, C), ev(11, 2, { k: "ban", uid: C, ...m }, by), admit(12, 3, B)), cut = (x) => { const i = x.srv.g.invites.get(I); return [i.revoked, i.cut ?? null].join(); };
+  r = out({ inv: true });
+  check("a ban with inv: every invite is over from that event on, and gives nothing", r.verdicts[10] === null && cut(r) === "true,11" && has(r, B) === "", [r.verdicts, cut(r)]);
+  check("a ban without it, or with something else there, leaves them alone; so does one that doesn't count", [{}, { inv: "true" }, { inv: 1 }, { inv: [true] }].every((m) => cut(out(m)) === "false," && has(out(m), B) === RL) && cut(out({ inv: true }, M)) === "false,", [out({ inv: true }, M).verdicts, cut(out({ inv: true }, M))]);
+  // a list with the right text in it passes a regular expression as well, and breaks whoever uses it next
+  check("an invite or a key with a list where text belongs doesn't count", [{ i: [K] }, { g: [K] }, { id: [I] }].every((x) => run(inv(9, 1, O, x)).verdicts[8] !== null)
+    && [{ kid: ["b".repeat(64)] }, { kid: "b".repeat(64) }].map((x) => run(ev(9, 1, { k: "keys", rot: true, e: 2, epk: "x", w: [{ u: O }, { u: M }], ...x }, O)).verdicts[8] === null).join() === "false,true", [{ i: [K] }, { g: [K] }, { id: [I] }].map((x) => run(inv(9, 1, O, x)).verdicts[8]));
+}
+
+// ---------- 1g1c. who did something: somebody who calls themselves "You" ----------
+section("1g1c. who did something: somebody who calls themselves \"You\"");
+{
+  const { propOut } = await import("./lib/manage.mjs"), { botConfigOut } = await import("./lib/bots.mjs");
+  const u = (c) => (c + "You").padEnd(21, "0") + c, O = u("O"), C = u("C"), T = Date.now() - 36e5, ev = (id, m, uid) => ({ id, at: new Date(T + id * 1000).toISOString(), m, ver: { ok: true, uid } });
+  const { srv, verdicts } = mine.govReplay([ev(1, { k: "genesis", name: "x" }, O), ev(2, { k: "member", name: "you" }, O), ev(3, { k: "member", name: "Claude", bot: true }, C),
+    ev(4, { k: "bot-config", uid: C, on: true, abilities: { channels: true, roles: true, moderate: true, invites: false }, commands: {}, channels: null, rate: 6 }, O), ev(5, { k: "bot-proposal", acts: [{ k: "nick", uid: O, nick: "Boss" }] }, C), ev(6, { k: "bot-proposal-done", ref: 5, ok: false }, O)]);
+  srv.me = C;
+  const p = srv.g.props.get(5) || [...srv.g.props.values()][0], out = p && propOut({ cfg: {} }, srv, p), tag = "you #" + O.slice(0, 6);
+  check("who decided a proposal, whom it is about and who set the bot up: with the id after the name, never just \"you\"", verdicts.every((x) => x === null) && out?.decided_by === tag && out.proposed_by === "Claude" && out.mine === true && out.steps.join().includes(tag) && botConfigOut(srv).set_by === tag, [verdicts, out, botConfigOut(srv).set_by]);
 }
 
 // ---------- 1g2. claiming a legacy server: the creator at once, anyone else after the 14-day wait (module replay) ----------
@@ -1151,7 +1171,7 @@ section("1j. settings events with something odd in them: the app's replay and th
   r = await both(ev(30, { k: "member", name: "Nina", pr: bad }, N), ev(31, { k: "order", ids: [] }), ev(32, { k: "channel", id: long, name: "long" }));
   check("a member with a broken field isn't one; an empty order; a channel with a very long id is there", r.same && !r.m.g.roster.has(N) && r.m.channels.has(long) && r.m.chOrder.length === 4, [r.m.channels.size, r.m.chOrder.map((x) => x.slice(0, 12))]);
 
-  // every kind of event with each of its fields left out or replaced by each of these, one after the other; in this server and in one that nobody owns
+  // every kind of event with each of its fields left out or replaced by each of these (or put into a list), one after the other; in this server and in one that nobody owns
   const odd = [undefined, null, bad, [bad], [null], [], {}, "", "x", long, "__proto__", 0, -1, 1.5, 1e300, -1e300, true, false, [G], [RL], { u: "x" }];
   const settings = [{ slow: 5 }, { ann: true }, { ttl: 300, n: "Mod" }, { type: "media" }, { tags: [{ id: "a", n: "tag", e: "🎉" }] }, { fsort: "latest" }, { nsfw: true }, { icon: "🎉" }, { arch: 3600 }, { notif: "all" }, { desc: "words" }, { guide: "words" }, { issues: true }, { issueTriage: "everyone" },
     { spk: { uid: B, on: true } }, { minRole: RL }, { tslow: 5 }, { sx: [RL] }, { ai: "members" }, { aiHelper: true }];
@@ -1161,7 +1181,7 @@ section("1j. settings events with something odd in them: the app's replay and th
     [{ k: "order", ids: [S, G] }], [(i) => ({ k: "category", id: "oddCat" + i, name: "cat" })], [{ k: "rename-category", id: CAT, name: "cat" }], [{ k: "category-order", ids: [CAT] }], [{ k: "delete-category", id: CAT }], [{ k: "channel-category", id: G, cat: CAT }], [{ k: "channel-mode", id: G, mode: "silent" }],
     ...settings.flatMap((x) => [[{ k: "channel-settings", id: S, ...x }], [{ k: "channel-settings", id: S, ai: "members", ...x }, M]]),
     [{ k: "channel-perms", id: G, t: "r", tid: RL, a: P.SEND, d: 0 }], [{ k: "channel-clear", id: G, upto: 20 }], [{ k: "channel-encrypt", id: OPEN, ai: "members", n: "Ivo" }],
-    [{ k: "kick", uid: B, reason: "words" }, M], [{ k: "ban", uid: B, reason: "words", until: T + 864e5 }, M], [{ k: "unban", uid: X }, M], [{ k: "timeout", uid: W, reason: "words", until: T + 864e5 }, M], [(i) => ({ k: "warn", uid: W, wid: "warning" + i, reason: "words" }), M], [{ k: "unwarn", uid: B, wid: "*" }, M],
+    [{ k: "kick", uid: B, reason: "words" }, M], [{ k: "ban", uid: B, reason: "words", until: T + 864e5, inv: true }, M], [{ k: "unban", uid: X }, M], [{ k: "timeout", uid: W, reason: "words", until: T + 864e5 }, M], [(i) => ({ k: "warn", uid: W, wid: "warning" + i, reason: "words" }), M], [{ k: "unwarn", uid: B, wid: "*" }, M],
     [(i) => ({ k: "role", rid: "oddRole0" + i, name: "Role", perms: P.SEND, pv: 1, pn: 1, color: "#aabbcc", hoist: true, mentionable: true, nickSame: true })], [{ k: "role", rid: RL, name: "Low", perms: P.SEND, pv: 1, pn: 1 }, M], [{ k: "role-order", ids: [RL, RM] }], [{ k: "role-delete", rid: RL }],
     [{ k: "member-roles", uid: B, roles: [RL], ends: { [RL]: T + 864e5 } }, M], [{ k: "member", name: "Nina", n: "Nina", pr: "she", about: "words", ek: "x", bot: false }, N], [{ k: "profile", name: "Walt", n: "W", pr: "he", bot: true }, W], [{ k: "nick", uid: W, nick: "Wally" }, W], [{ k: "leave", n: "W" }, W],
     [{ k: "bot-mark", uid: B, on: true }], [{ k: "bot-config", uid: C, on: true, abilities: { channels: true }, commands: {}, channels: [G], rate: 6, word: "hey", direct: true }], [(i) => ({ k: "bot-proposal", acts: [{ k: "topic", id: G, topic: "t" + i }], why: "words" }), C], [{ k: "bot-proposal-done", ref: 21, ok: true, rows: [1], note: "words" }],
@@ -1185,7 +1205,7 @@ section("1j. settings events with something odd in them: the app's replay and th
       return state(a) === state(m) || !differ.push(`${log === base ? "" : "nobody's server, "}${k}, ${f}: ${JSON.stringify(body, (_, v) => (v && v.toString === null ? "bad" : typeof v === "string" ? v.slice(0, 20) : v)).slice(0, 120)}`);
     };
     let same = await say("as it should be", one(n));
-    for (const f of [...Object.keys(one(0)).filter((x) => x !== "k"), "n"]) for (const v of odd) if (same) { const o = one(n); if (v === undefined) delete o[f]; else o[f] = v; same = await say(f, o); }
+    for (const f of [...Object.keys(one(0)).filter((x) => x !== "k"), "n"]) for (const v of [...odd, [one(0)[f]]]) if (same) { const o = one(n); if (v === undefined) delete o[f]; else o[f] = v; same = await say(f, o); }
   }
   check(`whatever is in an event, both make the same of it: the server, its people and keys, and what each row is judged by (${n} events, ${counted.size} kinds that counted)`, !differ.length && n > 10000 && counted.size === new Set(kinds.map(([x]) => (typeof x === "function" ? x(0) : x).k)).size - 1, [differ.slice(0, 12).join(" | "), [...counted].join()]); // (- 1: a second genesis never counts)
 }
@@ -2924,16 +2944,16 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
       await gov(ivo, { k: "role", rid: "dsgnRole0001", name: "Designers", perms: 0, pv: 1, pn: 1 }); await gov(ivo, { k: "role", rid: "Designers", name: "Muted", perms: 0, pv: 1, pn: 1 });
       await gov(ivo, { k: "category", id: "projCat00001", name: "Projects" }); await gov(ivo, { k: "category", id: "Projects", name: "Attic" });
       await gov(ivo, { k: "nick", uid: carol.uid, nick: "Ivo" });
-      // invites that end at no time there is, or that go by a list as their id: any member can make them
-      const oddInv = ["1", "2", "3", "4"].map((x) => x.repeat(64));
-      for (const [i, exp] of [-1e300, -9e15, 1e300, Date.now() - 864e5].entries()) await gov(bob, { k: "invite", id: i === 2 ? [oddInv[i]] : oddInv[i], i: rb(), g: rb(), exp, max: null });
+      // invites that end at no time there is (any member can make them), and one that goes by a list as its id: that is none
+      const oddInv = ["1", "2", "3", "4", "5"].map((x) => x.repeat(64));
+      for (const [i, exp] of [-1e300, -9e15, 1e300, Date.now() - 864e5, null].entries()) await gov(bob, { k: "invite", id: i === 4 ? [oddInv[i]] : oddInv[i], i: rb(), g: rb(), exp, max: null });
       await sleep(META_WAIT);
       nB = db.inserts.length;
       x = [await pm.call("hive_role_edit", { role: "Designers", color: "#00aa00" }), await pm.call("hive_channel_edit", { channel: "bypass-two", category: "Projects" }), await pm.call("hive_moderate", { member: "Ivo", action: "timeout", minutes: 5 })].map((y) => y.text);
       check("a role, a category or a member that two go by: an error that lists them, nothing proposed", /Designers \(id dsgnRole0001\), Muted \(id Designers\)/.test(x[0]) && /Projects \(id projCat00001\), Attic \(id Projects\)/.test(x[1])
         && /Ivo #/.test(x[2]) && /Carol \(shown as Ivo\) #/.test(x[2]) && db.inserts.length === nB, x);
       const mInfo = (await pm.call("hive_manage_info")).data, oi = (id) => mInfo?.invites?.find((y) => String(y.id) === id);
-      check("hive_manage_info works whatever time an invite ends at (one that ended long ago is left out), and gives the nicknames", !!mInfo && !oi(oddInv[0]) && !oi(oddInv[1]) && oi(oddInv[2])?.expires_at === "+275760-09-13T00:00:00.000Z" && !("expired" in oi(oddInv[2])) && oi(oddInv[3])?.expired === true
+      check("hive_manage_info works whatever time an invite ends at (one that ended long ago is left out), and gives the nicknames", !!mInfo && !oi(oddInv[0]) && !oi(oddInv[1]) && !oi(oddInv[4]) && oi(oddInv[2])?.expires_at === "+275760-09-13T00:00:00.000Z" && !("expired" in oi(oddInv[2])) && oi(oddInv[3])?.expired === true
         && mInfo.members.find((y) => y.id === carol.uid)?.nickname === "Ivo", mInfo?.invites);
       x = await pm.call("hive_invite_revoke", { invite: oddInv[0].slice(0, 10) });
       check("...and so does revoking one", x.data?.status === "pending", x.text);

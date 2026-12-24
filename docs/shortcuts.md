@@ -36,14 +36,15 @@ However many links and buttons its messages have, a chat is one stop of Tab. Fro
 
 It is the same in a thread, in the [chat beside](split-view.md) and in your [notes](notes-to-self.md).
 
-**Typing with nothing selected**, for instance after a click on the chat, goes into the message box you used last. Ctrl+V too. Never into another one:
+**Typing with nothing selected**, for instance after a click on the chat, goes into the message box you used last. Ctrl+V too, also with a picture or a file. Never into another one:
 
 - The buttons on top, the side panels and the windows aren't a chat. After a look at Saved, the search or your tasks you go on where you were writing: in the thread, in the chat beside or in the channel.
 - When you can't write in that box, or can't see it because something lies on it, the letters go nowhere.
-- When what you were writing in goes away by itself (a channel is deleted, a role is taken from you), the rest of what you type goes nowhere either, until you use a chat again. Hive says which channel is gone and offers **Copy what you wrote**.
+- When what you were writing in goes away by itself (a channel or a thread is deleted, a role is taken from you, you are kicked), the rest of what you type goes nowhere either, until you use a chat again. Hive says what is gone and offers **Copy what you wrote**, also for a message that was still on its way.
+- Photos that take a moment to be made ready stay with the box you gave them to, and you can write in another one meanwhile. Enter in their own box waits for them.
 - A thread takes what you type from the moment you open it, also while its channel is still loading. A conversation with someone new takes a moment to be there, and until then the letters go nowhere.
 
-**In a message box** ↑ edits your last message, as long as nothing is in the box. What you had written before an edit is back after it. While an edit is being saved you can write on, here or in the next channel. The code of all three boxes (the channel's, a thread's, the one of the chat beside): `src/composer/submit.js`.
+**In a message box** ↑ edits your last message, as long as nothing is in the box; a picture you sent without words gets some that way. It never takes an older one: when the last one can't be edited (a poll, a game), ↑ does nothing. What you had written before an edit is back after it. While an edit is being saved you can write on, here or in the next channel. The code of all three boxes (the channel's, a thread's, the one of the chat beside): `src/composer/submit.js`.
 
 **A screen reader** says for each message who wrote it, when, what it answers and what stands under it, like its reactions. Of a poll it says the answers with their votes, of a checklist what is done, of a table its cells, of a hidden spoiler only that there is one. A new message is read out while its chat is on the screen.
 

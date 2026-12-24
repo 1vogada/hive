@@ -157,13 +157,14 @@ After those two were live, most of what stood under "Left" was done as well:
   nickname for someone stands everywhere I read them: in answers, pins, threads, notifications.
 
 Then two agents that hadn't seen it went through it, one as somebody who uses it, one as somebody who wants to do harm. They
-found about fifty things, and fixing them turned up more. Two others did the same with what had changed by then: 22 more. Much of
-it is older than this work:
+found about fifty things, and fixing them turned up more. Two others did the same with what had changed by then: 22 more. And two
+more after those: 32, most of them small. Much of it is older than this work:
 
 - **Letters in the wrong chat.** When a channel was deleted or hidden from me while I wrote in it, the rest of the sentence went
   into the channel that opened instead, and Enter sent it there. The same with a thread, the chat beside, a window. Now it goes
   nowhere, Hive says what happened and offers to copy what was written ([the rules](../shortcuts.md#the-messages)). A chat that
-  loads slowly no longer takes the keys back from where they went meanwhile. One module decides which box takes the letters
+  loads slowly no longer takes the keys back from where they went meanwhile. A picture that is pasted follows the same rules, and
+  one that takes a moment to be made ready stays with its box. One module decides which box takes the letters
   (`src/chat/type-on.js`), and one sends from all three of them (`src/composer/submit.js`): Enter, Esc, ↑, attached files and a
   message that was refused are the same in the channel, a thread and the chat beside.
 - **The log of who changed what.** Somebody with a changed app could make a ban, a role change or a deleted channel that every
@@ -173,14 +174,18 @@ it is older than this work:
   more.
 - **A role that came with an invite** was gone, for everybody who opened Hive after that, once the invite had ended: the database
   deleted the invite's row at its end. (Invites made before this keep that, see "Left".)
-- **A ban** ended only the open invites among a server's newest 200. Whoever was banned could come back with an older one. In a
-  server that has had hundreds of links, people who ask to join show up at once now, not after 12 seconds.
+- **A ban** ended only the open invites among a server's newest 200, one after the other, by whoever banned. Whoever was banned
+  could come back with an older one, with one they had made the settings log call used up, or when Hive was closed right after the
+  ban. Now the ban itself ends every invite there is, for every Hive ([how](../invites.md#when-a-link-ends)). In a server that has
+  had hundreds of links, people who ask to join show up at once now, not after 12 seconds.
+- **One broken invite or key**, from a changed app, kept everybody out who asked to join and stopped the next key change.
 - **Age-restricted channels** showed what came in below their warning before one had clicked Continue, and counted it as read.
   Their words and the names of their threads also stood in notifications, the Inbox, My tasks, the calendar, the search, the
-  pins, the list of threads, Ctrl+K and on Home. Nothing of them shows anywhere before Continue now
-  ([page](../age-restricted.md)).
+  pins, the list of threads, Ctrl+K, on Home, in saved messages, reminders and exports. Nothing of them shows anywhere before
+  Continue now, and Go back leads to where one was ([page](../age-restricted.md)).
 - **My private nickname for someone** went out with marked words that I quoted, into an exported conversation and to plugins. A
-  quote of a hidden spoiler gave it away.
+  quote of a hidden spoiler gave it away. Marked words are only what the message says now: not "✓ Sent", "Show more" or who is
+  coming, a table with its columns, and all of it when several messages are marked.
 - **A forward** could say it was from #announcements and somebody else's. It names the channel and the author it is really from.
   A link whose words are #design, "see @Alice" or anything else that looks like a link of Hive's own shows its address beside
   them.

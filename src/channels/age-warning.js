@@ -66,8 +66,8 @@ export function renderNsfwGate(s, c, log) {
   if (shown !== key && (panelOf("pins") || panelOf("issues"))) closePanel(); // (of this channel, and it lies over Continue)
   shown = key;
 }
-// it was opened by hand: Tab goes on to its buttons
-export function gateFocus() { const el = $("log").querySelector(".age-gate"); if (el && document.activeElement === document.body) el.focus({ preventScroll: true }); }
+// it was opened by hand: the warning has the focus, as the message box would (that one is hidden, and may still have it), and Tab goes on to its buttons
+export function gateFocus() { const el = $("log").querySelector(".age-gate"); if (el) el.focus({ preventScroll: true }); }
 // the restriction was taken off while the warning is on screen (renderHead's hook)
 export function gateLifted(s, c) { if (shown && c && shown === nsfwKey(s, c.id) && !nsfwBlocked(s, c)) goOn(s, c.id, "here"); }
 // the same question as a window, for something that doesn't open the channel (its export). True: go on
