@@ -6,7 +6,7 @@ import { giveFiles, takeFiles } from "./attachments.js";
 import { textNow } from "../chat/sending.js";
 import { prefs } from "../settings/prefs.js";
 import { expTrack, replyExp, replyGone } from "../features/disappearing.js";
-import { LATER_MAX } from "../features/send-later.js";
+import { LATER_MAX, laterBase } from "../features/send-later.js";
 import { BOX, boxPut, draftDraw, goneToast, inBox } from "./boxes.js";
 import { cleanMfx } from "../features/message-effects.js";
 import { voiceDrop } from "../features/voice.js";
@@ -138,6 +138,18 @@ const typedSince = (v, raw) => (v.startsWith(raw) ? v.slice(raw.length) : v.ends
 // What was taken off since is off, and what was picked, attached or answered since is for the next message, like what was typed since
 export const draftHad = ({ re, later, ef, ttl, vo1, files }) => ({ re, later, ef, ttl, vo1, files: [...files] });
 export const draftOut = (d, had) => ({ re: d.re && had.re, later: d.later && had.later, ef: d.ef && had.ef, ttl: d.ttl && had.ttl, vo1: d.vo1 && had.vo1, files: had.files.filter((a) => d.files.includes(a)) });
+// something else goes out there: a GIF, a voice message, a poll. What was picked for the next message is for that. live: it isn't sent later
+export function picksInto(d, payload, live = false) {
+  if (d.later && !live) payload.at ??= d.later;
+  if (d.ef) payload.ef ??= d.ef;
+  if (d.ttl) payload.exp ??= laterBase(payload) + d.ttl * 1000;
+  return payload;
+}
+export function picksOff(d, live = false) {
+  if (!(d.later && !live) && !d.ef && !d.ttl) return;
+  Object.assign(d, { ef: "", ttl: 0 }, !live && { later: 0 });
+  draftDraw(d); draftKeep(d);
+}
 // raw goes out, with out (or is thrown away). What this gives back is for draftGive
 export function draftTake(d, raw, out) {
   const more = typedSince(draftWords(d), raw);
@@ -149,11 +161,11 @@ export function draftTake(d, raw, out) {
   draftDraw(d); draftKeep(d);
   return { ...out, raw };
 }
-// it couldn't go: all of it is in its chat again. false when something else is being written there by now
+// it couldn't go, or was called off: all of it is in its message box again. false when something else is in there by now
 export function draftGive(at, { raw, files, ...rest }) {
   if (S.servers.get(at.s.id) !== at.s) return false;
   const d = draftFor(at);
-  if (draftWords(d).trim() || d.re || d.files.length || d.later || d.ef || d.ttl) return false;
+  if (draftWords(d).trim() || d.re || d.edit || d.voice || d.files.length || d.later || d.ef || d.ttl) return false;
   Object.assign(d, rest);
   reStill(d);
   giveFiles(d, files);

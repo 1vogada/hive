@@ -14,10 +14,9 @@ import { GIF_NAMES, gifFavs, gifProviders, gifSearch, toggleGifFav } from "./gif
 import { ensureName } from "../chat/flows.js";
 import { sendCheck } from "../settings/chatbox.js";
 import { cbAnchor } from "../composer/drawer.js";
-import { laterBase } from "./send-later.js";
 import { BOX } from "../composer/boxes.js";
 import { postTarget } from "../chat/extras.js";
-import { replyInto, rowsOf } from "../composer/drafts.js";
+import { picksInto, replyInto, rowsOf } from "../composer/drafts.js";
 
 // ---------- the GIF picker ----------
 // openGifs(o): GIFs from KLIPY and GIPHY and my favourites, in a pop-up by the GIF button, a sheet on a phone (kit/menu.js
@@ -259,7 +258,7 @@ async function sendGif(url, k = "main", was = BOX[k].d) {
   if (!chat || !(await ensureName())) return;
   const { s, d } = chat, payload = { k: "msg", t: url }, out = replyInto(d, payload);
   try {
-    await sendCheck(s, { payload: d.ttl ? { ...payload, exp: laterBase(payload) + d.ttl * 1000 } : payload, box: rowsOf(d), chId: d.chId, t: d.th, gif: true }); // (chat box settings)
+    await sendCheck(s, { payload: picksInto(d, { ...payload }), box: rowsOf(d), chId: d.chId, t: d.th, gif: true }); // (chat box settings)
     chat.post(payload);
     out();
   } catch (e) {

@@ -13,6 +13,7 @@
 //   text(who, selector)   the words of what is on the screen there;  click(who, selector, words)
 //   until(who, code)      waits until code gives something true (at most 6 s), gives it back
 //   ok(what, truth, got)  one check;  wait(ms)
+//   fine                  (set by a case) the errors that it makes itself, a pattern: every other one in the console fails the case
 //   phone                 (in a case's name "(phone)") the pages are a phone's
 import { readdirSync } from "node:fs";
 import { launch, context, open, settle, realErrors } from "./env.mjs";
@@ -70,7 +71,7 @@ for (const a of areas) {
     await ctx.route(/\/app\.js(\?.*)?$/, async (r) => { if (r.request().method() === "HEAD") return r.continue().catch(() => {}); /* (is there a newer version? A case may end just then) */ const res = await r.fetch(), t = await res.text(), i = t.lastIndexOf("main();"); r.fulfill({ response: res, body: t.slice(0, i) + "window.__e = (c) => eval(c);\n" + t.slice(i) }); });
     const t = kit(ctx, errors, name);
     try { await play(t); } catch (e) { t.ok("goes through", false, String(e && e.message || e).split("\n").slice(0, 3).join(" ")); }
-    const e = realErrors(errors); if (e.length) t.ok("no page errors", false, e.slice(0, 4));
+    const e = realErrors(errors).filter((x) => !(t.fine && t.fine.test(x))); if (e.length) t.ok("no page errors", false, e.slice(0, 4));
     await ctx.close();
   }
 }

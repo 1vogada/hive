@@ -5,8 +5,8 @@ import { $, DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { myMaxLen } from "../server/row-gate.js";
-import { composerBlock, lastSent, slowLeft } from "../server/legacy-claim.js";
-import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
+import { composerBlock } from "../server/legacy-claim.js";
+import { slowLeft } from "../channels/slowmode.js";
 import { isPostChan } from "../channels/forums.js";
 import { boxFor } from "../chat/incoming.js";
 import { jumpState, markSeen } from "../chat/read-markers.js";
@@ -116,8 +116,7 @@ export const PLUGIN_RPC = {
         const payload = { k: "msg", t: text };
         if (re) { payload.re = re; replyExp(boxFor(s, c.id), payload); }
         r.sent.push(Date.now());
-        lastSent.set(c.id, Date.now());
-        sendOptimistic(s, { chId: c.id }, payload, [], { ttl: false }); // (⏱ is for the person's own next message)
+        sendOptimistic(s, { chId: c.id }, payload, [], { picks: false }); // (what was picked is for the person's own next message)
         return { ok: true };
       } finally { r.sending = false; }
     },
@@ -281,15 +280,14 @@ export const PLUGIN_RPC = {
       const { s, chId, t } = tk, c = s.channels.get(chId);
       if ((r.sid && s.id !== r.sid) || !S.servers.has(s.id) || !c) throw plErr("no_channel");
       if (postNo(s, t, chId)) throw plErr("cant_send");
-      if (t ? threadSlowLeft(s, t) : slowLeft(s, chId)) throw plErr("slowmode");
+      if (slowLeft(s, chId, t)) throw plErr("slowmode");
       if (!S.name) throw plErr("no_name");
       tk.used = true;
       // Hive rolls, not the plugin; no preview or question in between, so nobody can re-roll a result (dice)
       const roll = diceRoll(d), box = t ? t.box : boxFor(s, chId);
       const payload = { k: "msg", t: diceText(roll), dice: roll };
       if (tk.re && box.byId.has(tk.re)) { payload.re = tk.re; replyExp(box, payload); }
-      if (t) lastSentThread.set(t.id, Date.now()); else lastSent.set(chId, Date.now());
-      sendOptimistic(s, t ? { t } : { chId }, payload);
+      sendOptimistic(s, t ? { t } : { chId }, payload, [], { live: true });
       return { spec: roll.spec, rolls: roll.rolls, mod: roll.mod, total: roll.total };
     },
   },

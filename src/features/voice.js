@@ -5,14 +5,16 @@ import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { topDialog } from "../kit/float.js";
 import { menuEl } from "../kit/menu.js";
-import { composerExtras, lastSent, slowLeft } from "../server/legacy-claim.js";
+import { composerExtras } from "../server/legacy-claim.js";
 import { fmtLeft } from "../server/role-picker.js";
-import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
+import { slowLeft } from "../channels/slowmode.js";
 import { markSeen } from "../chat/read-markers.js";
 import { cur, curChannel } from "../render/render.js";
+import { inSight } from "../render/panes.js";
 import { ensureName } from "../chat/flows.js";
 import { sendOptimistic } from "../chat/delivery.js";
 import { prefs } from "../settings/prefs.js";
+import { laterFmt } from "./send-later.js";
 import { BOX, draftDraw, inBox } from "../composer/boxes.js";
 import { attachNo, postNo } from "../chat/extras.js";
 import { toChat } from "../composer/submit.js";
@@ -93,8 +95,14 @@ export function voiceDraw(k) {
   if (was && !(r && r.panel === was)) { was.remove(); voiceHush(was); }
   box.classList.toggle("voice-on", !!r); form.classList.toggle("voice-active", !!r); // (the form's own Send hides meanwhile)
   if (r && r.panel.parentElement !== box) box.append(r.panel);
+  if (r) voiceWord(r);
   if (had && !r && !ta.disabled && !isTouch) ta.focus();
   if (vrec && vrec.d.edit) voiceAway(vrec);
+}
+// what its button does, with what was picked for the next message
+function voiceWord({ panel, d: { later } }) {
+  const b = panel.querySelector(".voice-send"), word = later ? "Schedule" : "Send";
+  if (b) { b.textContent = word; b.setAttribute("aria-label", word + " the voice message"); b.title = later ? "Goes out " + laterFmt(later) : ""; }
 }
 // its panel isn't in sight any more (voiceTick): the microphone goes off, and what was recorded waits in its chat
 function voiceAway(r) {
@@ -148,11 +156,11 @@ async function voiceStart(k) {
   voicePanel(r);
   vtxRecStart(r).catch((e) => console.warn("transcript:", e && e.name)); // (voice transcripts: only with voice:attach)
 }
-const VOICE_HID = 400; // ms out of sight: another chat is open, or its pane is hidden (a window too narrow for two). It isn't just changing places
+const VOICE_HID = 400; // ms out of sight: another chat is open, its pane is hidden (a window too narrow for two), or something lies over it. It isn't just changing places
 function voiceTick(r) {
   if (r.gone || r.state !== "rec") return;
   const now = performance.now(), sec = (now - r.t0) / 1000;
-  if (r.panel.offsetParent) r.seen = now; else if (now - r.seen > VOICE_HID) return voiceAway(r);
+  if (inSight(r.panel)) r.seen = now; else if (now - r.seen > VOICE_HID) return voiceAway(r);
   if (sec >= VOICE_MAX) { voiceStop(r); toast("Voice messages can be 5 minutes at most"); return; }
   let lvl = 0;
   if (r.an) {
@@ -299,8 +307,9 @@ function voicePanel(r) {
     on(stop);
     return;
   }
-  const send = mkEl("button", { type: "button", class: "primary voice-send", text: "Send", "aria-label": "Send the voice message", onclick: () => voiceSend(r) });
+  const send = mkEl("button", { type: "button", class: "primary voice-send", onclick: () => voiceSend(r) });
   p.append(x, voicePlayer("rec:" + r.id, r.voice, async () => r.url), send);
+  voiceWord(r);
   vtxRecEditor(r); // (voice transcripts)
   on(send);
 }
@@ -310,14 +319,13 @@ async function voiceSend(r) {
   const ok = await ensureName(), { d } = r, { s, chId, th: t } = d;
   r.sending = false;
   if (!ok || d.voice !== r) return;
-  const no = postNo(s, t, chId) || attachNo(s, chId), wait = no ? 0 : t ? threadSlowLeft(s, t) : slowLeft(s, chId);
+  const no = postNo(s, t, chId) || attachNo(s, chId), wait = no ? 0 : slowLeft(s, chId, t);
   if (no || wait) return toast(no || `Slowmode: you can send again in ${fmtLeft(wait)}`);
   const payload = { k: "msg", t: "" }, out = replyInto(d, payload);
   const ext = { "audio/mp4": "m4a", "audio/aac": "aac", "audio/mpeg": "mp3", "audio/ogg": "ogg" }[r.type] || "webm";
   const a = { file: r.blob, name: "voice-message." + ext, type: r.type, size: r.blob.size, url: null, w: 0, h: 0, voice: vtxRecVoice(r) }; // (voice transcripts: with tx)
   try { sendOptimistic(s, t ? { t } : { chId }, payload, [a]); }
   catch (e) { if (!e || !e.quiet) console.error(e); return toast(e && e.quiet ? e.message : "Couldn't send the voice message"); }
-  if (t) lastSentThread.set(t.id, Date.now()); else lastSent.set(chId, Date.now());
   voiceDrop(d);
   out();
   if (!t) { markSeen(s, chId); if (cur() === s && s.current === chId) composerExtras(s, curChannel()); }

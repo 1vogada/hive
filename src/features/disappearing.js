@@ -152,7 +152,7 @@ export function outExp(s, chId, t, body) {
     const ttl = chanTtl(s, chId), base = laterBase(body); // send later: timers count from its time
     if (ttl) min(base + ttl * 1000);
     if (s.vo) min(base + s.vo.max * 1000); // view-once mode: gone at the latest after its fallback time
-    if (body.vo1) min(base + vofMax() * 1000); // a view-once attachment: at the latest after 7 days (view-once attachments)
+    if (body.vo1 || body.vf) min(base + vofMax() * 1000); // a view-once attachment: at the latest after 7 days (view-once attachments)
   } else if (k === "seen" || k === "issue-archive") {
     min(expField(body.exp)); // view-once: the latest expiry of the messages it names (voSeenFlush); issue mode: the same for archived issues
   } else if (k === "thread-name" || k === "thread-state") {
@@ -214,11 +214,10 @@ function expPurge() {
       for (let i = box.rows.length - 1; i >= 0; i--) {
         const m = box.rows[i];
         if (m.rex) { if (m.rex > now) later(m.rex); else if (!m.rexDone) { m.rexDone = true; changed.add(box); more.add(box); } }
-        if (!m.exp) continue;
+        if (!m.exp || m.local) continue; // (one of mine that isn't out yet: chat/delivery.js)
         if (m.exp > now) { later(m.exp); continue; }
         box.rows.splice(i, 1);
         box.byId.delete(m.id); box.pendingFx.delete(m.id);
-        if (box.local && m.cn) box.local.delete(m.cn);
         ids.add(m.id);
         gone.push({ s, chId, t, id: m.id });
         changed.add(box);

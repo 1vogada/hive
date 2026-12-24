@@ -73,7 +73,7 @@ export function mfxDraw(s, m, body) {
   const ef = mfxOf(m);
   if (!ef) return;
   body.append(mkEl("button", { type: "button", class: "mfx-tag", title: "Play it again", "aria-label": `Sent with ${mfxName(ef)}. Play it again`, ico: "party", text: MFX[ef][0], onclick: (e) => { e.stopPropagation(); mfxPlay(ef, logFor(s, m), true); } }));
-  if (mfxFresh.has(m) || (m.local && m.state === "sending")) mfxAuto(s, m);
+  if (mfxFresh.has(m) || (m.local && m.state === "sending" && !m.send.payload.at)) mfxAuto(s, m);
 }
 const mfxStill = () => { const h = document.documentElement; return h.classList.contains("reduce-motion") || (!h.classList.contains("full-motion") && matchMedia("(prefers-reduced-motion: reduce)").matches); };
 let mfxLast = 0;

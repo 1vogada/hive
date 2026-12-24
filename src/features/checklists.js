@@ -164,8 +164,8 @@ export function openChecklistDialog(k, title) {
   const items = lsLines({ label: "Items", values: ["", "", ""], max: CL_MAX, letters: CL_ITEM, placeholder: "Item", add: "Add an item", fix: clLine, each: clBox, hint: (n) => (n ? `${n} of ${CL_MAX}` : `Up to ${CL_MAX}`), from: name.input });
   dialogBox({ id: "dlgChecklist", title: "New checklist", icon: "checklist", size: "md", guard: true, focus: () => (name.value && !isTouch ? items.querySelector("input") : null),
     body: [name, items, fmGroup({}, fmSwitch({ title: two ? "Both of you can add items" : "Everyone here can add items", desc: `${two ? "Both of you" : "Everyone who can post here"} can tick and untick them either way.`, on: open, set: (on) => { open = on; },
-      more: s.g && s.g.secured ? "You and people with Manage messages can always add and remove items." : "You can always add and remove items." }))],
-    acts: [{ label: "Cancel", close: true }, { label: "Post checklist", primary: true, fb: { fail: "Not posted" }, run: async () => {
+      more: s.g && s.g.secured ? "You and people with Manage messages can always add and remove items." : "You can always add and remove items." })), chat.note],
+    acts: [{ label: "Cancel", close: true }, { label: chat.word + " checklist", primary: true, fb: { fail: "Not posted" }, run: async () => {
       const cl = { t: clean(name.value, CL_TITLE), i: items.values().map((x) => clean(x, CL_ITEM)).filter(Boolean).slice(0, CL_MAX), open };
       if (!cl.t) { name.err("Give the checklist a title"); name.input.focus(); return false; }
       if (!cl.i.length) { items.err("Write at least one item"); items.focus(); return false; }

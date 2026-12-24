@@ -97,6 +97,7 @@ img.emoji { width: 1.375em; height: 1.375em; vertical-align: -0.3em; object-fit:
 .local-status.wait, .local-status.wait .link-btn { color: var(--muted); }
 .local-status.wait .ui-ico { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; }
 .local-status .link-btn { font-size: var(--fs-cap); color: var(--bad); padding: 0; }
+@media (hover: none) { :is(.local-files, .local-status) .link-btn { min-width: 44px; min-height: 40px; padding: 0 8px; } .local-files { align-items: center; } }
 .dstat { font-size: 11px; color: var(--muted); line-height: 16px; }
 .dstat.read { color: var(--link); }
 /* seen heads: who has read up to here, small pictures on the right under the message (same height as .dstat,

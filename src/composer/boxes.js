@@ -1,14 +1,17 @@
 import { $ } from "../core/constants.js";
 import { copy, isTouch, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
+import { setIconText } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { closeGifs } from "../features/gif-picker.js";
 import { saidBy } from "../people/profiles.js";
 import { trayDraw } from "./attachments.js";
 import { insertAtCaret } from "./mentions.js";
 import { cur } from "../render/render.js";
+import { inSight } from "../render/panes.js";
 import { textNow } from "../chat/sending.js";
 import { curThread, T } from "../threads/rules.js";
+import { unsentIn } from "../chat/outbox.js";
 import { fmtTtl } from "../features/disappearing.js";
 import { laterChips, laterFmt } from "../features/send-later.js";
 import { EH_EDIT_NOTE } from "../features/edit-history.js";
@@ -68,7 +71,7 @@ export function boxesFollow() {
 // other words in box k, not typed ones. Everything that listens to it hears of them (nobody is told that I'm typing: submit.js)
 export function boxPut(k, t) { const { ta } = BOX[k]; ta.value = t; ta.dispatchEvent(new CustomEvent("input", { detail: "put" })); }
 // does somebody see draft d right now, in a box that they can write in?
-export const boxShows = (d) => { const k = inBox(d); return !!k && !BOX[k].ta.disabled && BOX[k].ta.offsetParent !== null; };
+export const boxShows = (d) => { const k = inBox(d); return !!k && !BOX[k].ta.disabled && inSight(BOX[k].form); };
 // a window that makes words for the message in box k (a table, a formula, a time) is opening. → (text, {block: on lines of its own, old: {from, to}, the
 // piece that it replaces}) puts them in, at the caret. By then another chat can be in that box (its channel was deleted, a notification was
 // clicked): they go to where they were made for all the same
@@ -92,7 +95,7 @@ export function intoBox(k) {
 }
 
 // ---- what a box shows of its draft
-export function boxDraw(k) { composeDraw(k); trayDraw(k); busyDraw(k); voiceDraw(k); refreshComposer(k); }
+export function boxDraw(k) { composeDraw(k); trayDraw(k); busyDraw(k); voiceDraw(k); refreshComposer(k); lockDraw(k); }
 export function draftDraw(d) { const k = inBox(d); if (k) boxDraw(k); }
 function composeDraw(k) {
   const { bar, barText, d, ta } = BOX[k], on = !!(d.edit || d.re);
@@ -107,6 +110,12 @@ const PICKS = {
   ef: { none: "", say: (v) => "comes with " + mfxName(v), main: "effectBtn", thread: "tEffectBtn" },
   ttl: { none: 0, say: (v) => "disappears after " + fmtTtl(v), main: "disappearBtn", thread: "tDisappearBtn" },
 };
+function picksSay(d, what) {
+  const words = what.map((x) => PICKS[x].say(d[x]));
+  return (words.length > 1 ? words.slice(0, -1).join(", ") + " and " : "") + words.slice(-1);
+}
+// the same in a window that posts a message there (a poll, a checklist): a line for it, or null
+export function picksNote(d) { const what = Object.keys(PICKS).filter((x) => d[x]); return what.length ? mkEl("p", { class: "fm-hint picks-note" }, `It ${picksSay(d, what)}.`) : null; }
 const btnShows = (id) => { const b = id && $(id); return !!b && !b.closest(".cb-drawer") && b.offsetParent !== null; };
 export function picksDraw(k) {
   const { d, bar } = BOX[k], id = { main: "picks", thread: "tPicks", split: "splitPicks" }[k], what = d.edit ? [] : Object.keys(PICKS).filter((x) => d[x] && !btnShows(PICKS[x][k]));
@@ -114,9 +123,24 @@ export function picksDraw(k) {
   if (!line && !what.length) return;
   if (!line) bar.before(line = mkEl("div", { id, class: "later-bar picks" }, mkEl("span", {}), mkEl("button", { type: "button", class: "link-btn", text: "Take that off" })));
   line.hidden = !what.length;
-  const words = what.map((x) => PICKS[x].say(d[x]));
-  line.firstChild.textContent = "Your next message " + (words.length > 1 ? words.slice(0, -1).join(", ") + " and " : "") + words.slice(-1);
+  line.firstChild.textContent = "Your next message " + picksSay(d, what);
   line.lastChild.onclick = () => draftPick(d, Object.fromEntries(what.map((x) => [x, PICKS[x].none])));
+}
+// I may not write in box k right now (a timeout, an announcement channel, a block): why. "": I may. It says so where the words would stand. While there are
+// some, a line above it does: they stay, and can be copied
+export function boxLock(k, why) {
+  const { ta } = BOX[k];
+  if (ta.disabled !== !!why) ta.disabled = !!why;
+  if (why) ta.placeholder = why;
+  lockDraw(k);
+}
+function lockDraw(k) {
+  const { ta, bar } = BOX[k], id = { main: "boxShut", split: "splitShut" }[k], on = ta.disabled && !!ta.value.trim();
+  let line = $(id);
+  if (!line && !on) return; // (nor in a thread: its box goes away then, and what stands there instead says why)
+  if (!line) bar.before(line = mkEl("div", { id, class: "later-bar shut" }, mkEl("span", {}), mkEl("button", { type: "button", class: "link-btn", text: "Copy what you wrote", onclick: () => copy(ta.value, "Copied") })));
+  line.hidden = !on;
+  if (on) setIconText(line.firstChild, ta.placeholder);
 }
 // something was picked for the next message of draft d, in a menu that was opened for it: when it goes out, an effect, a timer
 export function draftPick(d, what) { Object.assign(d, what); draftDraw(d); draftKeep(d); const k = inBox(d); if (k) BOX[k].ta.focus(); }
@@ -152,10 +176,11 @@ export function composeCancel(k) {
 }
 
 // ---- a chat that goes away by itself: a channel is deleted, a role is taken away, somebody is kicked
-export const copyBack = (text) => ({ action: "Copy what you wrote", run: () => copy(text, "Copied"), ms: 10000 });
-// what is being written there: in server s, in its channel chId, in the thread th (its id). Asked while it is still there
+const copyBack = (text) => ({ action: "Copy what you wrote", run: () => copy(text, "Copied"), ms: 10000 });
+// what I wrote there and nobody has: in server s, in its channel chId, in the thread th (its id). Asked while it is still there. For goneToast: {list:
+// the words, rows: my messages that aren't out yet}
 export function writtenIn(s, chId, th) {
-  const out = new Set();
+  const rows = unsentIn(s, chId, th), out = new Set(rows.map((m) => m.t.trim()));
   for (const { d, ta } of Object.values(BOX)) {
     if (!d.key || d.s !== s || (chId && d.chId !== chId) || (th && (!d.th || d.th.id !== th))) continue;
     const m = d.edit && rowsOf(d).byId.get(d.edit.id);
@@ -163,15 +188,17 @@ export function writtenIn(s, chId, th) {
     if (d.edit && (!m || textNow(m) !== editWords(d))) out.add(ta.value.trim());
   }
   out.delete("");
-  return [...out].join("\n\n");
+  return { list: [...out], rows };
 }
 // it is gone: nobody is left wondering where what they were writing went. One thing can take several chats away, one after the other (a ban:
 // the channel, then its server; a role: a channel and the one beside it), so the line that stands there in the end has the words of all
+// words: a text, or writtenIn's
 const goneSaid = { words: [], at: 0 };
 export function goneToast(title, words) {
-  const g = goneSaid;
+  const g = goneSaid, { list, rows } = words && words.list ? words : { list: words ? [words] : [], rows: [] };
   if (Date.now() - g.at > 10000) g.words = [];
-  if (words && !g.words.includes(words)) g.words.push(words);
+  for (const w of list) if (!g.words.includes(w)) g.words.push(w);
+  for (const m of rows) m.told = true; // (each of them would say it for itself: lostSay)
   g.at = Date.now();
   if (!g.words.length) return toast(title, { ms: 5000 });
   const back = copyBack(g.words.join("\n\n"));

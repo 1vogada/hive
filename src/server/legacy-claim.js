@@ -1,10 +1,9 @@
 import { CLAIM_WAIT, P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
-import { slowExemptAt, slowFor } from "../shared/rows.js";
+import { slowExemptAt } from "../shared/rows.js";
 import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
-import { CLOCK } from "../core/identity.js";
 import { icon, iconGlyph, setIconText } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { iCan, isOwner } from "./governance.js";
@@ -12,6 +11,7 @@ import { locked } from "../protected/keys.js";
 import { inRoster } from "../protected/wraps.js";
 import { needsWelcome, openWelcome } from "./welcome.js";
 import { fmtLeft, rpOfferStep } from "./role-picker.js";
+import { slowLeft } from "../channels/slowmode.js";
 import { isPostChan } from "../channels/forums.js";
 import { fmtEnd } from "./ends.js";
 import { panicLine } from "./panic.js";
@@ -21,6 +21,7 @@ import { fmtTime } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { cbChips } from "../settings/chatbox.js";
 import { nowSrv } from "../features/disappearing.js";
+import { boxLock } from "../composer/boxes.js";
 import { lenCount } from "../chat/extras.js";
 import { voiceSync } from "../features/voice.js";
 import { dmBlockNote } from "../dm/direct.js";
@@ -50,10 +51,7 @@ export function renderGovHead(s, c) {
       + (isOwner(s) && s.ks.o ? " If nobody does, you can reset the key: Server settings → Overview → Reset server key anyway." : "")
       : st ? "🔒 You don't have this protected server's key: you were removed, or you came in with an old link. Ask someone in it for an invite." : "");
   }
-  const ta = $("text");
-  const why = composerBlock(s, c);
-  if (ta.disabled !== !!why) ta.disabled = !!why;
-  if (why) ta.placeholder = why;
+  boxLock("main", composerBlock(s, c));
   composerExtras(s, c);
   lenCount("main"); // the limit depends on my roles in this channel
 }
@@ -78,15 +76,6 @@ export function composerBlock(s, c) {
 // are exempt). Kept by honest clients only: the composer counts down and won't send before.
 export const fmtSlow = (sec) => (sec >= 3600 ? sec / 3600 + "h" : sec >= 60 ? sec / 60 + "m" : sec + "s");
 const slowExempt = (s, chId) => slowExemptAt(s.g, s.me, chId); // (exempt roles too: channel features)
-export const lastSent = new Map(); // channel id -> when I last sent there (this tab)
-export function slowLeft(s, chId) {
-  const sl = slowFor(s.g, s.me, chId, false);
-  if (!sl) return 0;
-  let last = lastSent.get(chId) || 0;
-  const box = s.msgs.get(chId);
-  if (box) for (let i = box.rows.length - 1; i >= 0; i--) { const m = box.rows[i]; if (m.s === s.me) { last = Math.max(last, m.local ? Date.parse(m.at) : Date.parse(m.at) - CLOCK.off); break; } }
-  return Math.max(0, last + sl * 1000 - Date.now());
-}
 export function composerExtras(s, c) {
   voiceSync("main"); // the 🎤 button (voice messages)
   cbChips(); // "Preview on" (chat box settings)

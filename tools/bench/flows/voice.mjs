@@ -8,7 +8,7 @@ const record = async (t, ms = 1200, id = "voiceBtn", who = "alice") => { await p
 const panel = (t, who = "alice") => t.p[who].evaluate(() => [["main", "composer"], ["side", "splitForm"], ["thread", "tComposer"]].flatMap(([k, id]) => [...document.querySelectorAll(`#${id} .voice-rec`)].filter((e) => e.getClientRects().length).map((e) => k + ":" + (e.querySelector(".voice-stop") ? "Stop" : e.querySelector(".voice-send") ? "Send" : "…"))).join());
 const mic = (t, who = "alice") => run(t, who, "return !!vrec");
 const ready = (t, who = "alice") => t.until(who, `return !!document.querySelector(".voice-send")`);
-const voices = (t, ch, who = "alice") => run(t, who, `return boxFor(s, chan("${ch}").id).rows.filter((m) => m.files.length || m.upNames && m.upNames.length).map((m) => (m.files[0] ? m.files[0].voice ? "voice" : m.files[0].name : "…") + (m.re ? "(re)" : ""))`);
+const voices = (t, ch, who = "alice") => run(t, who, `return boxFor(s, chan("${ch}").id).rows.filter((m) => m.files.length || (m.local && m.send.attach.length)).map((m) => (m.files[0] ? m.files[0].voice ? "voice" : m.files[0].name : "…") + (m.re ? "(re)" : ""))`);
 
 export const cases = {
   "I look at another channel while it records": async (t) => {
@@ -34,11 +34,21 @@ export const cases = {
     t.ok("Esc in another box, or in a window, isn't for it. Esc on its buttons is", kept.join() === "main:Stop,true" && win === "main:Stop" && (await panel(t)) === "" && (await line(t)) === "Voice message discarded Undo", [kept, win, await panel(t), await line(t)]);
     await hush(t); await record(t); await run(t, "alice", `await openChannel(s, chan("general").id); return 0`); await press(t); await t.wait(100); const twice = await line(t); await to(t, "design"); await t.wait(200); await hush(t); await run(t, "alice", `await sendGov(s, { k: "delete-channel", id: chan("general").id }); return 0`); await t.wait(400); t.ok("one at a time, and none is left of a channel that is gone", twice === "You're already recording a voice message" && !(await mic(t)) && !(await panel(t)), [twice, await mic(t), await panel(t), await line(t)]);
   },
+  "a thread or the list lies over it while it records (phone)": (t) => covered(t, ["thread", "list"]),
+  "a thread lies over it in a narrow window": (t) => covered(t, ["thread"]),
   "called off while it goes up": async (t) => {
-    await t.server({ people: ["bob"] }); const p = await t.page("alice"), row = () => t.text("alice", "#log .local-files"); await p.setViewportSize(WIDE); await uploads(t, 900); await record(t); await t.click("alice", "#composer .voice-stop"); await ready(t); await t.click("alice", "#composer .voice-send"); await t.wait(200); const up = await row(); await t.click("alice", "#log .local-files .link-btn", "Cancel"); await t.wait(1100); const off = [await line(t), (await voices(t, "general")).length, (await row()).length];
-    await t.click("alice", "#toast button"); await t.wait(1300); t.ok("Cancel, and Undo sends it after all", /^Uploading… voice-message/.test(up.join()) && off.join() === "Not sent Undo,0,0" && (await voices(t, "general")).join() === "voice" && !(await row()).length, [up, off, await voices(t, "general"), await row()]);
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"), row = () => t.text("alice", "#log .local-files"); await p.setViewportSize(WIDE); await uploads(t, 900); await record(t); await t.click("alice", "#composer .voice-stop"); await ready(t); await t.click("alice", "#composer .voice-send"); await t.wait(200); const up = await row(); await t.click("alice", "#log .local-files .link-btn", "Cancel"); await t.wait(1100); const off = [await line(t), (await t.text("alice", "#log .local-status")).join().replace(/ \| · \| /g, " · ").replace(/\s+/g, " "), await voices(t, "general", "bob")];
+    await t.click("alice", "#log .local-status .link-btn", "Send"); await t.wait(1300); t.ok("Cancel: it stays in the chat, and its Send sends it after all", /^Uploading… voice-message/.test(up.join()) && off.join() === ",Not sent · Send · Delete," && (await voices(t, "general")).join() === "voice" && !(await row()).length, [up, off, await voices(t, "general"), await row()]);
   },
   "drafts aren't kept": async (t) => {
     await t.server({ people: ["bob"] }); const p = await t.page("alice"); await p.setViewportSize(WIDE); await run(t, "alice", `prefs.chat.drafts = false; applyChat(false); return 0`); await record(t); await to(t, "design"); await t.wait(300); const said = [await panel(t), await mic(t), await line(t)]; await to(t, "general"); await t.wait(200); t.ok("on to another channel: it is thrown away, which is said", said.join() === ",false,Voice message discarded" && (await panel(t)) === "", [said, await panel(t)]);
   },
 };
+// (the microphone is never on without its panel in sight)
+async function covered(t, by) {
+  await t.server({ people: ["bob"] }); const p = await t.page("alice"); if (!t.phone) await p.setViewportSize({ width: 1000, height: 820 }); await thread(t); const words = async () => (await line(t)).replace(" | ", " ");
+  for (const what of by) {
+    await hush(t); await record(t); const was = await mic(t); await run(t, "alice", what === "list" ? `$("app").classList.add("show-side"); return 0` : `await openThread(s, "thr1111111111111"); return 0`); await t.wait(700); const off = [was, await mic(t), await words()];
+    await t.click("alice", "#toast button"); await t.wait(500); t.ok(`the ${what}: the microphone goes off, and what was said waits, with the way there`, off.join() === "true,false,Recording stopped. Your voice message waits in its chat Go there" && (await panel(t)) === "main:Send", [off, await panel(t)]); await run(t, "alice", `voiceDrop(BOX.main.d); return 0`);
+  }
+}

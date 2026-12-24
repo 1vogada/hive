@@ -22,9 +22,10 @@ import { prefs, savePrefs } from "./prefs.js";
 import { railOrder } from "../ui/server-folders.js";
 import { quickSwitcher } from "../ui/quick-switcher.js";
 import { closeUserSettings, openUserSettings, usGo, usRenderSection } from "./page.js";
-import { BOX } from "../composer/boxes.js";
+import { BOX, composeCancel } from "../composer/boxes.js";
 import { sgOpen } from "../composer/suggest.js";
 import { NV } from "../notes/notes.js";
+import { boxNow } from "../chat/type-on.js";
 import { areasFree, areaStep } from "../chat/areas.js";
 
 // ---------- keyboard shortcuts ----------
@@ -54,12 +55,14 @@ function stepUnread(dir) {
   }
   toast("No unread channels");
 }
-// Esc in the chat with nothing else to close: mark the channel read
+// Esc in the chat with nothing else to close: the edit or the answer in the box one is writing in (it says "Esc to cancel"), else mark the channel read
 function escMarkRead(e) {
   const s = cur();
   if (!s || !chanInView(s, s.current) || menuEl || $("viewer") || $("mfPanel") || sideDrag) return;
   const t = e.target;
   if (t && t.closest && t.closest("input, select, [contenteditable], textarea:not(#text)")) return;
+  const ta = boxNow(), k = ta && Object.keys(BOX).find((x) => BOX[x].ta === ta);
+  if (k && composeCancel(k)) return e.preventDefault();
   const { d } = BOX.main;
   if ($("text").value.trim() || d.re || d.edit || d.files.length || d.ready || sgOpen()) return;
   const marker = !!(S.marker && S.marker.chId === s.current && $("log").querySelector(".new-line"));

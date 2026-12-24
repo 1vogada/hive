@@ -22,6 +22,7 @@ import { ensureName } from "../chat/flows.js";
 import { sendFor } from "../threads/sending.js";
 import { scheduleThreadRender } from "../threads/panel.js";
 import { outExp } from "./disappearing.js";
+import { laterFrom } from "./send-later.js";
 import { postTarget, reactNo } from "../chat/extras.js";
 
 // ---- 5. polls: {k:"msg", t:"📊 <question>", poll:{q, a:[2-10 answers], multi, end: ms|null, anon?: true}}
@@ -157,14 +158,14 @@ export function openPollDialog(k, question) {
       fmPick({ title: "Ends after", look: "chips", value: opt.hours, set: (v) => { opt.hours = v; }, options: [[1, "1 hour"], [4, "4 hours"], [8, "8 hours"], [24, "1 day"], [72, "3 days"], [168, "1 week"], [0, "Never"]] }),
       fmGroup({}, fmSwitch({ title: "More than one answer", desc: "People can tick as many as they like.", set: (on) => { opt.multi = on; } }),
         // (off by default; not in a direct message: the other one would know)
-        !(s.dm && s.dm.kind === "dm") && fmSwitch({ title: "Anonymous poll", desc: "Names aren't shown or stored with the votes. Can't be changed after posting.", more: POLL_ANON_INFO, set: (on) => { opt.anon = on; } }))],
-    acts: [{ label: "Cancel", close: true }, { label: "Post poll", primary: true, fb: { fail: "Not posted" }, run: async (w) => {
+        !(s.dm && s.dm.kind === "dm") && fmSwitch({ title: "Anonymous poll", desc: "Names aren't shown or stored with the votes. Can't be changed after posting.", more: POLL_ANON_INFO, set: (on) => { opt.anon = on; } })), chat.note],
+    acts: [{ label: "Cancel", close: true }, { label: chat.word + " poll", primary: true, fb: { fail: "Not posted" }, run: async (w) => {
       const ask = clean(q.value, 300), a = answers.values().map((x) => clean(x, 100)).filter(Boolean);
       if (!ask) { q.err("Write a question"); q.input.focus(); return false; }
       if (a.length < 2) { w.say("A poll needs at least two answers."); answers.focus(); return false; }
       if (new Set(a.map((x) => x.toLowerCase())).size !== a.length) { w.say("Two answers are the same."); return false; }
       if (!(await ensureName())) return false;
-      const poll = { q: ask, a, multi: opt.multi, end: opt.hours ? Date.now() + opt.hours * 3600e3 : null, ...(opt.anon ? { anon: true } : {}) };
+      const poll = { q: ask, a, multi: opt.multi, end: opt.hours ? laterFrom(chat.d) + opt.hours * 3600e3 : null, ...(opt.anon ? { anon: true } : {}) };
       chat.post({ k: "msg", t: "📊 " + ask, poll });
       return true;
     } }] });

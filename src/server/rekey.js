@@ -35,6 +35,7 @@ import { scheduleRender } from "../render/log.js";
 import { renderMe, renderMembers } from "../render/members.js";
 import { nameIs } from "../chat/flows.js";
 import { MODE_INFO } from "../channels/notify-types.js";
+import { obGone } from "../chat/outbox.js";
 import { fmtTtl } from "../features/disappearing.js";
 import { voNorm, voRecheck } from "../features/view-once.js";
 import { goneToast, writtenIn } from "../composer/boxes.js";
@@ -233,6 +234,7 @@ export function govChanged(s) {
   rosterSync(s); // e.g. a server that got an owner before I had a roster entry
   protChanged(s); // protected: join requests, knocks, keys for members who miss them
   chanSeeChanged(s); // private channels: shown / hidden, their keys (channel features)
+  obGone(s); // messages of mine that waited in a channel that is deleted
   voRecheck(s); // view-once: who still has to see a message may have changed (left, kicked, access)
   clearPurge(s); // cleared channels: what was loaded before the clear was known goes
   encPurge(s); // encrypted open channels: plaintext rows after the switch go, encrypted ones held back come in

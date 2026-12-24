@@ -1,4 +1,4 @@
-// for the cases about writing a message (tools/bench/flows/drafts.mjs, enter.mjs, undo.mjs, voice.mjs): what stands in the three message boxes, what
+// for the cases about writing a message (tools/bench/flows/drafts.mjs, enter.mjs, unsent.mjs, undo.mjs, voice.mjs): what stands in the three message boxes, what
 // went out, and the ways to get something in there. t: tools/bench/flows.mjs
 export const run = async (t, who, code) => { const v = await t.ev(who, code); if (typeof v === "string" && v.startsWith("ERR")) throw new Error(v); return v; };
 export const says = async (t, who, text) => { await run(t, who, `await sendEvent(s, s.current, { k: "msg", t: ${JSON.stringify(text)} }); return 0`); return t.until("alice", `const m = boxFor(s, s.current).rows.at(-1); return m && !m.local && m.t === ${JSON.stringify(text)} && m.id`); };
@@ -15,6 +15,12 @@ export const sent = (t, ch, who = "alice") => run(t, who, `return boxFor(s, chan
 export const waits = (t, ch) => run(t, "alice", `return [...(boxFor(s, chan("${ch}").id).later || new Map()).values()].map((m) => m.t + (m.mfx ? " with " + m.mfx : "") + (m.exp ? " for " + Math.round((m.exp - m.lat) / 6e4) + " min" : ""))`);
 export const to = async (t, ch, who = "alice") => { await t.click(who, "#channelList li[data-channel]", ch); await t.wait(250); }, rail = async (t, id) => { await t.click("alice", `#serverList .rail-btn[data-server="${id}"]`); await t.wait(350); };
 export const pick = (t, ta, names, who = "alice") => t.p[who].locator({ text: "#fileInput", splitText: "#splitFile", tText: "#tFileInput" }[ta]).setInputFiles(names.map((n) => (typeof n === "string" ? { name: n, mimeType: "text/plain", buffer: Buffer.from(n) } : n)));
+// words and files, and Enter
+export const write = async (t, words, names = [], ta = "text", who = "alice") => { const p = t.p[who]; await p.locator("#" + ta).click(); if (words) await p.keyboard.type(words); if (names.length) await pick(t, ta, names, who); await p.keyboard.press("Enter"); await t.wait(60); };
+// under the messages that aren't out yet: which files go up, and why it doesn't go
+export const under = async (t, who = "alice", log = "#log") => (await t.text(who, `${log} :is(.local-files, .local-status)`)).map((x) => x.replace(/ \| · \| /g, " · ").replace(/\s+/g, " "));
+// what the line at the bottom says in the next ms, one after the other
+export const heard = async (t, who, ms) => { const l = []; for (const t0 = Date.now(); Date.now() - t0 < ms;) { const x = await line(t, who); if (x && l.at(-1) !== x) l.push(x); await t.wait(100); } return l; };
 // a picture, for setInputFiles
 export const png = async (t, name = "pic.png", w = 300, h = 200) => ({ name, mimeType: "image/png", buffer: Buffer.from(await t.p.alice.evaluate(([w, h]) => { const c = document.createElement("canvas"), g = c.getContext("2d"); c.width = w; c.height = h; g.fillStyle = "#3a7"; g.fillRect(0, 0, w, h); g.fillStyle = "#fa3"; g.fillRect(w / 4, h / 4, w / 2, h / 2); return c.toDataURL("image/png").split(",")[1]; }, [w, h]), "base64") });
 // files take ms to be made ready from now on (one after the other, as on a slow phone). bad: a pattern for names that can't be sent

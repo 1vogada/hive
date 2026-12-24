@@ -6,9 +6,9 @@ import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { asNow, iCan } from "../server/governance.js";
 import { myMaxLen, tooLongText } from "../server/row-gate.js";
-import { composerBlock, composerExtras, fmtUntilShort, lastSent, myTimeout, slowLeft } from "../server/legacy-claim.js";
+import { composerBlock, composerExtras, fmtUntilShort, myTimeout } from "../server/legacy-claim.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
-import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
+import { slowLeft } from "../channels/slowmode.js";
 import { isPostChan } from "../channels/forums.js";
 import { nsfwBlocked } from "../channels/age-warning.js";
 import { panicNo } from "../server/panic.js";
@@ -22,7 +22,7 @@ import { cbChips, cbOut } from "../settings/chatbox.js";
 import { DISAPPEAR_RE, disDraw } from "../features/disappearing.js";
 import { laterDraw } from "../features/send-later.js";
 import { growTa } from "../composer/box.js";
-import { BOX, picksDraw } from "../composer/boxes.js";
+import { BOX, picksDraw, picksNote } from "../composer/boxes.js";
 import { EFFECT_RE, mfxShow } from "../features/message-effects.js";
 import { slashCommand, slashStarts } from "../composer/slash.js";
 import { sgClose } from "../composer/suggest.js";
@@ -64,19 +64,20 @@ export function reactNo(s, m, what = "add reactions") {
   const to = myTimeout(s), chId = m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : m.vch || s.current;
   return to ? `You're timed out until ${fmtUntilShort(to.until)}` : s.g && s.g.secured && !iCan(s, P.REACT, chId) ? `You can't ${what} in this channel` : "";
 }
-// the chat of box k as it is now, for a window that posts into it: {s, d: its draft, post(payload)}, or null (why not is said then).
+// the chat of box k as it is now, for a window that posts into it: {s, d: its draft, post(payload), note: a line that says what was picked for it, word: Post or
+// Schedule}, or null (why not is said then).
 // post asks all of it again, for the window may have been open for a while, and throws what is wrong
 export function postTarget(k) {
   const { d } = BOX[k], { s, chId, th: t } = d;
   if (!d.key) return null;
   const no = postNo(s, t, chId);
   if (no) { toast(no); return null; }
-  return { s, d, post: (payload) => {
+  return { s, d, note: picksNote(d), word: d.later ? "Schedule" : "Post", post: (payload) => {
     const away = BOX[k].d !== d && (t ? (BOX[k].d.key ? "another thread is open now" : "the thread isn't open any more") : "another channel is open now");
-    const why = away || postNo(s, t, chId), wait = why ? 0 : t ? threadSlowLeft(s, t) : slowLeft(s, chId);
+    const why = away || postNo(s, t, chId), wait = why ? 0 : slowLeft(s, chId, t);
     if (why || wait) throw Object.assign(quietError(why || `you can post again in ${fmtLeft(wait)} (slowmode)`), { plain: true }); // (plain: "you're timed out" is about me, not about the network)
     sendOptimistic(s, t ? { t } : { chId }, payload);
-    if (t) lastSentThread.set(t.id, Date.now()); else { lastSent.set(chId, Date.now()); composerExtras(s, curChannel()); }
+    if (!t) composerExtras(s, curChannel());
   } };
 }
 // box k says by its look what its words will do: its height, /silent and /important

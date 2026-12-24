@@ -127,7 +127,7 @@ export async function handleRowInner(s, row, live) {
     // waiting for it go after this one
     s.keyGot = false;
     const ck = !!m && m.k === "chan-keys" && o.L !== "x"; // a private channel's key (channel features)
-    const open = s.ready && S.current === s.id && s.channels.get(s.current), words = open ? writtenIn(s, open.id) : ""; // (this may delete it)
+    const open = s.ready && S.current === s.id && s.channels.get(s.current), words = open && writtenIn(s, open.id); // (this may delete it)
     let got = ck && await absorbChanKeys(s, m);
     await metaArrived(s, row, m, o.L);
     if (s.keyGot) { got = true; s.keyGot = false; }

@@ -9,9 +9,8 @@ import { openPop } from "../kit/menu.js";
 import { fmPoints } from "../kit/form.js";
 import { dialogBox } from "../kit/dialog.js";
 import { iCan } from "../server/governance.js";
-import { lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft } from "../server/role-picker.js";
-import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
+import { slowLeft } from "../channels/slowmode.js";
 import { dispName } from "../people/profiles.js";
 import { markSeen } from "../chat/read-markers.js";
 import { confirmBox } from "../ui/dialogs.js";
@@ -190,12 +189,12 @@ export async function wbStart(k) {
   const tgt = voiceTarget(k);
   if (!tgt) return toast("You can't draw here");
   if (!(await ensureName())) return;
-  const { s, chId, t } = tgt, wait = t ? threadSlowLeft(s, t) : slowLeft(s, chId);
+  const { s, chId, t } = tgt, wait = slowLeft(s, chId, t);
   if (wait) return toast(`Slowmode: you can send again in ${fmtLeft(wait)}`);
   const wb = { id: b64u(crypto.getRandomValues(new Uint8Array(12))), k: b64u(crypto.getRandomValues(new Uint8Array(32))) };
-  try { sendOptimistic(s, t ? { t } : { chId }, { k: "msg", t: "🎨 Whiteboard", wb }); }
+  try { sendOptimistic(s, t ? { t } : { chId }, { k: "msg", t: "🎨 Whiteboard", wb }, [], { live: true }); }
   catch (e) { if (!e || !e.quiet) console.error(e); return toast(e && e.quiet ? e.message : "Couldn't start a whiteboard"); }
-  if (t) lastSentThread.set(t.id, Date.now()); else { lastSent.set(chId, Date.now()); markSeen(s, chId); }
+  if (!t) markSeen(s, chId);
   wbOpen(s, chId, t, wb);
 }
 // renderMsgExtras' hook: the card instead of the text
@@ -310,11 +309,11 @@ function wbOpen(s, chId, t, wb) {
     return blob;
   };
   const post = async () => {
-    const wait = t ? threadSlowLeft(s, t) : slowLeft(s, chId), no = wait ? `Slowmode: you can send again in ${fmtLeft(wait)}.` : !wbMay(b, s.me) || (s.g.secured && !iCan(s, P.ATTACH, chId)) || postNo(s, t, chId) ? "You can't send pictures here. You can save it on this device instead." : "";
+    const wait = slowLeft(s, chId, t), no = wait ? `Slowmode: you can send again in ${fmtLeft(wait)}.` : !wbMay(b, s.me) || (s.g.secured && !iCan(s, P.ATTACH, chId)) || postNo(s, t, chId) ? "You can't send pictures here. You can save it on this device instead." : "";
     if (no) { w.say(no); return false; }
     const blob = await picture();
-    sendOptimistic(s, t ? { t } : { chId }, { k: "msg", t: "" }, [{ file: blob, name: "whiteboard.png", type: "image/png", size: blob.size, url: null, w: WB_W, h: WB_H }]);
-    if (t) lastSentThread.set(t.id, Date.now()); else { lastSent.set(chId, Date.now()); markSeen(s, chId); }
+    sendOptimistic(s, t ? { t } : { chId }, { k: "msg", t: "" }, [{ file: blob, name: "whiteboard.png", type: "image/png", size: blob.size, url: null, w: WB_W, h: WB_H }], { live: true });
+    if (!t) markSeen(s, chId);
   };
   const save = async () => {
     if (!any() && !view.typing) return toast("Nothing on the board yet");

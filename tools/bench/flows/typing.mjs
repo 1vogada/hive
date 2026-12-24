@@ -270,6 +270,11 @@ export const cases = {
     await run(t, "alice", `await sendGov(s, { k: "channel", id: "goner0000002", name: "goner" }); await openChannel(s, "goner0000002"); $("toast").classList.remove("show"); deleteChannel(s, "goner0000002"); return 0`); await t.wait(200); await t.click("alice", "#dlgConfirmOk"); await t.until("alice", `return !s.channels.has("goner0000002")`); await t.wait(700); await p.keyboard.type("hello");
     t.ok("deleted by hand: one knows, and the next channel's box is ready", (await boxes(t)) === "hello||" && !/was deleted/.test(await line(t)), [await boxes(t), await line(t)]);
   },
+  "Esc while nothing is selected": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"), esc = async () => { await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press("Escape"); await t.wait(100); return edits(t); }; await p.setViewportSize(WIDE); await thread(t); await run(t, "alice", `await sendThreadEvent(s, curThread(), { k: "msg", t: "in the thread" }); return 0`);
+    await editLast(t, "main"); await p.locator("#text").click(); const a = [await edits(t), await esc()]; await run(t, "alice", `startReply(rowsOf(BOX.thread.d).rows.at(-1)); return 0`); await p.locator("#tText").click(); const b = [await edits(t), await esc()]; t.ok("the edit or the answer in the box one was writing in is called off, as it says", a.join() === "edit||,||" && b.join() === "||reply,||", [a, b]);
+    await editLast(t, "main"); await run(t, "alice", `startReply(rowsOf(BOX.thread.d).rows.at(-1)); return 0`); await p.locator("#tText").click(); const c = await esc(); t.ok("only that one, and the thread stays open", c === "edit||" && (await place(t)) === "general + The trip", [c, await place(t)]);
+  },
   "Enter and Send with nothing in the box": async (t) => {
     await t.server({ people: ["bob"] }); const p = await t.page("alice"), at = () => p.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.tagName); await empty(t);
     await p.locator("#composer .send").click(); await t.wait(150); t.ok("Send: the box doesn't get the focus (a phone's keyboard would come up)", (await at()) !== "text", await at());

@@ -143,7 +143,7 @@ export function chanSeeChanged(s) {
   if (!s.channels) return;
   const was = s.seeWas || (s.seeWas = new Map());
   let hidCur = false, changed = false;
-  const words = S.current === s.id && s.current ? writtenIn(s, s.current) : "";
+  const words = S.current === s.id && s.current && writtenIn(s, s.current);
   for (const chId of s.channels.keys()) {
     const now = canSee(s, chId), before = was.get(chId);
     was.set(chId, now);

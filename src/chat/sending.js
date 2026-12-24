@@ -1,7 +1,7 @@
 import { S } from "../core/state.js";
-import { composerExtras, lastSent, slowLeft } from "../server/legacy-claim.js";
+import { composerExtras } from "../server/legacy-claim.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
-import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
+import { slowLeft } from "../channels/slowmode.js";
 import { panicCheck } from "../server/panic.js";
 import { IMPORTANT_RE, SILENT_RE } from "./incoming.js";
 import { setLastTyping } from "./live.js";
@@ -62,7 +62,7 @@ export async function sendWords(d, text, { edit = null, raw = text, had = draftH
   // (asked again after the preview, which may have been open for a while)
   const check = () => {
     may();
-    const noFiles = files.length && attachNo(s, chId), wait = t ? threadSlowLeft(s, t) : slowLeft(s, chId);
+    const noFiles = files.length && attachNo(s, chId), wait = slowLeft(s, chId, t);
     if (noFiles) throw quietError(noFiles);
     if (wait) throw quietError(`Slowmode: you can send again in ${fmtLeft(wait)}`);
     panicCheck(s, chId, payload);
@@ -78,15 +78,16 @@ export async function sendWords(d, text, { edit = null, raw = text, had = draftH
   const here = inBox(d);
   if (here === "main") plActSent(payload.t); // (plugins)
   const taken = draftTake(d, raw, out);
-  if (t) lastSentThread.set(t.id, Date.now()); else { lastSent.set(chId, Date.now()); setLastTyping(0); }
+  if (!t) setLastTyping(0);
   if (here === "main") S.marker = null;
   // shows right away as "sending"; uploads and the insert carry on in the background (see sendOptimistic)
-  sendOptimistic(s, t ? { t } : { chId }, payload, taken.files, { ttl: false, back: () => draftGive(d, taken) });
+  sendOptimistic(s, t ? { t } : { chId }, payload, taken.files, { picks: false, back: () => draftGive(d, taken) });
   if (here && !t) markSeen(s, chId);
   if (here === "main") composerExtras(s, curChannel());
 }
 // ---- an edit that is being saved. The message shows its new words at once, grey until they are saved
-const SAVING = new WeakMap(); // message → {t: its new words, done: a promise}
+const SAVING = new Map(); // message → {t: its new words, done: a promise}
+export const editsGoing = () => SAVING.size > 0; // (leaving the page now would lose one: outbox.js)
 export const isSaving = (m) => SAVING.has(m);
 export const textNow = (m) => { const e = SAVING.get(m); return e ? e.t : m.t; };
 async function saveEdit(s, t, chId, m, ev) {
@@ -101,5 +102,7 @@ async function saveEdit(s, t, chId, m, ev) {
     // my own app left it out (what I may do here changed while it was on its way), so every app does
     if (m.t === was && !m.deleted) throw quietError("Something changed here while it was on its way");
   })();
-  try { await e.done; } finally { if (SAVING.get(m) === e) { SAVING.delete(m); draw(); } }
+  try { await e.done; }
+  catch (err) { if (SAVING.get(m) === e) throw err; } // (a newer one is on its way, which has these words or better ones: that says how it went)
+  finally { if (SAVING.get(m) === e) { SAVING.delete(m); draw(); } }
 }

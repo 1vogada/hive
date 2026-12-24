@@ -21,6 +21,7 @@ import { fillPlain } from "../render/markdown.js";
 import { fmtTime } from "../render/message.js";
 import { ensureName } from "../chat/flows.js";
 import { chanItems } from "../ui/choosers.js";
+import { nowSrv } from "./disappearing.js";
 import { postNo, postTarget } from "../chat/extras.js";
 import { jumpToMessage, whereOf } from "../chat/message-links.js";
 import { castVote, pollTally } from "./polls.js";
@@ -128,8 +129,8 @@ export function openEventDialog(k, title = "", day = "") {
   draw();
   dialogBox({ id: "dlgEvent", title: "Plan an event", sub: "People say if they're coming and get a reminder. Everyone sees it in their own time zone.", icon: "calendar", size: "md", guard: true,
     body: [name, fmCols(date, from), mkEl("div", { class: "fm-when" }, fmPick({ title: "How long", look: "chips", value: ends, options: EVT_ENDS, set: (v) => { ends = v; draw(); if (v === "own") to.input.focus(); } }), to),
-      where, desc, fmLabel({ label: "How it will look" }, fmPreview(look))],
-    acts: [{ label: "Cancel", close: true }, { label: "Post event", primary: true, fb: { fail: "Not posted" }, run: async () => {
+      where, desc, fmLabel({ label: "How it will look" }, fmPreview(look)), chat.note],
+    acts: [{ label: "Cancel", close: true }, { label: chat.word + " event", primary: true, fb: { fail: "Not posted" }, run: async () => {
       const bad = (f, why) => { f.err(why); f.input.focus(); return false; };
       if (!clean(name.value, EVT_TITLE)) return bad(name, "Give it a name");
       if (!Number.isFinite(moment())) return bad(date.value ? from : date, date.value ? "Pick a time" : "Pick a day");
@@ -146,7 +147,7 @@ export function openEventDialog(k, title = "", day = "") {
 // ---- the calendar
 function calEvents() {
   const out = [];
-  eachChat((s, chId, box, t) => { for (const m of box.byId.values()) if (m.evt && !m.deleted && !isBlocked(m.s)) out.push({ day: evtDay(m.evt.at), at: m.evt.at, s, chId, t, m, e: m.evt, mine: pollTally(s, box, m, evtPoll(m.evt)).mine[0] }); });
+  eachChat((s, chId, box, t) => { for (const m of box.byId.values()) if (m.evt && !m.deleted && !(m.lat > nowSrv()) && !isBlocked(m.s)) out.push({ day: evtDay(m.evt.at), at: m.evt.at, s, chId, t, m, e: m.evt, mine: pollTally(s, box, m, evtPoll(m.evt)).mine[0] }); });
   return out;
 }
 // everyone's birthday I can see (local time and birthday): "MM-DD" -> names

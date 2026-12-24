@@ -11,14 +11,15 @@ import { sendTyping } from "../chat/live.js";
 import { filesPicked, pickFiles, takeFiles, wireDrop } from "./attachments.js";
 import { insertAtCaret } from "./mentions.js";
 import { cur } from "../render/render.js";
-import { openServer } from "../ui/navigation.js";
+import { inSight } from "../render/panes.js";
+import { chatInFront, openServer } from "../ui/navigation.js";
 import { openEmojiPicker } from "../ui/emoji-picker.js";
 import { loadShortcodes, shortcodes, shortcodesWanted } from "../ui/shortcodes.js";
 import { canEdit, deleteMessage } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
 import { sendWords } from "../chat/sending.js";
-import { threadsIn } from "../threads/rules.js";
-import { leaveThread, openThread } from "../threads/panel.js";
+import { curThread, threadsIn } from "../threads/rules.js";
+import { closeThread, leaveThread, openThread } from "../threads/panel.js";
 import { keyCombo } from "../settings/keys.js";
 import { prefs } from "../settings/prefs.js";
 import { cbOut, sendKey } from "../settings/chatbox.js";
@@ -59,14 +60,21 @@ function goLet(d, go = d.go) {
   d.go = null; goDraw(d);
   return true;
 }
-// something about what was written in chat {s, chId, th}: it didn't go out, for one. While one sees it there (kept), saying so is enough. Else there is
-// the way back to it, or, when it couldn't be seen there either, its words to copy (with those of a line like that a moment ago)
-const chatOpens = ({ s, chId, th }) => S.servers.get(s.id) === s && s.channels.has(chId) && canSee(s, chId) && (!th || threadsIn(s, chId).includes(th)) && !postNo(s, th, chId);
+// something about what was written in chat {s, chId, th}: it didn't go out, for one. kept: all of it is still there, in its message box (true) or among its
+// messages ("row"). While one sees it there, saying so is enough. Else there is the way back to it, or, when it couldn't be seen there either, its words to
+// copy (with those of a line like that a moment ago)
 export function toChat(at, line, words, kept = true) {
-  const { s, chId, th } = at, d = draftIf(at);
-  if (kept && d && boxShows(d)) toast(line);
-  else if (kept && prefs.chat.drafts && chatOpens(at)) toast(line, { action: "Go there", run: () => (th ? openThread(s, th.id) : openServer(s.id, chId)), ms: 10000 });
+  const { s, chId, th } = at, d = draftIf(at), opens = S.servers.get(s.id) === s && s.channels.has(chId) && canSee(s, chId) && (!th || threadsIn(s, chId).includes(th));
+  if (kept === true && d && boxShows(d)) toast(line);
+  else if (opens && (kept === "row" || (kept && prefs.chat.drafts && !postNo(s, th, chId)))) toast(line, { action: "Go there", run: () => goThere(at), ms: 10000 });
   else goneToast(line, words.trim());
+}
+function goThere({ s, chId, th }) {
+  chatInFront();
+  if (th) return openThread(s, th.id);
+  const opens = openServer(s.id, chId);
+  if (curThread() && !inSight(BOX.main.form)) closeThread(); // (one of the same channel, over it in a narrow window)
+  return opens;
 }
 // an edit couldn't be saved, or a message didn't go. what: "" while it is seen there
 const sayWhy = (d, what, err) => { const why = err.quiet || WHY.test(err.message || "") ? err.message : ""; return !boxShows(d) ? `Your ${what === "edit" ? "edit wasn't saved" : "message wasn't sent"}. ${why || "Check your connection"}` : why || `Couldn't ${what === "edit" ? "save the edit" : "send"}, check your connection`; };

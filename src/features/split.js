@@ -11,22 +11,22 @@ import { composerBlock } from "../server/legacy-claim.js";
 import { chanIcon, chanIconEl } from "../channels/settings.js";
 import { canSee } from "../channels/private.js";
 import { isPostChan } from "../channels/forums.js";
-import { gateBeside, nsfwBlocked } from "../channels/age-warning.js";
+import { chanInView, gateBeside, nsfwBlocked } from "../channels/age-warning.js";
 import { chanAi } from "../server/ai-modes.js";
 import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
 import { away, updateTitle } from "../chat/notifications.js";
 import { markSeen } from "../chat/read-markers.js";
 import { cur, unreadDrawn } from "../render/render.js";
-import { phoneLayout } from "../render/panes.js";
+import { inSight, phoneLayout } from "../render/panes.js";
 import { appendMessage, logPlace } from "../render/message.js";
 import { goneWhy, openServer } from "../ui/navigation.js";
 import { channelMenu } from "../menus/channel.js";
-import { T, threadMsg } from "../threads/rules.js";
+import { curThread, T, threadMsg } from "../threads/rules.js";
 import { readSoon } from "../chat/acks.js";
 import { seenDraw, seenSoon } from "../chat/seen-heads.js";
 import { quickSwitcher } from "../ui/quick-switcher.js";
 import { appendTtlNote, ttlNotes } from "./disappearing.js";
-import { boxesFollow, goneToast, writtenIn } from "../composer/boxes.js";
+import { boxesFollow, boxLock, goneToast, writtenIn } from "../composer/boxes.js";
 import { wireBox } from "../composer/submit.js";
 import { flashTo, olderTo } from "../chat/message-links.js";
 import { dmTitle } from "../dm/names.js";
@@ -67,6 +67,9 @@ export function rowMsg(row) {
   const sp = row.closest("#splitLog"), s = sp ? splitS() : cur(), chId = sp ? SP.chId : s && s.current;
   return { s, m: s && chId ? boxFor(s, chId).byId.get(row.dataset.id) || null : null };
 }
+
+// are the messages of chat {s, chId, th} in front of me right now?
+export const chatInSight = ({ s, chId, th }) => inSight(th ? curThread() === th && $("threadLog") : chanInView(s, chId) ? $("log") : splitSees(s, chId) && $("splitLog"));
 
 // ---- open, close, swap
 export function openSplit(s, chId) {
@@ -165,9 +168,9 @@ export function splitHead() {
   if (!SP.sid) return;
   const s = splitS(), c = s && s.channels.get(SP.chId);
   if (!s || !c || !canSee(s, SP.chId)) { // left, deleted, or no access any more
-    const words = s ? writtenIn(s, SP.chId) : "", name = $("splitName").textContent;
+    const words = s && writtenIn(s, SP.chId), name = $("splitName").textContent;
     closeSplit();
-    if (words) goneToast(goneWhy(name, !!c), words);
+    if (words && words.list.length) goneToast(goneWhy(name, !!c), words);
     return;
   }
   const same = splitSame(), block = composerBlock(s, c), gate = nsfwBlocked(s, c), ta = $("splitText");
@@ -183,8 +186,8 @@ export function splitHead() {
   boxesFollow();
   $("splitForm").hidden = same || gate; // (and with it what is on top of it. What was being written waits: css/messages.css)
   $("splitSwap").hidden = same;
-  if (ta.disabled !== !!block) ta.disabled = !!block;
-  ta.placeholder = block || `Message ${splitName(s, SP.chId)}${c.plain ? " (not encrypted)" : ""}`;
+  ta.placeholder = `Message ${splitName(s, SP.chId)}${c.plain ? " (not encrypted)" : ""}`;
+  boxLock("split", block);
   splitTyping();
 }
 export function splitTyping() {

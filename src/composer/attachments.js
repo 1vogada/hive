@@ -7,6 +7,7 @@ import { bigPath, maxFile, needsBig } from "../account/trusted.js";
 import { quietError } from "../server/role-picker.js";
 import { encryptFile, fmtSize } from "../chat/files.js";
 import { stripMeta } from "./strip-meta.js";
+import { obNetErr } from "../chat/outbox.js";
 import { vofTray } from "../features/view-once-files.js";
 import { BOX, boxWith, inBox } from "./boxes.js";
 import { boxOff, boxShut } from "../chat/extras.js";
@@ -54,10 +55,18 @@ export function attachOf(original) {
   const a = { name: clean(original.name, 120) || (IMG_TYPES.has(type) ? "image.png" : "file"), type, size, file: null, url: null, w: 0, h: 0, off: false, why: "", wait: null };
   if (!size) a.why = `${a.name} is empty`;
   else if (size > maxFile() && !SHRINKS.test(type)) a.why = `${a.name} is over ${fmtSize(maxFile())}`;
-  else a.wait = oneByOne = oneByOne.then(() => makeReady(a, original)).catch((e) => { console.error(e); a.why = `Couldn't read ${a.name}`; }).then(() => { a.wait = null; });
+  else a.wait = inTurn(() => makeReady(a, original)).catch((e) => { console.error(e); a.why = `Couldn't read ${a.name}`; }).then(() => { a.wait = null; });
   return a;
 }
-let oneByOne = Promise.resolve(); // (ten photos at once would be too much for a phone)
+// one after the other: ten photos at once would be too much for a phone. One that takes very long (it is still in somebody's cloud, or on a drive that
+// went to sleep) goes on beside the next ones
+const TURN_MAX = 15e3;
+let turn = Promise.resolve();
+function inTurn(run) {
+  const mine = turn.then(run);
+  turn = Promise.race([mine.catch(() => {}), new Promise((r) => { turn.then(() => setTimeout(r, TURN_MAX)); })]);
+  return mine;
+}
 async function makeReady(a, original) {
   let f = original;
   try { f = await shrinkImage(original); } catch {}
@@ -152,7 +161,7 @@ export async function uploadAttachments(s, c, list, still = () => true) {
   for (const a of list) { await a.wait; if (a.why) throw quietError(a.why); }
   for (const a of list) {
     if (!still()) return out;
-    const bytes = new Uint8Array(await a.file.arrayBuffer());
+    const bytes = await a.file.arrayBuffer().then((b) => new Uint8Array(b), () => { a.why = `${a.name} can't be read any more. Was it moved or changed? Add it again`; throw quietError(a.why); });
     const big = needsBig(bytes.length); // over 10 MB: trusted accounts only, in the big files bucket
     const path = big ? await bigPath(s.id) : `${s.id}/${rand(18)}`;
     const meta = { p: path, name: a.name, type: a.type, size: a.size };
@@ -160,13 +169,16 @@ export async function uploadAttachments(s, c, list, still = () => true) {
     if (a.w) { meta.w = a.w; meta.h = a.h; }
     if (a.voice) meta.voice = a.voice; // (voice messages)
     if (a.vmsg) meta.vmsg = a.vmsg; // (video messages)
-    if (c.plain) await s.conn.upload(path, bytes, a.type, big);
-    else {
-      const { iv, data } = await encryptFile(s, path, bytes, c.id);
-      meta.iv = iv;
-      await s.conn.upload(path, data, "application/octet-stream", big);
-    }
+    const { iv, data } = c.plain ? { data: bytes } : await encryptFile(s, path, bytes, c.id);
+    if (iv) meta.iv = iv;
+    await s.conn.upload(path, data, "application/octet-stream", big).catch(uploadNo);
     out.push(meta);
   }
   return out;
+}
+// the storage didn't take it: said in words, unless it is only the connection (that is waited for)
+function uploadNo(e) {
+  if (obNetErr(e)) throw e;
+  const why = String((e && (e.message || e.error)) || e);
+  throw quietError(/bucket/i.test(why) ? "File uploads aren't set up yet: run setup-storage.sql in Supabase" : "Upload failed: " + why);
 }
