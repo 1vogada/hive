@@ -193,6 +193,10 @@ work:
   ("error code: 524") instead of something to wait for. A photo in an open channel that was encrypted just then was left out by every
   Hive, a message in a thread waited until somebody opened its channel, a poll that is open for an hour was closed when it had
   waited for two, and what was typed as `/warn` was gone when it couldn't be done.
+- **Without a connection Hive froze** as soon as a thread's bar was on screen: that couldn't be loaded, so the bar was drawn once more,
+  which loaded it again, without end. And a channel that couldn't be loaded said "This is the start". It says "Couldn't load the
+  messages" now, has **Try again**, and comes by itself when Hive is connected again. The same for a thread, a forum, the chat beside
+  and a search ([page](../outbox.md#a-chat-that-couldnt-be-loaded), `src/chat/loading.js`).
 - **When it goes out, its effect, its timer** counted for words only. A poll or a GIF picked for tomorrow went out at once. They count
   for whatever goes out next in that chat now, and the windows for it say so ([page](../send-later.md)).
 - **Two tabs** had a draft each for the same chat: what was sent in one still stood in the other's box, and went out a second time.
@@ -248,11 +252,11 @@ same events to both and compares. Beyond that:
   lists both and nothing is done.
 - Who did something is the name the server knows, with the id beside it.
 
-**Checked:** `tools/bench/flows.mjs` has over 1,800 checks now (`keys`, `others`, `drafts`, `enter`, `unsent`, `kept`, `undo`, `voice` and `boxes` are new); a
+**Checked:** `tools/bench/flows.mjs` has over 1,800 checks now (`keys`, `others`, `drafts`, `enter`, `unsent`, `kept`, `loading`, `undo`, `voice` and `boxes` are new); a
 new case has to fail on the code from before its fix. `flows/random.mjs` plays somebody who does everything around a message box in any order
-(over 40 things, from words and files that take a while to another tab), while somebody else deletes, hides, closes and throws out. After each
-step it compares every box and the messages of every chat with what should be there. It found eight faults that nobody had thought of. The MCP
-server's own tests: 521. What decides who may do what was read once more against the code from before,
+(over 40 things, from words and files that take a while to another tab), while somebody else deletes, hides, closes and throws out, and the
+connection comes and goes. After each step it compares every box and the messages of every chat with what should be there. It found twelve
+faults that nobody had thought of. The MCP server's own tests: 521. What decides who may do what was read once more against the code from before,
 function by function.
 
 ## Left

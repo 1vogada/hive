@@ -37,7 +37,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [View-once mode and attachments](view-once.md): messages that go once everyone has seen them; pictures and files that open once
 - [Send later](send-later.md): scheduled messages
 - [Editing a picture before sending](picture-editor.md): crop, turn, draw, arrows, text, blur, cover
-- [Sending when back online](outbox.md): messages written without internet wait and go out by themselves
+- [Sending when back online](outbox.md): messages written without internet wait and go out by themselves, a chat that couldn't be loaded comes by itself
 - [Two chats side by side](split-view.md): one chat stays open while you're in another
 - [Voice messages](voice-messages.md): record, listen, send; one that isn't sent waits in its chat
 - [Video messages](video-messages.md): a short clip from your camera
