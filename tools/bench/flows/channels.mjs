@@ -307,7 +307,8 @@ export const cases = {
     await t.until("bob", `return iCan(s, P.MANAGE_CHANNELS, ${D})`);
     await page(t, "bob", "access");
     await flip(t, "bob", "Private channel");
-    t.ok("on: there is something to save", (await t.p.bob.locator(".save-bar").isVisible()) && /You|Bob/.test((await t.text("bob", `${PAGE} .fm-chip`)).join()));
+    const bar = (await t.until("bob", `const b = document.querySelector("#dlgChannel .save-bar"); return !!b && b.getClientRects().length > 0`, 3000)) === true, who = (await t.text("bob", `${PAGE} .fm-chip`)).join();
+    t.ok("on: there is something to save", bar && /You|Bob/.test(who), [bar, who]);
     await flip(t, "bob", "Private channel");
     await t.wait(300);
     t.ok("off again: there isn't", !(await t.p.bob.locator("#dlgChannel .save-bar").isVisible()), await t.text("bob", "#dlgChannel .save-bar"));
