@@ -259,7 +259,8 @@ new case has to fail on the code from before its fix. `flows/random.mjs` plays s
 (over 40 things, from words and files that take a while to another tab), while somebody else deletes, hides, closes and throws out, and the
 connection comes and goes. After each step it compares every box and the messages of every chat with what should be there. It found twelve
 faults that nobody had thought of. The MCP server's own tests: 521. What decides who may do what was read once more against the code from before,
-function by function.
+function by function. `tools/bench/update.mjs` plays the update itself: what somebody has in the old Hive (drafts, messages that wait, a
+reminder, settings) is still there in the new one, and people of whom some still have the old one open get everything from each other.
 
 ## Left
 
