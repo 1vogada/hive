@@ -3,6 +3,7 @@ import { $, DEMO } from "../core/constants.js";
 import { copy, isTouch, rand, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
+import { CLOCK } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { PACK_KEYS } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
@@ -32,7 +33,7 @@ import { curThread, T } from "../threads/rules.js";
 import { sendThreadEvent } from "../threads/sending.js";
 import { renderThreadMessage, scheduleThreadRender } from "../threads/panel.js";
 import {
-  obBehind, obBrake, obDone, obKeep, obLocked, obNetErr, obNow, obPark, obSeen, obSlowLeft, obTrash,
+  obAway, obBehind, obDone, obKeep, obLocked, obLook, obMine, obNow, obPark, obSlowLeft, obTrash, obTrashed, obWhy,
 } from "./outbox.js";
 import { seenCovers, seenDraw } from "./seen-heads.js";
 import { openUserSettings } from "../settings/page.js";
@@ -123,26 +124,27 @@ export function srvReceipts(s, el) {
 
 // ---- optimistic sending
 // where: {chId} for a channel or {t: thread}; attach: files from the message box (uploaded here). What was picked for the next message there (⏰ ✨ ⏱) is
-// for this one. picks false: it isn't (a call's line), or is in it already. live: what it is about opens right now, so it isn't sent later. back: puts all
-// of it in its message box again, false when something else is in there by now. A scheduled one (payload.at) goes the same way, and then it is among the
-// scheduled ones (heldLocal)
+// for this one. picks false: it isn't (a call's line), or is in it already; or what was picked when the window that posts it was opened (picksOf). live: what
+// it is about opens right now, so it isn't sent later. back: puts all of it in its message box again, false when something else is in there by now. A
+// scheduled one (payload.at) goes the same way, and then it is among the scheduled ones (heldLocal)
 export function sendOptimistic(s, where, payload, attach = [], { picks = true, live = false, back = null } = {}) {
-  const { t = null } = where, chId = t ? t.chId : where.chId, d = picks && draftIf({ s, chId, th: t });
-  if (d) picksInto(d, payload, live);
-  const base = laterBase(payload);
+  const { t = null } = where, chId = t ? t.chId : where.chId, d = picks ? draftIf({ s, chId, th: t }) : null, had = picks === true ? d : picks;
+  if (had) picksInto(had, payload, live);
+  const base = laterBase(payload), { poll, evt } = payload;
   panicCheck(s, chId, payload);
-  if (d && payload.at) laterCheck(s, chId, t, payload);
+  if (had && payload.at) laterCheck(s, chId, t, payload);
   const { exp } = outExp(s, chId, t, { ...payload, vo1: false }); // the ⏱ (one message), then the channel's timer
-  if (d) picksOff(d, live);
+  if (d) picksOff(d, live, had);
   payload.cn = rand(9);
-  const m = localMsg(s, where, payload, attach, exp ? exp - base : 0);
+  const m = localMsg(s, where, payload, attach, exp ? exp - base : 0, poll && poll.end && !evt ? poll.end - (base - CLOCK.off) : 0); // (an event's poll ends when that is over)
   m.back = back;
   if (!attach.length) expStart(s, m); // (it shows that already while it is "sending")
   if (!payload.at || attach.length) drawLocal(s, m); else setTimeout(() => { if (m.local) drawLocal(s, m); }, 800); // (words that are scheduled are stored in a moment: they are in the log only when that takes longer)
   return deliverLocal(s, m);
 }
-// a message of mine that isn't on the server yet, as its chat shows it (drawLocal). left: ms that it stays once it is out, 0: for good
-export function localMsg(s, where, payload, attach, left = 0) {
+// a message of mine that isn't on the server yet, as its chat shows it (drawLocal). left: ms that it stays once it is out, 0: for good. open: ms that its poll
+// is open then, 0: for good, or it has none
+export function localMsg(s, where, payload, attach, left = 0, open = 0) {
   const t = where.t || null, cn = payload.cn;
   const box = t ? t.box : boxFor(s, where.chId);
   const m = {
@@ -150,42 +152,57 @@ export function localMsg(s, where, payload, attach, left = 0) {
     s: s.me, n: S.name || "someone", t: payload.t || "", files: [], re: payload.re || null,
     edited: false, deleted: false, reacts: null, es: PACK_KEYS.has(S.emoji) ? S.emoji : "native",
     sl: payload.sl === true, im: payload.im === true, gt: payload.gt === true, th: t ? t.id : undefined,
-    exp: 0, rex: payload.rex || 0, send: { where, payload, attach, left },
+    exp: 0, rex: payload.rex || 0, send: { where, payload, attach, left, open },
   };
   (box.local ||= new Map()).set(cn, m);
   box.byId.set(m.id, m);
   return m;
 }
-// how long it stays counts from when it goes out, or shows (a scheduled one): not while its files go up, it waits or is red
+// how long it stays, and its poll is open, counts from when it goes out, or shows (a scheduled one): not while its files go up, it waits or is red
 function expStart(s, m) {
-  const { where: { t = null, chId }, payload, left } = m.send;
-  if (left) payload.exp = laterBase(payload) + left; else delete payload.exp;
+  const { where: { t = null, chId }, payload, left, open } = m.send, base = laterBase(payload);
+  if (left) payload.exp = base + left; else delete payload.exp;
+  if (open) payload.poll = { ...payload.poll, end: base - CLOCK.off + open };
   outExp(s, t ? t.chId : chId, t, payload);
   m.exp = payload.exp || 0;
 }
 // its files are still only here
 export const filesHere = ({ send: { payload, attach } }) => attach.length > 0 && !payload.f && !payload.vf;
+// they went up while channel c was open, and it is encrypted now: every app would leave them out, so they go up once more. When they aren't here any more (it
+// waited over a reload), what is left of it can go
+function filesOld({ send: { payload, attach } }, c) {
+  const l = payload.f || payload.vf || [];
+  if (!c || c.plain || l.every((f) => f.iv)) return;
+  if (payload.vf) payload.vo1 = true;
+  delete payload.f; delete payload.vf;
+  if (!attach.length) throw Object.assign(quietError("This channel was encrypted meanwhile, so what was attached has to be added again"), { less: l.length });
+}
 const LATE = 5 * 60e3; // a scheduled one whose time passes while it is on its way goes out at once; this much later somebody is asked first
 export async function deliverLocal(s, m) {
   const { where, payload, attach } = m.send, { t = null } = where, chId = t ? t.chId : where.chId, cn = m.cn, first = obBehind(s, m);
-  const run = m.run = {}, off = () => m.run !== run; // (run: it is on its way. off: it was called off, and maybe it is on its way once more)
+  const run = m.run = {}, off = () => m.run !== run, stop = new Promise((r) => { run.stop = r; }); // (run: it is on its way. off: it was called off, and maybe it is on its way once more)
   const no = () => { const why = sendNo(s, where, payload, attach); return why && quietError(why); }, may = () => { const e = no(); if (e) throw e; }; // (it would reach nobody)
   if (first) return obPark(s, m, first.obFor); // after the ones that are waiting already (outbox.js)
   try {
     may();
     if (DEMO && store.get("hive-demo-fail-once")) { store.del("hive-demo-fail-once"); throw new Error("Simulated failure (hive-demo-fail-once)"); }
-    if (filesHere(m)) {
-      await ckBeforeSend(s, chId); // files go under the channel's newest key
-      const f = await uploadAttachments(s, s.channels.get(chId) || {}, attach, () => !off());
+    filesOld(m, s.channels.get(chId));
+    while (filesHere(m)) {
+      const up = ckBeforeSend(s, chId).then(() => uploadAttachments(s, s.channels.get(chId) || {}, attach, () => !off())); // (first: files go under the channel's newest key)
+      up.catch(() => {}); // (called off: without a connection it can go on for a long time, and nobody waits for it)
+      const f = await Promise.race([up, stop]);
       if (off()) return;
       payload.f = f; vofMove(payload); // (view-once attachments: f → vf)
       may(); // (that took a while)
-      if (!m.obGo && obSlowLeft(s, m)) return obPark(s, m, "slow"); // (and something that I wrote after it was out sooner)
+      if (obSlowLeft(s, m)) return obPark(s, m, "slow"); // (and something that I wrote after it, here or on another device, was out sooner)
+      filesOld(m, s.channels.get(chId));
     }
     if (payload.at <= nowSrv()) { if (payload.at < nowSrv() - LATE) throw quietError(LATE_SAY); delete payload.at; }
     if (payload.at) laterCheck(s, chId, t, payload, true);
+    if (obTrashed(cn)) return dropLocal(s, m); // (it was red in another tab too, and deleted there)
     expStart(s, m);
     m.tried = nowSrv(); // (whether it got there is asked by that, when the answer doesn't come)
+    obAway(); // (nobody sees this page: it can be gone any moment)
     if (t) await sendThreadEvent(s, t, payload); else await sendEvent(s, chId, payload);
     if (m.local) {
       if (m.exp && m.exp <= nowSrv()) return dropLocal(s, m); // (it got there, and has disappeared by now)
@@ -197,12 +214,12 @@ export async function deliverLocal(s, m) {
     if (!payload.at) pushPing(s, chId, t, payload);
   } catch (err) {
     if (!m.local || off()) return; // the row got in after all, or it was called off
-    const e = no() || err; // (without the server's key it can't be sealed either, but that I was kicked is why)
-    if (obNetErr(e) || (m.obGo && obBrake(e)) || (e && e.noKey)) return obPark(s, m, e && e.noKey ? "key" : ""); // goes out by itself later
+    const e = no() || err, wait = obWhy(e, m.obGo); // (without the server's key it can't be sealed either, but that I was kicked is why)
+    if (wait != null) return obPark(s, m, wait); // goes out by itself later
     if (!e || !e.quiet) { console.error(e); plActErr(); } // (plugins)
     const why = String(e && (e.message || e.error) || e || "error").slice(0, 300);
     // a file that can't be sent stays out of the next try. When nothing else is in it there is none
-    const good = attach.filter((a) => !a.why), bad = attach.length - good.length, none = bad > 0 && !good.length && !payload.t;
+    const good = attach.filter((a) => !a.why), bad = (e && e.less) || attach.length - good.length, none = bad > 0 && !good.length && !payload.t;
     if (bad) { m.send = { ...m.send, attach: good }; m.less = bad; if (!good.length) delete payload.vo1; }
     loseLocal(s, m, why, !!(e && e.quiet), none, none || /upload|set up|too long/i.test(why));
   }
@@ -225,8 +242,9 @@ const upLeft = (m) => m.state === "sending" && filesHere(m);
 // it can't be held back any more. (A button of its row can still stand there for a moment when this isn't so any more)
 const tooLate = (m) => (m.run ? !upLeft(m) : !m.send) && (toast("Too late, it is on its way"), true);
 function upStop(s, m) {
-  if (tooLate(m) || !m.run) return; // (clicked twice)
+  if (tooLate(m) || m.state !== "sending") return; // (clicked twice)
   const { t = null, chId } = m.send.where;
+  if (m.run) m.run.stop();
   m.run = null;
   if (!m.back || !m.back()) { m.called = true; return failLocal(s, m, "", true); }
   dropLocal(s, m);
@@ -268,9 +286,14 @@ async function retryLocal(s, m) {
   const wait = obSlowLeft(s, m), { payload } = m.send;
   if (wait) return toast(`Slowmode: you can send again in ${fmtLeft(wait)}`);
   if (payload.at <= nowSrv()) delete payload.at; // ("Send now")
-  Object.assign(m, { state: "sending", error: "", called: false, less: 0, told: false });
+  Object.assign(m, { state: "sending", error: "", called: false, less: 0, maybe: false, told: false });
   drawLocal(s, m);
-  await obLocked(m.cn, () => m.local && m.state === "sending" && deliverLocal(s, m)); // (it can be red in another tab too, and on its way from there)
+  const on = () => m.local && m.state === "sending"; // (not there already, called off or deleted)
+  await obLocked(m.cn, async () => { // (it can be red in another tab too, and on its way from there)
+    try { if (m.tried && on()) await obLook(s, m); } // (it can have got there without an answer)
+    catch (e) { const wait = obWhy(e); if (wait != null) return on() && obPark(s, m, wait); }
+    if (on()) await deliverLocal(s, m);
+  });
 }
 export function dropLocal(s, m) {
   const box = localBox(s, m);
@@ -289,10 +312,10 @@ function trashLocal(s, m) {
   if (m.obKept) obTrash(m.cn);
   dropLocal(s, m);
 }
-// laterHold's hook: my scheduled message is stored, so it isn't here any more. → true when it was
-export function heldLocal(s, box, cn) {
+// laterHold's hook: my scheduled message msg is stored, so it isn't here any more. → true when it was
+export function heldLocal(s, box, msg, cn) {
   const m = typeof cn === "string" && box.local ? box.local.get(cn) : null;
-  obSeen(box, cn);
+  obMine(s, box, msg, cn);
   if (!m) return false;
   dropLocal(s, m); m.back = null;
   return true;
@@ -300,7 +323,7 @@ export function heldLocal(s, box, cn) {
 // handleRow's hook: the row is my message that is already showing locally → swap it in place
 export function adoptLocal(s, box, msg, cn) {
   const m = typeof cn === "string" && box.local ? box.local.get(cn) : null;
-  if (msg.s === s.me) obSeen(box, cn);
+  if (msg.s === s.me) obMine(s, box, msg, cn);
   if (!m || msg.s !== s.me) return false;
   obDone(cn);
   box.local.delete(cn);
@@ -336,10 +359,11 @@ export function adoptLocal(s, box, msg, cn) {
 // what a message that isn't out says about itself, in its row and in its menu, and what can be done with it: {text, tip, go: [button, run]}
 function localSays(s, m) {
   const { at } = m.send.payload, sends = at ? "it is scheduled" : "it sends itself";
-  if (m.state === "queued") return { text: `${OB_FOR[m.obFor]}, then ${sends}` + (filesHere(m) ? ". Keep this tab open, its files aren't saved" : ""), tip: m.obFor === "key" ? NO_CHAN_KEY : "", go: m.obFor !== "slow" && ["Try now", () => obNow(s, m)] }; // (slowmode: trying now changes nothing)
+  if (m.state === "queued") return { text: `${OB_FOR[m.obFor]}, then ${sends}` + (filesHere(m) ? ". Keep this tab open, its files aren't saved" : m.obKept ? "" : ". Keep this tab open, this browser has no room left to save it"), tip: m.obFor === "key" ? NO_CHAN_KEY : "", go: m.obFor !== "slow" && ["Try now", () => obNow(s, m)] }; // (slowmode: trying now changes nothing)
   const go = (label) => [at && at <= nowSrv() ? "Send now" : label, () => retryLocal(s, m)], couldnt = at ? "Couldn't schedule it" : "Couldn't send";
   if (m.called) return { text: "Not sent", tip: "You called it off", go: go("Send") };
   if (m.less) return { text: m.error, tip: "", go: go(`Send without ${m.less > 1 ? "them" : "it"}`) };
+  if (m.maybe) return { text: m.error, tip: "", go: go("Send again") }; // (outbox.js MAYBE)
   return m.own ? { text: fbText(quietError(m.error), couldnt), tip: "", go: go("Retry") } : { text: couldnt, tip: m.error || "", go: go("Retry") };
 }
 // appendMessage's hook for a local message
@@ -360,7 +384,7 @@ export function localDecorate(s, m, row, body, acts) {
   body.append(mkEl("div", { class: "local-status" + (calm ? " wait" : "") }, m.state === "queued" && icon("hourglass"), mkEl("span", { text, title: tip || null }), "\u00a0· ", ...(go ? [btn(...go), "\u00a0· "] : []), btn("Delete", () => trashLocal(s, m))));
 }
 // what a waiting one waits for (m.obFor, outbox.js)
-const OB_FOR = { "": "Waiting for the internet", key: "Waiting for this channel's key", slow: "Waiting its turn (slowmode)" };
+const OB_FOR = { "": "Waiting for the internet", srv: "Waiting for the server", key: "Waiting for this channel's key", slow: "Waiting its turn (slowmode)" };
 // its menu instead of a message's
 export function localMenu(s, m, at) {
   const wait = m.state === "queued", bad = m.state === "failed", { text, tip, go } = localSays(s, m);
@@ -370,7 +394,7 @@ export function localMenu(s, m, at) {
     upLeft(m) && { label: "Don't send it", icon: "x", run: () => upStop(s, m) },
     m.state !== "sending" && "-",
     m.state !== "sending" && { label: "Delete", icon: "trash", danger: true, run: () => trashLocal(s, m) },
-  ], { kind: "local", label: "Message", head: { title: bad ? (m.called ? "Not sent" : m.send.payload.at ? "Couldn't schedule it" : "Couldn't send") : wait ? OB_FOR[m.obFor] : "Sending…", sub: bad ? tip || m.error || "" : wait ? (m.send.payload.at ? "It is scheduled when " : "It sends itself when ") + (m.obFor === "key" ? "someone who has it opens Hive" : m.obFor === "slow" ? "it may" : "you're back") : "", icon: bad && !m.called ? "warn" : "hourglass" } });
+  ], { kind: "local", label: "Message", head: { title: bad ? (m.called ? "Not sent" : m.send.payload.at ? "Couldn't schedule it" : "Couldn't send") : wait ? OB_FOR[m.obFor] : "Sending…", sub: bad ? tip || m.error || "" : wait ? (m.send.payload.at ? "It is scheduled when " : "It sends itself when ") + (m.obFor === "key" ? "someone who has it opens Hive" : m.obFor === "slow" ? "it may" : m.obFor === "srv" ? "the server answers again" : "you're back") : "", icon: bad && !m.called ? "warn" : "hourglass" } });
 }
 
 // ---- the status line on my own last message

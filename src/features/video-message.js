@@ -14,7 +14,7 @@ import { cur, curChannel } from "../render/render.js";
 import { ensureName } from "../chat/flows.js";
 import { sendOptimistic } from "../chat/delivery.js";
 import { BOX, picksNote } from "../composer/boxes.js";
-import { replyInto } from "../composer/drafts.js";
+import { picksOf, replyInto } from "../composer/drafts.js";
 import { fileBytes } from "../chat/forwarding.js";
 import { fmtVoice, vNow, voiceTarget, voiceToggle } from "./voice.js";
 import { dmTitle } from "../dm/names.js";
@@ -41,7 +41,7 @@ function cleanVmsg(v, type) {
 export function vmsgKeep(src, dst) { const v = src && dst && cleanVmsg(src.vmsg, dst.type); if (v) dst.vmsg = v; }
 
 // ---- the button and the window
-// v, the open window: {k, tgt, win, show, bar, stream, mr, chunks, state: asking|none|live|rec|saving|ready, ...}
+// v, the open window: {k, tgt, had: what was picked for it, win, show, bar, stream, mr, chunks, state: asking|none|live|rec|saving|ready, ...}
 let vcamFace = "user", vcamPick = null, vcamMute = false; // chosen in the window, until Hive is closed: front or back, {cam, mic}, no sound
 export function vmsgSync(k) {
   const b = cmpButton(k, { id: "vmsgBtn", tid: "tVmsgBtn", ico: "camera", title: "Record a video message", run: () => vmsgOpen(k) });
@@ -59,13 +59,13 @@ async function vmsgOpen(k) {
   const tgt = voiceTarget(k);
   if (!tgt) return toast("You can't send files here");
   if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return toast("This browser can't record video messages");
-  const { s, chId, t } = tgt, ch = s.channels.get(chId), { d } = BOX[k], { re, edit } = d, v = { k, tgt, state: "asking", chunks: [], bytes: 0, cams: [] };
+  const { s, chId, t } = tgt, ch = s.channels.get(chId), { d } = BOX[k], { re, edit } = d, had = picksOf(d), v = { k, tgt, had, state: "asking", chunks: [], bytes: 0, cams: [] };
   v.show = mkEl("div", { class: "vm-show" }); v.bar = mkEl("div", { class: "vm-bar" });
   v.win = dialogBox({ id: "dlgVmsg", title: "Video message", icon: "camera", size: innerWidth <= 680 ? "full" : "lg", cls: "vm-dlg", focus: "none",
     sub: `${re && !edit ? "Your reply in" : "To"} ${t ? t.name : s.dm ? dmTitle(s) : "#" + (ch ? ch.name : "?")}, up to a minute`,
-    tools: [{ icon: "more", label: "Camera and microphone", run: (w, b) => vmsgDevices(v, b) }], body: [v.show, v.bar, picksNote(d)],
+    tools: [{ icon: "more", label: "Camera and microphone", run: (w, b) => vmsgDevices(v, b) }], body: [v.show, v.bar, picksNote(had)],
     guard: () => (["rec", "saving", "ready"].includes(v.state) ? "Your recording isn't sent." : ""),
-    acts: [{ label: "Cancel", close: true }, { label: d.later ? "Schedule" : "Send", primary: true, run: () => vmsgSend(v) }], onclose: () => vmsgEnd(v) });
+    acts: [{ label: "Cancel", close: true }, { label: had.later ? "Schedule" : "Send", primary: true, run: () => vmsgSend(v) }], onclose: () => vmsgEnd(v) });
   await camStart(v);
 }
 function vmsgEnd(v) {
@@ -248,7 +248,7 @@ async function vmsgSend(v) {
   const vmsg = { d: Math.max(0.1, Math.round(v.d * 10) / 10) };
   if (v.th) vmsg.th = v.th;
   const a = { file: v.blob, name: "video-message." + (v.type === "video/mp4" ? "mp4" : "webm"), type: v.type, size: v.blob.size, url: null, w: v.w || 0, h: v.h || 0, vmsg };
-  try { sendOptimistic(s, t ? { t } : { chId }, payload, [a]); }
+  try { sendOptimistic(s, t ? { t } : { chId }, payload, [a], { picks: v.had }); }
   catch (e) { if (!e || !e.quiet) console.error(e); return no(e && e.quiet ? e.message : "Couldn't send the video message"); }
   out();
   if (!t) { markSeen(s, chId); if (cur() === s && s.current === chId) composerExtras(s, curChannel()); }

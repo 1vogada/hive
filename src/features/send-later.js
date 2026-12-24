@@ -86,7 +86,7 @@ export function laterOf(row, p) {
 }
 // where an outgoing message's timers start: its at, or now
 export const laterBase = (body) => (body && body.at > nowSrv() ? body.at : nowSrv());
-// when the next message of draft d shows, on this device's clock (a poll's end counts from there)
+// when a message with the picks of d shows, on this device's clock (a poll's end counts from there)
 export const laterFrom = (d) => Math.max(Date.now(), d.later - CLOCK.off);
 // local time of a database-clock moment
 const laterLocal = (at) => new Date(at - CLOCK.off);
@@ -195,7 +195,7 @@ export function laterHold(s, box, chId, t, msg, row, p) {
   msg.lat = at;
   msg.at = new Date(at).toISOString();
   if (laterGone(s, msg)) return true; // (dropped: nothing shows, nothing notifies)
-  const here = msg.s === s.me && at > nowSrv() && heldLocal(s, box, p.cn); // (it was on its way from here: chat/delivery.js)
+  const here = msg.s === s.me && at > nowSrv() && heldLocal(s, box, msg, p.cn); // (it was on its way from here: chat/delivery.js)
   if (at <= nowSrv()) { if (!box.last || msg.at > box.last) box.last = msg.at; return false; } // "read up to" covers it
   if (msg.s === s.me) msg.lp = p; // mine: what Change the time, Edit the text and Send now post again
   msg.lch = chId;
@@ -298,7 +298,7 @@ function laterStill(m) {
   if (m.deleted) throw quietError("it was deleted meanwhile");
   if (m.lat <= nowSrv()) throw quietError("it has gone out already");
 }
-async function laterCancel(s, m) {
+export async function laterCancel(s, m) {
   await laterPost(s, m, { k: "del", ref: m.id });
   if (!m.deleted) throw quietError("you can't see that channel any more"); // (then my delete doesn't count, and it will show there)
   if (s.g && s.g.prot) realDelete(s, m).catch((e) => console.warn("send later: the row stays in the database:", e.message || e)); // a moderator: the row goes too

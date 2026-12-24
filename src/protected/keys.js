@@ -4,7 +4,7 @@ import { ckAt, isStale, keyOk, layerOf, MOD_PERMS } from "../shared/keys.js";
 import { DEMO } from "../core/constants.js";
 import { b64u, store, unb64u } from "../core/helpers.js";
 import { aesKey, CAN_ZIP, deflateRaw, hkdfHex, seal, sha256hex, unseal } from "../core/crypto.js";
-import { dbRpc, getSb } from "../core/transport.js";
+import { dbErr, dbRpc, getSb } from "../core/transport.js";
 import { demoServerRpc } from "./deletes.js";
 import { quietError } from "../server/role-picker.js";
 import { chanLayer, ckKey, ckVerKey } from "../channels/keys.js";
@@ -60,20 +60,21 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // the database functions of setup-servers.sql (demo mode: demoServerRpc)
 export async function serverRpc(fn, args) {
-  let data, error;
+  let data, error, status;
   if (DEMO) {
     try { data = await demoServerRpc(fn, args); } catch (e) { error = { message: e.message, code: e.code, hint: e.hint }; }
   } else {
-    try { ({ data, error } = await getSb().rpc(fn, args)); } catch (e) { error = { message: String(e && e.message || e) }; }
+    try { ({ data, error, status } = await getSb().rpc(fn, args)); } catch (e) { error = { message: String(e && e.message || e) }; }
   }
   if (error) {
+    dbErr(error, status);
     const missing = error.code === "PGRST202" || error.code === "42883" || /could not find the function/i.test(error.message || "");
     if (missing) PROT.sql = false;
     else if (/isn.t protected \(or doesn.t exist\)/.test(error.message || "")) resetRecheck(30000); // gone: maybe the Hive was reset
     const offline = !error.code && /fetch|network/i.test(error.message || "");
     const e = new Error(missing ? "Server setup needed: setup-servers.sql hasn't been run on this Hive's database yet."
       : offline ? "Couldn't reach the server. Check your connection and try again." : error.message || "Something went wrong.");
-    e.code = missing ? "setup" : error.code; e.hint = error.hint || "";
+    e.code = missing ? "setup" : error.code; e.hint = error.hint || ""; e.status = status;
     throw e;
   }
   PROT.sql = true;

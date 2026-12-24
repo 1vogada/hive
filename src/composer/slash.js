@@ -30,7 +30,8 @@ import { wbStart } from "../features/whiteboard.js";
 // An entry:
 //   c: name · a: what can follow it, in short · d: description · i: its icon · w: words someone may look for it by
 //   as: the same as that other command (the list shows one of them)
-//   run(k, arg) | tf(arg) (turns the text into the message) | keep (the send path handles it: silent, important, disappear)
+//   run(k, arg) (gives back false when it couldn't: what was typed is in the box again) | tf(arg) (turns the text into the message) | keep (the
+//   send path handles it: silent, important, disappear)
 //   only(k): a command only here (elsewhere the text goes out as typed) · show(k): listed only here (still works)
 //   pre(k): why it won't work right now, or "" (shown under the usage line, doesn't block: the command says it again)
 //   bare: with text after it, it's a normal message · empty: tf runs without text too

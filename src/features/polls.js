@@ -165,7 +165,7 @@ export function openPollDialog(k, question) {
       if (a.length < 2) { w.say("A poll needs at least two answers."); answers.focus(); return false; }
       if (new Set(a.map((x) => x.toLowerCase())).size !== a.length) { w.say("Two answers are the same."); return false; }
       if (!(await ensureName())) return false;
-      const poll = { q: ask, a, multi: opt.multi, end: opt.hours ? laterFrom(chat.d) + opt.hours * 3600e3 : null, ...(opt.anon ? { anon: true } : {}) };
+      const poll = { q: ask, a, multi: opt.multi, end: opt.hours ? laterFrom(chat.had) + opt.hours * 3600e3 : null, ...(opt.anon ? { anon: true } : {}) };
       chat.post({ k: "msg", t: "📊 " + ask, poll });
       return true;
     } }] });

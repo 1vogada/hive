@@ -122,7 +122,7 @@ export async function slashWarn(k, arg) {
   const s = warnSrv(k), tg = s && s.g ? warnTarget(s, arg) : null;
   if (!tg) return toast(`Who? /warn @member reason${arg ? ` (no member "${clean(arg, 40)}" here)` : ""}`, { ms: 4000 });
   try { toast("⚠ " + await warnSend(s, tg.uid, tg.name, tg.rest), { action: "Warnings", run: () => openWarnings(s, tg.uid), ms: 6000 }); }
-  catch (e) { if (!e || !e.quiet) console.error(e); toast(fbText(e, "Not warned"), { ms: 5000 }); }
+  catch (e) { if (!e || !e.quiet) console.error(e); toast(fbText(e, "Not warned"), { ms: 5000 }); return false; }
 }
 export function slashWarnings(k, arg) {
   const s = warnSrv(k);
@@ -140,7 +140,7 @@ export function slashUnwarn(k, arg) {
   if (!l.length) return toast(`${tg.name} has no warnings`);
   const one = w === "all" || w === "*" ? null : /^\d+$/.test(w) ? l[Number(w) - 1] : l.find((x) => x.wid === tg.rest);
   if (!one && w !== "all" && w !== "*") return toast(`Which one? 1 to ${l.length}, or all (/warnings @${tg.name} lists them)`, { ms: 4000 });
-  withFeedback(null, () => unwarnSend(s, tg.uid, tg.name, one ? one.wid : "*"), { done: one ? `Removed warning ${l.indexOf(one) + 1} from ${tg.name}` : `Cleared ${tg.name}'s warnings`, fail: "Not removed" });
+  return withFeedback(null, () => unwarnSend(s, tg.uid, tg.name, one ? one.wid : "*"), { done: one ? `Removed warning ${l.indexOf(one) + 1} from ${tg.name}` : `Cleared ${tg.name}'s warnings`, fail: "Not removed" });
 }
 async function unwarnSend(s, uid, name, wid) {
   const why = warnRefusal(s, uid, name, "remove warnings from");

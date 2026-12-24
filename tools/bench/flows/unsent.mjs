@@ -1,25 +1,10 @@
-// messages of mine that aren't out: called off, refused, waiting, in red, and what becomes of them (src/chat/delivery.js, src/chat/outbox.js).
-// The usual way from Enter on: enter.mjs
-import { copied, heard, hush, line, menu, on, pick, png, readying, run, says, second, seen, sent, thread, to, under, uploads, waits, WIDE, write } from "../writing.mjs";
+// messages of mine that aren't out: called off, refused, waiting, in red, and what one can do with them then (src/chat/delivery.js, src/chat/outbox.js).
+// The usual way from Enter on: enter.mjs. When something around them goes wrong: kept.mjs
+import {
+  act, again, cancel, copied, gone, heard, hers, hush, key, line, menu, net, on, once, page, pick, plainBob, png, readying, run, says, second, seen, sent, thread, to, under, uploads, waits, write,
+} from "../writing.mjs";
 
-const key = (p, k) => p.keyboard.press(k), CONTRACT = { name: "contract.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 hello") };
-const cancel = (t, who = "alice", log = "#log") => t.click(who, `${log} .local-files .link-btn`, "Cancel");
-const act = (t, label, who = "alice", log = "#log") => t.click(who, `${log} .local-status .link-btn`, label);
-const page = async (t, who = "alice") => { const p = await t.page(who); await p.setViewportSize(WIDE); await hush(t, who); return p; };
-const plainBob = (t, set) => run(t, "alice", `await sendGov(s, { k: "member-roles", uid: uid("Bob"), roles: [] }); await sendGov(s, ${set}); return 0`);
-// the connection of who: gone (what they send gets a network error), slow (ms), refusing for another reason, or there again
-const net = (t, how, who = "alice") => run(t, who, `const f = window.__send ||= s.conn.send, wait = (ms) => new Promise((r) => setTimeout(r, ms)); s.conn.send = ${{
-  off: `async () => { throw new TypeError("Failed to fetch"); }`, on: "f; obFlush(s)", refuse: `async () => { await wait(1200); throw new Error("refused"); }`,
-}[how] || `async (...a) => { await wait(${how}); return f.apply(s.conn, a); }`}; return 0`);
-const once = (t, who = "alice") => { t.fine = /Simulated failure/; return run(t, who, `store.set("hive-demo-fail-once", "1"); return 0`); }; // the next one can't be sent
-const gone = (t, who = "alice") => t.until(who, `return ![...s.msgs.values()].some((b) => b.rows.some((m) => m.local && m.state === "sending"))`, 12000); // all of them have gone out by then (or are in red)
-const hers = (t, who = "bob") => sent(t, "general", who); // what somebody else has
-// the page is loaded again. → what the browser asked before
-const again = async (t) => {
-  const p = t.p.alice, asked = [], ask = (d) => { asked.push(d.type()); d.accept().catch(() => {}); };
-  p.on("dialog", ask); await p.reload(); await p.waitForFunction(() => window.hiveGov && window.hiveGov.S && window.hiveChan, null, { timeout: 30000 });
-  await t.until("alice", `const x = S.servers.get("${t.srv}"); return !!(x && x.ready && x.current)`, 15000); await t.wait(400); p.off("dialog", ask); return asked;
-};
+const CONTRACT = { name: "contract.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 hello") };
 
 export const cases = {
   "called off, and something else is in the box by then": async (t) => {

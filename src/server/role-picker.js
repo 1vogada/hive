@@ -146,7 +146,7 @@ export function slashRolePicker(k, arg) {
   if (k !== "main") return toast("Post a role picker in the channel itself, not in a thread");
   const gid = rpFindGroup(s, arg);
   if (!gid) return toast(`No role group called "${arg}"`);
-  withFeedback(null, () => rpPost(s, s.current, gid), { busy: "Posting…", done: "Posted", fail: "Not posted" });
+  return withFeedback(null, () => rpPost(s, s.current, gid), { busy: "Posting…", done: "Posted", fail: "Not posted" });
 }
 // Server settings → Roles → Post a role picker: which channel, which groups, and how it will look
 function rpPostDialog(s) {

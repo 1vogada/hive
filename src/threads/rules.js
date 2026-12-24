@@ -122,15 +122,19 @@ function rememberThread(s, t) {
   store.set(rememberKey(s), JSON.stringify(all));
 }
 function joinThread(s, t) { if (!t.mine) { t.mine = true; rememberThread(s, t); } }
+// a thread that is known by its id alone (a stub) until its start event comes by: one of those, or one that a message of mine waits in (outbox.js)
+export async function threadStub(s, id, chId, name = "") {
+  const room = await threadRoom(s, id), t = thr(s).byId.get(id) || makeThread(s, id, room, chId); // (it can have come by meanwhile)
+  if (t.stub) t.name = clean(name, THREAD_NAME_MAX) || t.name;
+  return t;
+}
 export function initThreads(s) {
   const st = thr(s);
   if (!st.init) st.init = (async () => {
     const all = store.json(rememberKey(s), {});
     for (const [id, v] of Object.entries(all && typeof all === "object" ? all : {})) {
       if (!THREAD_ID.test(id) || !v || typeof v.c !== "string" || st.byId.has(id)) continue;
-      const t = makeThread(s, id, await threadRoom(s, id), v.c);
-      t.name = clean(v.n, THREAD_NAME_MAX) || "thread";
-      t.mine = true;
+      (await threadStub(s, id, v.c, v.n)).mine = true;
     }
   })().catch((e) => console.error(e));
   return st.init;

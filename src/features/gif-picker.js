@@ -258,7 +258,7 @@ async function sendGif(url, k = "main", was = BOX[k].d) {
   if (!chat || !(await ensureName())) return;
   const { s, d } = chat, payload = { k: "msg", t: url }, out = replyInto(d, payload);
   try {
-    await sendCheck(s, { payload: picksInto(d, { ...payload }), box: rowsOf(d), chId: d.chId, t: d.th, gif: true }); // (chat box settings)
+    await sendCheck(s, { payload: picksInto(chat.had, { ...payload }), box: rowsOf(d), chId: d.chId, t: d.th, gif: true }); // (chat box settings)
     chat.post(payload);
     out();
   } catch (e) {

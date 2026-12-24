@@ -26,6 +26,7 @@ import { BOX, picksDraw, picksNote } from "../composer/boxes.js";
 import { EFFECT_RE, mfxShow } from "../features/message-effects.js";
 import { slashCommand, slashStarts } from "../composer/slash.js";
 import { sgClose } from "../composer/suggest.js";
+import { picksOf } from "../composer/drafts.js";
 
 // ---------- messaging extras ----------
 // Composer extras (formatting preview, slash commands, drafts), message links, forwarding, polls,
@@ -57,26 +58,27 @@ export const attachNo = (s, chId) => (s.g && s.g.secured && !iCan(s, P.ATTACH, c
 // (outbox.js), have failed and be tried again, or been written in a window that was open for a while
 export function sendNo(s, { t = null, chId }, payload, attach = []) {
   const ch = t ? t.chId : chId;
-  return postNo(s, t, ch) || (attach.length || anyFiles(payload) ? attachNo(s, ch) : "") || panicNo(s, ch, payload);
+  const max = myMaxLen(s, ch);
+  return postNo(s, t, ch) || (attach.length || anyFiles(payload) ? attachNo(s, ch) : "") || ((payload.t || "").length > max ? tooLongText(s, max) : "") || panicNo(s, ch, payload);
 }
 // why I can't react to message m, or vote in it, or ""
 export function reactNo(s, m, what = "add reactions") {
   const to = myTimeout(s), chId = m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : m.vch || s.current;
   return to ? `You're timed out until ${fmtUntilShort(to.until)}` : s.g && s.g.secured && !iCan(s, P.REACT, chId) ? `You can't ${what} in this channel` : "";
 }
-// the chat of box k as it is now, for a window that posts into it: {s, d: its draft, post(payload), note: a line that says what was picked for it, word: Post or
-// Schedule}, or null (why not is said then).
+// the chat of box k as it is now, for a window that posts into it: {s, d: its draft, had: what was picked for the next message there, which counts for what the
+// window posts, post(payload), note: a line that says so, word: Post or Schedule}, or null (why not is said then).
 // post asks all of it again, for the window may have been open for a while, and throws what is wrong
 export function postTarget(k) {
-  const { d } = BOX[k], { s, chId, th: t } = d;
+  const { d } = BOX[k], { s, chId, th: t } = d, had = picksOf(d);
   if (!d.key) return null;
   const no = postNo(s, t, chId);
   if (no) { toast(no); return null; }
-  return { s, d, note: picksNote(d), word: d.later ? "Schedule" : "Post", post: (payload) => {
+  return { s, d, had, note: picksNote(had), word: had.later ? "Schedule" : "Post", post: (payload) => {
     const away = BOX[k].d !== d && (t ? (BOX[k].d.key ? "another thread is open now" : "the thread isn't open any more") : "another channel is open now");
     const why = away || postNo(s, t, chId), wait = why ? 0 : slowLeft(s, chId, t);
     if (why || wait) throw Object.assign(quietError(why || `you can post again in ${fmtLeft(wait)} (slowmode)`), { plain: true }); // (plain: "you're timed out" is about me, not about the network)
-    sendOptimistic(s, t ? { t } : { chId }, payload);
+    sendOptimistic(s, t ? { t } : { chId }, payload, [], { picks: had });
     if (!t) composerExtras(s, curChannel());
   } };
 }

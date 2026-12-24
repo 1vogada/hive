@@ -159,8 +159,9 @@ After those two were live, most of what stood under "Left" was done as well:
 Then two agents that hadn't seen it went through it, one as somebody who uses it, one as somebody who wants to do harm. They
 found about fifty things, and fixing them turned up more. Two others did the same with what had changed by then: 22 more. Two more
 after those: 32, most of them small. Then one found that photos went out in the chat one had gone on to, and that led to the biggest
-change of this part: how a message is written and sent. Two more looked only at that: 35 points. The last one at what happens to a
-message after Enter: 20. Much of all this is older than this work:
+change of this part: how a message is written and sent. Two more looked only at that: 35 points. One at what happens to a message
+after Enter: 20. The last one only at how it gets to the server, and what can go wrong there: 16. Much of all this is older than this
+work:
 
 - **Letters in the wrong chat.** When a channel was deleted or hidden from me while I wrote in it, the rest of the sentence went
   into the channel that opened instead, and Enter sent it there. The same with a thread, the chat beside, a window. Now it goes
@@ -186,6 +187,12 @@ message after Enter: 20. Much of all this is older than this work:
   chat goes away its words can be copied with the rest ([page](../outbox.md)). A file that is never read (it is still in somebody's
   cloud) held up every message after it, in every chat, and Hive said it waited for the internet. A message that never went out
   counted for the slowmode, and one in red with a timer disappeared while nobody had got it.
+- **What was just on its way.** A phone that throws Hive away while another app is in front lost the message that was going out. It is
+  written down now as soon as Hive is put away. One whose answer got lost was sent a second time by **Retry**, and when it was deleted
+  here everybody else still had it: now Hive looks for it first, and deletes it for everyone. A server that was down counted as a no
+  ("error code: 524") instead of something to wait for. A photo in an open channel that was encrypted just then was left out by every
+  Hive, a message in a thread waited until somebody opened its channel, a poll that is open for an hour was closed when it had
+  waited for two, and what was typed as `/warn` was gone when it couldn't be done.
 - **When it goes out, its effect, its timer** counted for words only. A poll or a GIF picked for tomorrow went out at once. They count
   for whatever goes out next in that chat now, and the windows for it say so ([page](../send-later.md)).
 - **Two tabs** had a draft each for the same chat: what was sent in one still stood in the other's box, and went out a second time.
@@ -241,7 +248,7 @@ same events to both and compares. Beyond that:
   lists both and nothing is done.
 - Who did something is the name the server knows, with the id beside it.
 
-**Checked:** `tools/bench/flows.mjs` has over 1,800 checks now (`keys`, `others`, `drafts`, `enter`, `unsent`, `undo`, `voice` and `boxes` are new); a
+**Checked:** `tools/bench/flows.mjs` has over 1,800 checks now (`keys`, `others`, `drafts`, `enter`, `unsent`, `kept`, `undo`, `voice` and `boxes` are new); a
 new case has to fail on the code from before its fix. `flows/random.mjs` plays somebody who does everything around a message box in any order
 (over 40 things, from words and files that take a while to another tab), while somebody else deletes, hides, closes and throws out. After each
 step it compares every box and the messages of every chat with what should be there. It found eight faults that nobody had thought of. The MCP

@@ -32,7 +32,7 @@ import { slashCommand, slashElse } from "./slash.js";
 import { sgAgain, sgWire } from "./suggest.js";
 import { undoNote, wireUndo } from "./undo.js";
 import {
-  draftHad, draftIf, draftKeep, draftOut, draftPut, draftsLeft, draftTake, editGive, editOff, rowsOf,
+  draftHad, draftIf, draftKeep, draftOut, draftPut, draftsLeft, draftTake, draftWords, editGive, editOff, rowsOf,
 } from "./drafts.js";
 import { openPollDialog } from "../features/polls.js";
 import { openChecklistDialog } from "../features/checklists.js";
@@ -97,7 +97,11 @@ async function submit(k) {
       toast(r.err, a ? { action: a.label, run: () => Promise.resolve(a.run()).catch(() => {}), ms: 7000 } : r.miss ? { ms: 6000 } : undefined);
       return sgAgain(k);
     }
-    if (r && r.run) { draftPut(d, ""); boxDraw(k); return r.run(k); }
+    if (r && r.run) { // (false: it couldn't be done, so what was typed is there again)
+      draftPut(d, ""); boxDraw(k);
+      if (await r.run(k) === false && !draftWords(d).trim()) draftPut(d, raw);
+      return;
+    }
     if (r && !r.text.trim()) return toast(r.usage);
     if (r) words = r.text;
   }

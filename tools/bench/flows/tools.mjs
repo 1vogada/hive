@@ -437,7 +437,7 @@ export const cases = {
     await page.locator("#text").fill("written before");
     await t.ev("alice", `await sendGov(s, { k: "channel-perms", id: chan("general").id, t: "r", tid: "everyone", a: 0, d: P.SEND })`);
     await t.until("bob", `return $("text").disabled`);
-    await page.locator("#composer .send").click(); await t.wait(150);
+    await page.locator("#composer .send").click({ force: true }); await t.wait(150); // (it is greyed out, and says why)
     const said = await t.text("bob", "#toast");
     t.ok("Send says why", /don't have permission/.test(said.join()), said);
     t.ok("what I wrote is still there", (await page.locator("#text").inputValue()) === "written before");

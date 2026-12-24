@@ -67,8 +67,9 @@ Nothing of it goes along into another chat, whichever box its chat is in: the ma
 [beside](split-view.md). When you leave a server, its drafts go from this device too.
 
 What you picked with ⏰, ✨ and ⏱ is for whatever goes out next in that chat: also a voice or video message, a GIF, a poll, a
-checklist or an event, whose window says so. It is said above the box when no button in sight shows it ("Your next message goes
-out today at 20:00 and comes with hearts"), with **Take that off**.
+checklist or an event, whose window says so (what it says when you open it counts, whatever you pick or send meanwhile). It is
+said above the box when no button in sight shows it ("Your next message goes out today at 20:00 and comes with hearts"), with
+**Take that off**.
 
 When you may not write there any more in the middle of a sentence (a timeout, an announcement channel), your words stay, and a
 line above the box says why and offers to copy them.
@@ -83,7 +84,8 @@ A message leaves the box as soon as you press Enter, also one with a big photo: 
 next message. It goes out where you wrote it, wherever you are by then.
 
 - **Cancel** beside the upload puts it back into the box, with all that belongs to it. When something else is in there by then it
-  stays in the chat: "Not sent", with **Send** and **Delete**. Once its files are up it is a message like any other.
+  stays in the chat: "Not sent", with **Send** and **Delete**. What you wrote after it doesn't wait for it any longer. Once its
+  files are up it is a message like any other.
 - **A file that can't be sent**, one that is damaged for example, so that its location can't be taken out: before Enter it goes
   from the box, and Hive says why. After Enter the message waits, in red, for **Send without it** or **Delete**. One that takes
   very long to be read (it is still in somebody's cloud) doesn't hold up the messages after it.
@@ -94,9 +96,10 @@ next message. It goes out where you wrote it, wherever you are by then.
   way back (**Go there**), or, when that chat is gone, all that you wrote there and that isn't out (**Copy what you wrote**).
 - **Slowmode** counts from what went out, not from a message that couldn't or that you called off.
 - **No internet:** [it waits](outbox.md) and goes out by itself.
+- **A command that couldn't be done** (`/warn`, `/unwarn`, `/rolepicker`): what you typed is in the box again.
 
 Code: `src/composer/drafts.js` (a draft and all that belongs to it), `boxes.js` (the three message boxes, and whose draft is in
 each), `submit.js` (their keys, and Enter), `undo.js` (Ctrl+Z), `src/chat/sending.js` and `delivery.js` (it goes out). Tests, in
-`tools/bench/flows/`: `drafts.mjs` (before Enter), `enter.mjs` (after it), `unsent.mjs` (called off, refused, waiting), `undo.mjs`,
-`voice.mjs`, `boxes.mjs` (how the boxes look and how much room they take), and `random.mjs`, which plays somebody who does all of this in any order and compares
+`tools/bench/flows/`: `drafts.mjs` (before Enter), `enter.mjs` (after it), `unsent.mjs` (called off, refused, waiting), `kept.mjs` (Hive is thrown away, the
+answer gets lost, two tabs), `undo.mjs`, `voice.mjs`, `boxes.mjs` (how the boxes look and how much room they take), and `random.mjs`, which plays somebody who does all of this in any order and compares
 everything after each step. What they share is in `tools/bench/writing.mjs`.
