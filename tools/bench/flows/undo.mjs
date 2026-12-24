@@ -33,12 +33,15 @@ export const cases = {
     await on(t, "Edit"); await key("End"); await type("!"); await key("Enter"); await t.wait(250); const saved = await steps(t, "Control+z"); t.ok("saved: the edit doesn't come back", !saved.some((x) => /first/.test(x)) && (await sent(t, "general")).join() === "first!*", [saved, await sent(t, "general")]);
   },
   "what comes in at once is one step": async (t) => {
-    await t.server({ people: ["bob"] }); const p = await t.page("alice"), type = (x) => p.keyboard.type(x), key = (k) => p.keyboard.press(k), got = {}; await p.locator("#text").click();
-    const step = async (name, put) => { await p.locator("#text").fill(""); await run(t, "alice", "BOX.main.d.hist = null; return 0"); await p.locator("#text").click(); await type("hi "); await put(); await t.wait(80); const now = await box(t); await key("Control+z"); const was = await box(t); await key("Control+Shift+z"); got[name] = [now, was, await box(t)]; };
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"), type = (x) => p.keyboard.type(x), key = (k) => p.keyboard.press(k), got = {}; let mid2 = []; await p.locator("#text").click();
+    const step = async (name, put, first = "hi ") => { await p.locator("#text").fill(""); await run(t, "alice", "BOX.main.d.hist = null; return 0"); await p.locator("#text").click(); await type(first); await put(); await t.wait(80); const now = await box(t); await key("Control+z"); const was = await box(t); await key("Control+Shift+z"); got[name] = [now, was, await box(t)]; };
     await step("an emoji", async () => { await run(t, "alice", `insertAtCaret("🙂", $("text")); return 0`); });
+    await step("an emoji right behind a word", async () => { await run(t, "alice", `insertAtCaret("🙂", $("text")); return 0`); }, "hi");
+    await p.locator("#text").fill(""); await type("hello"); for (let i = 0; i < 3; i++) await key("ArrowLeft"); await run(t, "alice", `insertAtCaret("🙂", $("text")); return 0`); await t.wait(80); const mid = await box(t); await key("Control+z"); await type("X"); mid2 = [mid, await box(t)];
     await step("a name from the list", async () => { await type("@Bo"); await t.wait(200); await key("Enter"); });
     await step("pasted words", async () => { await p.evaluate(() => { const d = new DataTransfer(); d.setData("text/plain", "pasted words here"); document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })) && document.execCommand("insertText", false, "pasted words here"); }); });
     t.ok("an emoji", got["an emoji"][0].length > 3 && got["an emoji"][1] === "hi " && got["an emoji"][2] === got["an emoji"][0], got["an emoji"]);
+    t.ok("... also right behind a word", got["an emoji right behind a word"].join("|") === "hi🙂|hi|hi🙂", got["an emoji right behind a word"]); t.ok("... in the middle of one: the caret is there again", mid2.join("|") === "he🙂llo|heXllo", mid2);
     t.ok("a name from the list: what was typed for it is there again", /^hi @Bob/.test(got["a name from the list"][0]) && got["a name from the list"][1] === "hi @Bo" && got["a name from the list"][2] === got["a name from the list"][0], got["a name from the list"]);
     t.ok("pasted words", got["pasted words"].join("|") === "hi pasted words here|hi |hi pasted words here", got["pasted words"]);
   },

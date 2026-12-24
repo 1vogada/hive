@@ -484,8 +484,8 @@ export function focusBack(content, spot) {
   if (spot.says === null) return;
   const list = [...content.querySelectorAll(CTL_SEL)], at = list[spot.i], far = (x) => Math.abs(list.indexOf(x) - spot.i);
   const near = (fits) => list.filter((x) => !x.disabled && fits(x)).sort((a, b) => far(a) - far(b)).find((x) => x.getClientRects().length > 0 && getComputedStyle(x).visibility === "visible");
-  // (gone, with its row: the nearest button there is now that takes nothing away)
-  const el = at && ctlSays(at) === spot.says ? at : near((x) => ctlSays(x) === spot.says) || near((x) => x.tagName === "BUTTON" && !takesAway(x));
+  // (gone, with its row: the nearest button there is now that takes nothing away, else the nearest thing to set)
+  const el = at && ctlSays(at) === spot.says ? at : near((x) => ctlSays(x) === spot.says) || near((x) => x.tagName === "BUTTON" && !takesAway(x)) || near((x) => x.matches("select, [type=checkbox], [type=radio], [type=range]"));
   // (none at all: what the page is called, or the box it is in, so that the keys still go there)
   const to = el && !el.disabled ? el : content.querySelector("h2[tabindex]") || content.closest("[tabindex='-1']");
   if (to) to.focus({ preventScroll: true });

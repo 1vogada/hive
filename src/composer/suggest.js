@@ -63,17 +63,22 @@ export const sgOpen = (k) => (k ? [SG_BOX.get(k)] : [...SG_BOX.values()]).some((
 export function sgAgain(k) { const b = SG_BOX.get(k); if (b) { b.no = []; sgLook(b, true); } }
 
 // text in place of from..to (else of what is selected), with the caret after it. The way typing does it where that works, so
-// Ctrl+Z takes it back; the text box tells everyone (input) either way
+// Ctrl+Z takes it back; the text box tells everyone (input) either way. putTo: while that is going on, the end of what it replaces (undo.js), else -1
+let putting = -1;
+export const putTo = () => putting;
 export function putText(ta, text, from = ta.selectionStart ?? ta.value.length, to = ta.selectionEnd ?? from) {
   const want = ta.value.slice(0, from) + text + ta.value.slice(to);
-  ta.setSelectionRange(from, to);
-  if (text && !isTouch && document.activeElement === ta) {
-    try { document.execCommand("insertText", false, text); } catch {}
-    if (ta.value === want) return;
-  }
-  ta.value = want;
-  ta.setSelectionRange(from + text.length, from + text.length);
-  ta.dispatchEvent(new Event("input"));
+  putting = to;
+  try {
+    ta.setSelectionRange(from, to);
+    if (text && !isTouch && document.activeElement === ta) {
+      try { document.execCommand("insertText", false, text); } catch {}
+      if (ta.value === want) return;
+    }
+    ta.value = want;
+    ta.setSelectionRange(from + text.length, from + text.length);
+    ta.dispatchEvent(new Event("input"));
+  } finally { putting = -1; }
 }
 
 // what a row puts in ends with a space: 1 when one stands there already, so that it isn't two. (The end of a line stays)

@@ -5,7 +5,7 @@
 const run = async (t, who, code) => { const v = await t.ev(who, code); if (typeof v === "string" && v.startsWith("ERR")) throw new Error(v); return v; };
 const says = async (t, sel = "dialog[open]", who = "alice") => (await t.text(who, sel)).join(" ").replace(/\s+/g, " ");
 // as Hive is after a start: everything closed, general open, on a phone the list of channels in view
-const fresh = (t) => run(t, "alice", `closeMenu(); closePanel(); closeGifs(); for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) d.close(); clearFiles(BOX.main.d); $("text").value = ""; if (S.current !== s.id) await openServer(s.id); await openChannel(s, chan("general").id); $("app").classList.toggle("show-side", ${t.phone}); await new Promise((r) => setTimeout(r, 300)); return 0`);
+const fresh = (t) => run(t, "alice", `closeMenu(); closePanel(); closeGifs(); for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) d.close(); takeFiles(BOX.main.d); $("text").value = ""; if (S.current !== s.id) await openServer(s.id); await openChannel(s, chan("general").id); $("app").classList.toggle("show-side", ${t.phone}); await new Promise((r) => setTimeout(r, 300)); return 0`);
 const chat = async (t) => { if (t.phone) await run(t, "alice", `$("app").classList.remove("show-side"); await new Promise((r) => setTimeout(r, 300)); return 0`); };
 const all = async (t, sel, words) => { const l = (await t.page("alice")).locator(sel).locator("visible=true"); return words ? l.filter({ hasText: words }) : l; };
 const tap = async (t, sel, words) => { await (await all(t, sel, words)).first()[t.phone ? "tap" : "click"](); await t.wait(200); };
@@ -31,10 +31,10 @@ const WAYS = {
   },
   "chat-keys": async (t) => {
     if (t.phone) return []; // (it takes a keyboard)
-    const p = await t.page("alice"), key = async (...l) => { for (const k of l) await p.keyboard.press(k); await t.wait(150); return run(t, "alice", `const a = document.activeElement; return a.matches(".msg") ? "message" : a.matches(".intro") ? "the start" : a.closest(".mn") ? "menu" : a.id || a.tagName`); };
+    const p = await t.page("alice"), key = async (...l) => { for (const k of l) await p.keyboard.press(k); await t.wait(150); return run(t, "alice", `const a = document.activeElement; return a.matches("#log .msg") ? "message " + [...document.querySelectorAll("#log .msg")].reverse().indexOf(a) : a.matches(".intro") ? "the start" : a.closest(".mn") ? "menu" : a.id || a.tagName`); };
     await tap(t, "#text"); const a = await key("Shift+F6"), up = await key("ArrowUp"), b = await key("ArrowDown", "Enter"), c = await key("Escape"), d = await key("Escape"), e = await key("F6");
     await run(t, "alice", `document.activeElement.blur(); return 0`); await p.keyboard.type("hello"); const f = await run(t, "alice", `return $("text").value`);
-    return [["Shift+F6 in the message box: a message, and ↑ what is before it", a === "message" && up === "the start", [a, up]], ["Enter: its menu", b === "menu", b], ["Esc closes it, once more Esc goes back to the box", c === "message" && d === "text", [c, d]], ["F6: another part of the window", e !== "text" && e !== "BODY", e], ["what is typed with nothing selected", f === "hello", f]];
+    return [["Shift+F6 in the message box: a message, and ↑ what is before it", a === "message 0" && up === "message 1", [a, up]], ["Enter: its menu", b === "menu", b], ["Esc closes it, once more Esc goes back to the box", c === "message 0" && d === "text", [c, d]], ["F6: another part of the window", e !== "text" && e !== "BODY", e], ["what is typed with nothing selected", f === "hello", f]];
   },
   "chan-links": async (t) => {
     await chat(t); await type(t, "#text", "#des"); const a = await says(t, ".sg-list"); await tap(t, ".sg-list [role=option]"); await tap(t, "#composer .send"); await t.wait(300);

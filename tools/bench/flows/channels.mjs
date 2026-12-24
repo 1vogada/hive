@@ -771,8 +771,9 @@ export const cases = {
     await t.ev("bob", `await openChannel(s, ${D}); return 0`); await off(true);
     await t.ev("bob", `await sendOptimistic(s, { chId: ${D} }, { k: "msg", t: "for #design" }); return 0`);
     await t.ev("alice", `await sendGov(s, { k: "delete-channel", id: ${D} }); return 0`); await t.until("bob", `return !(${D.replace(".id", "")})`); await off(false);
-    const said = await t.until("bob", 'const x = $("toast"); return /^Not sent: that channel is gone/i.test(x.innerText) && x.innerText.replace(/\\s+/g, " ")', 4000);
-    t.ok("the channel is gone: said, with the text to copy, and it isn't tried for ever", /Copy the text/.test(said || "") && !(await kept()), [said, await t.text("bob", "#toast"), await kept()]);
+    const said = await t.until("bob", 'const x = $("toast"); return /^#design was deleted/.test(x.innerText) && x.innerText.replace(/\\s+/g, " ")', 4000);
+    await t.ev("bob", "navigator.clipboard.writeText = async (x) => { window.__copied = x; }; return 0"); await t.click("bob", "#toast button"); const text = await t.ev("bob", "return window.__copied");
+    t.ok("the channel is gone: said, with the text to copy, and it isn't tried for ever", /Copy what you wrote/.test(said || "") && text === "for #design" && !(await kept()), [said, text, await kept()]);
     await off(true); await t.ev("bob", 'await sendOptimistic(s, { chId: chan("general").id }, { k: "msg", t: "before the kick" }); return 0');
     t.ok("(one waits)", !!(await kept()));
     await t.ev("alice", 'await sendGov(s, { k: "kick", uid: uid("Bob") }); return 0');

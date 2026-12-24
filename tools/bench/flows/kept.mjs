@@ -1,7 +1,7 @@
 // messages of mine that aren't out, when something around them goes wrong: the page is thrown away, the answer gets lost, the server is down, their channel
 // changes, another tab or device is at it too (src/chat/outbox.js, src/chat/delivery.js). What one can do with them: unsent.mjs
 import {
-  act, again, cancel, copied, gone, heard, hers, hush, key, line, lost, menu, net, once, page, plainBob, run, says, second, seen, sent, thread, thrown, to, under, uploads, waits, write,
+  act, again, cancel, copied, cut, gone, heard, hers, hush, key, line, lost, menu, net, once, page, plainBob, run, says, second, seen, sent, thread, thrown, to, under, uploads, waits, write,
 } from "../writing.mjs";
 
 const unsent = (t, who = "alice") => run(t, who, `return everyUnsent().map(([, m]) => m.t + "!" + m.state)`);
@@ -29,11 +29,12 @@ export const cases = {
   },
   "it got there, and I didn't hear of it": async (t) => {
     await t.server({ people: ["bob"] }); const p = await page(t); await t.page("bob"); await says(t, "alice", "one");
-    await lost(t); await write(t, "my door code is 1234"); await t.wait(200); await net(t, "off"); const u = await under(t); await act(t, "Delete"); await t.wait(150); const mine = await sent(t, "general"); await net(t, "quiet"); await all(t); await t.wait(500);
+    await lost(t); await write(t, "my door code is 1234"); await t.wait(200); await cut(t, "off"); const u = await under(t); await act(t, "Delete"); await t.wait(150); const mine = await sent(t, "general"); await cut(t, ""); await all(t); await t.wait(500);
     t.ok("deleted here: then it is deleted for everyone, and I am told", /^Waiting for the internet/.test(u.join()) && mine.join() === "one" && (await line(t)) === "Your message had gone out already. It is deleted now" && (await hers(t)).join() === "one,my door code is 1234!deleted", [u, mine, await line(t), await hers(t)]); await hush(t);
-    await menu(t, "laterBtn", "In 1 hour"); await lost(t); await write(t, "happy birthday"); await t.wait(1000); await net(t, "off"); await act(t, "Delete"); await t.wait(150); await net(t, "quiet"); await all(t); await t.wait(600);
+    await lost(t); await write(t, "and my alarm is off"); await t.wait(200); await act(t, "Delete"); await t.wait(400); await all(t); t.ok("... right away, when only the answer was lost", (await line(t)) === "Your message had gone out already. It is deleted now" && (await hers(t)).at(-1) === "and my alarm is off!deleted", [await line(t), await hers(t)]); await hush(t);
+    await menu(t, "laterBtn", "In 1 hour"); await lost(t); await write(t, "happy birthday"); await t.wait(1000); await cut(t, "off"); await act(t, "Delete"); await t.wait(150); await cut(t, ""); await all(t); await t.wait(600);
     t.ok("the same with one that is scheduled", (await line(t)) === "Your message had gone out already. It is deleted now" && !(await waits(t, "general")).length, [await line(t), await waits(t, "general")]); await hush(t);
-    t.fine = /524/; await lost(t, `Object.assign(new Error("error code: 524"), { details: "", hint: "", code: "" })`); await write(t, "see you at nine"); await t.wait(300); const red = await under(t); await act(t, "Retry"); await t.wait(500); await all(t);
+    t.fine = /524|Failed to fetch/; await lost(t, `Object.assign(new Error("error code: 524"), { details: "", hint: "", code: "" })`); await write(t, "see you at nine"); await t.wait(300); const red = await under(t); await act(t, "Retry"); await t.wait(500); await all(t);
     t.ok("an answer that says nothing, and Retry: the others have it once", red.join() === "Couldn't send · Retry · Delete" && (await hers(t)).filter((x) => x === "see you at nine").length === 1 && !(await under(t)).length, [red, await hers(t), await under(t)]);
     await p.locator("#text").click(); await key(p, "ArrowUp"); await t.wait(100); t.ok("it is an ordinary message now", /\{edit\}/.test(await seen(t)), await seen(t));
   },

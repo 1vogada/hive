@@ -30,7 +30,7 @@ import { BOX, boxDraw, boxShows, busyDraw, composeCancel, composeEdit, goneToast
 import { boxLook, boxOff, postNo, togglePreview, updatePreview } from "../chat/extras.js";
 import { slashCommand, slashElse } from "./slash.js";
 import { sgAgain, sgWire } from "./suggest.js";
-import { undoNote, wireUndo } from "./undo.js";
+import { wireUndo } from "./undo.js";
 import {
   draftHad, draftIf, draftKeep, draftOut, draftPut, draftsLeft, draftTake, draftWords, editGive, editOff, rowsOf,
 } from "./drafts.js";
@@ -142,6 +142,7 @@ async function submit(k) {
 export function wireBox(k) {
   const b = BOX[k], { ta, form } = b, write = (run) => () => boxOff(ta) || run();
   wireDrop(form.parentElement, k);
+  wireUndo(b);
   sgWire(k, { ta, form, edit: () => !!b.d.edit, at: () => ({ s: b.d.s, chId: b.d.chId, rows: b.d.key ? rowsOf(b.d).rows : [] }) });
   ta.addEventListener("keydown", (e) => { // (what the open list takes never gets here)
     if (e.isComposing || e.keyCode === 229) return;
@@ -157,11 +158,9 @@ export function wireBox(k) {
       if (m && canEdit(d.s, m)) { e.preventDefault(); composeEdit(k, m); }
     }
   });
-  wireUndo(b);
   let frame = 0;
   ta.addEventListener("input", (e) => {
     const { d } = b, v = ta.value;
-    undoNote(b, e);
     boxLook(k); disDraw(k); laterDraw(k);
     cancelAnimationFrame(frame); frame = requestAnimationFrame(() => updatePreview(k));
     clearTimeout(d.soon); d.soon = setTimeout(() => draftKeep(d), 300);

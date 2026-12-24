@@ -1,5 +1,6 @@
 import { keyCombo } from "../settings/keys.js";
 import { boxPut } from "./boxes.js";
+import { putTo } from "./suggest.js";
 
 // ---------- undo in a message box ----------
 // A browser has one history for a text box, whatever was in it: in another chat Ctrl+Z brought back the words of the one before. So the message that is
@@ -19,12 +20,12 @@ export function undoStart(b) {
   if (h && h.list[h.i].t !== b.now.t) w.hist = null; // (another tab wrote in it)
 }
 // what is in box b has changed (e: its input event)
-export function undoNote(b, e) {
+function undoNote(b, e) {
   if (e.isComposing) return; // (Japanese, or a phone's keyboard: once the word is done)
   if (WAY[e.inputType]) { b.ta.value = b.now.t; return step(b, WAY[e.inputType]); } // (a browser that didn't ask first)
-  const w = writing(b.d), was = b.now, now = b.now = stands(b), h = w.hist ||= { list: [e.detail === "put" ? now : was], i: 0, kind: "", at: 0 }, here = h.list[h.i];
+  const put = putTo(), w = writing(b.d), was = put < 0 ? b.now : { t: b.now.t, a: put, z: put }, now = b.now = stands(b), h = w.hist ||= { list: [e.detail === "put" ? now : was], i: 0, kind: "", at: 0 }, here = h.list[h.i];
   if (now.t === here.t) return;
-  const kind = e.inputType === "insertText" && e.data && [...e.data].length === 1 ? "type" : /^deleteContent/.test(e.inputType || "") && was.a === was.z ? "del" : "";
+  const kind = put >= 0 ? "" : e.inputType === "insertText" && e.data && [...e.data].length === 1 ? "type" : /^deleteContent/.test(e.inputType || "") && was.a === was.z ? "del" : "";
   const word = kind === "type" && /\s/.test(was.t.charAt(was.a - 1)) && /\S/.test(e.data); // (a new one begins)
   const same = kind && kind === h.kind && h.i > 0 && h.i === h.list.length - 1 && was.a === here.z && was.a === was.z && Date.now() - h.at < PAUSE && !word;
   if (same) h.list[h.i] = now;
@@ -43,9 +44,11 @@ function step(b, by) {
   b.ta.setSelectionRange(to.a, to.z);
   b.now = stands(b);
 }
+// (wired first of all that listens to the box: a typed :fire: is noted before it becomes 🔥, so that is a step of its own)
 export function wireUndo(b) {
   const { ta } = b;
   b.now = stands(b);
+  ta.addEventListener("input", (e) => undoNote(b, e));
   ta.addEventListener("keydown", (e) => { const c = keyCombo(e), by = KEYS[c]; if (by && !e.isComposing && !(c === "Mod+Y" && e.metaKey)) { e.preventDefault(); step(b, by); } }); // (⌘Y opens the history on a Mac)
   ta.addEventListener("beforeinput", (e) => { // (from the browser's own menu, or by shaking a phone)
     if (WAY[e.inputType]) { e.preventDefault(); step(b, WAY[e.inputType]); }
