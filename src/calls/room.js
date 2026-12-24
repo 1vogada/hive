@@ -152,7 +152,7 @@ export async function joinCall(s, ch, keep = {}) {
     if (!c.lk.isE2EEEnabled) throw new Error("The call couldn't be encrypted, so it was stopped");
     c.state = "on"; setTimeout(() => { c.tries = 0; }, 30000);
     gate(c);
-    if (mic) { await c.lk.localParticipant.publishTrack(mic, { source: LK.Track.Source.Microphone }); if (c.muted) await mic.mute(); gate(c); hear(c, c.id, mic.mediaStreamTrack); }
+    if (mic && await micUp(c)) { if (c.muted) await mic.mute(); gate(c); hear(c, c.id, mic.mediaStreamTrack); }
     if (keep.cam && c.speaks) await setCam(true);
     callsDrawn(s);
     callTick();
@@ -254,17 +254,29 @@ function callAudioBox() {
 }
 
 // --- mute, deafen, camera, screen
+// A microphone, a camera or a screen takes a while to get (the browser asks) and to go up. By then I may have left, or be in a stage's audience
+// (stageOff): then it is switched off again, for there is no button for it any more
+const mayGo = (c) => CALL.me === c && c.speaks;
+async function takeDown(c, t) { t.stop(); try { await c.lk.localParticipant.unpublishTrack(t); } catch (e) { console.warn("[calls]", e); } }
+async function micUp(c) {
+  const { mic } = c;
+  await c.lk.localParticipant.publishTrack(mic, { source: lib().Track.Source.Microphone });
+  if (c.mic === mic) return true;
+  await takeDown(c, mic); return false;
+}
 export async function setMuted(on) {
   const c = CALL.me;
   if (!c) return;
   if (!on && !c.speaks) return;
   if (!on && !c.mic) { // no microphone so far: ask for it again
-    try { c.mic = await lib().createLocalAudioTrack(micOpts()); c.noMic = false; }
+    let mic;
+    try { mic = await lib().createLocalAudioTrack(micOpts()); }
     catch { return toast("Hive may not use your microphone. Allow it in the browser's address bar."); }
-    if (CALL.me !== c) return c.mic.stop();
+    if (!mayGo(c) || c.mic) return mic.stop(); // (clicked twice: there is one by now)
+    c.mic = mic; c.noMic = false;
     gate(c);
-    await c.lk.localParticipant.publishTrack(c.mic, { source: lib().Track.Source.Microphone });
-    hear(c, c.id, c.mic.mediaStreamTrack);
+    if (!(await micUp(c))) return;
+    hear(c, c.id, mic.mediaStreamTrack);
   }
   c.muted = on;
   if (!on && c.deaf) { c.deaf = false; deafNow(c); }
@@ -289,8 +301,9 @@ export async function setCam(on) {
   try {
     if (on) {
       const t = await lib().createLocalVideoTrack(camOpts());
-      if (CALL.me !== c) return t.stop();
+      if (!mayGo(c)) return t.stop();
       await c.lk.localParticipant.publishTrack(t, { source: lib().Track.Source.Camera, simulcast: true });
+      if (!mayGo(c)) return await takeDown(c, t);
       c.camT = t; c.cam = true;
       const el = t.attach(); el.muted = true; el.playsInline = true; el.classList.add("mirror");
       c.tracks.set(c.id + "|cam", { id: c.id, kind: "cam", el, t });
@@ -313,10 +326,11 @@ export async function setScreen(on) {
     if (on) {
       const Src = lib().Track.Source;
       const got = await lib().createLocalScreenTracks({ audio: true, selfBrowserSurface: "exclude", surfaceSwitching: "include", resolution: { width: 1920, height: 1080, frameRate: 30 } });
-      if (CALL.me !== c) return got.forEach((t) => t.stop());
+      if (!mayGo(c)) return got.forEach((t) => t.stop());
       c.scrT = got.find((t) => t.kind === "video"); c.scrA = got.find((t) => t.kind === "audio") || null;
       await c.lk.localParticipant.publishTrack(c.scrT, { source: Src.ScreenShare, simulcast: false });
       if (c.scrA) await c.lk.localParticipant.publishTrack(c.scrA, { source: Src.ScreenShareAudio });
+      if (!mayGo(c)) { c.scrT = c.scrA = null; for (const t of got) await takeDown(c, t); return; }
       c.screen = true;
       const el = c.scrT.attach(); el.muted = true; el.playsInline = true;
       c.tracks.set(c.id + "|screen", { id: c.id, kind: "screen", el, t: c.scrT });

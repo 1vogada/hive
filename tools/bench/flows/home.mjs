@@ -160,6 +160,17 @@ export const cases = {
     t.ok("the page is in front of the list", v.view === "friends" && !v.side && v.box, v);
   },
 
+  "my notes: the box has the keys once they are loaded": async (t) => {
+    await t.server({ people: [] }); await kim(t); const p = await t.page("alice"), box = () => p.evaluate(() => document.querySelector(".notes-composer textarea").value);
+    await t.ev("alice", `window.__net = demoAccountRpc; demoAccountRpc = async (fn, a) => { if (fn === "hive_notes_list") await new Promise((r) => setTimeout(r, 500)); return window.__net(fn, a); }; document.activeElement.blur(); openNotes();`);
+    await t.wait(150); await p.keyboard.type("early"); await t.until("alice", `return !NV.el.querySelector("form").hidden`); await t.wait(100); await p.keyboard.type("milk"); t.ok("what is typed goes into it, not into the chat that was open before", (await box()) === "milk" && (await p.evaluate(() => document.querySelector("#text").value)) === "", await box());
+  },
+  "my notes: with Back and Forward one goes on writing in what is open": async (t) => {
+    await t.server({ people: [] }); await kim(t); const p = await t.page("alice"), boxes = () => p.evaluate(() => [document.getElementById("text").value, hiveNotes.NV.el.querySelector("textarea").value].join("|"));
+    await t.ev("alice", `openHome();`); await t.wait(200); await t.click("alice", "#channelList li", "Notes to self"); await t.wait(400); await p.keyboard.type("n1 "); await t.ev("alice", `await openServer("${t.srv}");`); await t.wait(200); await p.keyboard.type("g1 ");
+    await p.goBack(); await t.wait(400); await p.keyboard.type("n2 "); await p.goForward(); await t.wait(400); await p.keyboard.type("g2 ");
+    t.ok("the channel's words there, the notes' here", (await boxes()) === "g1 g2 |n1 n2 ", await boxes());
+  },
   "hidden notes: closed or left while they unlock": async (t) => {
     const p = await hidden(t), open = () => t.ev("alice", `return { open: !!NV.hk || NV.hid, shown: /THE HIDDEN ONE/.test($("homePage").innerText), text: [...NV.rows.values()].some((r) => r.t === "THE HIDDEN ONE") }`);
     const none = (v) => !v.open && !v.shown && !v.text, unlock = async () => { await t.ev("alice", `openNotes(); hidUnlock();`); await t.until("alice", `return !!$("dlgInputField")`); await p.fill("#dlgInputField", HID_PW); await p.keyboard.press("Enter"); await t.wait(60); };

@@ -12,8 +12,7 @@ import { fmWhen, whenText } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { iCan, isOwner } from "./governance.js";
 import { nameOf } from "./rekey.js";
-import { rotateKey } from "../protected/wraps.js";
-import { banInvNote, banRevokeInvites } from "../protected/invites.js";
+import { BAN_ENDS, shutOut } from "../protected/invites.js";
 import { fmtDate, memberAvatar, renderServerSettings, SD, uidTag } from "./settings-dialog.js";
 import { END_STEPS } from "./ends.js";
 import { closeProfile } from "../people/profile-card.js";
@@ -82,13 +81,12 @@ export async function modFlow(s, uid, name, kind) {
     const when = kind === "ban" ? fmWhen({ title: "For how long", none: "For good", options: END_STEPS, now: nowSrv, say: ends })
       : kind === "timeout" ? fmWhen({ title: "For how long", options: TIMEOUTS, start: 2, now: nowSrv, max: TIMEOUT_MAX, late: "A timeout can last 8 days at most", say: ends }) : null;
     const more = kind === "ban" ? fmMore({ label: "What a ban does", icon: "info" }, banPoints(s)) : kind === "kick" && prot && fmNote({ icon: "key", text: "The server gets a new key, so they can't read anything new until they're back." });
-    if (!(await modAsk(s, uid, name, { ...m, when, more }, (reason) => sendGov(s, { k: kind, uid, ...(reason ? { reason } : {}), ...(when && when.value ? { until: when.value } : {}) })))) return;
+    if (!(await modAsk(s, uid, name, { ...m, when, more }, (reason) => sendGov(s, { k: kind, uid, ...(reason ? { reason } : {}), ...(when && when.value ? { until: when.value } : {}), ...(kind === "ban" && prot ? BAN_ENDS : {}) })))) return;
     toast(kind === "timeout" ? `${name} is timed out` : kind === "kick" ? `${name} was kicked` : `${name} was banned`);
     // protected: a new server key for everyone else, and the database stops taking their posts
     if (prot && (kind === "kick" || kind === "ban")) {
-      const inv = kind === "ban" ? banInvNote(await banRevokeInvites(s)) : "";
-      try { await rotateKey(s); toast(`${name} was ${kind === "kick" ? "kicked" : "banned"}. The server key changed: they can't read or post anything new.` + inv); }
-      catch (e) { console.error(e); toast(`${name} is out, but the server key didn't change: ${e.message} (Server settings → Overview → Reset server key).` + inv); }
+      const { inv, err } = await shutOut(s, uid, kind === "ban");
+      toast((err ? `${name} is out, but the server key didn't change: ${err.message} (Server settings → Overview → Reset server key).` : `${name} was ${kind === "kick" ? "kicked" : "banned"}. The server key changed: they can't read or post anything new.`) + inv);
     }
   }
   if (SD.s === s) renderServerSettings();

@@ -1,3 +1,4 @@
+import { plText } from "../shared/basics.js";
 import { store } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { mergeSettings } from "../settings/merge.js";
@@ -214,17 +215,4 @@ export function plCfg(r) {
   return plDeclared(r.man).filter((p) => hasOwn(PLUGIN_PERMS, p)).map((p) => ({ p, req: !plIsOpt(r.man, p), st: plRecState(r.rec, r.man, p) }));
 }
 export const plCanRead = (r) => plGranted(r, "messages:read:current") || plGranted(r, "messages:read:all");
-// control characters (but tab and newline) and bidi overrides out of text that goes into Hive's own UI or messages
-// Invisible characters out too: zero-width spaces, soft hyphens, fillers, word joiners and tags could carry a hidden
-// message inside text I'm asked to send ("ok, see you at 9" holding a stolen key). What real writing needs stays, but
-// only where it means something: ZWNJ/ZWJ between letters (Persian, Indic) or ZWJ between emoji, one variation selector
-// after a character (emoji and text style, Mongolian, CJK variants), single direction marks, tags only in a flag.
-export const plText = (v, max) => String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "")
-  .replace(/[\u00ad\u034f\u115f\u1160\u17b4\u17b5\u200b\u2060-\u2064\u206a-\u206f\u3164\ufeff\uffa0\u{e0001}]/gu, "")
-  .replace(/[\u200c\u200d]{2,}/g, (x) => x[0])
-  .replace(/(?<![\p{L}\p{M}\p{Extended_Pictographic}\u{1f3fb}-\u{1f3ff}\ufe0f])[\u200c\u200d]|\u200c(?![\p{L}\p{M}])|\u200d(?![\p{L}\p{M}\p{Extended_Pictographic}])/gu, "")
-  .replace(/([\u180b-\u180f\ufe00-\ufe0f\u{e0100}-\u{e01ef}])[\u180b-\u180f\ufe00-\ufe0f\u{e0100}-\u{e01ef}]+/gu, "$1")
-  .replace(/(^|\s)[\u180b-\u180f\ufe00-\ufe0f\u{e0100}-\u{e01ef}]+/gu, "$1")
-  .replace(/[\u200e\u200f\u061c]{2,}/g, (x) => x[0])
-  .replace(/(?<!\u{1f3f4}[\u{e0020}-\u{e007e}]*)[\u{e0000}-\u{e007f}]/gu, "").slice(0, max);
 export const plLine = (v, max) => plText(v, max).replace(/\s+/g, " ").trim();

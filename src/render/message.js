@@ -1,22 +1,23 @@
 import { UID_RE } from "../shared/basics.js";
 import { isBotIn } from "../shared/governance.js";
+import { EMOJI_TEST } from "../shared/messages.js";
 import { $, GROUP_MS } from "../core/constants.js";
 import { colorFor, initials, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
-import { EMOJI_TEST, emojify, msgPack, ONLY_EMOJI } from "../ui/emoji-packs.js";
+import { emojify, msgPack, ONLY_EMOJI } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
-import { mkEl } from "../kit/el.js";
+import { actsAs, mkEl } from "../kit/el.js";
 import { menuOwner } from "../kit/menu.js";
 import { msgSpot } from "../kit/form.js";
 import { renderGifs } from "../features/gifs.js";
 import { rpCard, rpOf } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { isPostChan } from "../channels/forums.js";
-import { nsfwBlocked } from "../channels/options.js";
+import { nsfwBlocked } from "../channels/age-warning.js";
 import { badgeMarks } from "../server/badges.js";
 import { openProfile } from "../people/profile-card.js";
 import { botFold, botOffText } from "../bots/settings.js";
-import { dispName, srvName } from "../people/profiles.js";
+import { dispName, saidBy, srvName, youOr } from "../people/profiles.js";
 import { paintName } from "../people/name-style.js";
 import { myNick } from "../people/nicknames.js";
 import { boxFor, mentionsMe } from "../chat/incoming.js";
@@ -25,7 +26,8 @@ import { curChannel } from "./render.js";
 import { renderTimer, scheduleRender } from "./log.js";
 import { fillText } from "./highlight.js";
 import { emojiMenu, messageMenu } from "../menus/message.js";
-import { insertMention, react, startEdit, startReply } from "../chat/actions.js";
+import { canEdit, insertMention, react, startEdit, startReply } from "../chat/actions.js";
+import { isSaving, textNow } from "../chat/sending.js";
 import { canStartThread, threadOf } from "../threads/rules.js";
 import { startThreadFlow } from "../threads/sending.js";
 import { threadBar } from "../threads/panel.js";
@@ -56,6 +58,7 @@ import {
 import { boardHold, issueBoardOn } from "../features/issue-board.js";
 import { taskChip, taskDialog } from "../features/tasks.js";
 import { diceCard, diceOf } from "../features/dice.js";
+import { rowLand } from "../chat/row-keys.js";
 import { inSplit } from "../features/split.js";
 
 // prefs.clock: "auto" (the browser's own format), "24" or "12". The same as d.toLocaleTimeString([], options), but
@@ -63,7 +66,7 @@ import { inSplit } from "../features/split.js";
 const TIME_OPTS = { t12: { hour: "numeric", minute: "2-digit", hour12: true }, t24: { hour: "2-digit", minute: "2-digit", hour12: false }, t: { hour: "2-digit", minute: "2-digit" } };
 const timeFmts = new Map();
 function fmtWith(k, d) {
-  if (isNaN(d)) return "Invalid Date"; // (what toLocaleTimeString says; format() would throw)
+  if (isNaN(d)) return ""; // (no time: format() would throw, toLocaleTimeString says "Invalid Date")
   let f = timeFmts.get(k);
   if (!f) timeFmts.set(k, (f = new Intl.DateTimeFormat([], TIME_OPTS[k])));
   return f.format(d);
@@ -114,7 +117,7 @@ export function appendMessage(s, box, m, logEl) {
     const k = log._blk;
     if (k && k.uid === m.s && log.lastElementChild === k.el) { k.list.push(m); k.txt.textContent = `${k.list.length} blocked messages`; return; }
     const txt = mkEl("span", { text: "1 blocked message" });
-    const el = mkEl("div", { class: "msg blocked-msg" }, mkEl("span", { class: "blk-ico", ico: "block" }), txt,
+    const el = mkEl("div", { class: "msg blocked-msg", "data-fold": m.id }, mkEl("span", { class: "blk-ico", ico: "block" }), txt,
       mkEl("button", { type: "button", class: "linkish", text: "Show", onclick: () => { for (const x of log._blkRuns.get(el) || []) x.blkShow = true; scheduleRender(); } }));
     log.append(el);
     log._blk = { uid: m.s, el, txt, list: [m] };
@@ -141,7 +144,7 @@ export function appendMessage(s, box, m, logEl) {
   const iss = !m.th && !m.local && m.vch && issueMode(s, m.vch) ? issueOf(s, box, m) : null; // (issue mode)
   const cont = !newLine && !m.re && !iss && log._last && log._last.s === m.s && log._last.n === m.n && when - new Date(log._last.at) < GROUP_MS;
   const row = document.createElement("div");
-  row.className = "msg" + (cont ? " cont" : " first") + (mine ? " mine" : "") + (!mine && mentionsMe(m.t, m.ev, s) ? " mention" : "");
+  row.className = "msg" + (cont ? " cont" : " first") + (mine ? " mine" : "") + (!mine && mentionsMe(m.t, m.ev, s) ? " mention" : "") + (isSaving(m) ? " pending" : "");
   row.dataset.id = m.id;
   if (cont && log._lastRow && log._lastRow.isConnected) log._lastRow.classList.add("mb-nx"); // (message style: the bubble before this one in a run)
 
@@ -160,8 +163,8 @@ export function appendMessage(s, box, m, logEl) {
   }
   if (m.re) {
     const orig = box.byId.get(m.re);
-    const rl = document.createElement("div"); rl.className = "reply-line";
-    const b = document.createElement("b"); b.textContent = orig && !orig.deleted ? orig.n : "";
+    const rl = actsAs("link", document.createElement("div")); rl.className = "reply-line";
+    const b = document.createElement("b"); b.textContent = orig && !orig.deleted ? saidBy(s, orig) : "";
     const sp = document.createElement("span");
     sp.textContent = !orig ? (replyGone(s, { id: m.re, x: m.rex }) ? "⏱ message disappeared" : clearedId(s, m.vch, m.re) ? "cleared message" : "an older message") : orig.deleted ? "deleted message" : snippet(orig, 120);
     if (orig && !orig.deleted) { sp.dataset.es = msgPack(orig); emojify(sp, sp.dataset.es); }
@@ -171,7 +174,7 @@ export function appendMessage(s, box, m, logEl) {
   }
   if (!cont) {
     const meta = document.createElement("div"); meta.className = "meta";
-    const who = document.createElement("span"); who.className = "who"; who.textContent = m.v || m.local ? dispName(s, m.s, m.n) : m.n;
+    const who = document.createElement("span"); who.className = "who"; who.textContent = saidBy(s, m);
     if ((m.v || m.local) && myNick(m.s)) who.title = srvName(s, m.s, m.n) + " (your nickname for them: only you see it)";
     who.onclick = (e) => { if (m.v && UID_RE.test(m.s)) openProfile(s, m.s, m.n, who); else insertMention(m.n, inSplit(s, m) ? "split" : !!m.th); e.stopPropagation(); };
     meta.append(who);
@@ -189,15 +192,16 @@ export function appendMessage(s, box, m, logEl) {
   const dice = diceOf(m); // a /roll result: the card instead of its text (dice)
   const crec = !dice && crOf(m); // what a DM keeps of a call (calls)
   const rpk = !dice && !crec && rpOf(m); // a role picker message: its card (role picker)
+  const words = textNow(m); // (an edit of mine that is being saved)
   let text = null;
-  if (m.t || m.edited || pinned) {
+  if (words || m.edited || pinned) {
     text = document.createElement("div"); text.className = "text";
     if (dice) text.append(diceCard(m, dice)); else if (crec) text.append(crCard(s, m, crec)); else if (rpk) text.append(rpCard(s, m, rpk)); else
-    fillText(text, m.t, msgFmt(s, box, m)); // greentext, markdown on/off (chat box settings)
+    fillText(text, words, msgFmt(s, box, m)); // greentext, markdown on/off (chat box settings)
     if (!mine && highlightKeywords(text)) row.classList.add("keyword");
     text.dataset.es = msgPack(m);   // the message itself: sender's emoji style
     emojify(text, text.dataset.es, true);
-    if (prefs.chat.jumbo && m.t && m.t.length <= 60 && ONLY_EMOJI.test(m.t) && EMOJI_TEST.test(m.t)) text.classList.add("jumbo");
+    if (prefs.chat.jumbo && words && words.length <= 60 && ONLY_EMOJI.test(words) && EMOJI_TEST.test(words)) text.classList.add("jumbo");
     if (m.edited) text.append(ehTag(s, box, m)); // a button while edit history is on and there's something to show
     if (m.pt && encAtOf(s, m)) text.append(mkEl("span", { class: "edited pre-enc", ico: "unlock", title: "Sent before this channel was encrypted: stored as plain text, which anyone with the app's public key can read" })); // (encrypting an open channel)
     if (pinned) { const e = document.createElement("span"); e.className = "edited"; e.append(icon("pin")); e.title = "Pinned"; text.append(e); }
@@ -205,7 +209,7 @@ export function appendMessage(s, box, m, logEl) {
     if (m.im) { const e = document.createElement("span"); e.className = "edited important-tag"; setIconText(e, "❗ important"); e.title = "Important: notifies everyone, even if they muted this"; e.dataset.es = S.emoji; emojify(e); text.append(e); }
     body.append(text);
   }
-  const long = !!(text && m.t && (m.t.length > 1500 || m.t.split("\n").length > 25)); // long messages: folded
+  const long = !!(text && words && (words.length > 1500 || words.split("\n").length > 25)); // long messages: folded
   if (m.exp) (text && !long ? text : body).append(expTag(m.exp)); // ⏱ and how long it has left (under a folded text, not inside it)
   if (long) collapseLong(m, text);
   if (m.t) renderGifs(m, body, text);
@@ -219,7 +223,7 @@ export function appendMessage(s, box, m, logEl) {
     for (const [e, who] of m.reacts) {
       const b = document.createElement("button");
       b.className = "react" + (who.has(s.me) ? " on" : "");
-      b.title = [...who.values()].join(", ");
+      b.title = [...who].map(([uid, n]) => youOr(s, uid, n)).join(", ");
       b.dataset.e = e; b.dataset.who = b.title; // the hover adds :name: (emojiHover)
       const em = document.createElement("span"); em.textContent = e;
       const n = document.createElement("span"); n.className = "n"; n.textContent = who.size;
@@ -243,7 +247,7 @@ export function appendMessage(s, box, m, logEl) {
   };
   mk("😀", "React", (b) => emojiMenu(s, m, b));
   mk("↩", "Reply", () => startReply(m));
-  if (mine && m.t && !dice && !crec && !m.wb) mk("✎", "Edit", () => startEdit(m)); // (a dice roll can't be edited)
+  if (canEdit(s, m)) mk("✎", "Edit", () => startEdit(m));
   if (!m.th && !threadOf(s, m.id) && canStartThread(s, m.vch || s.current, s.me)) mk("🧵", "Start thread", () => startThreadFlow(s, m));
   if (!m.th && !m.local && m.vch && issueMode(s, m.vch) && issueMayAny(s, m)) mk("issue", "Issue status", (b) => issueMenu(s, m, b)); // (issue mode)
   mk("⋯", "More", (b) => messageMenu(s, m, b));
@@ -334,6 +338,23 @@ function pinLog(log, end, force = false) {
 }
 export function pinWaits(log) { return !!(log && log._pinT); }
 export function pinDrop(log) { if (log._pinT) { cancelAnimationFrame(log._pinT); log._pinT = 0; } log._pinForce = false; }
+// Where somebody reads in a chat (this one, a thread, the one beside) while it is drawn again: const put = logPlace(log); … put().
+// At its end it stays at its end. Else the first message whose words begin on the screen stays where it is, whatever became of
+// the ones above it (a reaction, an edit, gone), or the one after it when it went itself. (scrollTop alone doesn't do that, and
+// setting it keeps the browser from doing it)
+const wordsAt = (row) => (row.querySelector(":scope > .body > .text") || row).getBoundingClientRect().top;
+export function logPlace(log) {
+  const top = log.scrollTop, view = log.getBoundingClientRect(), rows = log.querySelectorAll(":scope > .msg[data-id]");
+  if (log.scrollHeight - top - log.clientHeight < 150) return () => { log.scrollTop = log.scrollHeight; };
+  let i = 0, end = rows.length;
+  while (i < end) { const mid = (i + end) >> 1; if (wordsAt(rows[mid]) < view.top) i = mid + 1; else end = mid; }
+  if (i && (i === rows.length || wordsAt(rows[i]) > view.bottom)) i--; // (one that is taller than the chat)
+  const near = [...rows].slice(i, i + 5).map((x) => [x.dataset.id, wordsAt(x)]);
+  return () => {
+    log.scrollTop = top;
+    for (const [id, at] of near) { const x = log.querySelector(`:scope > .msg[data-id="${CSS.escape(id)}"]`); if (x) { log.scrollTop += wordsAt(x) - at; return; } }
+  };
+}
 
 // A change to one message in the open channel: only its row is drawn again, as renderLog would draw it there (same
 // grouping and classes; the next full redraw gives the same DOM). The kinds: a reaction, an edit, a poll vote (or the
@@ -371,15 +392,14 @@ export function patchMessage(s, chId, m, kind, oldId = m.id) {
   if (!row || row.dataset.id !== m.id || row.classList.contains("cont") !== cont) return false;
   fxPopNew(s, m, row); // (effect themes) as appendMessage does in #log, before the next row's mb-nx
   if (el.classList.contains("mb-nx")) row.classList.add("mb-nx"); // (message style) the row under it continues it
-  // where the log was, kept as the full redraw kept it; a pin waiting for this frame (pinLog) scrolls it there instead
-  const waits = pinWaits(log), atBottom = !waits && log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = waits ? 0 : log.scrollTop;
+  const put = !pinWaits(log) && logPlace(log); // (a pin waiting for this frame, pinLog, scrolls it there instead)
   const back = msgSpot(log);
   el.replaceWith(row);
   if (log._lastRow === el) log._lastRow = row;
   markDelivery(s, box, log);
   seenDraw(s, box, log, false); // a signed reaction can move a seen head
   back();
-  if (!waits) { if (atBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop; }
+  if (put) put();
   pluginsView(); // (plugins: "messages") and readSoon, as renderLog does
   readSoon();
   return true;
@@ -434,7 +454,7 @@ export function dropMessage(s, chId, id) {
     fxPopNew(s, m, row); // (effect themes) as in patchMessage
     if (next.classList.contains("mb-nx")) row.classList.add("mb-nx"); // (message style) the row under it continues it
   }
-  const waits = pinWaits(log), atBottom = !waits && log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = waits ? 0 : log.scrollTop;
+  const put = !pinWaits(log) && logPlace(log);
   const back = msgSpot(log);
   for (const x of [...lead, el, ...nextLead]) x.remove();
   if (prevRow) prevRow.classList.toggle("mb-nx", !!row && row.classList.contains("cont")); // (message style) the row under it continues it
@@ -443,7 +463,7 @@ export function dropMessage(s, chId, id) {
   markDelivery(s, box, log);
   seenDraw(s, box, log, false);
   back();
-  if (!waits) { if (atBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop; }
+  if (put) put();
   pluginsView();
   readSoon();
   return true;
@@ -455,4 +475,5 @@ export function jumpTo(id, log = $("log")) {
   pinDrop(log); // (a pin would end the smooth scroll before it starts)
   el.scrollIntoView({ block: "center", behavior: "smooth" });
   el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+  rowLand(log, el);
 }

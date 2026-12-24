@@ -87,7 +87,7 @@ button:hover { border-color: var(--muted); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
 button.danger-fill { background: var(--bad); border-color: var(--bad); color: var(--on-bad); }
-button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible, :where([role="button"], [role="link"]):focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
 /* one drop-down: the field's look with Hive's own chevron (two short strokes), not the browser's. (.fm-choose: a button that opens
    a list, kit/choose.js; the two look the same) */
 select:not([multiple], [size]) { appearance: none; -webkit-appearance: none; cursor: pointer; text-overflow: ellipsis; }

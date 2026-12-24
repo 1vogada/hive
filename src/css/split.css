@@ -12,5 +12,5 @@
 .split-grip { left: -4px; }
 .split-head { container-type: inline-size; }
 .split-pane .composer { margin-top: 6px; }
-.split-pane .tray + .composer, .split-pane .compose-bar:not([hidden]) ~ .composer { margin-top: 0; }
+.split-pane :is(.compose-bar, .tray):not([hidden]) ~ .composer { margin-top: -1px; }
 .split-same { margin: 6px 16px 16px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: var(--r-md); color: var(--muted); font-size: var(--fs-row); text-align: center; }

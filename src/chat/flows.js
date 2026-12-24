@@ -1,6 +1,6 @@
-import { clean } from "../shared/basics.js";
+import { channelSlug, clean } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { channelSlug, clearHash, copy, GUEST, inviteUrl, store, toast } from "../core/helpers.js";
+import { clearHash, copy, GUEST, inviteUrl, store, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { fmGroup } from "../kit/form.js";

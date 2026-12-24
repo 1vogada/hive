@@ -1,5 +1,6 @@
-import { isBotIn, P, permsIn } from "../shared/governance.js";
+import { P, permsIn } from "../shared/governance.js";
 import { BOT_ABL, BOT_CMD, BOT_RATE, botCfgNorm, botCmdWhy, botObj, botWhy, botWordOf } from "../shared/bots.js";
+import { botOver } from "../shared/rows.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { authAt, iCan } from "../server/governance.js";
@@ -125,17 +126,8 @@ export const botOffText = (why) => "Hidden by this server's bot settings: " + (w
 export function botMsgMark(s, box, row, msg, gate) {
   if (gate.bot) { msg.botOff = gate.bot; return; }
   if (!msg.v || !gate.sec) return;
-  const a = authAt(s, Number(row.id)), c = a.botCfg && isBotIn(a, msg.s) ? a.botCfg.get(msg.s) : null;
-  if (!c) return;
-  const t = Date.parse(msg.at), from = t - 60e3;
-  let n = 0;
-  for (let i = box.rows.length - 1; i >= 0; i--) {
-    const x = box.rows[i], xt = Date.parse(x.at);
-    if (xt > t) continue;
-    if (xt <= from) break;
-    if (x.s === msg.s && x.id !== msg.id && !x.botOff && !x.local) n++;
-  }
-  if (n >= c.rate) msg.botOff = `over its limit of ${c.rate} message${c.rate === 1 ? "" : "s"} a minute here`;
+  const over = botOver(authAt(s, Number(row.id)), box.rows, msg.id, Date.parse(msg.at), msg.s);
+  if (over) msg.botOff = over;
 }
 // appendMessage's hook: a run of one bot's folded messages is one line; "Show" opens that run
 export function botFold(s, m, log) {
@@ -143,7 +135,7 @@ export function botFold(s, m, log) {
   const line = (n) => `${n} message${n === 1 ? "" : "s"} from ${who} hidden`;
   if (k && k.uid === m.s && log.lastElementChild === k.el) { k.list.push(m); k.txt.textContent = line(k.list.length); return true; }
   const list = [m], txt = mkEl("span", { text: line(1) });
-  const el = mkEl("div", { class: "msg blocked-msg bot-fold", title: botOffText(m.botOff) }, mkEl("span", { class: "blk-ico", ico: "bot" }), txt,
+  const el = mkEl("div", { class: "msg blocked-msg bot-fold", "data-fold": m.id, title: botOffText(m.botOff) }, mkEl("span", { class: "blk-ico", ico: "bot" }), txt,
     mkEl("span", { class: "bot-fold-why", text: "· " + (m.botOff === "paused" ? "paused by the server's bot settings" : "not allowed by the server's bot settings") }),
     mkEl("button", { type: "button", class: "linkish", text: "Show", onclick: () => { for (const x of list) x.botShow = true; if (m.th) scheduleThreadRender(); else scheduleRender(); } }));
   log.append(el);

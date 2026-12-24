@@ -23,7 +23,7 @@ export const cases = {
     await run(t, "alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: Date.now() + 36e5 }); return 0`);
     const out = await box(t, "bob", "!b.box");
     t.ok("timed out: no box, the strip says until when", out && /^You're timed out until /.test(out.strip) && !out.open && !out.rules, out || await now(t, "bob"));
-    const no = await run(t, "bob", `try { await submitThread("hello?"); return "sent"; } catch (e) { return e.message; }`);
+    const no = await run(t, "bob", `try { await sendWords(BOX.thread.d, "hello?"); return "sent"; } catch (e) { return e.message; }`);
     t.ok("nothing goes out around it", /^You're timed out/.test(no), no);
     t.ok("nor a voice message, nor a picture of a whiteboard", await run(t, "bob", `return voiceTarget("thread") === null && !!postNo(s, curThread(), curThread().chId)`));
     await run(t, "alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: 0 }); return 0`);
@@ -64,18 +64,18 @@ export const cases = {
   "a file for a thread, where files aren't allowed": async (t) => {
     await t.server({ people: ["bob"] }); await thread(t, "bob");
     await run(t, "alice", 'await sendGov(s, { k: "channel-perms", id: s.current, t: "r", tid: "everyone", a: 0, d: P.ATTACH }); return 0'); await t.until("bob", "return !iCan(s, P.ATTACH, s.current)");
-    await run(t, "bob", 'await addFiles([new File(["hello"], "a.txt", { type: "text/plain" })], true); return 0');
+    await run(t, "bob", 'await addFiles([new File(["hello"], "a.txt", { type: "text/plain" })], $("tText")); return 0');
     await t.p.bob.locator("#tText").fill("look at this"); await t.p.bob.keyboard.press("Enter"); await t.wait(200);
-    const now = await run(t, "bob", 'return [T.attach.length, $("tText").value, curThread().box.rows.length, $("toast").innerText.trim()]');
+    const now = await run(t, "bob", 'return [BOX.thread.d.files.length, $("tText").value, curThread().box.rows.length, $("toast").innerText.trim()]');
     t.ok("it says so, and the words and the file stay in the box", now[0] === 1 && now[1] === "look at this" && now[2] === 0 && /permission to attach files/.test(now[3]), now);
   },
   "what waits for a thread that has a slowmode, or is closed meanwhile": async (t) => {
     await t.server({ people: ["bob"] }); await thread(t, "bob");
-    const off = (on) => run(t, "bob", on ? 'store.set("hive-offline-demo", "1"); return 0' : 'store.del("hive-offline-demo"); obFlush(s); return 0'), write = async (...l) => { for (const w of l) await run(t, "bob", `await submitThread(${JSON.stringify(w)}); return 0`); };
+    const off = (on) => run(t, "bob", on ? 'store.set("hive-offline-demo", "1"); return 0' : 'store.del("hive-offline-demo"); obFlush(s); return 0'), write = async (...l) => { for (const w of l) await run(t, "bob", `await sendWords(BOX.thread.d, ${JSON.stringify(w)}); return 0`); };
     const waits = () => t.text("bob", "#threadLog .local-status"), here = (list) => t.until("alice", `const l = s.thr.byId.get("thr111111111").box.rows.filter((m) => m.n === "Bob").map((m) => m.t).join(); return l === ${JSON.stringify(list)}`, 4000);
     await off(true); await write("one", "two");
     await run(t, "alice", 'await sendGov(s, { k: "channel-settings", id: s.current, tslow: 5 }); return 0'); await t.until("bob", "return chanOf(s.g, s.current).tslow === 5"); await off(false);
-    t.ok("a slowmode for threads: the second one waits its turn", (await here("one")) === true && /^Waiting its turn/.test((await waits()).join(" | ")), await waits());
+    t.ok("a slowmode for threads: the second one waits its turn", (await here("one")) === true && (await t.until("bob", 'return /^Waiting its turn/.test((document.querySelector("#threadLog .local-status") || {}).innerText || "")', 3000)) === true, await waits());
     await run(t, "alice", 'setThreadClosed(s, s.thr.byId.get("thr111111111"), true); return 0'); await t.until("bob", 'return !!s.thr.byId.get("thr111111111").closed'); await off(false);
     const no = await t.until("bob", 'const x = document.querySelector("#threadLog .local-status"); return !!x && /^Couldn.t send: this thread is closed/i.test(x.innerText) && x.innerText', 4000);
     t.ok("closed: nothing goes in after that, and it says why", !!no && (await here("one")) === true, [no, await waits()]);
@@ -91,6 +91,22 @@ export const cases = {
     await run(t, "alice", `await togglePin(s, boxFor(s, s.current).byId.get(${JSON.stringify(spoiler)})); return 0`); await t.wait(300);
     const sys = (await t.text("alice", "#log .sys")).at(-1) || "";
     t.ok("nor in the line that says it was pinned", !/dies/.test(sys), sys);
+  },
+  "reading further up: what happens above it doesn't move it, in the chat, in a thread and in the chat beside": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice"); await p.setViewportSize({ width: 1500, height: 760 }); await thread(t, "bob");
+    const CH = (n) => `const id = chan("${n}").id, box = boxFor(s, id), send = (m) => sendEvent(s, id, m);`, TH = `const th = s.thr.byId.get("thr111111111"), box = th.box, send = (m) => sendThreadEvent(s, th, m);`;
+    for (const [what, log, its, open] of [["the chat", "log", CH("general"), ""], ["a thread", "threadLog", TH, `await openThread(s, "thr111111111");`], ["the chat beside", "splitLog", CH("design"), `closeThread(); openSplit(s, chan("design").id);`]]) {
+      await run(t, "alice", `${open} ${its} for (let i = 1; i <= 60; i++) await send({ k: "msg", t: "no " + i }); return 0`); await run(t, "bob", `await loadChannel(s, chan("design").id); return 0`); await t.until("bob", `${its} return box.rows.some((m) => m.t === "no 60")`);
+      await p.evaluate((l) => { const x = document.getElementById(l); x.scrollTop = x.scrollHeight - 1300; }, log); await t.wait(250);
+      // (the first message whose words begin on the screen, and how far down)
+      const see = () => p.evaluate((l) => { const x = document.getElementById(l), top = x.getBoundingClientRect().top, e = [...x.querySelectorAll(":scope > .msg .text")].find((e) => e.getBoundingClientRect().top >= top); return [e.innerText.trim(), Math.round(e.getBoundingClientRect().top - top)]; }, log), was = await see(), moved = [];
+      const after = async (name) => { await t.wait(350); const now = await see(); if (now[0] !== was[0] || Math.abs(now[1] - was[1]) > 2) moved.push([name, ...now]); }, no = (n) => `box.rows.find((m) => m.t === "no ${n}")`;
+      await run(t, "bob", `${its} await react(s, ${no(5)}, "👍"); return 0`); await after("a reaction");
+      await run(t, "alice", `${its} await send({ k: "del", ref: ${no(6)}.id }); return 0`); await after("one is deleted");
+      await run(t, "bob", `${its} await send({ k: "msg", t: "an answer", re: ${no(7)}.id }); return 0`); await after("somebody writes");
+      await run(t, "alice", `${its} await send({ k: "del", ref: ${no(7)}.id }); return 0`); await after("one that was answered is deleted");
+      t.ok(what, Number(was[0].slice(3)) > 12 && !moved.length, [was, ...moved]);
+    }
   },
   "a new post and a forwarded message ring devices where Hive is closed": async (t) => {
     await t.server({ people: [] });

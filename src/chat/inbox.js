@@ -1,18 +1,16 @@
 import { $ } from "../core/constants.js";
 import { store } from "../core/helpers.js";
-import { S } from "../core/state.js";
-import { mkEl } from "../kit/el.js";
 import { lsWait } from "../kit/list.js";
 import { panelOf, pnItem, sidePanel } from "../kit/panel.js";
 import { memberAvatar } from "../server/settings-dialog.js";
-import { canSee } from "../channels/private.js";
-import { dispName } from "../people/profiles.js";
-import { boxFor, EVERYONE_RE, loadChannel, mentionsMe } from "./incoming.js";
+import { wordsFrom } from "../channels/age-warning.js";
+import { saidBy } from "../people/profiles.js";
+import { EVERYONE_RE, mentionsMe } from "./incoming.js";
 import { snippet } from "./files.js";
 import { fmtWhen } from "../render/message.js";
 import { jumpToMessage } from "./message-links.js";
+import { boxScan, chatPlace, eachChat, scanSays } from "./all-chats.js";
 import { blockedMsg } from "../dm/friends.js";
-import { dmTitle } from "../dm/names.js";
 import { topBarNum } from "../ui/top-bar.js";
 
 // ---- 9. inbox: @mentions of you, @everyone/@here and replies to your messages, from everything
@@ -30,10 +28,7 @@ export function inboxItems() {
       if (kind) out.push({ s, chId, m, kind, t });
     }
   };
-  for (const s of S.servers.values()) {
-    for (const [chId, box] of s.msgs) if (s.channels.has(chId) && canSee(s, chId)) scan(s, chId, box, null);
-    if (s.thr) for (const t of s.thr.byId.values()) if (!t.stub && !t.lost && !t.gone && s.channels.has(t.chId) && canSee(s, t.chId)) scan(s, t.chId, t.box, t);
-  }
+  eachChat(scan);
   return out.sort((a, b) => (a.m.at < b.m.at ? 1 : -1)).slice(0, 150);
 }
 let inboxTimer = 0;
@@ -48,29 +43,12 @@ export function renderInboxBadge() {
 const inboxTools = (n) => [n > 0 && { icon: "checks", label: "Mark all read", run: () => { store.set(INBOX_READ, new Date().toISOString()); renderInboxBadge(); } }];
 export function openInbox() {
   const p = sidePanel("inbox", { title: "Inbox", sub: "Mentions of you and replies to you", icon: "inbox", btn: $("inboxBtn"), draw: drawInbox });
-  if (!p) return;
-  scanAllChannels(p);
-}
-async function scanAllChannels(p) {
-  p._scanning = true;
-  renderInboxBadge();
-  await Promise.all([...S.servers.values()].map(async (s) => {
-    for (const ch of s.chOrder.slice()) {
-      if (!p.isConnected) return;
-      if (!boxFor(s, ch).loaded && s.channels.has(ch) && canSee(s, ch)) { await loadChannel(s, ch); inboxSoon(); }
-    }
-  }));
-  p._scanning = false;
-  renderInboxBadge();
+  if (p) boxScan(p, 0, () => false, renderInboxBadge, renderInboxBadge);
 }
 const INBOX_KIND = { mention: "Mentioned you", reply: "Replied to you" };
 function drawInbox(p) {
   const read = store.get(INBOX_READ) || "", items = inboxItems();
-  const busy = p._scanning && mkEl("p", { class: "pn-say" }, "Checking all your channels…");
-  if (!items.length) return p._scanning ? [busy, lsWait(2)] : { icon: "inbox", title: "All quiet", text: "When someone mentions you or answers a message of yours, it shows here." };
-  return [busy, ...items.map((x) => {
-    const c = x.s.channels.get(x.chId), who = x.m.v ? dispName(x.s, x.m.s, x.m.n) : x.m.n;
-    return pnItem({ pic: memberAvatar(x.m.n, x.m.s, "avatar", x.s), who, where: `${x.s.dm ? dmTitle(x.s) : `${x.s.name} › #${c ? c.name : "?"}`}${x.t ? " › " + x.t.name : ""}`, text: snippet(x.m, 160), when: fmtWhen(x.m.at),
-      badges: [INBOX_KIND[x.kind] || x.kind], unread: x.m.at > read, run: () => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null) });
-  })];
+  if (!items.length) return p._scan ? [scanSays(p), lsWait(2)] : { icon: "inbox", title: "All quiet", text: "When someone mentions you or answers a message of yours, it shows here." };
+  return [scanSays(p), ...items.map((x) => pnItem({ pic: memberAvatar(x.m.n, x.m.s, "avatar", x.s), who: saidBy(x.s, x.m), where: chatPlace(x.s, x.chId, x.t), text: wordsFrom(x.s, x.chId, snippet(x.m, 160)), when: fmtWhen(x.m.at),
+    badges: [INBOX_KIND[x.kind] || x.kind], unread: x.m.at > read, run: () => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null) }))];
 }

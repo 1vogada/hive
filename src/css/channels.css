@@ -21,7 +21,7 @@ button.post-tag { cursor: pointer; }
 .post-card.closed { opacity: .7; }
 .post-title { font-size: var(--fs-body); overflow-wrap: anywhere; }
 .post-snip { font-size: var(--fs-help); color: var(--muted); overflow-wrap: anywhere; }
-.log > .ls-empty p { max-width: 340px; margin: 0; font-size: var(--fs-help); color: var(--muted); }
+.log > .ls-empty p { max-width: 340px; margin: 0; font-size: var(--fs-help); color: var(--muted); } .age-gate:focus { outline: none; }
 .post-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding: 0 16px 16px; }
 .media-tile { position: relative; aspect-ratio: 1; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; padding: 0; background: var(--panel); cursor: pointer; color: var(--text); font: inherit; }
 .media-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }

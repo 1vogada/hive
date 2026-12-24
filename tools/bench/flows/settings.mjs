@@ -242,11 +242,23 @@ export const cases = {
   },
   "a server or a channel muted for an hour: its menu says until when": async (t) => {
     await t.server({ people: [] }); const p = await t.page("alice"), value = async () => { const r = (await t.text("alice", ".mn .mn-i")).find((x) => /^Notify me/.test(x)); return (r || "").replace(/^Notify me ?\|? ?/, ""); };
-    for (const [what, open] of [["the server", `serverMenuAt(s, { x: 200, y: 60 })`], ["a channel", `channelMenu(s, s.current, { x: 200, y: 60 })`]]) {
+    for (const [what, open] of [["a channel", `channelMenu(s, s.current, { x: 200, y: 60 })`], ["the server", `serverMenuAt(s, { x: 200, y: 60 })`]]) {
       await t.ev("alice", open); await t.wait(100); const before = await value(); await p.getByRole("menuitem", { name: /^Notify me/ }).first().click(); await t.wait(150); await p.getByText("1 hour", { exact: true }).click(); await t.wait(100);
       await p.keyboard.press("Escape"); await p.keyboard.press("Escape"); await t.wait(200); await t.ev("alice", open); await t.wait(100);
       t.ok(what, !/until/.test(before) && /^Muted until .*\d/.test(await value()), [before, await value()]); await p.keyboard.press("Escape"); await t.wait(150);
     }
+  },
+  "a channel of a muted server: its menu says that it's the server, and until when": async (t) => {
+    await t.server({ people: ["bob"] }); const p = await t.page("alice");
+    // (what Mute and Notify me say in the menu of #design)
+    const menu = async () => { await t.ev("alice", `channelMenu(s, chan("design").id, { x: 200, y: 60 })`); await t.wait(100); const l = await t.ev("alice", `const l = [...document.querySelectorAll(".mn [role^=menuitem]")].filter((e) => e.getClientRects().length); return ["Mute", "Notify me"].map((w) => { const e = l.find((e) => (e.getAttribute("aria-label") || e.innerText).startsWith(w)); return e ? (e.getAttribute("aria-label") || e.innerText.replace(/\\s*\\n\\s*/g, ", ")) + ", " + e.getAttribute("aria-checked") : "none"; })`);
+      await p.getByRole("menuitem", { name: /^Notify me/ }).first().click(); await t.wait(120); const deep = (await t.text("alice", ".mn .mn-i")).filter((x) => /^As the server/.test(x)); await p.keyboard.press("Escape"); await p.keyboard.press("Escape"); await p.keyboard.press("Escape"); await t.wait(150); return [...l, ...deep]; };
+    const none = await menu(); t.ok("nothing is muted", none[0] === "Mute, false" && /^Notify me, All messages/.test(none[1]), none);
+    await t.ev("alice", `setLevel("s", s.id, "none", 60)`); const hour = await menu(); t.ok("the server for an hour", /^Mute, Muted with the server until .*\d.*, true$/.test(hour[0]) && /^Notify me, Muted until .*\d/.test(hour[1]) && /Muted until .*\d/.test(hour[2]), hour);
+    await t.ev("alice", `setLevel("s", s.id, "none")`); const on = await menu(); t.ok("the server, without an end", on[0] === "Mute, Muted with the server, true" && /^Notify me, Nothing/.test(on[1]), on);
+    await t.ev("alice", `setLevel("c", chan("design").id, "none")`); const own = await menu(); t.ok("the channel too, by hand", own[0] === "Mute, Until you switch it off, true", own);
+    await t.ev("alice", `setLevel("c", chan("design").id, "none", 60)`); const both = await menu(); t.ok("the channel for an hour", /^Mute, Muted until .*\d.*, true$/.test(both[0]), both);
+    await t.ev("alice", `setLevel("c", chan("design").id, null); setLevel("s", s.id, "all"); await sendGov(s, { k: "channel-settings", id: chan("design").id, notif: "none" })`); await t.wait(300); const first = await menu(); t.ok("a channel that is silent to begin with, in a server that isn't", first[0] === "Mute, Until you switch it off, true" && /Nothing/.test(first[2]), first);
   },
   "settings search: the way people put it, with words that are in no setting's name": async (t) => {
     await t.server({ people: [] }); const p = await t.page("alice"), first = async (w) => { await p.locator("dialog[open]").last().getByPlaceholder("Search settings").fill(w); await t.wait(60); return ((await t.text("alice", "dialog[open] .set-hit"))[0] || "nothing").split(" | ")[0]; };

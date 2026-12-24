@@ -1,3 +1,4 @@
+import { VIDEO_TYPES } from "../shared/messages.js";
 import { DEMO } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { setIcon } from "../ui/icons.js";
@@ -8,7 +9,7 @@ import { downloadFile, fmtSize } from "../chat/files.js";
 import { fillText, highlightInto } from "../render/highlight.js";
 import { prefs } from "../settings/prefs.js";
 import { fileBytes } from "../chat/forwarding.js";
-import { keepVideo, VIDEO_TYPES, videoEls, videoFile } from "./embeds.js";
+import { keepVideo, videoEls, videoFile } from "./embeds.js";
 import { vNow } from "./voice.js";
 
 // ---------- file previews ----------

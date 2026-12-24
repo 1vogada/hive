@@ -10,6 +10,8 @@ export const KEY_ACTS = [
   ["unDown", "Alt+Shift+ArrowDown", "Next unread channel"],
   ["srvUp", "Mod+Alt+ArrowUp", "Previous server"],
   ["srvDown", "Mod+Alt+ArrowDown", "Next server"],
+  ["areaNext", "F6", "Next part of the window: servers, channels, messages, message box, members"],
+  ["areaPrev", "Shift+F6", "Previous part of the window"],
   ["side", "Mod+\\", "Show or hide the channel list"],
   ["settings", "Mod+,", "User settings"],
   ["list", "Mod+/", "The list of shortcuts"],

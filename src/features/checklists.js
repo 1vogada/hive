@@ -1,7 +1,9 @@
 import { clean } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { CL_ADD, CL_ITEM, CL_MAX, CL_TITLE, clEvent, clState, clText, govFx, mayDelete } from "../shared/messages.js";
-import { isTouch, toast } from "../core/helpers.js";
+import {
+  CL_ADD, CL_ITEM, CL_MAX, CL_TITLE, clEvent, clKeep, clState, clText, govFx, mayDelete,
+} from "../shared/messages.js";
+import { isTouch, quoted, toast, toastOn } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
@@ -11,9 +13,9 @@ import { dialogBox } from "../kit/dialog.js";
 import { iCan } from "../server/governance.js";
 import { quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
+import { fillSaid } from "../channels/names.js";
 import { dispName } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
-import { fillInline } from "../render/markdown.js";
 import { ensureName } from "../chat/flows.js";
 import { sendFor } from "../threads/sending.js";
 import { seenFmt } from "../chat/seen-heads.js";
@@ -31,7 +33,9 @@ import { taskChip, taskDialog } from "./tasks.js";
 //   {k:"check", ref, add: [1-10 texts]}            new items at the end. The checklist's author, anyone with Manage
 //                                                  messages, or (cl.open, "Anyone here can add items") anyone who
 //                                                  may post there
-//   {k:"check", ref, rm: [item keys]}              items removed: the author or Manage messages (mayDelete's rule)
+//   {k:"check", ref, rm: [item keys], un: true?}   items removed: the author or Manage messages (mayDelete's rule). un: back
+//                                                  again, where they were: by who took them off, or with Manage messages
+//                                                  (an older app sees them as removed)
 //   {k:"check", ref, i: item key, as: {u, d}}      who the item is for and its day (src/features/tasks.js). Anyone who may
 //                                                  post there; the latest row per item wins
 // Item keys: "0".."n-1" for the message's own items, "<row id of the add>.<j>" for added ones, so nobody can pick a
@@ -45,11 +49,9 @@ export function onCheck(box, row, p, gate) {
   govFx(f, gate, p);
   const e = clEvent(p, row.id, row.created_at, f);
   if (!e) return false;
-  if (!box.checks) box.checks = new Map();
-  let l = box.checks.get(e.ref);
-  if (!l) { if (box.checks.size > 5000) return false; l = []; box.checks.set(e.ref, l); }
-  if (l.length >= 3000 || l.some((x) => x.rid === e.rid)) return false;
-  l.push(e);
+  const l = (box.checks ||= new Map()).get(e.ref) || [];
+  if (!clKeep(l, e)) return false;
+  box.checks.set(e.ref, l);
   return true;
 }
 // where message m lives: its thread (or null) and channel
@@ -76,7 +78,7 @@ export function renderChecklist(s, box, m, cl, body, text) {
   const done = items.filter((x) => x.done).length;
   const card = mkEl("div", { class: "checklist" + (items.length && done === items.length ? " all-done" : "") });
   const title = mkEl("div", { class: "cl-title" });
-  fillInline(title, cl.t);
+  fillSaid(title, cl.t, s);
   card.append(mkEl("div", { class: "poll-tag" }, icon("checklist"), " Checklist"), title);
   const list = mkEl("div", { class: "cl-items" });
   list.setAttribute("role", "list");
@@ -94,7 +96,7 @@ export function renderChecklist(s, box, m, cl, body, text) {
       clSend(s, m, { i: x.key, on: !x.done }, cb);
     };
     const lab = mkEl("span", { class: "cl-label" });
-    fillInline(lab, x.t);
+    fillSaid(lab, x.t, s);
     if (x.add) lab.title = "Added by " + dispName(s, x.add.s, x.add.n) + " · " + seenFmt(x.add.at);
     row.append(cb, lab);
     if (x.by) {
@@ -112,7 +114,7 @@ export function renderChecklist(s, box, m, cl, body, text) {
     if (mayRm) {
       const rm = mkEl("button", { type: "button", class: "icon-btn cl-rm", title: "Remove this item" }, icon("x"));
       rm.setAttribute("aria-label", "Remove " + x.t);
-      rm.onclick = (e) => { e.stopPropagation(); clSend(s, m, { rm: [x.key] }, rm); };
+      rm.onclick = (e) => { e.stopPropagation(); clRemove(s, m, x, rm); };
       row.append(rm);
     }
     list.append(row);
@@ -132,9 +134,23 @@ export function renderChecklist(s, box, m, cl, body, text) {
 async function clSend(s, m, ev, btn) {
   if (btn && btn.getAttribute("aria-busy")) return;
   if (btn) btn.setAttribute("aria-busy", "true"); // until the row comes back and the card is drawn again (switched off it would lose the keyboard's focus)
-  try { await sendFor(s, m, { k: "check", ref: m.id, ...ev }); }
+  try { await sendFor(s, m, { k: "check", ref: m.id, ...ev }); return true; }
   catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Not saved")); }
   finally { if (btn) btn.removeAttribute("aria-busy"); }
+}
+// gone for everyone at once, so it doesn't ask first: Undo puts it back where it was. The next one off the same list joins
+// the line while that is still there
+let clGone = null; // that line: {s, id: the list's, keys, opt}
+async function clRemove(s, m, x, btn) {
+  if (!(await clSend(s, m, { rm: [x.key] }, btn))) return;
+  const more = clGone && clGone.s === s && clGone.id === m.id && toastOn(clGone.opt), keys = [...(more ? clGone.keys : []), x.key].slice(-CL_MAX);
+  clGone = { s, id: m.id, keys, opt: { action: "Undo", undo: true, ms: 8000, run: () => clBack(s, m, keys) } };
+  toast(more ? `Removed ${keys.length} items` : `Removed ${quoted(x.t)}`, clGone.opt);
+}
+async function clBack(s, m, keys) {
+  const room = CL_MAX - clItemsOf(s, m).length;
+  if (room < 1) return toast("The list is full now");
+  if (await clSend(s, m, { rm: keys, un: true }) && room < keys.length) toast(`Only ${room} of ${keys.length} are back: the list is full now`);
 }
 // ---- writing one. A pasted list becomes one item per line, without its bullets, numbers and boxes
 const clLine = (x) => clean(x.replace(/^\s*(?:(?:[-*•]|\[[ xX]?\]|☐|☑️?|✅|\d+[.)])\s+)+/, ""), CL_ITEM);
@@ -148,8 +164,8 @@ export function openChecklistDialog(k, title) {
   const items = lsLines({ label: "Items", values: ["", "", ""], max: CL_MAX, letters: CL_ITEM, placeholder: "Item", add: "Add an item", fix: clLine, each: clBox, hint: (n) => (n ? `${n} of ${CL_MAX}` : `Up to ${CL_MAX}`), from: name.input });
   dialogBox({ id: "dlgChecklist", title: "New checklist", icon: "checklist", size: "md", guard: true, focus: () => (name.value && !isTouch ? items.querySelector("input") : null),
     body: [name, items, fmGroup({}, fmSwitch({ title: two ? "Both of you can add items" : "Everyone here can add items", desc: `${two ? "Both of you" : "Everyone who can post here"} can tick and untick them either way.`, on: open, set: (on) => { open = on; },
-      more: s.g && s.g.secured ? "You and people with Manage messages can always add and remove items." : "You can always add and remove items." }))],
-    acts: [{ label: "Cancel", close: true }, { label: "Post checklist", primary: true, fb: { fail: "Not posted" }, run: async () => {
+      more: s.g && s.g.secured ? "You and people with Manage messages can always add and remove items." : "You can always add and remove items." })), chat.note],
+    acts: [{ label: "Cancel", close: true }, { label: chat.word + " checklist", primary: true, fb: { fail: "Not posted" }, run: async () => {
       const cl = { t: clean(name.value, CL_TITLE), i: items.values().map((x) => clean(x, CL_ITEM)).filter(Boolean).slice(0, CL_MAX), open };
       if (!cl.t) { name.err("Give the checklist a title"); name.input.focus(); return false; }
       if (!cl.i.length) { items.err("Write at least one item"); items.focus(); return false; }

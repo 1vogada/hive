@@ -103,7 +103,7 @@ document.addEventListener("scroll", (e) => {
   saveScrolled.add(t);
 }, { capture: true, passive: true });
 // a readable reason: governance refusals (sendGov), rate limits, being signed out, the network
-const FB_START = /^(The|A|An|This|That|That's|These|It|You|Your|You're|Too|Only|Not|No|Nobody|Someone|Something|There|Couldn't|Could|Can't|Send|Sent|Wrong|View|Usernames|Unknown|Simulated|Join|Invites|Hidden|Files|Bad|Slowmode|Usage|Stopped|Server|Links|Enter|Big|At|Another|Adding|Pick|Write|Give|Check|Wait|Ask|Try)\b/;
+const FB_START = /^(The|A|An|This|That|That's|These|It|You|Your|You're|Too|Only|Not|No|Nobody|Someone|Something|There|Couldn't|Could|Can't|Send|Sent|Wrong|View|Messages|Usernames|Unknown|Simulated|Join|Invites|Hidden|Files|Bad|Slowmode|Usage|Stopped|Server|Links|Enter|Big|At|Another|Adding|Pick|Write|Give|Check|Wait|Ask|Try)\b/;
 export function fbText(e, fail = "Not saved") {
   if (e && e.pending) return e.message;
   let why;

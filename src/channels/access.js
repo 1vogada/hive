@@ -1,5 +1,6 @@
 import { aiShut, P, permsIn, rolePos, topPos } from "../shared/governance.js";
 import { ckAllowed, ckAt, ckCur, ckDue, ckMembers, ckOf, layerOf } from "../shared/keys.js";
+import { slowExemptAt } from "../shared/rows.js";
 import { DEMO } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
@@ -17,7 +18,6 @@ import {
   askOpens, CH_STAY, chIf, chLost, chShut, opensIn, owCant, owMine, owName, owOf, owPills, owTitle, setOw, whoItems,
 } from "./permissions.js";
 import { canSee, chanPrivate } from "./private.js";
-import { slowExemptAt } from "./slowmode.js";
 import { chanLayer, ckHave, ckRotate, ckTick } from "./keys.js";
 import { setMemberRole } from "../server/roles.js";
 import { dispName } from "../people/profiles.js";

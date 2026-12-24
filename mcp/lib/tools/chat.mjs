@@ -4,14 +4,14 @@ import { BUCKET, dec, LONG_MAX, MAX_FILE, MAX_FILES, MAX_LEN } from "../../../sr
 import { botWhy, propState } from "../../../src/shared/bots.js";
 import { P } from "../../../src/shared/governance.js";
 import { layerOf } from "../../../src/shared/keys.js";
+import { oneEmoji } from "../../../src/shared/messages.js";
 import { botConfigOut, botRateRefuse, botRefuse, botSentNote } from "../bots.mjs";
 import { context, downloadsDir, readConfig, saveName, serverEntries, writeConfig } from "../config.mjs";
-import { fail, log, MAX_IMAGE, MAX_TEXT, oneEmoji, secretFrom } from "../core.mjs";
-import { decryptFile, inviteFrom } from "../crypto.mjs";
+import { fail, log, MAX_IMAGE, MAX_TEXT, secretFrom, unb64u } from "../core.mjs";
+import { aesKey, decryptFile, inviteFrom } from "../crypto.mjs";
 import { brakeAfter, brakeCheck, rest, withTimeout } from "../db.mjs";
-import { issueOn } from "../features.mjs";
-import { looksText, sniffImage, vofText } from "../files.mjs";
-import { aiRefuse, channelAi, iCan, inRoster } from "../gov.mjs";
+import { fileType, looksText, sniffImage, vofText } from "../files.mjs";
+import { chanRefuse, iCan, inRoster, mayRead } from "../gov.mjs";
 import { LATER_MAX, LATER_MIN, nowSrv, PER_MSG_MAX, PER_MSG_MIN, voNow } from "../identity.mjs";
 import { checkPending, joinInviteTool, pendingJoins } from "../joining.mjs";
 import { ckVerKey, epochKey, locked } from "../keys.mjs";
@@ -21,12 +21,14 @@ import {
 } from "../live.mjs";
 import { propOut } from "../manage.mjs";
 import {
-  buildChannel, checkOwn, decodeRow, expired, fetchMessage, fmtMsg, gateRow, laterDue, laterSaw, loadHistory, markSeen,
-  toMsg,
+  buildChannel, buildNew, checkOwn, decodeRow, expired, fetchMessage, fmtMsg, laterDue, leftOut, loadHistory, markSeen,
+  messageNow,
 } from "../messages.mjs";
 import { metaReplaySoon, refreshMeta } from "../meta.mjs";
 import { ensureMember, insert, insertMeta, knock, mayWrite, needPerm } from "../posting.mjs";
-import { allServers, findChannel, label, resetShown, resetText, resolve, serverState, shortId } from "../servers.mjs";
+import {
+  allServers, chanRef, findChannel, label, resetShown, resetText, resolve, serverState, shortId,
+} from "../servers.mjs";
 import { channelFlags, checkText, intArg, sameExp, serverFlags, timeArg } from "../tool-args.mjs";
 import { CHANNEL, MSG_ID, READS, RO, SERVER } from "./schema.mjs";
 
@@ -63,14 +65,14 @@ export const CHAT_TOOLS = [
       const { srv } = await resolve(ctx, a, signal, { channel: false });
       return {
         server: label(srv),
-        channels: srv.chOrder.map((id) => { const c = srv.channels.get(id); return { name: "#" + c.name, id: c.id, encrypted: !c.plain, ...(c.topic ? { topic: c.topic } : {}), ...channelFlags(srv, c) }; }),
+        channels: srv.chOrder.map((id) => { const c = srv.channels.get(id); return { name: "#" + c.name, id: chanRef(c), encrypted: !c.plain, ...(c.topic ? { topic: c.topic } : {}), ...channelFlags(srv, c) }; }),
         ...(srv.g.secured ? { bot_config: botConfigOut(srv, ctx.name) } : {}), // what this bot may do here (Server settings → Bots)
       };
     },
   },
   {
     name: "hive_read", title: "Read channel",
-    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). A view-once attachment (a photo, video or file sent with \"view once\" in the app) is never fetched or shown here: the message has view_once_attachment: {what, count, opened_by} and its text says \"[view-once photo: …]\"; it is gone once everyone has opened it in the app, at the latest 7 days after it was sent. In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true (reply_to too, when the original is yours); author_bot: true marks authors whose roster entry is a bot. In a channel with issue mode on, every message has issue: {status: open, doing (in progress), done, wontfix, or null (not an issue); archived: true|false} (archived issues are hidden in the app's main view). A dice roll (/roll in the app) has dice: {spec, sides, rolls, mod, total}, made by the roller's app; its text is the same in words. A poll has poll: {question, multiple_answers, ends_at?, ended, total_votes, answers: [{text, votes, percent, by (voters' names), mine?}]}; an anonymous poll has anonymous: true and no names at all (nobody can tell who voted, this tool included). Vote with hive_poll. A role picker (an admin's \"Pick your roles\" card in the app, members click it to take roles) has role_picker: [{group, pick_one, roles: [{name, mine?}]}] as the roles are set up now, and its text says the same (this bot never picks roles for itself). A checklist has checklist: {title, others_can_add, done, total, items: [{key, text, done, ...}]}; tick, add or remove items with hive_checklist. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; author is the name the server knows for that id (claimed_name, when present, is another name the message itself claims: proof of nothing); not_a_member: true marks a signed message from someone who isn't in the server (an open channel takes rows from anyone with its link); in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. Messages scheduled by others (send later) don't appear before their time; then they show with that time as their time. Your own scheduled ones show with scheduled_for (cancel with hive_delete). To page back, pass the id of the oldest message you have as `before`.",
+    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied; what the app hides isn't there, and in a forum or media channel only the posts are, without their threads). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). The text [GIF] is a message that is only the link of a GIF: people see the picture. A view-once attachment (a photo, video or file sent with \"view once\" in the app) is never fetched or shown here: the message has view_once_attachment: {what, count, opened_by, opened_by_ids} and its text says \"[view-once photo: …]\"; it is gone once everyone has opened it in the app, at the latest 7 days after it was sent. In a server with view-once mode on, messages have view_once: true, seen_by and seen_by_ids, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true (reply_to too, when the original is yours); author_bot: true marks authors whose roster entry is a bot. In a channel with issue mode on, every message has issue: {status: open, doing (in progress), done, wontfix, or null (not an issue); archived: true|false} (archived issues are hidden in the app's main view). A dice roll (/roll in the app) has dice: {spec, sides, rolls, mod, total}, made by the roller's app; its text is the same in words. A poll has poll: {question, multiple_answers, ends_at?, ended, total_votes, answers: [{text, votes, percent, by (voters' names), by_ids, mine?}]}; an anonymous poll has anonymous: true and no names at all (nobody can tell who voted, this tool included). Vote with hive_poll. A role picker (an admin's \"Pick your roles\" card in the app, members click it to take roles) has role_picker: [{group, pick_one, roles: [{name, mine?}]}] as the roles are set up now, and its text says the same (this bot never picks roles for itself). A checklist has checklist: {title, others_can_add, done, total, items: [{key, text, done, ...}]}; tick, add or remove items with hive_checklist. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; author is the name the server knows for that id (nickname, when present: what people see for them in this server; claimed_name, when present: somebody else's name, which the message itself claims: proof of nothing). Two people can have the same name, so go by the ids; not_a_member: true marks a signed message from someone who isn't in the server (an open channel takes rows from anyone with its link); forwarded_from: where the sender's app says the message was forwarded from (nothing proves it, except with an author_id: then it is from the original itself); in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. Messages scheduled by others (send later) don't appear before their time; then they show with that time as their time. Your own scheduled ones show with scheduled_for (cancel with hive_delete). To page back, pass the id of the oldest message you have as `before`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -103,7 +105,7 @@ export const CHAT_TOOLS = [
   },
   {
     name: "hive_send", title: "Send message",
-    description: "Post a message in a Hive channel, as the name from the config (default \"Claude\"). Optionally send it later (send_at). Text up to 2000 characters, or up to 10000 if this identity has a role with Send long messages in that server (a longer text without it is refused, since every app would cut it to 2000); Hive renders **bold**, *italic*, `code`, ```code blocks```, > quotes, ||spoilers|| and @name mentions. Optionally reply to a message by id. Optionally make it a disappearing message (disappear_after_seconds); in a channel with a disappearing-messages timer every message disappears after that timer anyway (the shorter of the two wins).",
+    description: "Post a message in a Hive channel, as the name from the config (default \"Claude\"). Optionally send it later (send_at). Text up to 2000 characters, or up to 10000 if this identity has a role with Send long messages in that server (a longer text without it is refused, since every app would cut it to 2000); Hive renders **bold**, *italic*, `code`, ```code blocks```, > quotes, ||spoilers|| and @name mentions. Optionally reply to a message by id. Optionally make it a disappearing message (disappear_after_seconds); in a channel with a disappearing-messages timer every message disappears after that timer anyway (the shorter of the two wins). Refused, and nothing is sent, while the channel's slowmode holds this MCP server back (the error says for how long) and in forum and media channels (the app shows only posts there, and this MCP server can't start one).",
     inputSchema: {
       type: "object",
       properties: {
@@ -248,7 +250,7 @@ export const CHAT_TOOLS = [
   },
   {
     name: "hive_wait_for_messages", title: "Wait for new messages",
-    description: "Wait (on live updates, not by polling) until someone else posts a new message in a channel, or anywhere in the server when channel is omitted, then return the new messages (oldest first). Returns an empty list with timed_out: true after timeout_seconds. By default it waits for messages newer than what you last saw with hive_read / this tool in that channel (or newer than now); pass `since` to choose. Use the returned `cursor` as `since` next time to never miss anything. A message someone scheduled (send later) comes when it is due, if this MCP server saw it posted (here or in hive_read); hive_read always has it from then on. While this MCP server has management proposals waiting, a person approving or rejecting one also ends the wait: proposals_decided lists them (as hive_proposals shows them).",
+    description: "Wait (on live updates, not by polling) until someone else posts a new message in a channel, or anywhere in the server when channel is omitted, then return the new messages (oldest first), as they stand then: with an edit that came right after, without one that was deleted. Returns an empty list with timed_out: true after timeout_seconds. By default it waits for messages newer than what you last saw with hive_read / this tool in that channel (or newer than now); pass `since` to choose. Use the returned `cursor` as `since` next time to never miss anything. A message someone scheduled (send later) comes when it is due, if this MCP server saw it posted (here or in hive_read); hive_read always has it from then on. While this MCP server has management proposals waiting, a person approving or rejecting one also ends the wait: proposals_decided lists them (as hive_proposals shows them).",
     inputSchema: {
       type: "object",
       properties: {
@@ -265,7 +267,7 @@ export const CHAT_TOOLS = [
     async run(ctx, a, { signal, progress }) {
       const { srv } = await resolve(ctx, a, signal, { channel: false });
       const ch = a.channel != null && a.channel !== "" ? findChannel(srv, a.channel) : null;
-      if (ch) aiRefuse(srv, ch); // (AI modes)
+      if (ch) chanRefuse(srv, ch);
       if (ch) botRefuse(srv, "wait", ch); // paused, or not active there (bot settings)
       const timeout = intArg(a.timeout_seconds, 60, 1, 120);
       const f = feedOf(ctx, srv);
@@ -273,7 +275,7 @@ export const CHAT_TOOLS = [
       let since = await timeArg(ctx, srv, ch, a.since, "since", signal) || (ch ? srv.cursors.get(ch.room) : srv.cursorAll) || null;
       if (since) since = tsNorm(since) || since;
       const deadline = Date.now() + timeout * 1000;
-      const seen = new Set();
+      const seen = new Set(), news = new Map(), handed = new Set(); // news: channel id -> what came there during this wait
       const mine0 = srv.g.secured ? [...srv.g.props.values()].filter((p) => p.by === srv.me && propState(p, nowSrv()) === "pending").map((p) => p.id) : []; // (bot approvals)
       let holes = f.holes, wasLive = false;
       f.waiting++;
@@ -301,25 +303,32 @@ export const CHAT_TOOLS = [
             if (r.room !== srv.metaRoom) found.push(r);
           }
           if (found.length) await metaReplaySoon(ctx, srv); // a clear that came with them counts
-          const got = [];
+          const got = [], now = new Set(); // now: the channels with something new
           for (const r of found) {
             const c = srv.channels.get(srv.rooms.get(r.room));
-            if (!c || channelAi(srv, c) === "none") continue; // never a user-only channel (AI modes)
+            if (!c || !mayRead(srv, c)) continue;
             if (srv.g.secured && botWhy(srv.g, srv.me, "wait", c.id)) continue; // paused, or not active in that channel (bot settings)
-            const ev = await decodeRow(srv, c, r);
-            if (!ev || ev.kind !== "msg" || !(ev.gate = await gateRow(srv, ev.row, ev.p, c.id))) continue;
-            const m = toMsg(srv, c, ev);
-            if (!m || m.s === srv.me || expired(m.exp) || Number(m.id) <= (c.clearTo || 0)) continue; // (cleared channel)
-            if (m.lat > nowSrv()) { laterSaw(srv, c, m, ev.at); continue; } // send later: handed out when it's due (laterDue)
-            if (issueOn(srv, c)) m.issue = { status: m.iss0 ? "open" : null, archived: false }; // issue mode: just posted, nothing changed it yet
-            let byId = null;
-            if (m.re) { try { const orig = await fetchMessage(ctx, srv, c, m.re, signal); byId = new Map([[orig.id, orig]]); } catch {} }
-            got.push({ m, c, byId });
+            let ev;
+            try { ev = await decodeRow(srv, c, r); } catch (e) { leftOut(r.id, e); }
+            if (!ev || ev.locked) continue;
+            if (!news.has(c.id)) news.set(c.id, []);
+            news.get(c.id).push(ev);
+            now.add(c.id);
           }
-          for (const x of await laterDue(ctx, srv, ch, signal)) if (x.m.s !== srv.me && !expired(x.m.exp)) got.push(x); // send later: due now
+          for (const id of now) { // everything of this wait together: a message, and the edit, delete or thread that came after it
+            const c = srv.channels.get(id), evs = news.get(id), mineToo = new Set(evs.map((e) => e.id)), b = await buildNew(ctx, srv, c, evs, signal);
+            for (const m of b.msgs) {
+              if (!mineToo.has(m.id) || handed.has(m.id) || m.deleted || m.s === srv.me) continue;
+              handed.add(m.id);
+              let byId = b.byId;
+              if (m.re && !byId.has(m.re)) { try { byId = new Map([[m.re, await messageNow(ctx, srv, c, m.re, signal)]]); } catch (e) { if (signal?.aborted) throw e; } }
+              got.push({ m, c, byId, pins: b.pins });
+            }
+          }
+          for (const x of await laterDue(ctx, srv, ch, signal)) if (x.m.s !== srv.me && !expired(x.m.exp) && !handed.has(x.m.id)) got.push(x); // send later: due now
           // view-once: what it returns counts as seen (a seen row per channel)
           for (const c of new Set(got.map((x) => x.c))) await markSeen(ctx, srv, c, got.filter((x) => x.c === c).map((x) => x.m), signal);
-          const out = got.map(({ m, c, byId }) => fmtMsg(srv, m, { byId, channel: c }));
+          const out = got.map(({ m, c, byId, pins }) => fmtMsg(srv, m, { byId, pins, channel: c }));
           if (since) { if (ch) srv.cursors.set(ch.room, since); else srv.cursorAll = since; }
           const bc = srv.g.secured ? { bot_config: botConfigOut(srv, ctx.name) } : {}; // (bot settings: the bot follows changes without a restart)
           const decided = mine0.map((id) => srv.g.props.get(id)).filter((p) => p && p.done).map((p) => propOut(ctx, srv, p)); // (bot approvals)
@@ -357,7 +366,7 @@ export const CHAT_TOOLS = [
     async run(ctx, a, { signal }) {
       const { srv, ch } = await resolve(ctx, a, signal);
       botRefuse(srv, "attachment", ch); // (bot settings)
-      const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
+      const m = await messageNow(ctx, srv, ch, a.message_id, signal);
       if (!m.files.length && m.vof) fail(`Message ${m.id} has a ${vofText(m.vof)}: it can only be opened once, by a person in the Hive app, so this tool doesn't fetch it.`);
       if (!m.files.length) fail(`Message ${m.id} has no attachments.`);
       const i = intArg(a.index, 0, 0, MAX_FILES - 1);
@@ -372,11 +381,11 @@ export const CHAT_TOOLS = [
       if (Number(r.headers.get("content-length")) > MAX_FILE + 64) fail("The file is larger than Hive's 10 MB limit; not downloading it.");
       let bytes = new Uint8Array(await r.arrayBuffer());
       if (f.iv) {
-        const l = layerOf(f.iv), key = l.L === "x" ? null : l.L === "c" ? await ckVerKey(srv, l.ch, l.cv) : await epochKey(srv, l.L);
+        const l = layerOf(f.iv), key = l.L === "x" ? null : l.L === "k" ? await aesKey(unb64u(l.key)) : l.L === "c" ? await ckVerKey(srv, l.ch, l.cv) : await epochKey(srv, l.L);
         if (!key) fail("The file is sealed with a key this MCP server doesn't have.");
         try { bytes = await decryptFile(key, f.p, l.iv, bytes); } catch { fail("The file couldn't be decrypted (damaged or not from this server)."); }
       }
-      const about = `${f.name} (${f.type || "unknown type"}, ${bytes.length} bytes) from ${m.n}, message ${m.id}`;
+      const about = `${f.name} (${fileType(f)}, ${bytes.length} bytes) from ${m.n}, message ${m.id}`;
       let saved = "";
       if (a.save_to) {
         // Chat content can steer the model that calls this, so save_to is only ever a file name inside one folder:

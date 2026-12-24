@@ -5,8 +5,10 @@ import { quietError } from "../server/role-picker.js";
 import { prefs } from "../settings/prefs.js";
 import { cbAnchor } from "../composer/drawer.js";
 import { nowSrv } from "./disappearing.js";
-import { boxOff, CMP } from "../chat/extras.js";
+import { BOX, draftPick } from "../composer/boxes.js";
+import { boxOff } from "../chat/extras.js";
 import { cmpButton } from "../composer/extra-buttons.js";
+import { logFor } from "./split.js";
 
 // ---------- message effects ----------
 // {k:"msg", t, ef: "confetti"}: the message plays an effect over the chat, once, for everyone who has that channel open
@@ -17,31 +19,30 @@ import { cmpButton } from "../composer/extra-buttons.js";
 const MFX = { confetti: ["Confetti", "🎉"], fireworks: ["Fireworks", "🎆"], hearts: ["Hearts", "💕"], balloons: ["Balloons", "🎈"], snow: ["Snow", "❄️"], shake: ["Shake", "🫨"] };
 const MFX_LATE = 10 * 60e3, MFX_GAP = 1500; // a burst of effect messages: one at a time, the rest only have the button
 export const MFX_OPTS = Object.entries(MFX).map(([k, [name]]) => [k, name]);
-const mfxNext = { main: "", thread: "" };
-const mfxFresh = new Set(); // live messages whose effect hasn't played here yet
+const mfxFresh = new Map(); // live messages whose effect hasn't played here yet → their server
 const mfxPlayed = new WeakSet();
-const cleanMfx = (v) => (typeof v === "string" && Object.prototype.hasOwnProperty.call(MFX, v) ? v : null);
+export const cleanMfx = (v) => (typeof v === "string" && Object.prototype.hasOwnProperty.call(MFX, v) ? v : null);
 const mfxOf = (m) => m.mfx || (m.local && m.send && cleanMfx(m.send.payload.ef)) || null;
 
-// ---- sending: the pick for the next message, or "/effect <name> <text>"
+// ---- sending: what was picked for the next message (its draft's ef), or "/effect <name> <text>"
 export const EFFECT_RE = /^\s*\/effect(?:\s+(\S+))?(?:\s+([\s\S]*))?$/i;
-export function mfxCmd(text, k) {
+export function mfxCmd(text) {
   const m = EFFECT_RE.exec(text);
-  if (!m) return { text, ef: mfxNext[k] };
+  if (!m) return { text, ef: "" };
   const ef = cleanMfx((m[1] || "").toLowerCase());
   if (!ef) throw quietError("Usage: /effect " + Object.keys(MFX).join("|") + " your message");
   return { text: (m[2] || "").trim(), ef };
 }
-export function mfxSet(k, v) {
-  mfxNext[k] = v;
-  const b = $(k === "thread" ? "tEffectBtn" : "effectBtn");
+export const mfxName = (ef) => MFX[ef][0].toLowerCase();
+export function mfxShow(k) {
+  const v = BOX[k].d.ef, b = $({ main: "effectBtn", thread: "tEffectBtn" }[k]);
   if (!b) return;
   b.classList.toggle("on", !!v);
   b.setAttribute("aria-pressed", String(!!v));
-  b.title = v ? `Your next message comes with ${MFX[v][0].toLowerCase()}. Click to change` : "Send with an effect (or type /effect)";
+  b.title = v ? `Your next message comes with ${mfxName(v)}. Click to change` : "Send with an effect (or type /effect)";
 }
 function mfxMenu(k, b) {
-  const now = mfxNext[k], pick = (v) => () => { mfxSet(k, v); if (v) mfxPlay(v, k === "thread"); $(CMP[k].ta).focus(); };
+  const { d } = BOX[k], now = d.ef, pick = (v) => () => { draftPick(d, { ef: v }); if (v) mfxPlay(v, $(k === "thread" ? "threadLog" : "log")); };
   openMenu(cbAnchor(b), [
     ...Object.entries(MFX).map(([v, [name, e]]) => ({ label: name, pic: () => mkEl("span", { class: "mn-emo", text: e }), picked: now === v, run: pick(v) })),
     "-", { label: "No effect", icon: "x", picked: !now, run: pick("") },
@@ -49,40 +50,40 @@ function mfxMenu(k, b) {
 }
 export function wireMfx() {
   for (const k of ["main", "thread"]) {
-    cmpButton(k, { id: "effectBtn", tid: "tEffectBtn", ico: "party", title: "Send with an effect (or type /effect)", run: (b) => boxOff($(CMP[k].ta)) || mfxMenu(k, b) }).setAttribute("aria-pressed", "false");
+    cmpButton(k, { id: "effectBtn", tid: "tEffectBtn", ico: "party", title: "Send with an effect (or type /effect)", run: (b) => boxOff(BOX[k].ta) || mfxMenu(k, b) }).setAttribute("aria-pressed", "false");
   }
   document.addEventListener("visibilitychange", () => { // came back to the tab: the newest one on screen plays now
     if (document.hidden) return;
-    const on = [...mfxFresh].filter((m) => $(m.th ? "threadLog" : "log").querySelector(`.msg[data-id="${CSS.escape(m.id)}"]`));
-    for (const m of on.slice(0, -1)) mfxFresh.delete(m);
-    if (on.length) mfxAuto(on[on.length - 1]);
+    const on = [...mfxFresh].filter(([m, s]) => logFor(s, m).querySelector(`.msg[data-id="${CSS.escape(m.id)}"]`));
+    for (const [m] of on.slice(0, -1)) mfxFresh.delete(m);
+    if (on.length) mfxAuto(on[on.length - 1][1], on[on.length - 1][0]);
   });
 }
 
 // ---- receiving
 // msgExtras' hook
-export function mfxArrived(msg, p, live) {
+export function mfxArrived(s, msg, p, live) {
   const ef = cleanMfx(p.ef);
   if (!ef) return;
   msg.mfx = ef;
-  if (live) { mfxFresh.add(msg); if (mfxFresh.size > 50) mfxFresh.delete(mfxFresh.values().next().value); }
+  if (live) { mfxFresh.set(msg, s); if (mfxFresh.size > 50) mfxFresh.delete(mfxFresh.keys().next().value); }
 }
 // renderMsgExtras' hook: the button under it, and the effect itself the first time a live one is drawn
-export function mfxDraw(m, body) {
+export function mfxDraw(s, m, body) {
   const ef = mfxOf(m);
   if (!ef) return;
-  body.append(mkEl("button", { type: "button", class: "mfx-tag", title: "Play it again", "aria-label": `Sent with ${MFX[ef][0].toLowerCase()}. Play it again`, ico: "party", text: MFX[ef][0], onclick: (e) => { e.stopPropagation(); mfxPlay(ef, !!m.th, true); } }));
-  if (mfxFresh.has(m) || (m.local && m.state === "sending")) mfxAuto(m);
+  body.append(mkEl("button", { type: "button", class: "mfx-tag", title: "Play it again", "aria-label": `Sent with ${mfxName(ef)}. Play it again`, ico: "party", text: MFX[ef][0], onclick: (e) => { e.stopPropagation(); mfxPlay(ef, logFor(s, m), true); } }));
+  if (mfxFresh.has(m) || (m.local && m.state === "sending" && !m.send.payload.at)) mfxAuto(s, m);
 }
 const mfxStill = () => { const h = document.documentElement; return h.classList.contains("reduce-motion") || (!h.classList.contains("full-motion") && matchMedia("(prefers-reduced-motion: reduce)").matches); };
 let mfxLast = 0;
-function mfxAuto(m) {
+function mfxAuto(s, m) {
   if (mfxPlayed.has(m)) return;
   if (document.hidden) return; // when they come back (wireMfx)
   mfxFresh.delete(m);
   mfxPlayed.add(m);
   if (!prefs.chat.mfx || mfxStill() || Math.abs(nowSrv() - Date.parse(m.at)) > MFX_LATE || Date.now() - mfxLast < MFX_GAP) return;
-  mfxPlay(mfxOf(m), !!m.th);
+  mfxPlay(mfxOf(m), logFor(s, m));
 }
 
 // ---- the drawing: one canvas over the message list, clicks go through it, gone after a few seconds
@@ -139,10 +140,10 @@ const MFX_DRAW = {
   },
 };
 let mfxStop = null;
-// asked: pressed the button, so it plays whatever the settings say
-function mfxPlay(ef, thread, asked = false) {
+// over that log. asked: pressed the button, so it plays whatever the settings say
+function mfxPlay(ef, log, asked = false) {
   if (!asked && (!prefs.chat.mfx || mfxStill())) return;
-  const log = $(thread ? "threadLog" : "log"), host = log.parentElement;
+  const host = log.parentElement;
   if (mfxStop) mfxStop();
   mfxLast = Date.now();
   if (ef === "shake") {

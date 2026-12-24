@@ -68,7 +68,7 @@ async function statLoad(s) {
     const step = (p) => { ST.part = (i + Math.max(0, Math.min(1, p))) / list.length; ST.say = `#${c.name}, channel ${i + 1} of ${list.length}`; if (Date.now() - shown > 700) { shown = Date.now(); if (ST.paint) ST.paint(); } };
     step(0);
     try {
-      if (!box.loaded) await loadChannel(s, id);
+      await loadChannel(s, id);
       if (!box.loaded) throw new Error("not loaded"); // (loadChannel said why)
       for (let p = 0; p < ST_PAGES && box.more && box.firstId != null && stReach(s, id) > from && live(); p++) {
         const was = box.firstId, rows = await s.conn.history(c.room, { beforeId: was });

@@ -1,8 +1,8 @@
-import { clean, UID_RE } from "../shared/basics.js";
+import { clean, fitsRe, UID_RE } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
-import { INV_LABEL, invRoleable } from "../shared/gov-rules.js";
+import { INV_GRACE, INV_LABEL, invEnded, invRoleable } from "../shared/gov-rules.js";
 import { B64K, EK_RE, layerOf } from "../shared/keys.js";
-import { inviteUrl, store, unb64u } from "../core/helpers.js";
+import { inviteUrl, sideBySide, store, unb64u } from "../core/helpers.js";
 import { seal, unseal } from "../core/crypto.js";
 import { ID, signEvent, verifyEvent } from "../core/identity.js";
 import { S } from "../core/state.js";
@@ -148,13 +148,15 @@ async function inviteSend(d, link) {
   if (!inRoster(d)) await sendMeta(d, { k: "member", name: S.name, ...myProfile(d) });
   await sendEvent(d, dmChan(d), { k: "msg", t: link });
 }
-// a lobby per invite: rows there are join requests and grants
+// a lobby per invite: rows there are join requests and grants. Not for the invites that ended (they stay in the settings log, there
+// can be many): nobody can ask with one any more, and who asked in time waits a week at most
+const lobbyInvites = (s) => [...s.g.invites.values()].filter((inv) => !inv.revoked && !(inv.exp && inv.exp <= nowSrv() - INV_GRACE) && B64K.test(inv.g));
+const newLobbies = (s) => lobbyInvites(s).filter((inv) => !s.lobbies.has(inv.id));
 async function deriveLobbies(s) {
-  for (const inv of s.g.invites.values()) {
-    if (s.lobbies.has(inv.id) || !B64K.test(inv.g)) continue;
+  await Promise.all(newLobbies(s).map(async (inv) => {
     const lob = await lobbyKeys(unb64u(inv.g));
     s.lobbies.set(inv.id, lob); s.lobbyRooms.set(lob.room, inv.id);
-  }
+  }));
 }
 // lobby and knock rooms: every row since the last look (requests wait there while nobody is online)
 export async function lobbyCatchUp(s) {
@@ -162,9 +164,12 @@ export async function lobbyCatchUp(s) {
   s.lobbyBusy = true;
   try {
     await deriveLobbies(s);
-    const rooms = [s.knockRoom];
-    for (const inv of s.g.invites.values()) if (!inv.revoked && (!inv.exp || inv.exp > Date.now() - 7 * 864e5) && s.lobbies.has(inv.id)) rooms.push(s.lobbies.get(inv.id).room);
-    for (const room of rooms) s.lobbyLast.set(room, (await readForward(s, room, s.lobbyLast.get(room) || 0, false)).last);
+    // side by side, and first the ones that somebody may be asking with right now
+    const all = lobbyInvites(s).reverse(), ended = new Set(all.filter((inv) => invEnded(s.g, inv, nowSrv())));
+    const rooms = [...all.filter((inv) => !ended.has(inv)), ...ended].map((inv) => s.lobbies.get(inv.id)).filter(Boolean).map((lob) => lob.room);
+    await sideBySide([s.knockRoom, ...rooms], 6, async (room) => {
+      try { s.lobbyLast.set(room, (await readForward(s, room, s.lobbyLast.get(room) || 0, false)).last); } catch (e) { console.error(e); }
+    });
   } catch (e) { console.error(e); } finally { s.lobbyBusy = false; }
 }
 // handleRow's hook for knock and lobby rooms
@@ -179,14 +184,14 @@ export async function lobbyRow(s, row) {
     if (l.L !== "x") return;
     try { p = await unseal(s.kx, s.knockRoom, l.iv, row.ct); } catch { return; }
     const ver = await verifyEvent(s.lobCtx, row, p);
-    if (!ver.ok || p.k !== "knock" || !EK_RE.test(p.ek || "")) return;
+    if (!ver.ok || p.k !== "knock" || !fitsRe(EK_RE, p.ek)) return;
     s.knocks.set(ver.uid, { uid: ver.uid, ek: p.ek, row: Number(row.id), at: row.created_at });
   } else {
     const invId = s.lobbyRooms.get(row.room), lob = invId && s.lobbies.get(invId);
     if (!lob) return;
     try { p = await unseal(lob.key, row.room, row.iv, row.ct); } catch { return; }
     const ver = await verifyEvent(s.lobCtx, row, p);
-    if (!ver.ok || p.k !== "join" || p.inv !== invId || !EK_RE.test(p.ek || "")) return;
+    if (!ver.ok || p.k !== "join" || p.inv !== invId || !fitsRe(EK_RE, p.ek)) return;
     s.joinReqs.set(id, { req: id, uid: ver.uid, ek: p.ek, n: clean(p.name, 30) || "someone", inv: invId, at: row.created_at });
   }
   protSoon(s);
@@ -293,6 +298,6 @@ export async function protAfterLoad(s) {
 export function protChanged(s) {
   if (!s.g.prot) return;
   if (s.trackedE !== curEpoch(s)) { s.trackedE = curEpoch(s); trackMe(s); } // presence under the new key
-  if (s.g.invites.size > s.lobbies.size) setTimeout(() => lobbyCatchUp(s), 0);
+  if (newLobbies(s).length) setTimeout(() => lobbyCatchUp(s), 0);
   protSoon(s);
 }

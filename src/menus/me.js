@@ -2,7 +2,7 @@ import { $ } from "../core/constants.js";
 import { isTouch, store } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { EMOJI_PACKS } from "../ui/emoji-packs.js";
-import { mkEl } from "../kit/el.js";
+import { actsAs, mkEl } from "../kit/el.js";
 import { menuAdd, menuKind, openKind } from "../kit/menu-parts.js";
 import { account } from "../account/accounts.js";
 import { accountMenuItems } from "../account/server-list.js";
@@ -87,10 +87,7 @@ function themeList() {
 // the bar at the bottom left: a right-click anywhere on it, and a click on my picture
 export function wireMe() {
   const av = $("meAvatar"), bar = av.closest(".me");
-  av.tabIndex = 0;
-  av.setAttribute("role", "button");
-  av.setAttribute("aria-haspopup", "menu");
+  actsAs("button", av).setAttribute("aria-haspopup", "menu");
   av.onclick = () => meMenu(av);
-  av.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); av.click(); } }; // a click, so a second press closes the menu
   bar.oncontextmenu = (e) => { e.preventDefault(); meMenu(av); };
 }

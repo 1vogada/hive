@@ -2,7 +2,9 @@ import { isTouch } from "../core/helpers.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "./el.js";
-import { aboveKeys, byKeys, cameUp, dragDown, floatHost, headingTo, moreMarks, placeFloat, spotOf } from "./float.js";
+import {
+  aboveKeys, byKeys, cameUp, dragDown, floatHost, goBack, headingTo, moreMarks, placeFloat, spotOf,
+} from "./float.js";
 import { drawRows, menuHead } from "./menu-rows.js";
 import { motion } from "../ui/motion.js";
 
@@ -57,7 +59,7 @@ export function closeMenu() {
   const inside = dlg ? !a || a === document.body || dlg.contains(a) : all.length ? all.some((lv) => lv.el.contains(a)) : el.contains(a);
   if (dlg) { dlg._off(); if (dlg.open) dlg.close(); dlg.remove(); } else for (const x of all.length ? all.map((lv) => lv.el).reverse() : [el]) motion.out(x);
   // the focus goes back where it was, so a dialog an entry opens can hand it back too (not into a text box on a touch screen: the keyboard would jump up)
-  if (inside && to && to.isConnected && !(isTouch && to.matches("textarea, input"))) to.focus({ preventScroll: true });
+  if (inside && to && to.isConnected && !(isTouch && to.matches("textarea, input"))) goBack(() => to.focus({ preventScroll: true }));
   if (cb) cb();
 }
 const inMenu = (node) => !!menuEl && (menuEl.contains(node) || levels.some((lv) => lv.el.contains(node)));

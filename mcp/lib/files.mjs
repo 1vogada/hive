@@ -1,22 +1,12 @@
-import { clean, dec, MAX_FILES } from "../../src/shared/basics.js";
+import { dec, MAX_FILES } from "../../src/shared/basics.js";
+import { cleanFile } from "../../src/shared/messages.js";
 import { MAX_TEXT } from "./core.mjs";
 
 // ---------- files ----------
-export function cleanFiles(list, plain, serverId) {
-  if (!Array.isArray(list)) return [];
-  const out = [];
-  for (const f of list.slice(0, MAX_FILES)) {
-    if (!f || typeof f.p !== "string" || !f.p.startsWith(serverId + "/") || !/^[0-9a-f]{64}\/[A-Za-z0-9_-]{8,64}$/.test(f.p)) continue;
-    if (!plain && (typeof f.iv !== "string" || f.iv.length > 40)) continue; // (e<n>: or c<v>.<channel>: in front in protected servers)
-    out.push({
-      p: f.p, iv: plain ? null : f.iv, name: clean(f.name, 120) || "file",
-      type: typeof f.type === "string" ? f.type.slice(0, 100).toLowerCase() : "application/octet-stream",
-      size: Number.isFinite(f.size) ? f.size : 0,
-      w: Number.isFinite(f.w) && f.w > 0 ? Math.min(f.w, 20000) : 0, h: Number.isFinite(f.h) && f.h > 0 ? Math.min(f.h, 20000) : 0,
-    });
-  }
-  return out;
-}
+export const cleanFiles = (list, plain, serverId) => (Array.isArray(list) ? list.slice(0, MAX_FILES).map((f) => cleanFile(f, plain, serverId)).filter(Boolean) : []);
+// a file's type for a tool's answer: one that there is. The type is any text its sender likes, and no app shows it
+const TYPES = /^(?:image\/(?:png|jpeg|gif|webp|avif|bmp|svg\+xml|heic|heif|tiff)|video\/(?:mp4|webm|ogg|quicktime|x-matroska|x-msvideo|mpeg)|audio\/(?:mpeg|mp4|x-m4a|aac|ogg|webm|wav|x-wav|flac|opus)|text\/(?:plain|csv|html|css|markdown|xml|javascript|x-python|x-log|calendar)|application\/(?:pdf|json|xml|zip|gzip|x-tar|x-7z-compressed|vnd\.rar|x-rar-compressed|x-zip-compressed|javascript|x-javascript|x-yaml|yaml|sql|x-sh|rtf|epub\+zip|msword|vnd\.ms-(?:excel|powerpoint)|vnd\.openxmlformats-officedocument\.(?:wordprocessingml\.document|spreadsheetml\.sheet|presentationml\.presentation)))(?:; ?(?:charset=[a-z0-9-]{1,12}|codecs="?[a-z0-9.,]{1,24}"?))?$/;
+export const fileType = (f) => (TYPES.test(f.type) ? f.type : "application/octet-stream");
 // view-once attachments (app.js "view-once attachments"): {k:"msg", vf: [file meta]}. Never downloaded or decrypted
 // here; a message keeps only what kind each one is ("photo" | "video" | "file"). Opened rows {k:"seen", ids, o: 1}
 // say who opened one; it is gone VOF_GRACE after every member who can see the channel (bots aside) opened it, at the

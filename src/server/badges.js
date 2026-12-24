@@ -1,10 +1,11 @@
-import { clean, UID_RE } from "../shared/basics.js";
+import { clean, fitsRe, UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
+import { oneEmoji } from "../shared/messages.js";
 import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
-import { emojify, oneEmoji } from "../ui/emoji-packs.js";
+import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmBtn, fmField, fmGroup, fmLabel, fmPreview, fmProgress, fmRow } from "../kit/form.js";
@@ -42,7 +43,7 @@ export function badgeApply(s, key, v) {
     if (!n) { all.delete(v.id); for (const [u, l] of of) if (l.includes(v.id)) of.set(u, l.filter((x) => x !== v.id)); return; }
     if (typeof v.e !== "string" || oneEmoji(v.e) !== v.e || (!all.has(v.id) && all.size >= BADGE_MAX)) return;
     all.set(v.id, { id: v.id, e: v.e, n });
-  } else if (all.has(v.id) && UID_RE.test(v.u || "")) {
+  } else if (all.has(v.id) && fitsRe(UID_RE, v.u)) {
     const l = (of.get(v.u) || []).filter((x) => x !== v.id);
     of.set(v.u, v.on === true ? [...l, v.id] : l);
   }

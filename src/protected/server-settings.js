@@ -1,4 +1,5 @@
 import { P } from "../shared/governance.js";
+import { invEnded } from "../shared/gov-rules.js";
 import { copy, isTouch, toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
 import { menuAdd } from "../kit/menu-parts.js";
@@ -15,6 +16,7 @@ import {
   memberAvatar, openServerSettings, refreshServerSettings, renderServerSettings, roleChip, SD, uidTag,
 } from "../server/settings-dialog.js";
 import { sendManyIn } from "../server/send-many.js";
+import { otherName } from "../people/profiles.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { setOpenSrv } from "../settings/search.js";
 import { nowSrv } from "../features/disappearing.js";
@@ -46,7 +48,7 @@ function inviteLinks(s) {
   const g = s.g, stats = (SD.invStats && SD.invStats.s === s && SD.invStats.map) || new Map();
   return [...g.invites.values()].reverse().map((inv) => {
     const db = stats.get(inv.id), joined = (g.admits.get(inv.id) || new Set()).size, dbExp = db && db.expires_at ? Date.parse(db.expires_at) : null, until = inv.exp && dbExp ? Math.min(inv.exp, dbExp) : inv.exp || dbExp;
-    return { inv, joined, until, opened: db ? db.uses : null, dead: inv.revoked || (db && db.revoked) ? "Revoked" : until && until <= nowSrv() ? "Expired" : inv.max && Math.max(joined, db ? db.uses : 0) >= inv.max ? "Used up" : "" }; // (opening it takes a place, also for someone who gave up or was turned down)
+    return { inv, joined, until, opened: db ? db.uses : null, dead: db && db.revoked ? "Revoked" : invEnded(g, { ...inv, exp: until }, nowSrv(), db ? db.uses : 0) }; // (opening it takes a place, also for someone who gave up or was turned down)
   });
 }
 
@@ -86,7 +88,7 @@ export function srvInvites(s, el) {
     again();
   };
   const linkRow = ({ inv, joined, until, opened, dead }) => {
-    const me = inv.by === s.me, by = me ? "you" : nameOf(s, inv.by), role = inv.role && g.roles.get(inv.role), show = () => openInviteDialog(s, { inv: { ...inv, exp: until }, joined });
+    const me = inv.by === s.me, by = me ? "you" : otherName(inv.by, nameOf(s, inv.by)), role = inv.role && g.roles.get(inv.role), show = () => openInviteDialog(s, { inv: { ...inv, exp: until }, joined });
     return { id: inv.id, pic: memberAvatar(nameOf(s, inv.by), inv.by, "avatar sm", s), title: inv.label || (me ? "Your invite" : `${by}'s invite`), off: !!dead && dead, badges: [role && roleChip(role), dead && { text: dead }].filter(Boolean),
       sub: [inv.max ? `${joined} of ${inv.max} joined` : joined ? `${joined} joined` : opened ? "Nobody joined" : "Not used yet", opened > joined && `opened ${opened === 1 ? "once" : `${opened} times`}`, dead === "Expired" ? `ended ${whenText(until)}` : !dead && (until ? `works until ${whenText(until)}` : "never expires"), `made ${whenText(Date.parse(inv.at) || inv.at).split(" at ")[0]}${inv.label ? " by " + by : ""}`].filter(Boolean).join(" · "),
       run: dead ? null : show, acts: dead || isTouch ? [] : [{ icon: "copy", label: "Copy link", run: () => copy(inviteLink(inv.i), "Invite link copied") }],

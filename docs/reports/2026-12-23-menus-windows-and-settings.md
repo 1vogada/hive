@@ -134,15 +134,140 @@ title once there is one; deleting is one red row at the very end of a page; a wi
 Not tried: real phones, Firefox and Safari, a real screen reader, the real database, calls between real accounts,
 notifications while Hive is closed.
 
+## The third part: what was left
+
+After those two were live, most of what stood under "Left" was done as well:
+
+- **The messages with the keyboard** ([page](../shortcuts.md#hive-without-a-mouse)). A chat is one stop of Tab, ↑ ↓ go from
+  message to message, Enter opens a message's menu, Esc goes back to the message box; F6 goes from one part of the window to the
+  next. In every chat: threads, two side by side, notes. Typing with nothing selected goes into the message box. A screen
+  reader says each message in one sentence, and new ones when they come. A drawn chat costs what it did before: a row says what
+  it is only once the keys are on it.
+- **Channel names in any alphabet**, by one rule for the app and the MCP server (`channelSlug` in `src/shared/basics.js`). Names
+  that look the same are the same, and one that only looks like another one's, in letters of another alphabet, says so before
+  it is taken. An older Hive that is still open somewhere shows such a name as dashes until it loads again.
+- **`#`** brings up the server's channels while you type, and `#name` is a link in messages, polls, checklists and events, only
+  for those who can see the channel ([page](../servers-and-channels.md#a-new-channel)).
+- **Reminders set on another device** ring on this one within five minutes. The list of devices, which an open Hive asks for
+  anyway, says when a reminder was last changed; only then the saved messages are looked at.
+- **Undo** after items were taken off a checklist, with Ctrl+Z too. **A reply** to a message that isn't loaded yet finds it in the
+  chat beside too. **Several places** can be picked with the keyboard alone. **Mute** says until when, also when it is the
+  server that is muted.
+- **The names** under a poll's answers, an event and a reaction are those the server knows, not what the voter's app says. My own
+  nickname for someone stands everywhere I read them: in answers, pins, threads, notifications.
+
+Then two agents that hadn't seen it went through it, one as somebody who uses it, one as somebody who wants to do harm. They
+found about fifty things, and fixing them turned up more. Two others did the same with what had changed by then: 22 more. Two more
+after those: 32, most of them small. Then one found that photos went out in the chat one had gone on to, and that led to the biggest
+change of this part: how a message is written and sent. Two more looked only at that: 35 points. One at what happens to a message
+after Enter: 20. The last one only at how it gets to the server, and what can go wrong there: 16. Much of all this is older than this
+work:
+
+- **Letters in the wrong chat.** When a channel was deleted or hidden from me while I wrote in it, the rest of the sentence went
+  into the channel that opened instead, and Enter sent it there. The same with a thread, the chat beside, a window. Now it goes
+  nowhere, Hive says what happened and offers to copy what was written, of all the chats that went with it
+  ([the rules](../shortcuts.md#the-messages)). A chat that loads slowly no longer takes the keys back from where they went
+  meanwhile. A picture that is pasted follows the same rules. One module decides which box takes the letters
+  (`src/chat/type-on.js`), and one sends from all three of them (`src/composer/submit.js`): Enter, Esc, ↑, attached files and a
+  message that was refused are the same in the channel, a thread and the chat beside.
+- **What one is writing, in the wrong chat.** A message box had things of its own: the reply or the edit that was on, the attached
+  files, when the next message goes out, its effect, its timer. So files went out with the next message in another channel, an
+  edit that wasn't finished was a new message after a look at Home, and a line meant to go out tomorrow took its time along into
+  another chat. All of it belongs to the chat now, as the words did before: one draft for each
+  (`src/composer/drafts.js`), and three boxes that show the draft of the chat that is in them (`src/composer/boxes.js`).
+  What was picked for the next message is said in words above the box when no button in sight shows it, and is kept over a reload.
+  [How it works](../chat-box-settings.md#what-you-are-writing).
+- **Enter, and on with the next one.** Enter right after picking a big photo sent the words alone, and the photo stayed in the box. A
+  message leaves the box at once now, with files that are still being made ready, and stands in the chat until they are up;
+  **Cancel** beside them puts all of it back. An edit shows its new words before they are saved. What can't
+  go any more (timed out meanwhile, a closed thread, slowmode, a file that can't be sent) says why where one is by then, and nothing
+  that was written is lost ([after Enter](../chat-box-settings.md#after-enter)).
+- **What couldn't go out** could get lost: called off while something else was in the box, in red when the page was reloaded, waiting
+  when its channel was deleted. Now it stays in its chat, with **Send** and **Delete**, until one does something about it, and when the
+  chat goes away its words can be copied with the rest ([page](../outbox.md)). A file that is never read (it is still in somebody's
+  cloud) held up every message after it, in every chat, and Hive said it waited for the internet. A message that never went out
+  counted for the slowmode, and one in red with a timer disappeared while nobody had got it.
+- **What was just on its way.** A phone that throws Hive away while another app is in front lost the message that was going out. It is
+  written down now as soon as Hive is put away. One whose answer got lost was sent a second time by **Retry**, and when it was deleted
+  here everybody else still had it: now Hive looks for it first, and deletes it for everyone. A server that was down counted as a no
+  ("error code: 524") instead of something to wait for. A photo in an open channel that was encrypted just then was left out by every
+  Hive, a message in a thread waited until somebody opened its channel, a poll that is open for an hour was closed when it had
+  waited for two, and what was typed as `/warn` was gone when it couldn't be done.
+- **Without a connection Hive froze** as soon as a thread's bar was on screen: that couldn't be loaded, so the bar was drawn once more,
+  which loaded it again, without end. And a channel that couldn't be loaded said "This is the start". It says "Couldn't load the
+  messages" now, has **Try again**, and comes by itself when Hive is connected again. The same for a thread, a forum, the chat beside
+  and a search ([page](../outbox.md#a-chat-that-couldnt-be-loaded), `src/chat/loading.js`).
+- **When it goes out, its effect, its timer** counted for words only. A poll or a GIF picked for tomorrow went out at once. They count
+  for whatever goes out next in that chat now, and the windows for it say so ([page](../send-later.md)).
+- **Two tabs** had a draft each for the same chat: what was sent in one still stood in the other's box, and went out a second time.
+  They have the same one now, as it is typed.
+- **On a stage:** when a host moved somebody to the audience in the moment their microphone or camera went on, it stayed on, with no
+  button to switch it off. Nobody could hear or see it, but the browser went on recording. It goes off again now.
+- **Ctrl+Z** brought back what had been in the box of another chat, or what had just been sent. Every chat has its own history now
+  (`src/composer/undo.js`).
+- **A voice message** was gone after a look at another channel. It waits in its chat now, and the microphone is never on without its
+  panel in sight ([page](../voice-messages.md)).
+- **A low window or a narrow pane** left no room for one's own words: a reply, files, the list while one types and what was picked took
+  it all. The box keeps two lines, and the rest scrolls or folds.
+- **The chat beside** has the commands that make a message (`/me`, `/later 1h`, `/effect hearts`, the server's own ones), says what
+  was picked for the next one, and its age warning looks like the one in the main chat.
+- **A moderator deletes the message I am answering or editing:** the answer isn't one any more, and the words of the edit can be
+  copied. They were stuck in the box before.
+- **The log of who changed what.** Somebody with a changed app could make a ban, a role change or a deleted channel that every
+  Hive carried out but that had no line in the audit log, and after a reload old verdicts turned round. Every change has its
+  line now.
+- **A server's key.** A member could hand somebody a key that isn't one, and that person could neither read nor write any
+  more.
+- **A role that came with an invite** was gone, for everybody who opened Hive after that, once the invite had ended: the database
+  deleted the invite's row at its end. (Invites made before this keep that, see "Left".)
+- **A ban** ended only the open invites among a server's newest 200, one after the other, by whoever banned. Whoever was banned
+  could come back with an older one, with one they had made the settings log call used up, or when Hive was closed right after the
+  ban. Now the ban itself ends every invite there is, for every Hive ([how](../invites.md#when-a-link-ends)). In a server that has
+  had hundreds of links, people who ask to join show up at once now, not after 12 seconds.
+- **One broken invite or key**, from a changed app, kept everybody out who asked to join and stopped the next key change.
+- **Age-restricted channels** showed what came in below their warning before one had clicked Continue, and counted it as read.
+  Their words and the names of their threads also stood in notifications, the Inbox, My tasks, the calendar, the search, the
+  pins, the list of threads, Ctrl+K, on Home, in saved messages, reminders and exports. Nothing of them shows anywhere before
+  Continue now, and Go back leads to where one was ([page](../age-restricted.md)).
+- **My private nickname for someone** went out with marked words that I quoted, into an exported conversation and to plugins. A
+  quote of a hidden spoiler gave it away. Marked words are only what the message says now: not "✓ Sent", "Show more" or who is
+  coming, a table with its columns, and all of it when several messages are marked.
+- **A forward** could say it was from #announcements and somebody else's. It names the channel and the author it is really from.
+  A link whose words are #design, "see @Alice" or anything else that looks like a link of Hive's own shows its address beside
+  them.
+- **Somebody who calls themselves "You"** has their #tag beside it wherever "You" is me.
+- **A checklist or a poll** with thousands of changes by one person stopped counting those of the others. Votes sent after a
+  poll's end could push out the one that counted, for whoever opened Hive later.
+- **Edit** isn't offered on a poll, a checklist or a game any more: it changed words that nobody sees.
+- **What I read further up** moved when something above it changed. A GIF that can't load left an empty message. "@Bob's" opened
+  nothing. An invite that ends at no time there is broke the pages it stands on.
+
+**Claude and other bots** ([mcp/README.md](../../mcp/README.md)) had rules of their own for what counts, and those had drifted from
+the app's: a member with a changed app could write to Claude where no person saw it, or make it follow another server than people
+have. Both run the same code now, for the settings events ([`gov-check.js`](../../src/shared/gov-check.js)), the messages
+([`rows.js`](../../src/shared/rows.js)) and what stands in them ([`messages.js`](../../src/shared/messages.js)), and a test plays the
+same events to both and compares. Beyond that:
+
+- One broken message made `hive_read` and the waiting for messages fail for the whole channel. Only that one is left out now.
+- What every Hive would leave out (too soon for a slowmode, a message in a forum) isn't sent, and the answer says why.
+- A channel, role, category or member is looked up by its name first. When a name and an id lead to different things, the answer
+  lists both and nothing is done.
+- Who did something is the name the server knows, with the id beside it.
+
+**Checked:** `tools/bench/flows.mjs` has over 1,800 checks now (`keys`, `others`, `drafts`, `enter`, `unsent`, `kept`, `loading`, `undo`, `voice` and `boxes` are new); a
+new case has to fail on the code from before its fix. `flows/random.mjs` plays somebody who does everything around a message box in any order
+(over 40 things, from words and files that take a while to another tab), while somebody else deletes, hides, closes and throws out, and the
+connection comes and goes. After each step it compares every box and the messages of every chat with what should be there. It found twelve
+faults that nobody had thought of. The MCP server's own tests: 521. What decides who may do what was read once more against the code from before,
+function by function. `tools/bench/update.mjs` plays the update itself: what somebody has in the old Hive (drafts, messages that wait, a
+reminder, settings) is still there in the new one, and people of whom some still have the old one open get everything from each other.
+
 ## Left
 
 - Opening a window or a sheet makes the browser work out the look of the whole page once more: 8 ms on a computer, some 30 ms
   on a phone four times slower. That comes with the browser's own dialogs, which keep the keyboard inside the window.
 - A formula of nearly 5,000 braces inside each other takes over two seconds to draw.
-- The names under a poll's answers and reactions are the ones the voters' own apps sent, as before.
-- A single message can't be reached with the keyboard, only what is in it, and a screen reader isn't told when a new one comes.
-- A channel's name keeps only a to z, digits, - and _: one in Bulgarian becomes a row of dashes. `#` in the message box offers no
-  channels.
 - Whoever comes back after leaving, a kick or a ban has all their roles again. A kick or a ban leaves their messages.
-- A reminder set on another device rings here only once the list was loaded again: at the next start, or when Saved is opened.
+- An invite with a role and an end that was made before this still goes from the database when it ends, and the role with it, also
+  for those who joined with it. Give them the role by hand, or make a new link.
 - A browser that still runs an older Hive can put an old name back in a server that is new to it.

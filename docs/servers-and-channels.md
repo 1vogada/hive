@@ -33,12 +33,14 @@ The **+** next to "Channels", or right-click a category → **New channel here**
 | Forum, Media | every post is a thread with a title; a gallery of pictures and videos |
 | Voice, Stage | [talking](calls.md), with a call server |
 
-- **Name**: small letters without spaces or signs. The box says what your words become, and when there is a channel with that name already.
+- **Name**: small letters and digits of any alphabet (`общи-приказки`, `日本語`), - and _. A space or a dash of any kind becomes a -, other signs and emoji go (a channel can have an [icon](settings.md) instead). The box says what your words become, and when there is a channel with that name already, or with one that only looks the same (`аnnоuncеments` with three Cyrillic letters). So do Rename and the channel's Overview.
 - **Private channel**: only the owner, administrators and the people and roles you add [can open it](#who-can-open-a-channel). In a protected server it gets a key of its own; in one that isn't protected it is only hidden, and the window says so.
 - **Who can read it**: people only, or AI members too ([AI modes](ai-modes.md)).
 - **Topic and notifications**: a line beside the channel's name, and what it notifies ([more in its settings](settings.md)).
 
 **Clone channel** in a channel's menu (or **Make a copy** on its Overview) makes another one with the same settings and permissions, without the messages. When the copy lets someone in whom the original keeps out, because you may not set that for them, it says who.
+
+**`#name` in a message** is a link to that channel, also in a poll, a checklist, an event and a channel's description and guidelines. Type `#` and pick one from [the list](emoji-and-gifs.md#the-list-above-the-message-box), or write it yourself. It is only a link for people who can see the channel; to everyone else it is a word like any other. When two channels have one name, it leads to the older one (of those that you can see), wherever they are in the list. After a channel is renamed, the old name in older messages is no link any more.
 
 **Category** in the menu of the **+** makes a heading in the channel list, with the channels you pick. Right-click a channel → **Move** puts it into another one, or drag it there.
 
@@ -67,4 +69,4 @@ The page **Permissions** has the same right as "View channel", next to writing, 
 
 ## Code
 
-`src/server/new-server.js` (the windows, and the page without a server), `src/server/lifecycle.js` (`createServer`, `addServer`), `src/channels/new-channel.js`, `src/channels/access.js` and `permissions.js` (who can open it), `src/chat/flows.js` (the questions), `src/ui/server-folders.js`.
+`src/server/new-server.js` (the windows, and the page without a server), `src/server/lifecycle.js` (`createServer`, `addServer`), `src/channels/new-channel.js`, `src/channels/names.js` (`#name` as a link and in the list), `channelSlug` in `src/shared/basics.js` (what a name may be: the app and the MCP server use the same rule), `src/channels/access.js` and `permissions.js` (who can open it), `src/chat/flows.js` (the questions), `src/ui/server-folders.js`.

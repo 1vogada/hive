@@ -13,7 +13,7 @@ with your account) and takes effect at once.
   backgrounds, #577510 on light ones; custom themes get a green pushed to 4.5:1).
 - **Preview before sending**, per server, DM or group: the list at the end of Settings → Chat box (those that are on come
   first, with a search box from ten on), or the server's menu or the DM menu → Preview before
-  sending. Every message from the channel or thread box (also edits, GIFs, `/me`, `/shrug`, `/disappear`, `/silent`,
+  sending. Every message from a message box (also edits, GIFs, `/me`, `/shrug`, `/disappear`, `/silent`,
   `/important`) first opens a window with the message exactly as everyone will see it: formatting, greentext, mentions,
   emoji, the reply line, attachments (names and thumbnails), the timer. Under it, in short lines, what will happen:
   scheduled for when, silent or important, when it disappears, marked as edited, how long it is. **Send** (Enter), **Edit**
@@ -22,10 +22,10 @@ with your account) and takes effect at once.
   box shows it's on. "Ask before sending long messages" (500 / 1,000 / 1,500 characters) uses the same window everywhere.
   Polls have their own window and are not asked again; reactions never ask.
 - **Sending:** Enter sends (Shift+Enter new line) or Ctrl/⌘+Enter sends (Enter new line); typing indicator on/off.
-- **While you type:** the lists above the box, each with its own switch: @mention suggestions, :emoji: suggestions, slash
-  command hints (the commands work either way), see [Emoji, GIFs and the list while you type](emoji-and-gifs.md). Then
+- **While you type:** the lists above the box, each with its own switch: @name and #channel suggestions, :emoji: suggestions,
+  slash command hints (the commands work either way), see [Emoji, GIFs and the list while you type](emoji-and-gifs.md). Then
   :name: → emoji, text emoticons → emoji on send (`:)` 🙂, not in code, off by default), the formatting preview, spellcheck,
-  keep drafts per channel (off: the box empties on a switch and saved drafts are deleted).
+  [keep drafts](#what-you-are-writing).
 - **Message box buttons:** a picture of the box with the drawer open. Drag a button from one to the other or to another
   place, or click it for a menu (Move, Hide this button). **Buttons to show** under it: Add files, GIF, Emoji, Poll,
   Checklist, Formatting preview and Send (Send always shows on touch screens). Box height is the row after it; the text size
@@ -51,3 +51,55 @@ with your account) and takes effect at once.
   drag it to move it, or Alt and an arrow key on it).
 - Settings saved by an older Hive (which drops prefs it doesn't know) don't reset these: a synced save without `chat`
   (also `dmFrom` / `frFrom`) keeps this device's. Unknown keys inside `chat` from a newer Hive are kept.
+
+## What you are writing
+
+Every channel, thread and direct message has a draft of its own. It is what stands in the message box there, and it waits
+there when you go somewhere else:
+
+- the words, the message they answer, and what you picked for the next message with ⏰, ✨ and ⏱: also after a reload, on this
+  device. With Hive open in two tabs both have the same draft, and once it is sent in one it is gone from the other.
+  (**Keep drafts per channel** off in Settings → Chat box: a draft ends when you go to another chat, and the ones that were
+  kept are deleted.)
+- an edit you haven't saved, the files you attached and a [voice message](voice-messages.md): until a reload.
+
+Nothing of it goes along into another chat, whichever box its chat is in: the main one, a thread's or the one
+[beside](split-view.md). When you leave a server, its drafts go from this device too.
+
+What you picked with ⏰, ✨ and ⏱ is for whatever goes out next in that chat: also a voice or video message, a GIF, a poll, a
+checklist or an event, whose window says so (what it says when you open it counts, whatever you pick or send meanwhile). It is
+said above the box when no button in sight shows it ("Your next message goes out today at 20:00 and comes with hearts"), with
+**Take that off**.
+
+When you may not write there any more in the middle of a sentence (a timeout, an announcement channel), your words stay, and a
+line above the box says why and offers to copy them.
+
+**Ctrl+Z** takes back what you typed or put in with a menu, a word
+at a time, and only in this chat: what you wrote in another one, and what has gone out, doesn't come back into the box.
+
+### After Enter
+
+A message leaves the box as soon as you press Enter, also one with a big photo: it stands in the chat, faded, with
+"Uploading…" and the names of its files. The box is free, and what you write, attach, pick or answer from then on is for the
+next message. It goes out where you wrote it, wherever you are by then.
+
+- **Cancel** beside the upload puts it back into the box, with all that belongs to it. When something else is in there by then it
+  stays in the chat: "Not sent", with **Send** and **Delete**. What you wrote after it doesn't wait for it any longer. Once its
+  files are up it is a message like any other.
+- **A file that can't be sent**, one that is damaged for example, so that its location can't be taken out: before Enter it goes
+  from the box, and Hive says why. After Enter the message waits, in red, for **Send without it** or **Delete**. One that takes
+  very long to be read (it is still in somebody's cloud) doesn't hold up the messages after it.
+- **An edit** shows its new words at once, faded until they are saved. If that fails, the old words are there again and the edit
+  is back in the box.
+- **It can't go any more**: you were timed out meanwhile, or the thread was closed. It says why, with **Retry** and **Delete**, and
+  stays there until you do one of them, also after a reload. When you are somewhere else, a line at the bottom says so and has the
+  way back (**Go there**), or, when that chat is gone, all that you wrote there and that isn't out (**Copy what you wrote**).
+- **Slowmode** counts from what went out, not from a message that couldn't or that you called off.
+- **No internet:** [it waits](outbox.md) and goes out by itself.
+- **A command that couldn't be done** (`/warn`, `/unwarn`, `/rolepicker`): what you typed is in the box again.
+
+Code: `src/composer/drafts.js` (a draft and all that belongs to it), `boxes.js` (the three message boxes, and whose draft is in
+each), `submit.js` (their keys, and Enter), `undo.js` (Ctrl+Z), `src/chat/sending.js` and `delivery.js` (it goes out). Tests, in
+`tools/bench/flows/`: `drafts.mjs` (before Enter), `enter.mjs` (after it), `unsent.mjs` (called off, refused, waiting), `kept.mjs` (Hive is thrown away, the
+answer gets lost, two tabs), `undo.mjs`, `voice.mjs`, `boxes.mjs` (how the boxes look and how much room they take), and `random.mjs`, which plays somebody who does all of this in any order and compares
+everything after each step. What they share is in `tools/bench/writing.mjs`.

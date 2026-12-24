@@ -5,7 +5,7 @@ import { hitText } from "../kit/list.js";
 import { loadEmojiData, recentEmoji, withTone } from "./emoji-data.js";
 import { quickRow } from "./quick-reactions.js";
 import { prefs } from "../settings/prefs.js";
-import { putText } from "../composer/suggest.js";
+import { codeAt, putText, spaceAt } from "../composer/suggest.js";
 import { cemoImg, cemoSug, cemoTyped } from "../server/emoji.js";
 
 // ---------- :shortcode: emoji ----------
@@ -43,12 +43,6 @@ export function loadShortcodes() {
 }
 export const shortcodesWanted = () => !shortcodes && !shortcodeLoading && Date.now() - shortcodeFailedAt > 30000;
 function codeEmoji(name) { const it = shortcodes && shortcodes.get(name.toLowerCase()); return it ? withTone(it) : null; }
-// is position pos of text inside `inline code` or a ``` block (an unclosed one counts too: it's still being typed)
-export function inCode(text, pos) {
-  const re = /```[\s\S]*?(?:```|$)|`[^`\n]*(?:`|$)/g;
-  for (let m; (m = re.exec(text)) && m.index < pos;) if (pos < m.index + m[0].length) return true;
-  return false;
-}
 // A code needs no word character, ':' or '/' right before it, so times (12:30:45) and URLs stay as they are.
 const SC_DONE = /(^|[^\w:/]):([a-z0-9_+-]{1,40}):$/i;   // just typed the closing colon
 const SC_TYPING = /(^|[^\w:/]):([a-z0-9_+-]{2,40})$/i;  // still typing, for the suggestions
@@ -60,7 +54,7 @@ export function replaceShortcodes(text) {
     const src = text;
     text = src.replace(re, (all, pre, name, off) => {
       const e = codeEmoji(name);
-      return e && !inCode(src, off + pre.length) ? pre + e : all;
+      return e && !codeAt(src, off + pre.length) ? pre + e : all;
     });
     if (text === src) break;
   }
@@ -79,7 +73,7 @@ export function shortcodeTyped(b, ev) {
   const start = pos - m[0].length + m[1].length, own = cemoTyped(m[2], b.at().s);
   if (!own && !shortcodes) return codesThen(() => shortcodeTyped(b, ev));
   const e = own || codeEmoji(m[2]);
-  if (!e || inCode(ta.value, start)) return;
+  if (!e || codeAt(ta.value, start)) return;
   if (ev.isComposing) ta.setRangeText(e, start, pos, "end"); else putText(ta, e, start, pos);
 }
 // ":so" in the message box: the emoji whose name fits (the list is composer/suggest.js). again(): the names have arrived
@@ -87,7 +81,7 @@ const SUG = 8;
 export function emojiView(c, again) {
   if (!prefs.chat.emojiSug) return null; // (chat box settings)
   const m = SC_TYPING.exec(c.text.slice(0, c.caret)), start = m ? c.caret - m[2].length - 1 : -1;
-  if (!m || SC_FACE.test(m[2]) || inCode(c.text, start)) return null;
+  if (!m || SC_FACE.test(m[2]) || codeAt(c.text, start)) return null;
   const q = m[2].toLowerCase(), own = cemoSug(q, c.s); // (these don't wait for the names of the others)
   if (!shortcodes) codesThen(again);
   // exact name first, then names starting with q, then containing it; the quick reactions and your
@@ -106,5 +100,5 @@ export function emojiView(c, again) {
   const time = /^\d+$/.test(q) && (q.length < 3 || list[0].name !== q); // ("see you at :30" and Enter: it goes out like that. ":100" is a name)
   return { key: ":|" + start, q, label: "Emoji", many: (n) => `${n} emoji`, slim: true, enter: time ? "moved" : true,
     rows: list.map((h) => ({ id: h.name, put: h.c ? h.it.u : withTone(h.it), title: [":", ...hitText(h.name, q, true), ":"], side: h.c ? h.cs.name : "", name: h.name.replace(/_/g, " "), pic: () => mkEl("span", { class: "sg-e" }, h.c ? cemoImg(h.cs, h.c, false, true) : emojiGlyph(withTone(h.it), S.emoji)) })),
-    pick: (r, b) => putText(b.ta, r.put + " ", start, c.caret + (/^\s/.test(c.text.slice(c.caret)) ? 1 : 0)) };
+    pick: (r, b) => putText(b.ta, r.put + " ", start, c.caret + spaceAt(c.text, c.caret)) };
 }

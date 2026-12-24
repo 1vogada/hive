@@ -17,7 +17,7 @@ const longNames = async (t) => {
   await t.server({ people: [], name: "W".repeat(32) });
   await t.ev("alice", `await sendGov(s, { k: "channel", id: rand(12), name: "w".repeat(40) }); await sendGov(s, { k: "role", rid: rand(9), name: "W".repeat(30), color: "#3498db", perms: 0, pv: 1, pn: 1 }); await sendGov(s, { k: "server-setting", key: "badge", value: { id: "badge-wide", e: "🏆", n: "W".repeat(30) } }); s.g.roster.get(s.me).name = "W".repeat(32); openChannel(s, chan("w".repeat(40)).id)`);
   const plug = `{ key: "counter", sid: null, rec: { src: "url" }, man: { id: "counter", name: "Word counter", reasons: {} }, frames: new Set() }`;
-  for (const [what, open] of [["a role's page", `openServerSettings(s, "roles", rid("W".repeat(30)))`], ["a badge's page", `openServerSettings(s, "badges", "badge-wide")`], ["the quick switcher", "quickSwitcher()"], ["scheduled messages", `laterList("main")`], ["a plugin in the gallery", `plGallery({ s, id: "dice" })`],
+  for (const [what, open] of [["a role's page", `openServerSettings(s, "roles", rid("W".repeat(30)))`], ["a badge's page", `openServerSettings(s, "badges", "badge-wide")`], ["the quick switcher", "quickSwitcher()"], ["scheduled messages", `laterList(BOX.main.d)`], ["a plugin in the gallery", `plGallery({ s, id: "dice" })`],
     ["a plugin sends as me", `plAskSend(${plug}, { surface: "background" }, s, s.channels.get(s.current), "Hello", null)`]]) { const bad = await t.ev("alice", `${LONG} return out(() => ${open})`); t.ok(what, Array.isArray(bad) && !bad.length, bad); }
 };
 const mid = async (l) => { const b = await l.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
@@ -183,10 +183,18 @@ export const cases = {
       const says = (await hit.innerText()).replace(/\s+/g, " "); await hit.click(); await t.wait(250);
       return { hit: says, on: await t.ev("alice", `const a = document.activeElement; return a.tagName + " " + (a.type || "") + " " + (a.labels && a.labels[0] ? a.labels[0].innerText.split("\\n")[0] : a.closest(".fm-row, .fm-group, .fm-pick") ? a.closest(".fm-row, .fm-group, .fm-pick").innerText.split("\\n")[0] : "") + " " + a.className`) };
     };
-    for (const [words, on] of [["push to talk", /INPUT/], ["soundboard volume", /INPUT range/], ["show device names", /INPUT|BUTTON/], ["outside hive", /INPUT checkbox/], ["midnight", /INPUT radio|BUTTON/]]) {
+    for (const [words, on] of [["push to talk", /INPUT/], ["soundboard volume", /INPUT range/], ["show device names", /H3 .*Devices/], ["outside hive", /INPUT checkbox/], ["midnight", /INPUT radio|BUTTON/]]) {
       const r = await find(words);
       t.ok(`"${words}" is found, and the focus is on it`, !!r.hit && on.test(r.on) && !/fm-q|fm-undo/.test(r.on), r);
     }
+  },
+  "a row that goes once it is done": async (t) => {
+    const p = await t.page("alice"), on = () => t.ev("alice", `const a = document.activeElement; return a.tagName + " " + (a.closest(".fm-row, .fm-field, .fm-item") || a).innerText.split("\\n")[0]`), rows = () => t.ev("alice", `return [...document.querySelectorAll("#dlgUser .us-body .fm-t")].filter((x) => x.textContent === "Show device names").length`);
+    await t.ev("alice", `window.__names = false; navigator.mediaDevices.enumerateDevices = async () => ["audioinput", "videoinput", "audiooutput"].map((kind) => ({ kind, deviceId: __names ? kind : "", label: __names ? "My " + kind : "" })); navigator.mediaDevices.getUserMedia = async () => { __names = true; return { getTracks: () => [] }; }; openUserSettings("calls", "Show device names|Devices"); return 0`);
+    await t.wait(150); const a = [await on(), await rows()]; await p.keyboard.press("Enter"); await t.wait(200); const b = [await on(), await rows()];
+    t.ok("Allow, for the names of the devices: the focus is on what is there now", /^BUTTON Show device names/.test(a[0]) && a[1] === 1 && /^SELECT/.test(b[0]) && b[1] === 0, [a, b]);
+    await t.ev("alice", `closeUserSettings(); window.__seen = 0; new MutationObserver(() => { __seen += [...document.querySelectorAll("#dlgUser .us-body .fm-t")].some((x) => x.textContent === "Show device names"); }).observe(document.body, { childList: true, subtree: true }); openUserSettings("calls"); return 0`); await t.wait(200);
+    t.ok("the next time it isn't there for a moment either", (await t.ev("alice", "return window.__seen")) === 0);
   },
   "a list on a settings page with nothing in it yet": async (t) => {
     // the page gives its button once: it stands in the empty list, and beside the title as soon as there is something in it

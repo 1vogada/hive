@@ -3,8 +3,6 @@ import { mkEl } from "../kit/el.js";
 import { fileUrl, fmtSize } from "../chat/files.js";
 
 // ---- 6. YouTube and video embeds (click to play; nothing loads from YouTube or a video host before that)
-export const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/ogg", "video/quicktime"]);
-export const isVideo = (f) => VIDEO_TYPES.has(f.type);
 export const YT_RE = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/i;
 export const VIDEO_URL = /\.(mp4|webm|m4v|mov|ogv)$/i;
 export const urlsIn = (t) => String(t || "").match(/https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g) || [];

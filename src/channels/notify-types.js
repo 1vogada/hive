@@ -8,10 +8,11 @@ import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { can } from "../server/governance.js";
 import { isPostChan } from "./forums.js";
-import { chanHeadExtras, nsfwBlocked } from "./options.js";
+import { chanHeadExtras } from "./options.js";
+import { afterWarning, gateLifted, nsfwBlocked } from "./age-warning.js";
 import { mentionsMe } from "../chat/incoming.js";
 import { curThread, T, threadUnreadIn } from "../threads/rules.js";
-import { closeThread, renderThreadHead } from "../threads/panel.js";
+import { closeThread, openThread, renderThreadHead } from "../threads/panel.js";
 import { prefs } from "../settings/prefs.js";
 import { inDnd } from "../settings/status.js";
 import { keywordHit, notifLevel } from "../settings/notify-levels.js";
@@ -80,6 +81,7 @@ export function channelRowExtras(s, chId, li, unread) {
   }
 }
 export function renderHeadExtras(s, c) {
+  gateLifted(s, c); // (age gate: the restriction was taken off while its warning is up)
   if (c && (isPostChan(s, c.id) || nsfwBlocked(s, c))) $("composer").hidden = true; // forum / media: "New post" instead; age gate (channel features)
   chanHeadExtras(s, c); // guidelines, the ℹ button (channel features)
   issueHead(s, c); // the issue filter bar (issue mode)
@@ -93,5 +95,6 @@ export function renderHeadExtras(s, c) {
   ehHead(s, c); // "Edit history visible" while it's on
   const t = curThread();
   if (t && (T.s !== s || !c || t.chId !== c.id || !s.channels.has(t.chId))) closeThread();
+  else if (t && nsfwBlocked(s, c)) { closeThread(true); afterWarning(() => openThread(s, t.id)); } // (the channel became age-restricted just now)
   else if (t) renderThreadHead();
 }

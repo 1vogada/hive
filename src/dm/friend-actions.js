@@ -1,4 +1,4 @@
-import { clean, enc, UID_RE } from "../shared/basics.js";
+import { clean, enc, fitsRe, UID_RE } from "../shared/basics.js";
 import { EK_RE } from "../shared/keys.js";
 import { DEMO } from "../core/constants.js";
 import { b64u, hex, isTouch, rand, store, unb64u } from "../core/helpers.js";
@@ -31,7 +31,7 @@ export async function friendAdd(uid, ek, name, via = "server") {
   if (blockedBy(r)) throw new Error(`${peerName(uid)} blocked you, so the request can't be sent`);
   if (r.st === "friend") return `You're already friends with ${peerName(uid)}`;
   if (r.st === "in") return friendAccept(uid);
-  if (EK_RE.test(ek || "")) r.ek = ek;
+  if (fitsRe(EK_RE, ek)) r.ek = ek;
   if (name && !r.n) r.n = clean(name, 30);
   if (!r.ek) throw new Error(`${peerName(uid)} needs to open a newer Hive first`);
   if (!(await ensureName())) throw quietError("set your name first");
@@ -156,7 +156,7 @@ export async function dirPublish(force = false) {
 }
 // a card from the directory: signed by the key it names, for the username asked about
 async function dirCheck(card, user) {
-  if (!card || typeof card !== "object" || card.v !== 1 || card.u !== user || !UID_RE.test(card.uid || "") || !EK_RE.test(card.ek || "") || typeof card.sig !== "string") throw new Error("The directory gave back something odd. Try again later.");
+  if (!card || typeof card !== "object" || card.v !== 1 || card.u !== user || !fitsRe(UID_RE, card.uid) || !fitsRe(EK_RE, card.ek) || typeof card.sig !== "string") throw new Error("The directory gave back something odd. Try again later.");
   const k = await importPk(card.pk);
   if (!k || k.uid !== card.uid) throw new Error("The directory entry doesn't match its key.");
   const { sig, ...body } = card;

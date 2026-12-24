@@ -1,7 +1,6 @@
-import { clean } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
-import { cleanTask } from "../shared/messages.js";
+import { ISS_ORDER, ISS_SELF, issKeep, issState } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
@@ -17,16 +16,18 @@ import { authAt, iCan } from "../server/governance.js";
 import { createInvite } from "../protected/invites.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { isPostChan } from "../channels/forums.js";
-import { nsfwBlocked } from "../channels/options.js";
-import { dispName } from "../people/profiles.js";
+import { nsfwBlocked, warnFirst } from "../channels/age-warning.js";
+import { saidBy } from "../people/profiles.js";
 import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
 import { snippet } from "../chat/files.js";
 import { cur, curChannel } from "../render/render.js";
 import { renderLog, scheduleRender } from "../render/log.js";
 import { fmtWhen } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
-import { sendEvent, setCompose } from "../chat/actions.js";
+import { sendEvent } from "../chat/actions.js";
 import { nowSrv } from "./disappearing.js";
+import { BOX } from "../composer/boxes.js";
+import { replyOff } from "../composer/drafts.js";
 import { jumpToMessage } from "../chat/message-links.js";
 import { issueBoardOn, issueViewToggle } from "./issue-board.js";
 import { taskDialog } from "./tasks.js";
@@ -51,7 +52,7 @@ import { taskDialog } from "./tasks.js";
 // reload and for a late joiner.
 // Events are kept per box (box.iss / box.isa: ref -> [{rid, s, mm, tri, st | un}], row-id order) and judged when
 // needed against their message (issueOf, which knows its author), so one that arrives before its message (older
-// pages) still counts. Archived issues leave the log (appendMessage → issueHides) while the channel is in issue
+// pages) still counts (issKeep, issState: src/shared/messages.js). Archived issues leave the log (appendMessage → issueHides) while the channel is in issue
 // mode; the 🗄 View archived list has them (jump shows one again, "Unarchive"). Search, the inbox, unread counts
 // and threads are unchanged. The counts and the archived list cover the loaded messages.
 export const ISS_ST = {
@@ -60,9 +61,6 @@ export const ISS_ST = {
   done: { label: "Done", icon: "iss-done" },
   wontfix: { label: "Won't fix", icon: "iss-wontfix" },
 };
-export const ISS_ORDER = ["open", "doing", "done", "wontfix"];
-const ISS_REF = /^\d{1,18}$/;
-const ISS_SELF = new Set(["open", "done", "wontfix"]); // what an author may set on their own message
 // filter: "<server>|<channel>" -> a status (else all); peek: "<server>|<id>" archived issues shown again (jumped to);
 // last: the last message whose issue menu was opened ({sv, ch, id, at}: /done without a reply, for ISS_LAST_MS)
 export const ISS = { filter: new Map(), peek: new Set(), last: null, sig: "" };
@@ -71,47 +69,18 @@ export const issueMode = (s, chId) => !!s && !!s.g && !s.dm && !!chId && !!s.cha
 export const issueModeAt = (s, chId, rowId) => !!s && !s.dm && (chanOf(authAt(s, rowId), chId) || {}).issues === true;
 const issKey = (s, chId) => s.id + "|" + chId;
 export const issFilter = (s, chId) => ISS.filter.get(issKey(s, chId)) || "all";
-export const issueSlashOk = (k) => k === "main" && issueMode(cur(), cur() && cur().current);
-// handleRowInner's part: keep a signed issue / issue-archive event; true when it was kept
+export const issueSlashOk = (k, { s, chId } = BOX.main.d) => k === "main" && issueMode(s, chId);
+// handleRowInner's part: keep a signed issue / issue-archive event (issKeep); true when it was kept
 export function issueRow(s, box, chId, row, p, gate) {
-  if (!gate.ok || s.dm) return false; // signed only
+  if (s.dm) return false;
   const rid = Number(row.id);
-  const e = { rid, s: String(p.s || ""), mm: gate.mm || !gate.sec, tri: (chanOf(authAt(s, rid), chId) || {}).issueTriage === "everyone" };
-  let kept = false;
-  const add = (map, ref, x) => {
-    if (!ISS_REF.test(ref) || Number(ref) >= rid) return; // only about earlier rows
-    const l = map.get(ref) || [];
-    if (l.some((y) => y.rid === rid)) return;
-    l.push(x); l.sort((a, b) => a.rid - b.rid);
-    const own = l.filter((y) => y.s === x.s); // (judged later, so nobody's may push out anybody else's: of each person's the newest 200 stay)
-    if (own.length > 200) l.splice(l.indexOf(own[0]), 1);
-    map.set(ref, l);
-    kept = true;
-  };
-  if (p.k === "issue" && p.as) { // (tasks)
-    const as = cleanTask(p.as);
-    if (as) add(box.ist ||= new Map(), String(p.ref ?? ""), { ...e, n: clean(p.n, 30) || "someone", at: row.created_at, as });
-  } else if (p.k === "issue") {
-    if (!(p.st === null || (typeof p.st === "string" && Object.prototype.hasOwnProperty.call(ISS_ST, p.st)))) return false;
-    add(box.iss ||= new Map(), String(p.ref ?? ""), { ...e, st: p.st });
-  } else {
-    if (!Array.isArray(p.ids)) return false;
-    for (const x of p.ids.slice(0, 200)) add(box.isa ||= new Map(), String(x), { ...e, un: p.un === true });
-  }
-  return kept;
+  return issKeep(box, p, rid, row.created_at, gate, (chanOf(authAt(s, rid), chId) || {}).issueTriage === "everyone");
 }
 // a message's issue state: {st, arch, task} or null (not an issue)
 export function issueOf(s, box, m) {
   if (!m || !box || m.th || m.local || m.deleted) return null;
-  const own = (e) => !!m.v && e.s === m.s;
-  let st = m.iss0 ? "open" : null, arch = false, task = null;
-  const tasks = ((box.ist && box.ist.get(m.id)) || []).filter((e) => e.mm || e.tri || own(e)); // (tasks)
-  const given = (e) => { let u = null; for (const t of tasks) if (t.rid < e.rid) u = t.as.u; return u === e.s; }; // it was theirs then
-  for (const e of (box.iss && box.iss.get(m.id)) || []) if (e.mm || e.tri || (own(e) && ISS_SELF.has(e.st)) || (e.st && given(e))) st = e.st;
-  for (const e of (box.isa && box.isa.get(m.id)) || []) if (e.mm || own(e)) arch = !e.un;
-  const last = tasks[tasks.length - 1];
-  if (last && (last.as.u || last.as.d)) task = { ...last.as, s: last.s, n: last.n, at: last.at, rid: last.rid };
-  return st ? { st, arch, task } : null;
+  const x = issState(box, m);
+  return x.st ? x : null;
 }
 // what I may do now (the UI; every app checks again on arrival)
 export function issueMay(s, m, st) {
@@ -190,7 +159,7 @@ async function issueArchiveDone(s, chId) {
   const c = s.channels.get(chId);
   if (!c || !issueMode(s, chId)) return toast("Issue mode isn't on in this channel");
   const box = boxFor(s, chId);
-  if (!box.loaded) await loadChannel(s, chId);
+  await loadChannel(s, chId);
   for (let i = 0; i < 10 && box.more; i++) { const was = box.firstId; await loadOlder(s, chId); if (box.firstId === was) break; }
   const mod = !s.g.secured || iCan(s, P.MANAGE_MESSAGES, chId);
   const list = issueOver(s, chId);
@@ -205,8 +174,8 @@ async function issueArchiveDone(s, chId) {
 // /done, /issue <status>: the message I'm replying to, else the last one whose issue menu I opened
 export function issueTarget(s, chId) {
   const box = boxFor(s, chId);
-  const re = S.compose && S.compose.mode === "reply" ? box.byId.get(S.compose.id) : null;
-  if (re) return re;
+  const { re } = BOX.main.d, m = re && box.byId.get(re.id);
+  if (m) return m;
   const l = ISS.last;
   return l && l.sv === s.id && l.ch === chId && Date.now() - l.at < ISS_LAST_MS ? box.byId.get(l.id) || null : null;
 }
@@ -219,7 +188,7 @@ export function slashIssue(k, arg) {
   if (!Object.prototype.hasOwnProperty.call(ISS_WORDS, w)) return toast("Usage: /issue open | doing | done | wontfix | none (as a reply to the issue)");
   const m = issueTarget(s, chId);
   if (!m || m.local || m.deleted) return toast("Reply to the issue first (↩ Reply), then send the command");
-  if (S.compose && S.compose.mode === "reply") setCompose(null);
+  replyOff(BOX.main.d);
   issueSet(s, m, ISS_WORDS[w]);
 }
 export function slashArchive(k, arg) {
@@ -293,6 +262,7 @@ function issFade(strip) {
 export function openIssueArchive() {
   const s = cur(), c = curChannel();
   if (!s || !c || !issueMode(s, c.id)) return toast("Issue mode isn't on in this channel");
+  if (nsfwBlocked(s, c)) return warnFirst(openIssueArchive, "its archived issues");
   const box = boxFor(s, c.id);
   const list = () => { const now = nowSrv(); return box.rows.filter((m) => !(m.exp && m.exp <= now) && (issueOf(s, box, m) || {}).arch).reverse(); }; // newest first
   const sigOf = () => { const l = list(); return l.map((m) => m.id + issueOf(s, box, m).st + (issueMayArchive(s, m) ? 1 : 0)).join() + "|" + box.more + "|" + (!l.length && issueOver(s, c.id).length > 0); };
@@ -302,7 +272,7 @@ export function openIssueArchive() {
       act: issueOver(s, c.id).length > 0 && { label: "Archive what's finished…", primary: true, tip: "The same as /archive done", run: () => issueArchiveDone(s, c.id) } }), more];
     return [...l.map((m) => {
       const i = issueOf(s, box, m);
-      return pnItem({ pic: memberAvatar(m.n, m.s, "avatar", s), who: m.v ? dispName(s, m.s, m.n) : m.n, when: fmtWhen(m.at), text: snippet(m, 200), badges: [mkEl("span", { class: "fm-pill iss-tag iss-" + i.st }, ISS_ST[i.st].label)], run: () => issueJump(s, c.id, m.id),
+      return pnItem({ pic: memberAvatar(m.n, m.s, "avatar", s), who: saidBy(s, m), when: fmtWhen(m.at), text: snippet(m, 200), badges: [mkEl("span", { class: "fm-pill iss-tag iss-" + i.st }, ISS_ST[i.st].label)], run: () => issueJump(s, c.id, m.id),
         acts: issueMayArchive(s, m) ? [{ icon: "undo", label: "Take it out of the archive", run: () => withFeedback(null, () => issueArchive(s, c.id, [m], true), { done: "Unarchived", fail: "Not unarchived" }) }] : [] });
     }), more];
   } });

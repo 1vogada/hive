@@ -3,59 +3,48 @@ import { clearHash, GUEST, store, toast } from "./core/helpers.js";
 import { loadIdentity } from "./core/identity.js";
 import { S } from "./core/state.js";
 import { iconsRefresh } from "./ui/icons.js";
+import { actsAs } from "./kit/el.js";
 import { wireMenuEngine } from "./kit/menu.js";
 import { account } from "./account/accounts.js";
 import { accountAfterServers, accountBoot, accountDialog } from "./account/server-list.js";
 import { saveServers } from "./features/gifs.js";
-import { openGifs } from "./features/gif-picker.js";
 import { addServer } from "./server/lifecycle.js";
-import { myMaxLen, tooLongText } from "./server/row-gate.js";
 import { claimFlow } from "./server/legacy-claim.js";
 import { inviteAsk, inviteHold, inviteNorm, inviteTake, pendingJoins, startJoin } from "./protected/joins.js";
+import { chanInView } from "./channels/age-warning.js";
 import { welcomeDraw } from "./server/new-server.js";
 import { wireProfiles } from "./people/profile-card.js";
 import { pnoteSync } from "./people/private-notes.js";
 import { myNickSync } from "./people/nicknames.js";
-import { boxFor, IMPORTANT_RE, SILENT_RE } from "./chat/incoming.js";
 import { catchUp } from "./server/settings-logs.js";
-import { BACK, catchUpDue, sendTyping, setLastTyping, trackMe } from "./chat/live.js";
+import { BACK, catchUpDue, trackMe } from "./chat/live.js";
 import { askNotify, away, updateTitle } from "./chat/notifications.js";
 import { pushStart } from "./chat/push.js";
 import { closeViewer } from "./chat/files.js";
-import { addFiles, clearAttach } from "./composer/attachments.js";
+import { addFiles, takesFiles } from "./composer/attachments.js";
 import { jumpState, markSeen, readSync } from "./chat/read-markers.js";
 import { applyTheme, unlockAudio } from "./settings/sound-theme.js";
-import { insertAtCaret } from "./composer/mentions.js";
-import { cur, curChannel, renderAll, unreadDrawn } from "./render/render.js";
+import { cur, renderAll, unreadDrawn } from "./render/render.js";
 import { wireSideDrag } from "./render/sidebar.js";
 import { shutDrawers, toggleSide, wireSideLayout } from "./render/panes.js";
 import { renderHead } from "./render/log.js";
 import { renderMe } from "./render/members.js";
 import { navBootPlace, navStart, openServer, wireNav } from "./ui/navigation.js";
-import { openEmojiPicker } from "./ui/emoji-picker.js";
-import { loadShortcodes, shortcodes, shortcodesWanted } from "./ui/shortcodes.js";
 import { newChannelMenu } from "./menus/channel.js";
 import { addMenu, serverMenuAt } from "./menus/server.js";
 import { homeMenu } from "./menus/dm.js";
 import { wireMe } from "./menus/me.js";
 import { wireContext } from "./menus/context.js";
-import { cancelCompose, deleteMessage, startEdit } from "./chat/actions.js";
-import { ensureName } from "./chat/flows.js";
-import { submitComposer } from "./chat/sending.js";
-import { curThread } from "./threads/rules.js";
 import { openThreadIn } from "./threads/panel.js";
 import { wireThreads } from "./threads/composer.js";
 import { wireReceipts } from "./chat/acks.js";
 import { newsBoot } from "./features/whats-new.js";
-import { prefs } from "./settings/prefs.js";
 import { wireComfort } from "./settings/sync.js";
 import { openUserSettings } from "./settings/page.js";
-import { cbOut, sendKey, wireChatbox } from "./settings/chatbox.js";
-import { cbAnchor } from "./composer/drawer.js";
-import { growTa } from "./composer/box.js";
-import { boxOff, boxShut } from "./chat/extras.js";
-import { sgWire } from "./composer/suggest.js";
+import { wireChatbox } from "./settings/chatbox.js";
+import { wireBox } from "./composer/submit.js";
 import { jumpToLink, msgLinkFromHash } from "./chat/message-links.js";
+import { wireVoice } from "./features/voice.js";
 import { wireMsgExtras } from "./chat/extras-wiring.js";
 import { DM, friendsList } from "./dm/friends.js";
 import { dmList } from "./dm/names.js";
@@ -65,11 +54,12 @@ import { wireCalls } from "./calls/view.js";
 import {
   bootDone, firstVisit, renderGuestBar, SETUP, SETUP_DONE, SETUP_STEP, setupInvite, setupOpen, setupWizard, THEN_KEY,
 } from "./account/setup.js";
-import { plActDraft, plActErr, plActSent } from "./plugins/activity.js";
 import { pluginsInit } from "./plugins/gallery.js";
 import { resetBoot, resetRecheck } from "./account/resets.js";
 import { devicesStart } from "./account/devices.js";
 import { exportsStart } from "./account/backup.js";
+import { wireRowKeys } from "./chat/row-keys.js";
+import { boxNow } from "./chat/type-on.js";
 import { splitBoot, splitSeen, wireSplit } from "./features/split.js";
 import { topBarDraw, wireTopBar } from "./ui/top-bar.js";
 import { wireInstall } from "./ui/install-app.js";
@@ -129,103 +119,40 @@ export async function main() {
   // ⚙ and your name open Settings; your picture opens your menu, and so does a right-click anywhere there (menus/me.js)
   $("editMe").onclick = () => openUserSettings();
   $("meText").onclick = () => openUserSettings();
-  $("meText").tabIndex = 0;
-  $("meText").setAttribute("role", "button");
-  $("meText").setAttribute("aria-label", "User settings");
-  $("meText").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openUserSettings(); } };
-  $("composeBarCancel").onclick = () => { cancelCompose(); $("text").focus(); };
+  actsAs("button", $("meText")).setAttribute("aria-label", "User settings");
   $("claimBtn").onclick = () => { const s = cur(); if (s) claimFlow(s); };
   $("claimLater").onclick = () => { const s = cur(); if (s) { store.set("hive-claim-later-" + s.id, "1"); renderHead(); toast("You can still claim it in Server settings"); } };
   $("jump").onclick = () => { const log = $("log"); log.scrollTop = log.scrollHeight; S.jumpNew = 0; jumpState(); };
   $("log").addEventListener("scroll", () => jumpState(), { passive: true });
-  $("attachBtn").onclick = () => boxOff($("text")) || $("fileInput").click();
-  $("fileInput").onchange = () => { addFiles([...$("fileInput").files]); $("fileInput").value = ""; };
-  $("gifBtn").onclick = () => boxOff($("text")) || openGifs();
-  $("emojiBtn").onclick = () => boxOff($("text")) || openEmojiPicker(cbAnchor($("emojiBtn")), { keep: true, ta: $("text"), side: "top", align: "end", pick: (e) => insertAtCaret(e) }); // (cbAnchor: composer drawer)
   applyTheme();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
   document.addEventListener("pointerdown", unlockAudio, { once: true, capture: true });
   document.addEventListener("keydown", unlockAudio, { once: true, capture: true });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("viewer")) { e.preventDefault(); closeViewer(); } });
 
-  // paste screenshots / files, anywhere except other text boxes
+  // paste screenshots / files, anywhere except other text boxes: they go where the letters go (a picture pasted in my notes is theirs)
   window.addEventListener("paste", (e) => {
-    const files = [...(e.clipboardData ? e.clipboardData.files : [])];
-    if (!files.length || !curChannel() || $("composer").hidden) return;
-    const t = e.target;
-    if (t && t.closest && t.closest("#threadPane")) { if (curThread() && !$("tComposer").hidden) { e.preventDefault(); addFiles(files, true); } return; }
-    if (t && t.closest && t.closest("#splitPane")) { e.preventDefault(); addFiles(files, "split"); return; }
-    if (t && t.closest && t.closest("input, dialog")) return;
+    const files = [...(e.clipboardData ? e.clipboardData.files : [])], ta = files.length && !e.defaultPrevented && boxNow();
+    if (!ta || !takesFiles(ta)) return;
     e.preventDefault();
-    addFiles(files);
+    addFiles(files, ta);
   });
-  // drag and drop
-  const main = $("main");
-  let dragDepth = 0;
-  const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
-  main.addEventListener("dragenter", (e) => { if (!hasFiles(e) || !curChannel()) return; e.preventDefault(); if (boxShut($("text"))) return; dragDepth++; $("drop").hidden = false; });
-  main.addEventListener("dragover", (e) => { if (hasFiles(e) && curChannel()) e.preventDefault(); });
-  main.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").hidden = true; } });
-  main.addEventListener("drop", (e) => {
-    if (!hasFiles(e)) return;
-    e.preventDefault(); dragDepth = 0; $("drop").hidden = true;
-    addFiles([...e.dataTransfer.files]);
-  });
-  // anywhere else (Home, the lists beside the chat) nothing takes them: the browser would open the file instead of Hive
-  window.addEventListener("dragover", (e) => { if (hasFiles(e) && !e.defaultPrevented && !e.target.closest("input[type=file]")) { e.preventDefault(); e.dataTransfer.dropEffect = "none"; } });
+  // files dropped anywhere but on a chat (composer/attachments.js wireDrop: Home, the lists beside it): nothing takes them, or the browser would open the file instead of Hive
+  window.addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files") && !e.defaultPrevented && !e.target.closest("input[type=file]")) { e.preventDefault(); e.dataTransfer.dropEffect = "none"; } });
   const app = $("app");
   if (store.get("hive-members") === "0") app.classList.add("no-members");
   wireSideLayout();
   wireThreads();
   wireSplit();
   wireReceipts();
+  wireVoice();
   wireCalls();
   wireProfiles();
   $("openSide").onclick = toggleSide; // desktop: collapse/expand the channel list; phone: the drawer
   $("scrim").onclick = shutDrawers;
 
-  const ta = $("text");
-  const grow = () => growTa(ta);
-  sgWire("main", { ta, form: $("composer"), edit: () => !!S.compose && S.compose.mode === "edit", at: () => { const s = cur(), chId = s && s.current; return { s, chId, rows: chId ? boxFor(s, chId).rows : [] }; } });
-  ta.addEventListener("input", () => { grow(); ta.closest(".input-box").classList.toggle("silent", SILENT_RE.test(ta.value)); ta.closest(".input-box").classList.toggle("important", IMPORTANT_RE.test(ta.value)); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); plActDraft(ta.value); /* (plugins) */ });
-  ta.addEventListener("keydown", (e) => { // (what the open list takes never gets here: composer/suggest.js)
-    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && sendKey(e)) { e.preventDefault(); $("composer").requestSubmit(); }
-    else if (e.key === "Escape") { if (cancelCompose()) e.preventDefault(); else if (S.attach.length) { e.preventDefault(); clearAttach(); } }
-    else if (e.key === "ArrowUp" && !ta.value) {
-      const s = cur();
-      if (!s || !s.current) return;
-      const rows = boxFor(s, s.current).rows;
-      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].s === s.me && !rows[i].deleted && !rows[i].local && !rows[i].dice && !rows[i].game && !rows[i].wb) { e.preventDefault(); startEdit(rows[i]); break; }
-    }
-  });
-  let sending = false;
-  $("composer").onsubmit = async (e) => {
-    e.preventDefault();
-    if (sending) return;
-    // :codes: still in the text (typed before the names had loaded, or pasted) become emoji too
-    if (prefs.chat.emojiType && !shortcodes && /:[a-z0-9_+-]+:/i.test(ta.value) && shortcodesWanted()) { sending = true; await loadShortcodes().catch(() => {}); sending = false; }
-    const text = cbOut(ta.value).trim(); // :codes: and :) → emoji (chat box settings)
-    const editing = S.compose && S.compose.mode === "edit";
-    if (!sending && !text && editing) { // an edit saved empty: delete the message instead (asks first)
-      const s = cur(), prev = S.compose.prev, m = s && s.current && boxFor(s, s.current).byId.get(S.compose.id);
-      if (!m) return;
-      sending = true;
-      try { if (await deleteMessage(s, m)) { ta.value = prev || ""; ta.dispatchEvent(new Event("input")); } }
-      finally { sending = false; ta.focus(); }
-      return;
-    }
-    if (sending || (!text && (editing || !S.attach.length))) return;
-    const lim = myMaxLen(cur(), (cur() || {}).current);
-    if (text.length > lim) return toast(tooLongText(cur(), lim));
-    if (!(await ensureName())) return;
-    sending = true;
-    const btn = $("composer").querySelector(".send");
-    btn.disabled = true;
-    if (S.attach.length && !editing) btn.classList.add("busy");
-    try { await submitComposer(text); ta.value = ""; grow(); setLastTyping(0); ta.closest(".input-box").classList.remove("silent", "important"); if (!editing) plActSent(text); /* (plugins) */ }
-    catch (err) { if (err.keep) return; plActErr(); /* (plugins) */ if (!err.quiet) console.error(err); toast(err.quiet || /upload|set up|too many messages|slowmode|permission|disappear|too long|send later/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
-    finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); ta.focus(); }
-  };
+  wireBox("main"); // the message box (composer/submit.js)
+  wireRowKeys(); // the messages with the keyboard, F6, typing with nothing focused
   wireMsgExtras(); // after both composers: slash commands, preview, drafts, saved, inbox, message links
   wireChatbox(); // the "Preview on" chips, the chat box settings applied (chat box settings)
   pluginsInit(); // built-in and installed plugins, in their sandboxes (plugins)
@@ -233,7 +160,7 @@ export async function main() {
   const back = (ev) => {
     if (document.hidden) return;
     const s = cur();
-    if (!away() && s && s.current) {
+    if (!away() && s && s.current && chanInView(s, s.current)) {
       if (s.unread.has(s.current)) { s.unread.delete(s.current); unreadDrawn(s, s.current); }
       markSeen(s, s.current);
     }

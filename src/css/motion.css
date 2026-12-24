@@ -56,11 +56,11 @@ html.m-ready .thread-pane:not([hidden]) { transition: opacity var(--m-in-big) va
 }
 /* the drawers (members on tablets and phones, channels on phones): same slide, eased in and out */
 @media (max-width: 1000px) {
-  .members { transition: transform var(--m-out-big) var(--m-ease-in); }
+  .members { transition: transform var(--m-out-big) var(--m-ease-in), visibility 0s var(--m-out-big); }
   .app.show-members .members { transition: transform var(--m-in-big) var(--m-ease); }
 }
 @media (max-width: 680px) {
-  .rail, .side { transition: transform var(--m-out-big) var(--m-ease-in); }
+  .rail, .side { transition: transform var(--m-out-big) var(--m-ease-in), visibility 0s var(--m-out-big); }
   .app.show-side .rail, .app.show-side .side { transition: transform var(--m-in-big) var(--m-ease); }
 }
 html.m-ready .app.show-side .scrim, html.m-ready .app.show-members .scrim { transition: opacity var(--m-in-big) var(--m-ease); }

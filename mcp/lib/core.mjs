@@ -1,5 +1,4 @@
-import { clean } from "../../src/shared/basics.js";
-import { ONE_EMOJI } from "../../src/shared/messages.js";
+import { plText } from "../../src/shared/basics.js";
 
 // ---------- basics: this server's own limits, logging and errors (the app's limits and clean(): src/shared/basics.js) ----------
 export const subtle = globalThis.crypto.subtle;
@@ -16,6 +15,9 @@ export const FETCH_TIMEOUT = 20000;
 export const log = (...a) => console.error("[hive-mcp]", ...a);
 export class UserError extends Error {}
 export const fail = (msg) => { throw new UserError(msg); };
+// a tool's answer without what nobody sees in the app (plText): a message, a name or a file could carry words that only Claude reads
+export const asSeen = (v) => (typeof v === "string" ? plText(v) : Array.isArray(v) ? v.map(asSeen) : v && typeof v === "object" && v.type !== "image" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, asSeen(x)])) : v);
+export const nameKey = (n) => plText(n).trim().toLowerCase(); // (for looking something up by the name that a tool gave)
 
 // ---------- helpers (same behaviour as app.js) ----------
 export const b64u = (bytes) => Buffer.from(bytes).toString("base64url");
@@ -24,25 +26,10 @@ export function unb64u(str) {
   return new Uint8Array(Buffer.from(str.replace(/=+$/, ""), "base64url"));
 }
 export const hex = (buf) => Buffer.from(buf instanceof ArrayBuffer ? new Uint8Array(buf) : buf).toString("hex");
-export const channelSlug = (s) => clean(s, 40).toLowerCase().replace(/[^a-z0-9\-_ ]/g, "").replace(/ /g, "-") || "channel";
 
 // "https://…/#secret" or a bare secret -> canonical base64url secret, or null
 export function secretFrom(text) {
   const s = String(text || "").trim();
   const frag = (s.includes("#") ? s.slice(s.lastIndexOf("#") + 1) : s).replace(/=+$/, "");
   try { return unb64u(frag).length === 32 ? frag : null; } catch { return null; }
-}
-
-// ---------- emoji (same checks as oneEmoji in app.js) ----------
-const EMOJI_TEST = /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u;
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-function normEmoji(e) {
-  const cps = [...e];
-  return cps.length === 2 && cps[1] === "️" && /\p{Emoji_Presentation}/u.test(cps[0]) ? cps[0] : e;
-}
-export function oneEmoji(e) {
-  if (typeof e !== "string" || !e || e.length > 32 || !ONE_EMOJI.test(e) || !EMOJI_TEST.test(e)) return null;
-  let n = 0;
-  for (const _ of graphemes.segment(e)) if (++n > 1) return null;
-  return normEmoji(e);
 }

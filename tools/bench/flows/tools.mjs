@@ -7,7 +7,7 @@ const channels = (t, ...names) => t.ev("alice", `for (const n of ${JSON.stringif
 const post = async (t, who, text, extra = "") => { await t.ev(who, `sendOptimistic(s, { chId: s.current }, { k: "msg", t: ${JSON.stringify(text)}${extra} })`); return t.until(who, `const m = boxFor(s, s.current).rows.at(-1); return m && !m.local && m.t === ${JSON.stringify(text)} && m.id`); };
 // a picture, made there and sent; once: as view once
 const photo = async (t, who, once) => {
-  await t.ev(who, `const c = Object.assign(document.createElement("canvas"), { width: 300, height: 200 }); c.getContext("2d").fillRect(0, 0, 300, 200); await addFiles([new File([await new Promise((r) => c.toBlob(r))], "holiday.png", { type: "image/png" })])`);
+  await t.ev(who, `const c = Object.assign(document.createElement("canvas"), { width: 300, height: 200 }); c.getContext("2d").fillRect(0, 0, 300, 200); await addFiles([new File([await new Promise((r) => c.toBlob(r))], "holiday.png", { type: "image/png" })], $("text"))`);
   if (once) await t.click(who, "#tray .vof-tog");
   await t.click(who, "#composer .send");
 };
@@ -25,6 +25,12 @@ export const cases = {
     t.ok("the other two have it", got.every((l) => l.join() === "take this along"), got);
     t.ok("the window says which one didn't get it, and why", /#one\b.*gone/.test(say[0] || ""), say);
     t.ok("nothing in it stays locked", await t.ev("alice", `return !document.querySelector("#dlgForward [inert]")`));
+  },
+  "forwarding where a channel's id has a | in it": async (t) => {
+    await t.server({ people: [] });
+    await t.ev("alice", `await sendGov(s, { k: "channel", id: "a|b|c", name: "pipe" }); return 0`); await post(t, "alice", "take this along"); await t.ev("alice", `forwardFlow(s, boxFor(s, s.current).rows.at(-1)); return 0`);
+    await t.click("alice", "#dlgForward .ls-o", "pipe"); await t.click("alice", "#dlgForwardOk"); await t.until("alice", `return !document.querySelector("#dlgForward")`);
+    const got = await t.ev("alice", `${IN} return got("pipe")`); t.ok("the window opens, and that channel gets it", got.join() === "take this along", got);
   },
   "a message is deleted while its Forward window is open": async (t) => {
     await t.server({ people: ["bob"] });
@@ -55,7 +61,8 @@ export const cases = {
     }
     t.ok("nothing is kept of it", !(await t.ev("bob", `await savedMsgs.load(); return savedMsgs.items.length`)));
     await page.locator("#composer .send").click(); await t.wait(200);
-    t.ok("what I wrote for the edit is still in the box", (await page.locator("#text").inputValue()) === "written with care" && /was deleted/.test((await t.text("alice", "#toast")).join()), await t.text("alice", "#toast"));
+    const said = (await t.text("alice", "#toast")).join(); await t.ev("alice", `navigator.clipboard.writeText = async (x) => { window.__copied = x; }`); await t.click("alice", "#toast button"); await t.wait(80);
+    t.ok("what I wrote for the edit can be copied, and isn't sent as a message", /was deleted/.test(said) && (await t.ev("alice", "return window.__copied")) === "written with care" && (await page.locator("#text").inputValue()) === "", [said, await t.ev("alice", "return window.__copied"), await page.locator("#text").inputValue()]);
   },
   "a reminder that came due while Hive was closed": async (t) => {
     await t.server({ people: [] });
@@ -99,7 +106,7 @@ export const cases = {
   "a scheduled message with an effect is moved, and its text changed": async (t) => {
     await t.server({ people: [] });
     const all = `[...boxFor(s, s.current).later.values()].filter((m) => !m.deleted)`;
-    await t.ev("alice", `LATER.next.main = nowSrv() + 36e5; await submitComposer("/effect confetti party")`);
+    await t.ev("alice", `BOX.main.d.later = nowSrv() + 36e5; await sendWords(BOX.main.d, "/effect confetti party")`);
     const lat = await t.until("alice", `return boxFor(s, s.current).later && ${all}.length && ${all}[0].lat`);
     await t.ev("alice", `await laterRepost(s, ${all}[0], ${lat} + 36e5)`);
     const moved = await t.ev("alice", `return ${all}.map((m) => [m.t, m.mfx, m.lat - ${lat}])`);
@@ -108,20 +115,20 @@ export const cases = {
     const changed = await t.ev("alice", `return ${all}.map((m) => [m.t, m.mfx])`);
     t.ok("also with another text", JSON.stringify(changed) === '[["party tonight","confetti"]]', changed);
     // the list was open when it went out
-    await t.ev("alice", `const m = ${all}[0]; m.lat = nowSrv() + 60; laterList("main"); await new Promise((r) => setTimeout(r, 90))`);
+    await t.ev("alice", `const m = ${all}[0]; m.lat = nowSrv() + 60; laterList(BOX.main.d); await new Promise((r) => setTimeout(r, 90))`);
     await t.click("alice", "#dlgLaterList .later-row button"); await t.click("alice", ".ctx button, .ctx [role^=menuitem]", "Delete"); await t.wait(200);
     t.ok("Delete says when it has gone out already", /has gone out already/.test((await t.text("alice", "#dlgLaterList")).join()) && (await t.ev("alice", `return ${all}.length`)) === 1, await t.text("alice", "#dlgLaterList .later-row"));
   },
   "a scheduled message where I may not write any more": async (t) => {
     await t.server({ people: ["bob"] });
-    const mine = () => t.ev("bob", `return laterMine(s, "main").map((m) => m.t).join()`), others = () => t.ev("alice", `const b = boxFor(s, s.current); return [...b.rows, ...(b.later ? b.later.values() : [])].filter((m) => m.n === "Bob" && !m.deleted).map((m) => m.t).join()`);
-    await t.ev("bob", `LATER.next.main = nowSrv() + 36e5; await submitComposer("see you there")`); await t.until("bob", `return laterMine(s, "main").length`);
+    const mine = () => t.ev("bob", `return laterMine(BOX.main.d).map((m) => m.t).join()`), others = () => t.ev("alice", `const b = boxFor(s, s.current); return [...b.rows, ...(b.later ? b.later.values() : [])].filter((m) => m.n === "Bob" && !m.deleted).map((m) => m.t).join()`);
+    await t.ev("bob", `BOX.main.d.later = nowSrv() + 36e5; await sendWords(BOX.main.d, "see you there")`); await t.until("bob", `return laterMine(BOX.main.d).length`);
     await t.ev("alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: Date.now() + 6e5 })`); await t.until("bob", "return !!myTimeout(s)");
-    await t.ev("bob", `laterList("main")`);
+    await t.ev("bob", `laterList(BOX.main.d)`);
     const pick = async (what) => { await t.click("bob", "#dlgLaterList .ls-act.more"); await t.click("bob", ".mn .mn-i", what); await t.wait(300); return (await t.text("bob", "#dlgLaterList .later-row")).join(); };
     const now = await pick("Send now");
     t.ok("Send now says why not, and it stays scheduled", /Not sent: you're timed out until/.test(now) && (await mine()) === "see you there" && (await others()) === "see you there", [now, await mine(), await others()]);
-    const move = await t.ev("bob", `try { const m = laterMine(s, "main")[0]; await laterRepost(s, m, m.lat + 36e5); return "moved"; } catch (e) { return e.message; }`);
+    const move = await t.ev("bob", `try { const m = laterMine(BOX.main.d)[0]; await laterRepost(s, m, m.lat + 36e5); return "moved"; } catch (e) { return e.message; }`);
     t.ok("nor is it moved", /timed out/.test(move) && (await others()) === "see you there", [move, await others()]);
     await t.ev("alice", `await sendGov(s, { k: "timeout", uid: uid("Bob"), until: 0 }); await sendGov(s, { k: "channel-settings", id: s.current, slow: 5 })`); await t.until("bob", "return !myTimeout(s) && chanOf(s.g, s.current).slow === 5");
     await t.ev("bob", `await sendOptimistic(s, { chId: s.current }, { k: "msg", t: "hello" })`);
@@ -141,17 +148,17 @@ export const cases = {
     t.ok("an edit goes out at once", await says() === "Send", await says());
     await alice.keyboard.press("Escape"); await t.wait(80);
     t.ok("and after it the time is still set", await says() === "Schedule", await says());
-    await t.click("alice", "#composer .send"); await t.until("alice", `return laterMine(s, "main").length`);
-    t.ok("it is scheduled, and the next one goes out at once", await says() === "Send" && (await t.ev("alice", `return laterMine(s, "main")[0].t`)) === "Happy birthday", await says());
+    await t.click("alice", "#composer .send"); await t.until("alice", `return laterMine(BOX.main.d).length`);
+    t.ok("it is scheduled, and the next one goes out at once", await says() === "Send" && (await t.ev("alice", `return laterMine(BOX.main.d)[0].t`)) === "Happy birthday", await says());
     await alice.locator("#text").fill("/later 3h see you"); await t.wait(50);
     t.ok("also with a time that was typed", await says() === "Schedule", await says());
   },
   "a text that is there already is written on, not wiped by the first key": async (t) => {
     await t.server({ people: [] });
     const page = await t.page("alice");
-    await t.ev("alice", `LATER.next.main = nowSrv() + 36e5; await submitComposer("first line\\nsecond line")`);
-    await t.until("alice", `return laterMine(s, "main").length`);
-    await t.ev("alice", `laterList("main")`);
+    await t.ev("alice", `BOX.main.d.later = nowSrv() + 36e5; await sendWords(BOX.main.d, "first line\\nsecond line")`);
+    await t.until("alice", `return laterMine(BOX.main.d).length`);
+    await t.ev("alice", `laterList(BOX.main.d)`);
     await t.click("alice", "#dlgLaterList .later-row button"); await t.click("alice", ".ctx button, .ctx [role^=menuitem]", "Edit the text"); await t.wait(150);
     await page.keyboard.type("!");
     const now = await t.ev("alice", `return document.activeElement.value`);
@@ -174,6 +181,57 @@ export const cases = {
     await t.click("alice", "#dlgChecklistAddOk"); await t.wait(200);
     t.ok("and again adds the rest", (await on()).length === 15, await on());
   },
+  "an item is taken off a checklist, and Undo": async (t) => {
+    await t.server({ people: ["bob"] }); await post(t, "alice", "for the trip", `, cl: { t: "Trip", i: ["tent", "stove", "map"], open: true }`); await t.until("bob", `return document.querySelector("#log .cl-item")`);
+    const list = (who) => t.ev(who, `return clItemsOf(s, boxFor(s, s.current).rows.at(-1)).map((x) => x.t + (x.done ? "+" : "")).join()`), x = async (what) => (await t.page("alice")).locator(`#log .cl-item.done [aria-label="Remove ${what}"]`).click(); // (drawn a moment after the list itself knows of the tick)
+    await t.ev("bob", `[...document.querySelectorAll("#log .cl-item")].find((i) => i.innerText.includes("stove")).querySelector(".cl-check").click(); return 0`); await t.until("alice", `return clItemsOf(s, boxFor(s, s.current).rows.at(-1))[1].done`);
+    await x("stove"); await t.until("bob", `return clItemsOf(s, boxFor(s, s.current).rows.at(-1)).length === 2`); t.ok("it is gone for everyone", (await list("bob")) === "tent,map", await list("bob"));
+    t.ok("and it says what went", /^Removed “stove”/.test((await t.text("alice", ".toast")).join()), await t.text("alice", ".toast"));
+    await t.click("alice", ".toast button, .toast a", "Undo"); await t.until("bob", `return clItemsOf(s, boxFor(s, s.current).rows.at(-1)).length === 3`);
+    t.ok("Undo: back where it was, with its tick, for everyone", (await list("bob")) === "tent,stove+,map" && (await list("alice")) === "tent,stove+,map", [await list("alice"), await list("bob")]);
+    t.ok("Bob didn't write it: no button to take one off", !(await t.ev("bob", `return document.querySelectorAll("#log [aria-label^='Remove']").length`)));
+  },
+  "two items are taken off a checklist with the keyboard, and Ctrl+Z": async (t) => {
+    await t.server({ people: ["bob"] }); await post(t, "alice", "for the trip", `, cl: { t: "Trip", i: ["tent", "stove", "map"], open: true }`); await t.until("bob", `return document.querySelector("#log .cl-item")`);
+    const { alice } = t.p, list = () => t.ev("bob", `return clItemsOf(s, boxFor(s, s.current).rows.at(-1)).map((x) => x.t).join()`), says = async () => (await t.text("alice", ".toast.show")).join(), left = (n) => t.until("bob", `return clItemsOf(s, boxFor(s, s.current).rows.at(-1)).length === ${n}`);
+    const off = async (what) => { await alice.locator(`#log [aria-label='Remove ${what}']`).focus(); await alice.keyboard.press("Enter"); };
+    await off("tent"); await left(2); await t.wait(60); t.ok("it says how to take it back", /^Removed “tent”.*Undo ?Ctrl\+Z$/.test(await says()), await says());
+    await off("map"); await left(1); await t.wait(60); t.ok("the second one joins the line", /^Removed 2 items/.test(await says()), await says());
+    await alice.locator("#text").click(); await alice.keyboard.type("hi"); await alice.keyboard.press("Control+z"); await t.wait(150);
+    t.ok("in the message box Ctrl+Z is about what I typed", (await alice.locator("#text").inputValue()) === "" && (await list()) === "stove", [await alice.locator("#text").inputValue(), await list()]);
+    await t.ev("alice", `$("text").blur()`); await alice.keyboard.press("Control+z"); await left(3);
+    t.ok("elsewhere both are back, for everyone, and the line is gone", (await list()) === "tent,stove,map" && !(await says()), [await list(), await says()]);
+    await t.wait(600); await t.ev("alice", `document.querySelector(".toast-act").focus()`);
+    t.ok("a line that is gone has no button any more", !(await t.ev("alice", `return document.activeElement.matches(".toast-act")`)));
+  },
+  "Undo is big enough for a finger (phone)": async (t) => {
+    await t.server({ people: ["bob"] }); await post(t, "alice", "for the trip", `, cl: { t: "Trip", i: ["tent", "Ask everyone who comes along what they'd like to eat and drink, and write it down on the list here"], open: true }`);
+    for (const what of ["Ask", "tent"]) {
+      await t.p.alice.locator(`#log [aria-label^='Remove ${what}']`).tap(); await t.until("alice", `return /${what}|2 items/.test((document.querySelector(".toast.show") || {}).textContent)`, 2500); await t.wait(400);
+      const r = await t.ev("alice", `const b = document.querySelector(".toast.show button").getBoundingClientRect(), l = document.querySelector(".toast.show").getBoundingClientRect(); return [b.width, b.height, l.left, innerWidth - l.right, b.top - l.top].map(Math.round)`);
+      t.ok(what === "Ask" ? "after a long item" : "after a short one", r[0] >= 44 && r[1] >= 44 && r[2] >= 0 && r[3] >= 0 && r[4] >= 0, r);
+    }
+    await t.p.alice.locator(".toast.show button").tap(); await t.until("bob", `return document.querySelectorAll("#log .cl-item").length === 2`, 2500); t.ok("and it does it", (await t.text("bob", "#log .cl-item")).length === 2, await t.text("bob", "#log .cl-item"));
+  },
+  "who voted, reacted and is coming: the names everyone knows, not what an app claims": async (t) => {
+    await t.server({ people: ["bob"] }); await post(t, "alice", "Pizza?", `, poll: { q: "Pizza?", a: ["yes", "no"], multi: false, end: null }`); await post(t, "alice", "Party", `, evt: { t: "Party", at: Date.now() + 72e5 }, poll: { q: "Party", a: ["Coming", "Maybe", "Can't come"], multi: false, end: null }`);
+    await t.until("bob", `return document.querySelectorAll("#log .poll, #log .evt").length === 2`);
+    const both = `for (const m of boxFor(s, s.current).rows.slice(-2)) { await castVote(s, m, [0]); await react(s, m, "👍"); } return 0`; await t.ev("bob", `S.name = "Alice"; ${both}`); await t.ev("alice", both);
+    await t.until("alice", `return [...document.querySelectorAll("#log .react .n")].map((x) => x.textContent).join() === "2,2"`); await t.wait(150);
+    const got = await t.ev("alice", `const w = (x) => [...document.querySelectorAll(x)].map((e) => (e.title || e.textContent).replace(/^.*(reacted by|Coming:) /, "")).join("|"); return [w("#log .poll-opt.mine"), w("#log .evt-who"), w("#log .react")]`);
+    t.ok("in the poll, under the event and on the reactions", got[0] === "Bob, You" && /^Bob, You/.test(got[1]) && got[2] === "Bob, You|Bob, You", got);
+  },
+  "several places for a message, with the keyboard alone": async (t) => {
+    await t.server({ people: [] }); await channels(t, "games", "music"); await post(t, "alice", "for all of you"); const p = await t.page("alice");
+    await t.ev("alice", `forwardFlow(s, boxFor(s, s.current).rows.at(-1)); return 0`); await t.wait(200);
+    const on = () => t.text("alice", "#dlgForward .ls-o.on .ls-t"), box = () => t.ev("alice", `const i = document.activeElement; return [i.value, i.value.slice(i.selectionStart, i.selectionEnd)].join("|")`);
+    await p.keyboard.type("design"); await p.keyboard.press("Enter"); t.ok("Enter ticks it", (await on()).join() === "design", await on());
+    t.ok("what was typed is selected, for the next name", (await box()) === "design|design", await box());
+    await p.keyboard.type("music"); await p.keyboard.press("Enter"); await p.keyboard.press("Backspace"); t.ok("both", (await on()).sort().join() === "design,music", await on());
+    const at = (await t.text("alice", "#dlgForward .ls-o.at .ls-t")).join(); await p.keyboard.press("Space"); const now = await on(); t.ok("Space in the empty box ticks the marked one", now.length === (["design", "music"].includes(at) ? 1 : 3) && (await box()) === "|", [at, now, await box()]);
+    await p.keyboard.press("Space"); t.ok("and takes it back", (await on()).length === 2, await on());
+    await p.keyboard.press("Control+Enter"); await t.until("alice", `return !document.querySelector("#dlgForward")`, 4000); t.ok("Ctrl+Enter sends it", await t.ev("alice", `return ["design", "music"].every((n) => { const b = s.msgs.get(chan(n).id); return b && b.rows.some((m) => m.t === "for all of you"); })`));
+  },
   "marked words, a reply and an emoji where I may not write": async (t) => {
     await t.server({ people: ["bob"] });
     await t.ev("alice", `await sendGov(s, { k: "channel", id: rand(12), name: "news", ann: true }); await openChannel(s, chan("news").id)`);
@@ -194,7 +252,7 @@ export const cases = {
     await t.server({ people: ["bob"] });
     await t.ev("alice", `for (const x of [{ name: "news", ann: true }, { name: "ideas", type: "forum" }]) await sendGov(s, { k: "channel", id: rand(12), ...x })`);
     await t.until("bob", `return chan("news") && chan("ideas")`);
-    const page = await t.page("bob"), at = (n) => t.ev("bob", `await openChannel(s, chan("${n}").id); $("toast").textContent = ""`), waiting = () => t.ev("bob", `return S.attach.length`), said = async () => (await t.text("bob", "#toast")).join();
+    const page = await t.page("bob"), at = (n) => t.ev("bob", `await openChannel(s, chan("${n}").id); $("toast").textContent = ""`), waiting = () => t.ev("bob", `return BOX.main.d.files.length`), said = async () => (await t.text("bob", "#toast")).join();
     const drop = () => page.evaluate(() => { const dt = new DataTransfer(); dt.items.add(new File(["hello"], "notes.txt", { type: "text/plain" })); for (const k of ["dragenter", "dragover", "drop"]) document.getElementById("log").dispatchEvent(new DragEvent(k, { bubbles: true, cancelable: true, dataTransfer: dt })); });
     let asked = 0; page.on("filechooser", () => { asked++; });
     await at("news"); await drop(); await t.wait(120);
@@ -234,6 +292,19 @@ export const cases = {
     await t.click("alice", "#dlgExport .fm-pick label, #dlgExport .fm-pick button", "7 days"); await t.click("alice", "#dlgExportOk"); await t.wait(300);
     t.ok("it reads further back", (await t.ev("alice", `return window.asked`)) === 1);
     t.ok("and exports what shows in them", /Exported 1 message/.test((await t.text("alice", "#toast")).join()), await t.text("alice", "#toast"));
+  },
+  "a saved file is called like the server and the channel, in any alphabet": async (t) => {
+    await t.server({ people: [], name: "Дъга & приятели" }); const day = new Date().toISOString().slice(0, 10), long = "東京の天気".repeat(9);
+    await t.ev("alice", `for (const [id, name] of [["chobshta0001", "Общи приказки"], ["chtokyo00001", ${JSON.stringify(long)}]]) await sendGov(s, { k: "channel", id, name }); for (const id of [chan("general").id, "chobshta0001", "chtokyo00001"]) await sendEvent(s, id, { k: "msg", t: "hello" });`);
+    // (what the link says: a browser on a machine without a language, as here, calls every file that isn't plain letters "download")
+    await t.ev("alice", `document.addEventListener("click", (e) => { if (e.target.download) window.__saved = e.target.download; }, true)`);
+    const save = async (code, sel, words) => { await t.ev("alice", "window.__saved = ''; " + code); await t.wait(500); await t.click("alice", sel, words); return (await t.until("alice", "return window.__saved")) || ""; };
+    const chat = (id) => save(`exportChannelFlow(s, ${id})`, "#dlgExportOk"), one = await chat(`"chobshta0001"`), two = await chat(`chan("general").id`), three = await chat(`"chtokyo00001"`), four = await save(`qrDialog(s, "https://hive.example/#x")`, "#dlgQr button", "Save picture");
+    t.ok("an exported channel", one === `hive-дъга-приятели-общи-приказки-${day}.txt`, one); t.ok("one with a plain name", two === `hive-дъга-приятели-general-${day}.txt`, two);
+    t.ok("a long one: no longer than a file's name can be, and no half letters", three.startsWith("hive-дъга-приятели-東京の天気東京の") && three.endsWith(`-${day}.txt`) && Buffer.byteLength(three) < 200 && !/\ufffd/.test(three), [Buffer.byteLength(three), three]);
+    t.ok("the picture of an invite's code", four === "hive-invite-дъга-приятели.png", four);
+    const odd = await t.ev("alice", `return ["a/b\\\\c:d*?\\"<>|", "..", "🎉", "-", "con.", "\\u202Egnp.exe", "1️⃣ first", "\\u3164", "x".repeat(300)].map((x) => fileWord(x, "none"))`);
+    t.ok("nothing that a file system doesn't take, and nothing that can't be seen", odd.join() === ["abcd", "none", "none", "none", "con", "gnpexe", "1-first", "none", "x".repeat(40)].join(), odd);
   },
   "a time and a face after a colon, and Enter": async (t) => {
     await t.server({ people: [] });
@@ -366,7 +437,7 @@ export const cases = {
     await page.locator("#text").fill("written before");
     await t.ev("alice", `await sendGov(s, { k: "channel-perms", id: chan("general").id, t: "r", tid: "everyone", a: 0, d: P.SEND })`);
     await t.until("bob", `return $("text").disabled`);
-    await page.locator("#composer .send").click(); await t.wait(150);
+    await page.locator("#composer .send").click({ force: true }); await t.wait(150); // (it is greyed out, and says why)
     const said = await t.text("bob", "#toast");
     t.ok("Send says why", /don't have permission/.test(said.join()), said);
     t.ok("what I wrote is still there", (await page.locator("#text").inputValue()) === "written before");
@@ -388,11 +459,11 @@ export const cases = {
   "the empty list of scheduled messages makes the first one": async (t) => {
     await t.server({ people: [] });
     const page = await t.page("alice");
-    await t.ev("alice", `laterList("main")`);
+    await t.ev("alice", `laterList(BOX.main.d)`);
     await page.locator("#dlgLaterList .ls-empty button").click(); await page.locator("#dlgLaterOk").click();
     t.ok("both windows are closed and the message box is ready", await t.until("alice", `return !document.querySelector("dialog[open]") && document.activeElement === $("text")`, 1500));
     await page.keyboard.type("for later"); await page.keyboard.press("Enter");
-    t.ok("what is sent next waits", await t.until("alice", `return laterMine(s, "main").some((m) => m.t === "for later")`));
+    t.ok("what is sent next waits", await t.until("alice", `return laterMine(BOX.main.d).some((m) => m.t === "for later")`));
   },
   "a message tapped in a panel is in sight, not under the panel (phone)": async (t) => {
     await t.server({ people: [] }); const p = await t.page("alice");

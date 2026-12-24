@@ -1,8 +1,8 @@
-import { clean } from "../shared/basics.js";
-import { setChan } from "../shared/gov-rules.js";
+import { channelSlug, clean } from "../shared/basics.js";
+import { orderIds, setChan } from "../shared/gov-rules.js";
 import { KEY_KINDS } from "../shared/keys.js";
 import { DEMO } from "../core/constants.js";
-import { channelSlug, clearHash, rand, store, toast } from "../core/helpers.js";
+import { clearHash, rand, store, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { deriveServer, sha256hex } from "../core/crypto.js";
 import { ID, signEvent } from "../core/identity.js";
@@ -28,12 +28,14 @@ import { applyServerSetting } from "../chat/delivery.js";
 import { obFlush, obLeft } from "../chat/outbox.js";
 import { connStatus, onAck } from "../chat/acks.js";
 import { SEEN, seenKey } from "../chat/seen-heads.js";
+import { draftsForget, draftsLeft } from "../composer/drafts.js";
 import { dmChannel, dmInit, dmLeft } from "../dm/direct.js";
 import { openHome } from "../dm/home.js";
 import { onCallMsg } from "../calls/core.js";
 import { callServerLeft } from "../calls/room.js";
 import { pluginsServerLeft } from "../plugins/server-plugins.js";
 import { resetRecheck } from "../account/resets.js";
+import { SP, splitHead } from "../features/split.js";
 
 // ---------- server lifecycle ----------
 // at: when I joined (for the server list on my account); saved servers keep theirs
@@ -155,17 +157,22 @@ export function leaveServer(s, at) { // at: when I left it (another device of mi
   saveServers();
   store.del("hive-chan-" + s.id);
   obLeft(s); // what waited to be sent there
+  if (s.dm) draftsLeft(); else draftsForget(s); // and what I was writing there (a conversation can be opened again)
   store.del(closedKey(s));
   pluginsServerLeft(s.id); // its server plugins stop, their data on this device goes (plugins)
   if (S.current === s.id) {
     S.current = null;
     clearHash();
-    if (s.dm) openHome(); else if (S.order.length) openServer(S.order[0]); else renderAll();
-  } else renderRail();
+    if (s.dm) openHome(); else if (S.order.length) openServer(S.order[0], null, s.gone ? "nowhere" : "here"); else renderAll(); // (gone: thrown out, or deleted by its owner)
+  } else { renderRail(); if (SP.sid === s.id) splitHead(); } // (it was in the chat beside)
 }
 
+const SENT = new Set(); // the signatures of what was sent into a log from here
+// was it done by hand on this page? (Not by another device of mine)
+export const sentHere = (m) => !!m && SENT.has(m.sig);
 export async function sendMeta(s, obj, who = null) {
   const payload = await signEvent(s, s.metaRoom, { ...obj, by: s.lme, n: S.name }, who);
+  SENT.add(payload.sig);
   // key events are sealed with kx (layer "x"), everything else with the current server key
   const row = await sendSealed(s, s.metaRoom, payload, KEY_KINDS.has(obj.k) ? "x" : null);
   await enqueue(s, () => handleRow(s, row, false));
@@ -206,6 +213,7 @@ export async function applyMeta(s, m) {
     s.rooms.delete(c.room);
     s.unread.delete(m.id);
     if (s.current === m.id) s.current = null;
+    draftsLeft();
   } else if (m.k === "order") { // {k:"order", ids:[channel ids]}: the latest one wins
     if (!Array.isArray(m.ids)) return;
     s.orderPref = m.ids.filter((x) => typeof x === "string").slice(0, 2000);
@@ -236,12 +244,6 @@ export async function applyMeta(s, m) {
   }
 }
 
-// Preferred order first (existing ids only, no doubles), then everything else in creation order.
-function orderIds(pref, created, exists) {
-  const seen = new Set(), out = [];
-  for (const id of [...(pref || []), ...created]) if (exists(id) && !seen.has(id)) { seen.add(id); out.push(id); }
-  return out;
-}
 export function sortChannels(s) { s.chOrder = orderIds(s.orderPref, s.created, (id) => s.channels.has(id)); }
 export function sortCats(s) { s.catOrder = orderIds(s.catPref, s.catCreated, (id) => s.cats.has(id)); }
 export function catName(n) { return clean(n, 40) || "category"; }

@@ -496,7 +496,7 @@ export function createJiraBot({ hive, client, cfg, state = null, saveState = () 
         return "ok";
       } catch (e) {
         const m = /try again in (\d+) s/.exec(e.message || "");
-        if (e.user && m && attempt === 0) { log(`${server}/#${channel}: ${e.message}`); await sleep(Number(m[1]) * 1000 + 100, ac.signal); continue; }
+        if (e.user && m && m[1] <= 300 && attempt === 0) { log(`${server}/#${channel}: ${e.message}`); await sleep(Number(m[1]) * 1000 + 100, ac.signal); continue; } // (a slowmode can be an hour: the other channels don't wait for that)
         if (e.user) { log(`not posted in ${server}/#${channel}: ${e.message}`); return "dropped"; }
         stats.errors++; setHive(e.message); log(`couldn't post in ${server}/#${channel}: ${e.message} (tried again next poll)`);
         return "retry";

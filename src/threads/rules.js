@@ -1,11 +1,13 @@
 import { clean, PLAIN_IV } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { expField, govFx, rowPlain, textLimit } from "../shared/messages.js";
+import {
+  editText, expField, govFx, oneEmoji, rowPlain, textLimit, THREAD_NAME_MAX, threadStart, waitIn,
+} from "../shared/messages.js";
 import { $, HISTORY } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { plainUnzip } from "../core/crypto.js";
 import { S } from "../core/state.js";
-import { oneEmoji, PACK_KEYS } from "../ui/emoji-packs.js";
+import { PACK_KEYS } from "../ui/emoji-packs.js";
 import { enqueue } from "../server/lifecycle.js";
 import { asNow, can, handleRow, securedAt } from "../server/governance.js";
 import { gateEvent, govMsg } from "../server/row-gate.js";
@@ -18,8 +20,9 @@ import { threadArchived } from "../channels/options.js";
 import { panicDrop } from "../server/panic.js";
 import { botMsgMark } from "../bots/settings.js";
 import {
-  applyFx, boxFor, fxCame, fxWait, insertSorted, mentionsMe, pastSilent, readForward, waitIn,
+  applyFx, boxFor, fxCame, fxWait, insertSorted, mentionsMe, pastSilent, readForward,
 } from "../chat/incoming.js";
+import { loadNo, loadOnce } from "../chat/loading.js";
 import { alertFor, away } from "../chat/notifications.js";
 import { cleanFiles } from "../chat/files.js";
 import { renderSide } from "../render/render.js";
@@ -38,11 +41,13 @@ import { vofMsg } from "../features/view-once-files.js";
 import { onVote } from "../features/polls.js";
 import { onCheck } from "../features/checklists.js";
 import { msgExtras } from "../chat/extras-wiring.js";
+import { blockedMsg } from "../dm/friends.js";
 import { clearedId, threadCleared } from "../channels/clear.js";
 import { encHold } from "../channels/encrypt.js";
 import { cemoTok } from "../server/emoji.js";
 import { onGame } from "../plugins/games.js";
 import { taskRow } from "../features/tasks.js";
+import { heardMsg } from "../chat/row-says.js";
 
 // ---------- threads ----------
 // A thread hangs off one message. Its lifecycle events go in the parent channel's room:
@@ -53,9 +58,8 @@ import { taskRow } from "../features/tasks.js";
 // from the secret like a channel's: roomFor("thread/" + id), sealed with the server key. Threads of a
 // not-encrypted channel are not encrypted either. Their rows come in over the server's one realtime
 // subscription; handleRow hands them to threadRow by room.
-export const T = { s: null, id: null, compose: null, attach: [] }; // the thread open in the side panel
+export const T = { s: null, id: null, aside: null }; // the thread open in the side panel (aside: see closeThread)
 const THREAD_ID = /^[A-Za-z0-9_-]{8,40}$/;
-export const THREAD_NAME_MAX = 100;
 const threadRoom = (s, id) => s.roomFor("thread/" + id);
 export const rememberKey = (s) => "hive-threads-" + s.id;
 
@@ -119,15 +123,19 @@ function rememberThread(s, t) {
   store.set(rememberKey(s), JSON.stringify(all));
 }
 function joinThread(s, t) { if (!t.mine) { t.mine = true; rememberThread(s, t); } }
+// a thread that is known by its id alone (a stub) until its start event comes by: one of those, or one that a message of mine waits in (outbox.js)
+export async function threadStub(s, id, chId, name = "") {
+  const room = await threadRoom(s, id), t = thr(s).byId.get(id) || makeThread(s, id, room, chId); // (it can have come by meanwhile)
+  if (t.stub) t.name = clean(name, THREAD_NAME_MAX) || t.name;
+  return t;
+}
 export function initThreads(s) {
   const st = thr(s);
   if (!st.init) st.init = (async () => {
     const all = store.json(rememberKey(s), {});
     for (const [id, v] of Object.entries(all && typeof all === "object" ? all : {})) {
       if (!THREAD_ID.test(id) || !v || typeof v.c !== "string" || st.byId.has(id)) continue;
-      const t = makeThread(s, id, await threadRoom(s, id), v.c);
-      t.name = clean(v.n, THREAD_NAME_MAX) || "thread";
-      t.mine = true;
+      (await threadStub(s, id, v.c, v.n)).mine = true;
     }
   })().catch((e) => console.error(e));
   return st.init;
@@ -192,7 +200,7 @@ async function handleThreadRow(s, t, row, live) {
     expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
     botMsgMark(s, box, row, msg, gate); // (bot settings)
-    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, t.chId, true) || panicDrop(s, row, msg.s, t.chId, p))) return refuseLocal(s, box, p.cn); // too soon for the thread slowmode
+    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, t.chId, true) || panicDrop(s, row, msg.s, t.chId, p))) return refuseLocal(s, box, msg, p, t.chId); // too soon for the thread slowmode
     msgExtras(s, msg, p, live); // poll, forwarded-from
     if (laterHold(s, box, t.chId, t, msg, row, p)) return; // send later (see the channel's)
     if (msg.s === s.me) joinThread(s, t); // posting makes me a participant
@@ -210,7 +218,7 @@ async function handleThreadRow(s, t, row, live) {
       t.unread++; // on the thread bar; the channel's own badge doesn't count it (only a dot in the sidebar)
       if (shouldNotify(s, t.chId, msg, { participant: t.mine || mentionsMe(msg.t, msg.ev, s) })) alertFor(s, t.chId, msg, t);
       if (S.current === s.id) { renderSide(); renderThreadsBtn(s); }
-    }
+    } else if (live && !mine && draw && !msg.botOff && !blockedMsg(s, msg)) heardMsg(s, msg);
     if (!box.batch) refreshThreadBar(s, t);
     return;
   }
@@ -224,7 +232,7 @@ async function handleThreadRow(s, t, row, live) {
   if (kind === "edit" || kind === "del" || kind === "react") {
     const f = {
       k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at, rid: id,
-      t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, textLimit(gate)) : null, gt: p.gt === true, // an edit: the editor's limit at its row
+      t: editText(p, textLimit(gate)), gt: p.gt === true, // an edit: the editor's limit at its row
       e: oneEmoji(p.e) || cemoTok(p.e), on: p.on !== false, // (custom server emoji: a <:name:id> token)
     };
     govFx(f, gate, p);
@@ -247,8 +255,8 @@ export async function threadEvent(s, chId, p, row, draw) {
   if (!id) return;
   const sender = String(p.s || "");
   if (p.k === "thread") {
-    const ref = String(p.ref || "");
-    if (!ref || ref.length > 64 || !canStartThread(s, chId, sender)) return;
+    const start = threadStart(p), ref = start && start.ref;
+    if (!start || !canStartThread(s, chId, sender)) return;
     let t = st.byId.get(id);
     if (t && !t.stub) return; // seen it already
     if (!t) t = makeThread(s, id, await threadRoom(s, id), chId);
@@ -256,8 +264,8 @@ export async function threadEvent(s, chId, p, row, draw) {
     const parent = boxFor(s, chId).byId.get(ref);
     const exp = Math.min(...[expField(p.exp), parent && parent.exp].filter((x) => x > 0), Infinity);
     Object.assign(t, {
-      chId, ref, starter: sender, starterN: clean(p.n, 30) || "someone", at: row.created_at, stub: false,
-      name: clean(p.name, THREAD_NAME_MAX) || "thread", nameAt: row.created_at, exp: exp < Infinity ? exp : 0, tags: postTags(p.tags), tagsAt: row.created_at,
+      chId, ref, starter: sender, starterN: start.n, at: row.created_at, stub: false,
+      name: start.name, nameAt: row.created_at, exp: exp < Infinity ? exp : 0, tags: postTags(p.tags), tagsAt: row.created_at,
       startRow: String(row.id), // view-once: its start row's expiry goes forward with the parent (voAsk)
     });
     expTrack(t.exp);
@@ -302,25 +310,25 @@ function applyThreadFx(s, t, f) {
   }
 }
 
-// History of a thread, loaded once: when its panel opens, or when its bar is on screen (for the count).
-export function loadThread(s, t) {
+// History of a thread, loaded once: when its panel opens, or when its bar is on screen (countThread). quiet: as in loadChannel
+export function loadThread(s, t, quiet = false) {
   const box = t.box;
-  if (box.loaded) return box.loading || Promise.resolve();
-  box.loaded = true;
-  box.loading = (async () => {
-    try {
-      const rows = await s.conn.history(t.room, {});
-      box.more = rows.length >= HISTORY;
-      trackThreadIds(box, rows);
-      await enqueue(s, async () => { box.batch = true; try { for (const r of rows) await handleRow(s, r, false); } finally { box.batch = false; } });
-      ackLoaded(s, box, t.chId); // receipts, like loadChannel
-      await pastSilent(s, t.chId, box, () => loadOlderThread(s, t));
-    } catch (e) { console.error(e); box.loaded = false; if (curThread() === t) toast("Couldn't load the thread"); }
-    refreshThreadBar(s, t);
-    if (curThread() === t) renderThread();
-  })();
-  return box.loading;
+  return loadOnce(s, box, async () => {
+    const rows = await s.conn.history(t.room, {});
+    box.more = rows.length >= HISTORY;
+    trackThreadIds(box, rows);
+    await enqueue(s, async () => { box.batch = true; try { for (const r of rows) await handleRow(s, r, false); } finally { box.batch = false; } });
+    ackLoaded(s, box, t.chId); // receipts, like loadChannel
+    await pastSilent(s, t.chId, box, () => loadOlderThread(s, t));
+  }, (was) => {
+    if (!box.failed) refreshThreadBar(s, t);
+    if (curThread() !== t) return;
+    if (box.failed && !quiet) loadNo(true, was, "Couldn't load the thread");
+    renderThread();
+  });
 }
+// it is drawn somewhere with its number of messages: they are read for that, once (loading.js)
+export function countThread(s, t) { if (!t.box.loaded && !t.box.failed) loadThread(s, t, true); }
 export async function loadOlderThread(s, t) {
   const box = t.box;
   if (box.tFirstId == null) return;

@@ -1,6 +1,6 @@
 import { clean, UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { nickWhy } from "../shared/gov-rules.js";
+import { NICK_MAX, nickWhy } from "../shared/gov-rules.js";
 import { store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { refusalText, sendGov } from "../ui/save-bar.js";
@@ -12,7 +12,7 @@ import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { renderGovHead } from "../server/legacy-claim.js";
 import { memberAvatar } from "../server/settings-dialog.js";
-import { memberByName, srvName } from "./profiles.js";
+import { atNames, memberByName, srvName } from "./profiles.js";
 import { cur, curChannel, renderSide } from "../render/render.js";
 import { renderHead, scheduleRender } from "../render/log.js";
 import { renderMembers } from "../render/members.js";
@@ -83,8 +83,8 @@ export function atShown(tok) {
   if (!myNicks && !store.get(MYNICK_KEY)) return tok; // no nicknames: nothing to look up
   const s = cur();
   if (!s || !s.g) return tok;
-  const raw = tok.slice(1), bare = raw.replace(/[.,!?;:)\]}'"]+$/, "");
-  for (const n of bare === raw ? [raw] : [raw, bare]) {
+  const raw = tok.slice(1);
+  for (const n of atNames(raw)) {
     const uid = memberByName(s, n), my = uid && myNick(uid);
     if (my) return "@" + my + raw.slice(n.length);
   }
@@ -137,7 +137,6 @@ export const myNickSync = {
 // A member's nickname in one server, the same for everyone there: {k:"nick", uid, nick} in the signed settings log
 // (who may: nickWhy, src/shared/gov-rules.js), kept in g.nicks cut to NICK_MAX (applyGov); null or "" resets it. Set
 // in Edit profile (my own) and from the member menus.
-export const NICK_MAX = 32;
 export function nickOf(s, uid) { return (s && s.g && s.g.nicks && s.g.nicks.get(uid)) || ""; }
 // the replay's own rule (nickWhy), for me now: null = may, else the refusal
 export const nickWhyMe = (s, uid) => !s || !s.g ? "no server" : nickWhy(s.g, s.me, uid, nowSrv());

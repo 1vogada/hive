@@ -226,7 +226,7 @@ const parts = {
     await drag(L.x + 100, L.y + 60, 160);
     check("scrolling back up in a sheet's list doesn't drag the sheet", y > 50 && (await opts.evaluate((x) => x.scrollTop)) < y && (await p.evaluate(() => { const d = document.getElementById("dlgTry"); return !!d && d.open && !d.style.translate; })), y);
     check("names stay as they are", (await p.locator("#dlgTry .ls-t").first().textContent()) === "star friend 0", await p.locator("#dlgTry .ls-t").first().textContent());
-    await e(`(document.getElementById("dlgTry")._w.close(), openPollDialog("chan", "What?"), 0)`); await p.waitForTimeout(400);
+    await e(`(document.getElementById("dlgTry")._w.close(), openPollDialog("main", "What?"), 0)`); await p.waitForTimeout(400);
     const lines = p.locator("#dlgPoll .ls-line input"); await lines.nth(0).fill("one"); await lines.nth(1).fill("two");
     const g = await p.locator("#dlgPoll .ls-line .ls-grip").first().boundingBox();
     await drag(g.x + g.width / 2, g.y + g.height / 2, 60);

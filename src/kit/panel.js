@@ -3,7 +3,7 @@ import { isTouch } from "../core/helpers.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "./el.js";
-import { backCloses, byKeys, spotOf } from "./float.js";
+import { backCloses, byKeys, goBack, spotOf } from "./float.js";
 import { openMenu } from "./menu.js";
 import { fmBtn, fmPill, focusBack, focusSpot } from "./form.js";
 import { lsEmpty } from "./list.js";
@@ -37,7 +37,7 @@ export function closePanel() {
   p._off();
   if (p._btn) p._btn.setAttribute("aria-expanded", "false");
   motion.out(p);
-  if (had && to) to.focus({ preventScroll: true });
+  if (had && to) goBack(() => to.focus({ preventScroll: true }));
 }
 // where it hangs: over the messages, or over what is there instead of them (Home, the welcome page, Notes to self). When that is
 // low (a call over it, a low window) over all that is under the channel's name. A phone: all of the chat

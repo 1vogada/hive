@@ -1,9 +1,10 @@
 import { clean } from "../shared/basics.js";
+import { oneEmoji } from "../shared/messages.js";
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { ID, PRES_RESIGN } from "../core/identity.js";
 import { S } from "../core/state.js";
-import { emojify, oneEmoji } from "../ui/emoji-packs.js";
+import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { fmField, fmLive, fmNote } from "../kit/form.js";
 import { fmEmoji } from "../kit/choose.js";

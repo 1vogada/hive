@@ -5,7 +5,7 @@
 const run = async (t, who, code) => { const v = await t.ev(who, code); if (typeof v === "string" && v.startsWith("ERR")) throw new Error(v); return v; };
 const says = async (t, sel = "dialog[open]", who = "alice") => (await t.text(who, sel)).join(" ").replace(/\s+/g, " ");
 // as Hive is after a start: everything closed, general open, on a phone the list of channels in view
-const fresh = (t) => run(t, "alice", `closeMenu(); closePanel(); closeGifs(); for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) d.close(); S.attach = []; renderTray(); $("text").value = ""; if (S.current !== s.id) await openServer(s.id); await openChannel(s, chan("general").id); $("app").classList.toggle("show-side", ${t.phone}); await new Promise((r) => setTimeout(r, 300)); return 0`);
+const fresh = (t) => run(t, "alice", `closeMenu(); closePanel(); closeGifs(); for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) d.close(); takeFiles(BOX.main.d); $("text").value = ""; if (S.current !== s.id) await openServer(s.id); await openChannel(s, chan("general").id); $("app").classList.toggle("show-side", ${t.phone}); await new Promise((r) => setTimeout(r, 300)); return 0`);
 const chat = async (t) => { if (t.phone) await run(t, "alice", `$("app").classList.remove("show-side"); await new Promise((r) => setTimeout(r, 300)); return 0`); };
 const all = async (t, sel, words) => { const l = (await t.page("alice")).locator(sel).locator("visible=true"); return words ? l.filter({ hasText: words }) : l; };
 const tap = async (t, sel, words) => { await (await all(t, sel, words)).first()[t.phone ? "tap" : "click"](); await t.wait(200); };
@@ -24,6 +24,29 @@ const type = async (t, box, words) => { const l = (await t.page("alice")).locato
 
 // goes the way an entry's text names; gives back [what must be there, is it, what was there instead]
 const WAYS = {
+  "own-draft": async (t) => {
+    const p = await t.page("alice"), show = (ch) => run(t, "alice", `await openChannel(s, chan("${ch}").id); return 0`), box = () => run(t, "alice", `return [$("text").value, $("composeBar").hidden ? "" : $("composeBarText").textContent]`);
+    await run(t, "alice", `await sendEvent(s, s.current, { k: "msg", t: "an answer to this?" }); startReply(boxFor(s, s.current).rows.at(-1)); return s.channels.get(s.current).name`); await p.locator("#text").fill("yes"); const here = await run(t, "alice", "return s.channels.get(s.current).name"), a = await box(); await show("design"); const b = await box(); await show(here); const c = await box(); await p.locator("#text").fill(""); await run(t, "alice", `composeCancel("main"); return 0`);
+    return [["a reply waits in its channel", /^Replying to/.test(a[1]) && b.join("") === "" && c.join() === a.join(), [a, b, c]]];
+  },
+  "chat-keys": async (t) => {
+    if (t.phone) return []; // (it takes a keyboard)
+    const p = await t.page("alice"), key = async (...l) => { for (const k of l) await p.keyboard.press(k); await t.wait(150); return run(t, "alice", `const a = document.activeElement; return a.matches("#log .msg") ? "message " + [...document.querySelectorAll("#log .msg")].reverse().indexOf(a) : a.matches(".intro") ? "the start" : a.closest(".mn") ? "menu" : a.id || a.tagName`); };
+    await tap(t, "#text"); const a = await key("Shift+F6"), up = await key("ArrowUp"), b = await key("ArrowDown", "Enter"), c = await key("Escape"), d = await key("Escape"), e = await key("F6");
+    await run(t, "alice", `document.activeElement.blur(); return 0`); await p.keyboard.type("hello"); const f = await run(t, "alice", `return $("text").value`);
+    return [["Shift+F6 in the message box: a message, and ↑ what is before it", a === "message 0" && up === "message 1", [a, up]], ["Enter: its menu", b === "menu", b], ["Esc closes it, once more Esc goes back to the box", c === "message 0" && d === "text", [c, d]], ["F6: another part of the window", e !== "text" && e !== "BODY", e], ["what is typed with nothing selected", f === "hello", f]];
+  },
+  "chan-links": async (t) => {
+    await chat(t); await type(t, "#text", "#des"); const a = await says(t, ".sg-list"); await tap(t, ".sg-list [role=option]"); await tap(t, "#composer .send"); await t.wait(300);
+    await tap(t, "#log .chan-link", "#design"); await t.wait(300); const b = await run(t, "alice", `return s.channels.get(s.current).name`);
+    await fresh(t); await hold(t, "#side li, #side button", "design"); await inMenu(t, "Rename"); await type(t, "dialog[open] input", "Общи приказки"); await tap(t, "dialog[open] button", /^Rename$/); await t.wait(500);
+    const c = await says(t, "#side"); await run(t, "alice", `await sendGov(s, { k: "rename-channel", id: chan("общи-приказки").id, name: "design" }); return 0`);
+    return [["# lists the channels", /design/.test(a), a], ["a click on its name goes there", b === "design", b], ["Rename channel, in any alphabet", /общи-приказки/.test(c), c.slice(0, 200)]];
+  },
+  "rings-everywhere": async (t) => {
+    await chat(t); await hold(t, "#log .msg .text", "take this along"); await inMenu(t, "Remind me"); const a = await says(t, ".mn");
+    return [["Remind me, with times to pick", /20 minutes/.test(a) && /Pick a time/.test(a), a]];
+  },
   "made-again": async (t) => {
     await mine(t, "Chat box"); const lay = await run(t, "alice", `return document.querySelectorAll("#dlgUser .cb-lay [data-id], #dlgUser .cb-lay button").length`);
     return [["Settings, then Chat box: the message box with its buttons", lay > 4, lay], ["a ? beside a name", await has(t, "#dlgUser .fm-q")]];
@@ -46,7 +69,7 @@ const WAYS = {
   },
   "forward-five": async (t) => { await chat(t); await hold(t, "#log .msg .text", "take this along"); await inMenu(t, "Forward"); return [["places to pick, with words of your own", (await (await all(t, "#dlgForward [role=option], #dlgForward .ls-row, #dlgForward .ls-o")).count()) > 1 && await has(t, "#dlgForward textarea, #dlgForward input"), await says(t)]]; },
   "draw-more": async (t) => {
-    await chat(t); await run(t, "alice", `const cv = document.createElement("canvas"); cv.width = 640; cv.height = 400; cv.getContext("2d").fillRect(40, 40, 300, 200); await addFiles([new File([await new Promise((r) => cv.toBlob(r))], "a.png", { type: "image/png" })]); return 0`);
+    await chat(t); await run(t, "alice", `const cv = document.createElement("canvas"); cv.width = 640; cv.height = 400; cv.getContext("2d").fillRect(40, 40, 300, 200); await addFiles([new File([await new Promise((r) => cv.toBlob(r))], "a.png", { type: "image/png" })], $("text")); return 0`);
     const names = `return [...document.querySelectorAll("dialog[open] button")].map((b) => b.getAttribute("aria-label") || b.title || b.innerText).join(" | ")`;
     await tap(t, "#tray img"); await t.wait(400); const a = await run(t, "alice", names); await tap(t, "dialog[open] button[aria-label=Crop]"); await tap(t, "dialog[open] button[aria-label=Mirror]"); await tap(t, "dialog[open] button", /^Done$/); await t.wait(500);
     await tap(t, "#tray img"); await t.wait(400); const b = await run(t, "alice", names); await tap(t, "dialog[open] button", "Cancel"); return [["closer, a frame to crop, a mirror", /Zoom in/.test(a) && /Crop to the frame/.test(a) && /Mirror/.test(a), a], ["then back to the original", /Back to the original/.test(b), b]];

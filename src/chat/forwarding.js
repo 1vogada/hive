@@ -1,10 +1,11 @@
-import { clean, MAX_FILES, MAX_LEN } from "../shared/basics.js";
+import { MAX_FILES, MAX_LEN } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { clNowText } from "../shared/messages.js";
-import { channelSlug, isTouch, rand, toast } from "../core/helpers.js";
+import { cardText } from "../shared/messages.js";
+import { slowFor } from "../shared/rows.js";
+import { isTouch, rand, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
-import { apart, mkEl } from "../kit/el.js";
+import { actsAs, apart, mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmField, fmNote, fmProgress } from "../kit/form.js";
 import { lsPick } from "../kit/list.js";
@@ -12,13 +13,16 @@ import { dialogBox } from "../kit/dialog.js";
 import { BIG_FILE, bigPath, needsBig } from "../account/trusted.js";
 import { iCan } from "../server/governance.js";
 import { myMaxLen } from "../server/row-gate.js";
-import { fmtUntilShort, lastSent, myTimeout, slowLeft } from "../server/legacy-claim.js";
+import { fmtUntilShort, myTimeout } from "../server/legacy-claim.js";
 import { locked } from "../protected/keys.js";
 import { needsWelcome } from "../server/welcome.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
-import { slowFor } from "../channels/slowmode.js";
+import { canSee } from "../channels/private.js";
+import { lastSent, slowLeft } from "../channels/slowmode.js";
 import { isPostChan } from "../channels/forums.js";
+import { threadName } from "../channels/age-warning.js";
 import { panicCheck } from "../server/panic.js";
+import { saidBy } from "../people/profiles.js";
 import { pushPing } from "./push.js";
 import { decryptFile, encryptFile } from "./files.js";
 import { openServer } from "../ui/navigation.js";
@@ -28,32 +32,30 @@ import { ensureName } from "./flows.js";
 import { prefs } from "../settings/prefs.js";
 import { placeItems } from "../ui/choosers.js";
 import { cbOut, gtMark } from "../settings/chatbox.js";
-import { ID_RE, jumpToMessage, msgGone, whereOf } from "./message-links.js";
+import { jumpToMessage, msgGone, whereOf } from "./message-links.js";
 import { clItemsOf } from "../features/checklists.js";
 import { msgQuote } from "./saved.js";
 import { dmBlockNote } from "../dm/direct.js";
 import { dmTitle } from "../dm/names.js";
 
-// ---- 4. forwarding: {k:"msg", t, f, fw:{ch, n, at, tn?, cid?, id?, tid?, lost?}}. Attachments are
+// ---- 4. forwarding: {k:"msg", t, f, fw:{ch, n, at, tn?, cid?, id?, tid?, lost?, dm?, far?}}. Attachments are
 // downloaded, decrypted and uploaded again for the target (encrypted with its key, or plain for a
 // not-encrypted channel); cid/id/tid (to jump to the original) only when it stays in the same server.
-// a forwarded message's fw as msgExtras keeps it: only these fields, each checked
-export function cleanFw(f) {
-  if (!f || typeof f !== "object") return null;
-  return {
-    ch: channelSlug(f.ch), n: clean(f.n, 30) || "someone", at: typeof f.at === "string" ? f.at.slice(0, 40) : "",
-    tn: clean(f.tn, 100), cid: typeof f.cid === "string" && ID_RE.test(f.cid) ? f.cid : null,
-    id: typeof f.id === "string" && /^\d{1,18}$/.test(f.id) ? f.id : null,
-    tid: typeof f.tid === "string" && ID_RE.test(f.tid) ? f.tid : null,
-    lost: Number.isInteger(f.lost) && f.lost > 0 ? Math.min(f.lost, MAX_FILES) : 0,
-    dm: f.dm === 1 ? 1 : 0, // from a DM or group DM (no channel name worth showing)
-  };
+// Where it is from, for whoever reads it. Its channel is one of this server's that I can see: then this is what the channel (and
+// the thread) is called now, and m the message itself when it is loaded here, whatever the one who forwarded it says. What isn't
+// known here is as they said; nothing is loaded for it
+export function fwFrom(s, f) {
+  const t = f.cid && f.tid && s.thr && s.thr.byId.get(f.tid), cid = t ? t.chId : f.cid, c = cid && canSee(s, cid) && s.channels.get(cid);
+  const box = c && (f.tid ? t && t.box : s.msgs.get(cid)), m = (box && f.id && box.byId.get(f.id)) || null, dm = c ? s.dm : f.dm;
+  return { m, ch: dm ? "a direct message" : "#" + (c ? c.name : f.ch), tn: dm || (c && !f.tid) ? "" : c ? threadName(s, { chId: cid }, t && !t.stub ? t.name : f.tn) : f.tn };
 }
+// does m's text come from another server, or from who knows where?
+export const isFar = (m) => !!m.fw && (!m.fw.cid || !!m.fw.far);
 export function renderFwHead(s, m, body, text) {
-  const f = m.fw;
+  const f = m.fw, from = fwFrom(s, f), o = from.m, who = o ? saidBy(s, o) : f.n, at = o ? o.at : f.at;
   const head = mkEl("div", { class: "fwd-head" }, mkEl("span", { class: "fwd-ico", text: "↪" }), "Forwarded from ",
-    mkEl("b", { text: f.dm ? "a direct message" : "#" + f.ch + (f.tn ? " › " + f.tn : "") }), apart(" · " + f.n + (f.at && !isNaN(new Date(f.at)) ? " · " + new Date(f.at).toLocaleDateString() : "")));
-  if (f.cid && f.id) { head.classList.add("link"); head.title = "Jump to the original"; head.onclick = (e) => { e.stopPropagation(); jumpToMessage(s.id, f.cid, f.id, f.tid); }; }
+    mkEl("b", { text: from.ch + (from.tn ? " › " + from.tn : "") }), apart(" · " + who + (at && !isNaN(new Date(at)) ? " · " + new Date(at).toLocaleDateString() : "")));
+  if (f.cid && f.id) { actsAs("link", head).classList.add("link"); head.title = "Jump to the original"; head.onclick = (e) => { e.stopPropagation(); jumpToMessage(s.id, f.cid, f.id, f.tid); }; }
   if (f.lost) head.append(mkEl("span", { class: "fwd-lost", text: ` · ${f.lost} attachment${f.lost > 1 ? "s" : ""} couldn't be forwarded` }));
   const meta = body.querySelector(":scope > .meta");
   body.insertBefore(head, meta ? meta.nextSibling : body.firstChild);
@@ -99,7 +101,7 @@ function forwardStop(s, chId, m) {
 // the places, those I wrote in last (in this tab, or in what is loaded) on top. A plain message in a forum shows nowhere
 function forwardPlaces(m) {
   const all = placeItems({ only: (s, ch) => !isPostChan(s, ch) }).map((it) => {
-    const [sid, chId] = it.value.split("|"), s = S.servers.get(sid), rows = (s.msgs.get(chId) || {}).rows || [], mine = rows.findLast((r) => r.s === s.me && !r.local), no = forwardStop(s, chId, m);
+    const cut = it.value.indexOf("|"), s = S.servers.get(it.value.slice(0, cut)), chId = it.value.slice(cut + 1), rows = (s.msgs.get(chId) || {}).rows || [], mine = rows.findLast((r) => r.s === s.me && !r.local), no = forwardStop(s, chId, m);
     return { ...it, s, chId, name: s.dm ? dmTitle(s) : "#" + it.label, last: Math.max(lastSent.get(chId) || 0, mine ? Date.parse(mine.at) || 0 : 0), note: s.channels.get(chId).plain ? "Not encrypted" : "", ...(no ? { off: no, sub: no } : {}) };
   });
   const top = all.filter((it) => it.last && !it.off && !(S.current === it.s.id && it.s.current === it.chId)).sort((a, b) => b.last - a.last).slice(0, FW_MAX);
@@ -124,11 +126,10 @@ async function forwardTo(s, m, src, it, read, words) {
   if (src.tn) fw.tn = src.tn;
   if (s.dm) fw.dm = 1; // older apps show the channel, "#dm"
   if (dst === s) { fw.cid = src.ch; fw.id = m.id; if (src.th) fw.tid = src.th; }
+  if (isFar(m)) fw.far = 1;
   if (lost) fw.lost = lost;
   let t = m.t || "";
-  if (m.evt) t = `📅 ${m.evt.t}\n<t:${Math.floor(m.evt.at / 1000)}:F>` + (m.evt.w ? "\n" + m.evt.w : "") + (m.evt.d ? "\n" + m.evt.d : "");
-  else if (m.poll) t = "📊 " + m.poll.q + "\n" + m.poll.a.map((x) => "- " + x).join("\n"); // a poll goes as text, without the voting
-  if (m.cl) t = clNowText(m.cl, clItemsOf(s, m)); // a checklist too, as it is now (✅ ticked, ☐ not)
+  if (m.poll || m.cl) t = cardText(m, m.cl && clItemsOf(s, m)); // an event or a poll goes as text, without the voting; a checklist too, as it is now (✅ ticked, ☐ not)
   const lim = myMaxLen(dst, chId), cut = t.length > lim ? lim : 0; // long messages stay long where I may send them
   const payload = { k: "msg", t: t.slice(0, lim), fw };
   if (m.exp) payload.exp = m.exp; // a disappearing message's copy disappears with it

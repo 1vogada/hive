@@ -9,6 +9,7 @@ import { botCmdMissing, botSlash, botWords } from "../bots/settings.js";
 import { cur } from "../render/render.js";
 import { parseDur } from "../features/disappearing.js";
 import { LATER_OPTS, laterWhy } from "../features/send-later.js";
+import { BOX } from "./boxes.js";
 import { MFX_OPTS } from "../features/message-effects.js";
 import { openPollDialog } from "../features/polls.js";
 import { openChecklistDialog } from "../features/checklists.js";
@@ -29,7 +30,8 @@ import { wbStart } from "../features/whiteboard.js";
 // An entry:
 //   c: name · a: what can follow it, in short · d: description · i: its icon · w: words someone may look for it by
 //   as: the same as that other command (the list shows one of them)
-//   run(k, arg) | tf(arg) (turns the text into the message) | keep (the send path handles it: silent, important, disappear)
+//   run(k, arg) (gives back false when it couldn't: what was typed is in the box again) | tf(arg) (turns the text into the message) | keep (the
+//   send path handles it: silent, important, disappear)
 //   only(k): a command only here (elsewhere the text goes out as typed) · show(k): listed only here (still works)
 //   pre(k): why it won't work right now, or "" (shown under the usage line, doesn't block: the command says it again)
 //   bare: with text after it, it's a normal message · empty: tf runs without text too
@@ -59,8 +61,8 @@ export const SLASH = [
   { c: "table", i: "table", w: "grid columns rows", a: "[columns x rows]", d: "Add a table", args: REST("size", false), run: (k, arg) => tableDialog(k, arg) }, // (tables and maths)
   { c: "maths", i: "sigma", w: "math formula equation latex", a: "[formula]", d: "Add a formula", args: REST("formula", false), run: (k, arg) => mathsDialog(k, arg) },
   { c: "whiteboard", i: "easel", w: "draw drawing sketch board paint", a: "", d: "Start a whiteboard to draw on together", run: (k) => wbStart(k) },
-  { c: "gif", i: "image", w: "giphy klipy animation picture", a: "<search>", d: "Search for a GIF", args: REST("search", false), run: (k, arg) => openGifs({ thread: k === "thread", q: arg }) },
-  { c: "giphy", i: "image", as: "gif", a: "<search>", d: "Search for a GIF", args: REST("search", false), run: (k, arg) => openGifs({ thread: k === "thread", q: arg }) },
+  { c: "gif", i: "image", w: "giphy klipy animation picture", a: "<search>", d: "Search for a GIF", args: REST("search", false), run: (k, arg) => openGifs({ k, q: arg }) },
+  { c: "giphy", i: "image", as: "gif", a: "<search>", d: "Search for a GIF", args: REST("search", false), run: (k, arg) => openGifs({ k, q: arg }) },
   { c: "me", i: "text", w: "action italics doing", a: "<action>", d: "Say what you're doing, in italics", args: REST("action"), tf: (x) => perLine(x, (l) => "*" + l.replace(/\*/g, "") + "*") },
   { c: "spoiler", i: "eye-off", w: "hide hidden secret", a: "<text>", d: "Hide the message behind a spoiler", args: REST("text"), tf: (x) => perLine(x, (l) => "||" + l.replace(/\|/g, "") + "||") },
   { c: "shrug", i: "smile", w: "face kaomoji", a: "[text]", d: "Adds ¯\\_(ツ)_/¯", args: REST("text", false), tf: (x) => (x ? x + " " : "") + "¯\\_(ツ)_/¯", empty: true },
@@ -88,12 +90,12 @@ export const SLASH = [
   { c: "clear", i: "broom", w: "purge wipe delete clean", a: "", d: "Clear every message in this channel, for everyone", args: [], run: (k) => slashClear(k), show: (k) => k === "main" && mayClear(cur(), cur() && cur().current) }, // (clearing a channel)
 
   // issue mode: only in a channel with issue mode on (`only`: elsewhere they aren't commands, the text goes out as typed)
-  { c: "done", i: "iss-done", w: "finish resolve close", a: "", d: "Mark the issue you're replying to as Done", args: [], run: (k) => slashIssue(k, "done"), only: (k) => issueSlashOk(k), bare: true, pre: issPre },
-  { c: "issue", i: "issue", w: "status ticket bug", a: "<open|doing|done|wontfix|none>", d: "Set the status of the issue you're replying to", run: (k, arg) => slashIssue(k, arg), only: (k) => issueSlashOk(k), pre: issPre,
+  { c: "done", i: "iss-done", w: "finish resolve close", a: "", d: "Mark the issue you're replying to as Done", args: [], run: (k) => slashIssue(k, "done"), only: (k, d) => issueSlashOk(k, d), bare: true, pre: issPre },
+  { c: "issue", i: "issue", w: "status ticket bug", a: "<open|doing|done|wontfix|none>", d: "Set the status of the issue you're replying to", run: (k, arg) => slashIssue(k, arg), only: (k, d) => issueSlashOk(k, d), pre: issPre,
     args: [{ n: "status", o: ISS_OPTS, strict: true, req: true, chk: issWhy }] },
-  { c: "archive", i: "archive", w: "issues clean", a: "done", d: "Archive every Done and Won't fix issue in this channel", run: (k, arg) => slashArchive(k, arg), only: (k) => issueSlashOk(k),
+  { c: "archive", i: "archive", w: "issues clean", a: "done", d: "Archive every Done and Won't fix issue in this channel", run: (k, arg) => slashArchive(k, arg), only: (k, d) => issueSlashOk(k, d),
     args: [{ n: "what", o: [["done", "every Done and Won't fix issue"]], strict: true, req: true }] },
-  { c: "archived", i: "archive", w: "issues", a: "", d: "Show this channel's archived issues", args: [], run: () => openIssueArchive(), only: (k) => issueSlashOk(k), bare: true },
+  { c: "archived", i: "archive", w: "issues", a: "", d: "Show this channel's archived issues", args: [], run: () => openIssueArchive(), only: (k, d) => issueSlashOk(k, d), bare: true },
 ];
 function slashClear(k) {
   const s = cur();
@@ -105,16 +107,22 @@ function perLine(x, f) { return x.split("\n").map((l) => (l.trim() ? f(l.trim())
 export function slashAll(k) {
   const own = SLASH.filter((x) => !x.only || x.only(k));
   own.push(...scmdSlash(k).filter((x) => !SLASH.some((y) => y.c === x.c))); // the server's own (custom commands)
+  if (k === "split") return own.filter(slashBeside);
   const pl = typeof plSlash === "function" ? plSlash(k).filter((x) => !own.concat(SLASH).some((y) => y.c === x.c)) : [];
   const bots = typeof botSlash === "function" ? botSlash(k).filter((x) => !own.concat(SLASH).some((y) => y.c === x.c) && !pl.some((y) => y.c === x.c)) : []; // a bot's commands (bot settings)
   return own.concat(pl, bots);
 }
+// the chat beside has those that make a message of what follows them. What opens or changes something needs the main chat (split.js)
+const slashBeside = (x) => !!(x.keep || x.tf);
+export const slashNotBeside = () => SLASH.filter((x) => !slashBeside(x) && (!x.only || x.only("main", BOX.split.d)));
+// text, typed in box k, is one of those: null, or the command
+export const slashElse = (text, k) => { const m = k === "split" && SLASH_NAME.exec(text.trim()); return (m && slashNotBeside().find((x) => x.c === m[1].toLowerCase())) || null; };
 export const slashFind = (name, k) => slashAll(k).find((x) => x.c === name.toLowerCase()) || null;
 // a command a plugin hosted with Hive would add, while that plugin isn't running with it here: why, and how to get it
-export const slashMissing = (name, k) => (slashFind(name, k) ? null : (typeof plCmdMissing === "function" && plCmdMissing(name, k)) || (typeof botCmdMissing === "function" && botCmdMissing(name, k)) || null);
+export const slashMissing = (name, k) => (k === "split" || slashFind(name, k) ? null : (typeof plCmdMissing === "function" && plCmdMissing(name, k)) || (typeof botCmdMissing === "function" && botCmdMissing(name, k)) || null);
 // the known plugin commands that start like q but aren't available here (the list shows them, marked); bots' too
-export const slashMissingAll = (q, k) => [...new Set(PLUGIN_BUILTIN.flatMap((id) => Object.keys(PLUGIN_BUILTIN_REG[id].cmds || {})).concat(typeof botWords === "function" ? botWords(k) : []))]
-  .filter((c) => c.startsWith(q)).map((c) => slashMissing(c, k)).filter(Boolean);
+export const slashMissingAll = (q, k) => (k === "split" ? [] : [...new Set(PLUGIN_BUILTIN.flatMap((id) => Object.keys(PLUGIN_BUILTIN_REG[id].cmds || {})).concat(typeof botWords === "function" ? botWords(k) : []))]
+  .filter((c) => c.startsWith(q)).map((c) => slashMissing(c, k)).filter(Boolean));
 // some command (listed here, or a known plugin's) starts like q
 export const slashStarts = (q, k) => slashAll(k).some((x) => x.c.startsWith(q) && slashListed(x, k)) || slashMissingAll(q, k).length > 0;
 export const slashListed = (x, k) => !x.show || x.show(k);

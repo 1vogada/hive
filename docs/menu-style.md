@@ -22,7 +22,9 @@ to be styled again. The comment at the top of each file lists every option; this
 | A list beside the chat | `sidePanel(kind, {title, icon, btn, draw})` | `kit/panel.js` |
 | A page in User, Server or Channel settings | an entry in `US_TABS`, `SRV_TABS`, `CH_TABS` + the form parts | `settings/frame.js` |
 | Something else that floats by a button | `openPop(button, () => element, {label})`; `fill` when it has its own search box and scrolls by itself, `stay` and `back` when something is typed in it | `kit/menu.js` |
-| Something to offer while someone writes a message | a view for the one list above the box: `slashView`, `mentionView`, `emojiView` are three | `composer/suggest.js` |
+| A chat of its own (messages with a box under them) | `wireChat(log, box, "What it is called")`: its rows get the keys of every chat | `chat/row-keys.js` |
+| A name, a quote or a piece of a line that can be clicked, where a button would break the text | `actsAs("link", el)` or `actsAs("button", el)`: the Tab key, Enter and a screen reader know it then | `kit/el.js` |
+| Something to offer while someone writes a message | a view for the one list above the box: `slashView`, `mentionView`, `channelView`, `emojiView` are four | `composer/suggest.js` |
 
 Never build one of these by hand, and never a second version of a part: when something is missing, add it to the part, so
 everyone gets it. Styles are in `src/css/kit-*.css`; a feature's own stylesheet only has what no part has (the grid of a
@@ -139,7 +141,8 @@ const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", 
 
 - `lsRow` / `lsList` for rows: a picture or an icon, a title, a quieter line, badges, a value, small buttons, a ⋯ menu.
   `run` makes the whole row a button. `lsPick` is a searchable list to pick from (one, or several with `on`), with arrow
-  keys. `lsSort` lets rows be dragged, also with the keyboard, `lsSlots` does the same for small tiles (six emoji, the
+  keys; where several can be picked, Enter ticks the marked one and so does Space while the search box is empty, and what was
+  typed is marked then, so that the next word takes its place. `lsSort` lets rows be dragged, also with the keyboard, `lsSlots` does the same for small tiles (six emoji, the
   colours of a gradient). `lsLines` is a list of short texts to type.
 - `sidePanel` with `pnItem` for messages, tasks, events: who, where, when, the text, badges, and small buttons that show
   up with the mouse. `draw` is called again with `p.draw()`; it keeps the scroll place and the focus.
@@ -163,7 +166,10 @@ What was decided once, so that no page or window has to choose again. The parts 
 - **Two in a row or more**: a button in a list says whose it is ("Delete: Moderator"). The kit does that for the small
   buttons of rows, fields and panels; a button of your own takes `aria`.
 - **People** are shown with their #tag wherever someone picks one (`personItems`), so that two with the same name can be told
-  apart. What people wrote (a name, a role, a channel, an answer) goes into a title, a pill or a choice as an element,
+  apart. Where I am "You" beside other people's names, `youOr` gives somebody else by that name their #tag too. A name on the
+  screen is `dispName(s, uid)`, and the one over a message `saidBy(s, m)`: they know my own nickname for someone and don't
+  believe what an unsigned message says about its sender. `srvName` is for what leaves this device (all four in
+  `people/profiles.js`). What people wrote (a name, a role, a channel, an answer) goes into a title, a pill or a choice as an element,
   `mkEl("span", { text: name })`: in plain words the kit turns a glyph at the start into one of Hive's icons.
 - **What plugins add** to a menu stands under a small heading "Plugins", with the plugin's own icon (or the puzzle piece)
   and "Plugin: its name" under it, so that nobody takes it for Hive's.
@@ -215,8 +221,23 @@ The parts do this by themselves; a hand-built control has to do all of it, which
   Windows and sheets have that by themselves; what else covers the chat there asks for it with `backCloses(close)`
   (`kit/float.js`). On a computer the browser's back and a mouse's side button close a window the same way.
 - Every menu, list, tab bar and grid moves with the arrow keys, and so do the lists in a side panel; Esc closes the topmost
-  thing and the focus goes back to where it was.
+  thing and the focus goes back to where it was. Windows, menus and panels do that by themselves; something of your own that
+  closes puts it back inside `goBack(() => el.focus())` (`kit/float.js`), so that a message box whose chat went away meanwhile
+  doesn't take it.
 - A bar or a grid of buttons (tools, symbols) is one stop of Tab, and the arrows move in it: `lsKeys(el)`.
+- A chat is one stop too ([its keys](shortcuts.md#the-messages)). What draws a chat again asks for the place of the focus before
+  and puts it back after: `const back = msgSpot(log)`, then `back()` (`kit/form.js`). Whatever a message can hold needs nothing
+  more than being a real button or link, or `actsAs`.
+- An arrow key or a letter means something to what has the focus only while the keys brought it there: `walked()`
+  (`kit/float.js`). After a click they scroll the chat or go into its message box, as always. `walkTo(el)` puts the focus
+  somewhere as the keys would.
+- The focus goes into a message box through `chat/type-on.js`, never by `ta.focus()` after a wait, when they may be writing
+  somewhere else already: `useBox(ta)` when a chat was opened by hand, `boxAgain(ta)` after a message was sent, `boxLeft(ta)`
+  when its ✕ was pressed, `boxLost(ta)` when it went away by itself and `boxNone()` while one that was asked for isn't there yet,
+  so that what is typed doesn't land in another one.
+- What happens without the focus moving there is said with `heard("...")` (`kit/float.js`): "picked", "Loading older messages".
+- A line at the bottom whose button takes something back: `toast("...", { action: "Undo", undo: true, run })`
+  (`core/helpers.js`). Ctrl+Z does it too, and the button says so.
 - A button that is only an icon needs words all the same: `label` in a row's, a panel's or a window's small buttons (the
   tooltip and the name), `tip` and `aria` for `fmBtn`.
 - What is chosen, focused or on shows without colour too: Windows' high contrast draws no shadows, gradients or tints. The

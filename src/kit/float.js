@@ -87,16 +87,31 @@ export function headingTo(p, a, r) {
 // a click nothing is marked yet)
 let lastInput = "pointer";
 export const byKeys = () => lastInput === "keys";
+// is the focus where it is because the keys went there (Tab, the arrows, F6), with nothing clicked since? Then ↑ ↓ and letters may
+// mean something to what has it. After a click they don't: they still scroll the chat or go into its message box, although any key
+// makes the browser draw its ring there (:focus-visible). A window or a menu that closes changes nothing about it
+const WALK = /^(Tab|Arrow(Up|Down|Left|Right)|Home|End|Page(Up|Down)|F6)$/;
+let walk = true, lastKey = "";
+export const walked = () => walk;
+export const walkTo = (el) => { walk = true; el.focus({ preventScroll: true }); };
+// what closes gives the focus back to where it was before, always inside goBack(run); a <dialog> does that by itself, so its close()
+// is wrapped (settings/shortcuts.js). goingBack: is that what puts the focus there right now? A message box may not want it any more
+// (chat/type-on.js)
+let going = 0;
+export const goingBack = () => going > 0;
+export function goBack(run) { going++; try { return run(); } finally { going--; } }
 // something new came up where the pointer may be (a window, a sheet, another list in it): cameUp(). The second half of a
 // double click or tap is on the same spot a moment later: it was not meant for what is there now
 let cameAt = 0, down0 = null, down1 = null;
 export const cameUp = () => { cameAt = performance.now(); };
-addEventListener("pointerdown", (e) => { lastInput = "pointer"; down0 = down1; down1 = { t: performance.now(), x: e.clientX, y: e.clientY }; }, true);
+// (a click without a size is a screen reader's)
+addEventListener("pointerdown", (e) => { lastInput = "pointer"; if (e.width || e.height) walk = false; down0 = down1; down1 = { t: performance.now(), x: e.clientX, y: e.clientY }; }, true);
 addEventListener("click", (e) => {
   if (!e.detail || !down0 || down0.t > cameAt || down1.t < cameAt || down1.t - down0.t > 400 || Math.hypot(down1.x - down0.x, down1.y - down0.y) > 30) return;
   e.preventDefault(); e.stopPropagation();
 }, true);
-addEventListener("keydown", (e) => { if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) lastInput = "keys"; }, true);
+addEventListener("keydown", (e) => { if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) { lastInput = "keys"; lastKey = e.key; } }, true);
+addEventListener("focusin", () => { if (lastInput === "keys" && WALK.test(lastKey)) walk = true; }, true);
 // a bottom sheet goes away when it is dragged down: by its top anywhere, by a list in it when that is at the top
 export function dragDown(box, close) {
   let x0 = 0, y0 = 0, t0 = 0, dy = 0, may = false, on = false;

@@ -10,7 +10,7 @@ import { dbRpc } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { iconGlyph, setIcon } from "../ui/icons.js";
-import { mkEl } from "../kit/el.js";
+import { actsAs, mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmtIn } from "../kit/when.js";
@@ -23,19 +23,19 @@ import { boxFor } from "../chat/incoming.js";
 import { cur, curChannel, renderSide } from "../render/render.js";
 import { renderHead, scheduleRender } from "../render/log.js";
 import { dropMessage, fmtDay, fmtTime } from "../render/message.js";
-import { cancelCompose } from "../chat/actions.js";
-import { curThread, T } from "../threads/rules.js";
-import { closeThread, renderThreadsBtn, scheduleThreadRender } from "../threads/panel.js";
-import { cancelThreadCompose } from "../threads/composer.js";
+import { curThread } from "../threads/rules.js";
+import { renderThreadsBtn, scheduleThreadRender, threadGone } from "../threads/panel.js";
 import { cbAnchor } from "../composer/drawer.js";
 import { laterBase, laterOf } from "./send-later.js";
 import { voAt, voNote } from "./view-once.js";
 import { vofMax } from "./view-once-files.js";
-import { boxOff, CMP } from "../chat/extras.js";
+import { BOX, draftPick } from "../composer/boxes.js";
+import { boxOff } from "../chat/extras.js";
+import { composeGone, repliesGone } from "../composer/drafts.js";
 import { savedChanged, savedMsgs } from "../chat/saved.js";
 import { renderInboxBadge } from "../chat/inbox.js";
 import { clearCut } from "../channels/clear.js";
-import { cancelSplitCompose, SP, splitChat, splitView } from "./split.js";
+import { splitChat, splitView } from "./split.js";
 
 // ---------- disappearing messages ----------
 // Two ways a message disappears:
@@ -75,7 +75,7 @@ function fmtLeftShort(ms) {
 }
 
 // --- the database part (setup-disappearing.sql); DIS.sql: null not known yet, true there, false missing
-export const DIS = { sql: null, noted: false, next: { main: 0, thread: 0 } }; // next: the composers' ⏱ (seconds, one message)
+export const DIS = { sql: null, noted: false };
 const disMissing = (e) => !!e && (["PGRST202", "PGRST204", "42883", "42703"].includes(e.code)
   || /expires_at|hive_post2|hive_sweep|could not find the function|permission denied for (table|column)/i.test(e.message || ""));
 export const demoDisMissing = () => DEMO && !!store.get("hive-demo-nodis"); // demo: act as if setup-disappearing.sql wasn't run
@@ -152,7 +152,7 @@ export function outExp(s, chId, t, body) {
     const ttl = chanTtl(s, chId), base = laterBase(body); // send later: timers count from its time
     if (ttl) min(base + ttl * 1000);
     if (s.vo) min(base + s.vo.max * 1000); // view-once mode: gone at the latest after its fallback time
-    if (body.vo1) min(base + vofMax() * 1000); // a view-once attachment: at the latest after 7 days (view-once attachments)
+    if (body.vo1 || body.vf) min(base + vofMax() * 1000); // a view-once attachment: at the latest after 7 days (view-once attachments)
   } else if (k === "seen" || k === "issue-archive") {
     min(expField(body.exp)); // view-once: the latest expiry of the messages it names (voSeenFlush); issue mode: the same for archived issues
   } else if (k === "thread-name" || k === "thread-state") {
@@ -214,11 +214,10 @@ function expPurge() {
       for (let i = box.rows.length - 1; i >= 0; i--) {
         const m = box.rows[i];
         if (m.rex) { if (m.rex > now) later(m.rex); else if (!m.rexDone) { m.rexDone = true; changed.add(box); more.add(box); } }
-        if (!m.exp) continue;
+        if (!m.exp || m.local) continue; // (one of mine that isn't out yet: chat/delivery.js)
         if (m.exp > now) { later(m.exp); continue; }
         box.rows.splice(i, 1);
         box.byId.delete(m.id); box.pendingFx.delete(m.id);
-        if (box.local && m.cn) box.local.delete(m.cn);
         ids.add(m.id);
         gone.push({ s, chId, t, id: m.id });
         changed.add(box);
@@ -238,18 +237,15 @@ function expPurge() {
     }
   }
   for (const x of savedMsgs.items) if (x.x) later(x.x);
+  later(repliesGone()); // (what is being answered in a draft)
   if (next < Infinity) expTrack(next);
   savedExpire(gone);
   if (gone.length || changed.size) expAfter(gone, changed, more);
 }
 // after expPurge: everything that showed or pointed to what just disappeared
 function expAfter(gone, changed, more) {
-  for (const g of gone) {
-    if (g.thread) { if (curThread() === g.t) { closeThread(); toast("That thread disappeared"); } continue; }
-    if (S.compose && S.compose.id === g.id) cancelCompose(); // replying to it, or editing it
-    if (T.compose && T.compose.id === g.id) cancelThreadCompose();
-    if (SP.compose && SP.compose.id === g.id) cancelSplitCompose();
-  }
+  for (const g of gone) if (g.thread && curThread() === g.t) threadGone("That thread disappeared");
+  for (const s of new Set(gone.map((g) => g.s))) composeGone(s, (id) => goneSet(s).has(id), "disappeared"); // answering it, or editing it
   const sv = splitView(); // the chat beside
   if (sv && changed.has(sv.box)) splitChat(sv.s, sv.chId);
   const s = cur();
@@ -320,9 +316,8 @@ export function appendTtlNote(s, log, n) {
 export function renderTtlHead(s, c) {
   let el = $("chanTtl");
   if (!el) {
-    el = mkEl("span", { id: "chanTtl", class: "chan-mode chan-ttl", hidden: true, role: "button", tabindex: "0" });
+    el = actsAs("button", mkEl("span", { id: "chanTtl", class: "chan-mode chan-ttl", hidden: true }));
     el.onclick = () => { const sv = cur(), ch = curChannel(); if (sv && ch) openChannelSettings(sv, ch.id, "options"); }; // (a chat without that page: its first one)
-    el.onkeydown = (e) => { if (e.key === "Enter") el.onclick(); };
     $("chanMode").after(el);
   }
   const ttl = s && c ? chanTtl(s, c.id) : 0;
@@ -332,9 +327,8 @@ export function renderTtlHead(s, c) {
   // view-once mode: 👁 next to it (opens the setting)
   let ve = $("chanVo");
   if (!ve) {
-    ve = mkEl("span", { id: "chanVo", class: "chan-mode chan-ttl chan-vo", hidden: true, role: "button", tabindex: "0", ico: "eye" });
+    ve = actsAs("button", mkEl("span", { id: "chanVo", class: "chan-mode chan-ttl chan-vo", hidden: true, ico: "eye" }));
     ve.onclick = () => { const sv = cur(); if (sv) openServerSettings(sv, "viewonce"); };
-    ve.onkeydown = (e) => { if (e.key === "Enter") ve.onclick(); };
     el.after(ve);
   }
   const vo = s && c ? s.vo : null;
@@ -364,11 +358,10 @@ export function disappearCmd(text) {
   if (!sec) throw quietError(DIS_USAGE);
   return { text: (m[2] || "").trim(), sec };
 }
-const disBtn = (k) => $(k === "thread" ? "tDisappearBtn" : "disappearBtn");
+const disBtn = (k) => $({ main: "disappearBtn", thread: "tDisappearBtn" }[k]); // (the chat beside has none: its line says what was picked, features/split.js)
 export function disDraw(k) {
-  const ta = $(CMP[k].ta), b = disBtn(k), sec = DIS.next[k];
-  const box = ta && ta.closest(".input-box");
-  if (box) box.classList.toggle("disappear", !!sec || DISAPPEAR_RE.test(ta.value));
+  const { ta, d } = BOX[k], b = disBtn(k), sec = d.ttl;
+  ta.closest(".input-box").classList.toggle("disappear", !d.edit && (!!sec || DISAPPEAR_RE.test(ta.value))); // (an edit doesn't change when its message goes)
   if (!b) return;
   b.classList.toggle("on", !!sec);
   b.setAttribute("aria-pressed", String(!!sec));
@@ -376,7 +369,7 @@ export function disDraw(k) {
   b.title = sec ? `Your next message disappears after ${fmtTtl(sec)}. Click to change` : "Send a disappearing message (or type /disappear 1h …)";
 }
 function disMenu(k, b) {
-  const now = DIS.next[k], pick = (v) => () => { DIS.next[k] = v; disDraw(k); $(CMP[k].ta).focus(); };
+  const { d } = BOX[k], now = d.ttl, pick = (v) => () => draftPick(d, { ttl: v });
   openMenu(cbAnchor(b), [ // (composer drawer: from ^ when it's in there)
     ...ttlChoices().map((v) => ({ label: "After " + fmtTtl(v), picked: now === v, run: pick(v) })),
     "-", { label: "Don't disappear", picked: !now, run: pick(0) },
@@ -397,9 +390,8 @@ export function wireDisappear() {
     if (disBtn(k)) continue;
     const b = mkEl("button", { type: "button", id: k === "thread" ? "tDisappearBtn" : "disappearBtn", class: "icon-btn disappear-btn", "aria-label": "Disappearing message", "aria-pressed": "false" },
       mkEl("span", { class: "dis-ico", ico: "timer" }), mkEl("span", { class: "dis-left" }));
-    b.onclick = () => boxOff($(CMP[k].ta)) || disMenu(k, b);
-    $(CMP[k].btn).before(b);
-    $(CMP[k].ta).addEventListener("input", () => disDraw(k));
+    b.onclick = () => boxOff(BOX[k].ta) || disMenu(k, b);
+    BOX[k].btn.before(b);
     disDraw(k);
   }
 }

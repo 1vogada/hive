@@ -4,9 +4,8 @@ import { toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
-import { lastSent, slowLeft } from "../server/legacy-claim.js";
 import { canSee } from "../channels/private.js";
-import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
+import { slowLeft } from "../channels/slowmode.js";
 import { dispName, srvName } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
 import { away } from "../chat/notifications.js";
@@ -146,12 +145,11 @@ export async function gameStart(r, a) {
   if (!g) throw plErr("bad_args");
   if ((r.sid && s.id !== r.sid) || !S.servers.has(s.id) || !c) throw plErr("no_channel");
   if (postNo(s, t, chId)) throw plErr("cant_send");
-  if (t ? threadSlowLeft(s, t) : slowLeft(s, chId)) throw plErr("slowmode");
+  if (slowLeft(s, chId, t)) throw plErr("slowmode");
   if (!S.name) throw plErr("no_name");
   if (!plEvery(r, "game", 3000)) throw plErr("rate_limited");
   if (tk) tk.used = true;
-  if (t) lastSentThread.set(t.id, Date.now()); else lastSent.set(chId, Date.now());
-  const box = t ? t.box : boxFor(s, chId), sent = sendOptimistic(s, t ? { t } : { chId }, { k: "msg", t: gameText(g), game: g }), m = box.rows[box.rows.length - 1];
+  const box = t ? t.box : boxFor(s, chId), sent = sendOptimistic(s, t ? { t } : { chId }, { k: "msg", t: gameText(g), game: g }, [], { live: true }), m = box.rows[box.rows.length - 1];
   await sent;
   if (!m || m.local || !m.game || PL.run.get(r.key) !== r) return false; // not sent (yet): its card opens it later
   gameShow(r, s, m);

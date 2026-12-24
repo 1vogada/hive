@@ -10,7 +10,8 @@
 .note.editing { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--link); }
 .note-acts { position: absolute; right: 14px; top: -12px; display: none; gap: 2px; padding: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); z-index: 1; }
 .note-acts .icon-btn { padding: 4px 6px; border: 0; }
-.note:hover .note-acts, .note:focus-within .note-acts { display: flex; }
+.note:hover .note-acts, .note.by-keys .note-acts, .note:focus-within .note-acts { display: flex; }
+.note.by-keys:not(:hover) .note-acts:not(:focus-within) { opacity: 0; }
 @media (hover: none) { .note:hover .note-acts { display: none; } .note { padding-right: 16px; } } /* touch: long-press opens the menu */
 /* flashlight (hidden notes): only a circle around the pointer shows (flashPaint sets --fx --fy --fr) */
 .notes-rows.flash { -webkit-mask-image: radial-gradient(circle var(--fr, 110px) at var(--fx, -9999px) var(--fy, -9999px), #000 60%, transparent 100%); mask-image: radial-gradient(circle var(--fr, 110px) at var(--fx, -9999px) var(--fy, -9999px), #000 60%, transparent 100%); }

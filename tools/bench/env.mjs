@@ -18,7 +18,7 @@ const { chromium } = require("playwright");
 const SB = process.env.HIVE_SB ? readFileSync(process.env.HIVE_SB) : null;
 export const VIEW = { width: 1280, height: 800 };
 
-export function launch() { return chromium.launch({ args: ["--js-flags=--expose-gc"] }); }
+export function launch(args = []) { return chromium.launch({ args: ["--js-flags=--expose-gc", ...args] }); }
 
 // a browser context with the routes above. state: a storageState file (seed.mjs) or null. users: demo names whose
 // setup wizard is skipped. view: more for newContext (a phone's size, touch). errors: every page error, console error

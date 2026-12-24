@@ -1,4 +1,3 @@
-import { $ } from "../core/constants.js";
 import { CLOCK } from "../core/identity.js";
 import { mkEl } from "../kit/el.js";
 import { fmCols, fmLive, fmPick } from "../kit/form.js";
@@ -6,9 +5,9 @@ import { dayValue, fmDate, fmTime } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { fmtTime } from "../render/message.js";
 import { laterParse } from "./send-later.js";
-import { boxOff, CMP } from "../chat/extras.js";
+import { BOX, intoBox } from "../composer/boxes.js";
+import { boxOff } from "../chat/extras.js";
 import { cmpButton } from "../composer/extra-buttons.js";
-import { putIn } from "./table-maths.js";
 
 // ---------- times in everyone's own time zone ----------
 // "<t:1798056000:F>" in a message (seconds since 1970, then how to write it; Discord's format) shows as that moment on
@@ -63,6 +62,7 @@ export function timeCmd(arg) {
 }
 // the 🕒 button: pick a moment and how it is written, it goes into the box where the caret is
 function timeDialog(k) {
+  const put = intoBox(k);
   const d0 = new Date(Date.now() + 36e5);
   d0.setMinutes(0, 0, 0);
   let how = "F", last = d0.getTime(), again = () => {};
@@ -74,9 +74,9 @@ function timeDialog(k) {
   try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch {}
   dialogBox({ id: "dlgTime", title: "Add a time", sub: `In your own time${zone ? ` (${zone})` : ""}. Everyone reads it in theirs.`, icon: "clock", size: "md", body: [fmCols(day, hm), looks],
     acts: [{ label: "Cancel", close: true }, { label: "Add to message", primary: true, run: () => { if (draw()) return tag(how); const f = day.value ? hm : day; f.err(day.value ? "Pick a time" : "Pick a day"); f.input.focus(); return false; } }] }).done.then((x) => {
-    if (x) putIn(k, x + " ");
+    if (x) put(x + " ");
   });
 }
 export function wireTimes() {
-  for (const k of ["main", "thread"]) cmpButton(k, { id: "timeBtn", tid: "tTimeBtn", ico: "clock", title: "Add a time everyone sees in their own time zone (or type /time)", run: () => boxOff($(CMP[k].ta)) || timeDialog(k) });
+  for (const k of ["main", "thread"]) cmpButton(k, { id: "timeBtn", tid: "tTimeBtn", ico: "clock", title: "Add a time everyone sees in their own time zone (or type /time)", run: () => boxOff(BOX[k].ta) || timeDialog(k) });
 }

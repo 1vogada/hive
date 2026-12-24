@@ -1,5 +1,5 @@
 import { clean } from "../shared/basics.js";
-import { cleanEvent, EVT_ANSWERS, EVT_DESC, EVT_PLACE, EVT_TITLE, evtOver } from "../shared/messages.js";
+import { cleanEvent, EVT_ANSWERS, EVT_DESC, EVT_PLACE, EVT_TITLE, evtOver, evtPoll } from "../shared/messages.js";
 import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
@@ -12,21 +12,24 @@ import { lsEmpty, lsWait } from "../kit/list.js";
 import { calMonth, dayStr, dayText, dayValue, fmDate, fmTime } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { panelOf, pnHead, pnItem, sidePanel } from "../kit/panel.js";
-import { canSee } from "../channels/private.js";
 import { isVoiceChan } from "../channels/forums.js";
-import { dispName } from "../people/profiles.js";
+import { nsfwBlocked, wordsFrom } from "../channels/age-warning.js";
+import { chanLinks, fillSaid } from "../channels/names.js";
+import { youOr } from "../people/profiles.js";
 import { cur, curChannel } from "../render/render.js";
-import { fillInline } from "../render/markdown.js";
+import { fillPlain } from "../render/markdown.js";
 import { fmtTime } from "../render/message.js";
 import { ensureName } from "../chat/flows.js";
 import { chanItems } from "../ui/choosers.js";
+import { nowSrv } from "./disappearing.js";
 import { postNo, postTarget } from "../chat/extras.js";
 import { jumpToMessage, whereOf } from "../chat/message-links.js";
 import { castVote, pollTally } from "./polls.js";
 import { remDrop, remindAt, remOf } from "../chat/saved.js";
+import { boxScan, chatPlace, eachChat, moreToScan, scanMore, scanSays } from "../chat/all-chats.js";
 import { isBlocked } from "../dm/friends.js";
 import { dmTitle } from "../dm/names.js";
-import { boxScan, moreToScan, myTasks, openTasks, scanMore, taskJump } from "./tasks.js";
+import { myTasks, openTasks, taskJump } from "./tasks.js";
 import { timeRel } from "./times.js";
 
 // ---------- events and the calendar ----------
@@ -53,7 +56,6 @@ function evtSoon(e) {
   while (n < 11 && dayStr(n) !== evtDay(e.at)) n++;
   return n > 10 || e.at - now < 6 * 36e5 ? timeRel(e.at) : n === 1 ? "tomorrow" : `in ${n} days`;
 }
-const evtPoll = (e) => ({ q: "📅 " + e.t, a: EVT_ANSWERS, multi: false, end: evtOver(e) });
 
 // ---- where events still to come are: {v: 1, l: [{sv, ch, id, at}]}
 let evtSeen = null;
@@ -75,13 +77,14 @@ export function renderEvent(s, box, m, e, body, text) {
   const over = Date.now() >= evtOver(e), { voters, counts, mine } = pollTally(s, box, m, evtPoll(e));
   const d = new Date(e.at), card = mkEl("div", { class: "evt" + (over ? " over" : "") });
   const names = (i) => (counts[i] ? voters[i].slice(0, 12).join(", ") + (counts[i] > 12 ? ` and ${counts[i] - 12} more` : "") : "");
-  const desc = e.d ? mkEl("div", { class: "evt-desc" }) : null;
-  if (desc) fillInline(desc, e.d);
+  const desc = e.d ? fillSaid(mkEl("div", { class: "evt-desc" }), e.d, s) : null, place = e.w ? mkEl("span") : null;
+  const title = mkEl("div", { class: "evt-title" });
+  for (const [el, t] of [[title, e.t], [place, e.w]]) if (el) { fillPlain(el, t); chanLinks(el, s); }
   card.append(mkEl("div", { class: "evt-date", "aria-hidden": "true" }, mkEl("span", { text: d.toLocaleDateString([], { month: "short" }) }), mkEl("b", { text: String(d.getDate()) })),
     mkEl("div", { class: "evt-main" },
-      mkEl("div", { class: "evt-title", text: e.t }),
+      title,
       mkEl("div", { class: "evt-line" }, icon("clock"), mkEl("span", { text: evtWhen(e) }), mkEl("span", { class: "muted", text: " · " + evtSoon(e) })),
-      e.w ? mkEl("div", { class: "evt-line" }, icon("pin"), mkEl("span", { text: e.w })) : null, desc,
+      place && mkEl("div", { class: "evt-line" }, icon("pin"), place), desc,
       mkEl("div", { class: "evt-ans", role: "group", "aria-label": "Are you coming?" }, EVT_ANSWERS.map((a, i) => mkEl("button", { type: "button", class: "evt-btn" + (mine.includes(i) ? " mine" : ""), "aria-pressed": String(mine.includes(i)), disabled: over, title: names(i) || "Nobody yet",
         onclick: (ev) => { ev.stopPropagation(); evtAnswer(s, m, e, mine.includes(i) ? null : i); } }, a, mkEl("span", { class: "evt-n", text: String(counts[i]) })))),
       counts[0] ? mkEl("div", { class: "evt-who muted", text: "Coming: " + names(0) }) : null,
@@ -126,8 +129,8 @@ export function openEventDialog(k, title = "", day = "") {
   draw();
   dialogBox({ id: "dlgEvent", title: "Plan an event", sub: "People say if they're coming and get a reminder. Everyone sees it in their own time zone.", icon: "calendar", size: "md", guard: true,
     body: [name, fmCols(date, from), mkEl("div", { class: "fm-when" }, fmPick({ title: "How long", look: "chips", value: ends, options: EVT_ENDS, set: (v) => { ends = v; draw(); if (v === "own") to.input.focus(); } }), to),
-      where, desc, fmLabel({ label: "How it will look" }, fmPreview(look))],
-    acts: [{ label: "Cancel", close: true }, { label: "Post event", primary: true, fb: { fail: "Not posted" }, run: async () => {
+      where, desc, fmLabel({ label: "How it will look" }, fmPreview(look)), chat.note],
+    acts: [{ label: "Cancel", close: true }, { label: chat.word + " event", primary: true, fb: { fail: "Not posted" }, run: async () => {
       const bad = (f, why) => { f.err(why); f.input.focus(); return false; };
       if (!clean(name.value, EVT_TITLE)) return bad(name, "Give it a name");
       if (!Number.isFinite(moment())) return bad(date.value ? from : date, date.value ? "Pick a time" : "Pick a day");
@@ -143,11 +146,8 @@ export function openEventDialog(k, title = "", day = "") {
 
 // ---- the calendar
 function calEvents() {
-  const out = [], add = (s, chId, t, box) => { for (const m of box.byId.values()) if (m.evt && !m.deleted && !isBlocked(m.s)) out.push({ day: evtDay(m.evt.at), at: m.evt.at, s, chId, t, m, e: m.evt, mine: pollTally(s, box, m, evtPoll(m.evt)).mine[0] }); };
-  for (const s of S.servers.values()) {
-    for (const [chId, box] of s.msgs) if (s.channels.has(chId) && canSee(s, chId)) add(s, chId, null, box);
-    if (s.thr) for (const t of s.thr.byId.values()) if (!t.stub && !t.lost && !t.gone && s.channels.has(t.chId) && canSee(s, t.chId)) add(s, t.chId, t, t.box);
-  }
+  const out = [];
+  eachChat((s, chId, box, t) => { for (const m of box.byId.values()) if (m.evt && !m.deleted && !(m.lat > nowSrv()) && !isBlocked(m.s)) out.push({ day: evtDay(m.evt.at), at: m.evt.at, s, chId, t, m, e: m.evt, mine: pollTally(s, box, m, evtPoll(m.evt)).mine[0] }); });
   return out;
 }
 // everyone's birthday I can see (local time and birthday): "MM-DD" -> names
@@ -156,7 +156,7 @@ function calBirthdays() {
   for (const s of S.servers.values()) if (s.g) for (const r of s.g.roster.values()) {
     if (r.left || !r.bd || had.has(r.uid)) continue;
     had.add(r.uid);
-    by.set(r.bd, [...(by.get(r.bd) || []), r.uid === s.me ? "You" : dispName(s, r.uid, r.name)]);
+    by.set(r.bd, [...(by.get(r.bd) || []), youOr(s, r.uid, r.name)]);
   }
   return by;
 }
@@ -173,7 +173,7 @@ const planHere = () => { const s = cur(), c = curChannel(); return !s || !c || p
 export function calHead() { const p = panelOf("cal"); if (p && p._here !== planHere()) p.draw(); }
 const calScan = (p, back = 0) => boxScan(p, back, (s, box, ch) => evtIndex().some((x) => x.sv === s.id && x.ch === ch && x.at > Date.now() - 36e5 && box.firstId && Number(x.id) < Number(box.firstId)), () => p.draw(), () => { if (p.isConnected) p.draw(); });
 function drawCal(p, at) {
-  const here = planHere(), plan = () => openEventDialog("", "", at.day);
+  const here = planHere(), plan = () => openEventDialog("main", "", at.day);
   if (p._here !== here) { p._here = here; p.set({ tools: [here && { icon: "plus", label: "Plan an event in " + here, run: plan }, { icon: "checklist", label: "My tasks", run: () => openTasks() }] }); }
   const evs = calEvents(), tasks = myTasks().filter((x) => x.task.d && !x.done), bds = calBirthdays(), out = [];
   const onDay = (d) => ({ ev: evs.filter((x) => x.day === d), tk: tasks.filter((x) => x.task.d === d), bd: bds.get(d.slice(5)) || [] });
@@ -189,12 +189,12 @@ function drawCal(p, at) {
     for (let i = 0; i < 30; i++) { const d = dayStr(i), names = bds.get(d.slice(5)); if (names) list.push(bdItem(d, names)); }
   }
   list.sort((a, b) => a.day.localeCompare(b.day) || a.at - b.at);
-  if (p._scan) out.push(mkEl("p", { class: "pn-say" }, "Checking all your channels…"));
+  if (p._scan) out.push(scanSays(p));
   let last = "";
   for (const x of list.slice(0, 200)) {
     if (x.day !== last) out.push(pnHead(dayText(last = x.day)));
     out.push(x.bd ? pnItem({ icon: "party", text: x.bd.length > 4 ? x.bd.slice(0, 4).join(", ") + ` and ${x.bd.length - 4} more` : x.bd.join(", "), note: x.bd.length > 1 ? "Birthdays" : "Birthday" })
-      : x.task ? pnItem({ icon: "check", text: x.task.text, note: "Your task", run: () => taskJump(x.task) }) : calItem(x));
+      : x.task ? pnItem({ icon: "check", text: wordsFrom(x.task.s, x.task.chId, x.task.text), note: "Your task", run: () => taskJump(x.task) }) : calItem(x));
   }
   if (!list.length) out.push(p._scan ? lsWait(2) : lsEmpty({ icon: "calendar", title: at.day ? "Nothing on this day" : "Nothing planned", text: here ? "Everyone in the chat can say if they're coming." : "Open a chat you can write in to plan something.",
     act: here && { label: "Plan an event", primary: true, tip: "In " + here, run: plan } }));
@@ -202,7 +202,6 @@ function drawCal(p, at) {
   return out;
 }
 function calItem(x) {
-  const c = x.s.channels.get(x.chId);
-  return pnItem({ icon: "calendar", text: x.e.t, when: evtClock(x.at), where: x.s.dm ? dmTitle(x.s) : `${x.s.name} › #${c ? c.name : "?"}`, note: x.e.w || "", badges: x.mine === undefined ? [] : [{ text: EVT_ANSWERS[x.mine], tone: x.mine === 0 ? "ok" : "" }],
+  return pnItem({ icon: "calendar", text: wordsFrom(x.s, x.chId, x.e.t), when: evtClock(x.at), where: chatPlace(x.s, x.chId, x.t), note: nsfwBlocked(x.s, x.s.channels.get(x.chId)) ? "" : x.e.w || "", badges: x.mine === undefined ? [] : [{ text: EVT_ANSWERS[x.mine], tone: x.mine === 0 ? "ok" : "" }],
     run: () => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null) });
 }

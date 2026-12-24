@@ -103,9 +103,10 @@ async function walkPrev(s, cand = false) {
 export async function keyPrepass(s, rows) {
   for (const r of rows) {
     if (typeof r.iv !== "string" || !r.iv.startsWith("x:")) continue;
-    let m;
-    try { m = await unseal(s.kx, s.metaRoom, r.iv.slice(2), r.ct); } catch { continue; }
-    if (m && KEY_KINDS.has(m.k)) await absorbKeys(s, m, null);
+    try {
+      const m = await unseal(s.kx, s.metaRoom, r.iv.slice(2), r.ct);
+      if (m && KEY_KINDS.has(m.k)) await absorbKeys(s, m, null);
+    } catch {} // (junk, or odd things from a changed app: the log is read all the same)
   }
   await walkPrev(s, true);
 }

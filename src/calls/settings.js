@@ -21,11 +21,12 @@ function pttKey() {
   } });
   return b;
 }
+let devices = []; // what the browser said last (so the page stands still when it opens again)
 export function usCalls(el) {
-  let list = [], redraw = () => {};
-  const load = async () => { try { list = await navigator.mediaDevices.enumerateDevices(); } catch {} redraw(); };
+  let redraw = () => {};
+  const load = async () => { try { devices = await navigator.mediaDevices.enumerateDevices(); } catch {} redraw(); };
   const pick = (title, icon, kind, pref) => {
-    const all = list.filter((d) => d.kind === kind && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications"), v = callPrefs[pref] || "";
+    const all = devices.filter((d) => d.kind === kind && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications"), v = callPrefs[pref] || "";
     return fmSelect({ title, icon, value: v, set: (id) => setDevice(pref, id),
       options: [["", "The system's choice"], ...all.map((d, i) => [d.deviceId, d.label || `${title} ${i + 1}`]), ...(v && !all.some((d) => d.deviceId === v) ? [[v, "Not plugged in now"]] : [])] });
   };
@@ -34,7 +35,7 @@ export function usCalls(el) {
       : !canCall() ? fmNote({ tone: "warn", title: "This browser can't encrypt calls", text: "So Hive won't start one here. A current Chrome, Edge, Firefox or Safari can." }) : "",
     fmLive((again) => { redraw = again; return fmGroup({ title: "Devices" },
       pick("Microphone", "mic", "audioinput", "mic"), pick("Camera", "camera", "videoinput", "cam"), "setSinkId" in HTMLMediaElement.prototype && pick("Speakers", "headphones", "audiooutput", "out"),
-      !list.some((d) => d.label) && fmRow({ title: "Show device names", icon: "info", desc: "The browser tells their names once Hive may use the microphone. Nothing is recorded.", ctl: fmBtn({ label: "Allow", small: true, fb: { busy: "Asking…", done: "Allowed" }, run: async () => {
+      !devices.some((d) => d.label) && fmRow({ title: "Show device names", icon: "info", desc: "The browser tells their names once Hive may use the microphone. Nothing is recorded.", ctl: fmBtn({ label: "Allow", small: true, fb: { busy: "Asking…", done: "Allowed" }, run: async () => {
         try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop()); load(); }
         catch { toast("The browser said no. Allow it in the address bar."); return false; }
       } }) })); }),

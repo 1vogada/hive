@@ -1,9 +1,10 @@
-import { clean, UID_RE } from "../shared/basics.js";
+import { clean, likeYou, UID_RE } from "../shared/basics.js";
 import { EK_RE } from "../shared/keys.js";
 import { store } from "../core/helpers.js";
 import { canon, ID } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { account } from "../account/accounts.js";
+import { uidTag } from "../server/settings-dialog.js";
 import { normBd, normTz } from "./local-time.js";
 import { normNs } from "./name-style.js";
 import { myNick, nickOf } from "./nicknames.js";
@@ -117,6 +118,11 @@ export const rosterOf = (s, uid) => (s && s.g && uid ? s.g.roster.get(uid) || nu
 export function avatarRef(s, uid) { const r = rosterOf(s, uid); return r ? r.sav || r.av || null : null; }
 // what I see: my private nickname for them (only I see it) > srvName
 export function dispName(s, uid, fb) { return myNick(uid) || srvName(s, uid, fb); }
+// whose message it is, as I see it: for a signed one the name above, else only what stands in the row
+export const saidBy = (s, m) => (m.v || m.local ? dispName(s, m.s, m.n) : m.n);
+export const youOr = (s, uid, fb) => (uid === s.me ? "You" : otherName(uid, dispName(s, uid, fb))); // (who reacted, voted, is coming)
+// "You" is me: whoever goes by that name, or by one that looks like it in other letters, has their #tag after it
+export const otherName = (uid, n) => (likeYou(n) ? `${n} ${uidTag(uid)}` : n);
 // what everyone in the server sees: server nickname > display name (roster) > what the presence or the message said.
 // Use this for anything that leaves this device (an @mention I insert, a name sent to others, what plugins see).
 export function srvName(s, uid, fb) {
@@ -131,4 +137,11 @@ export function memberByName(s, name) {
   for (const r of s.g.roster.values()) if (!r.left && is(r.uid, r.name)) return r.uid;
   const p = s.members.find((m) => UID_RE.test(m.s) && is(m.s, m.n));
   return p ? p.s : null;
+}
+// who an @mention in a message is, {s: uid, n} (its words as they were sent stand in its title when it shows my nickname for them).
+// "@Carol," can have the punctuation after the name with it, and "@Carol's" more than that (atNames: what may be the name)
+export const atNames = (raw) => [...new Set([raw, raw.replace(/[.,!?;:)\]}'"’]+$/, ""), raw.replace(/['’][^'’]*$/, "")])];
+export function atWho(s, el) {
+  for (const n of atNames((el.title || el.textContent).slice(1))) { const uid = memberByName(s, n); if (uid) return { s: uid, n }; }
+  return null;
 }

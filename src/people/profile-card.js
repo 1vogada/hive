@@ -17,7 +17,7 @@ import { mayMod, modFlow, timedOut, unbanFlow } from "../server/moderation.js";
 import { badgesOf } from "../server/badges.js";
 import { openWarnings, warnCount } from "../server/warnings.js";
 import { aiBotTip, isBotUid } from "../server/ai-modes.js";
-import { avatarRef, memberByName, rosterOf } from "./profiles.js";
+import { atWho, avatarRef, rosterOf } from "./profiles.js";
 import { tzText } from "./local-time.js";
 import { pnoteBox } from "./private-notes.js";
 import { myNick, nickOf } from "./nicknames.js";
@@ -120,9 +120,9 @@ export function openProfile(s, uid, name, anchor, into) {
 }
 export function wireProfiles() {
   for (const id of ["log", "threadLog", "splitLog"]) $(id).addEventListener("click", (e) => {
-    const at = e.target.closest && e.target.closest(".text .at");
+    const at = e.target.closest && e.target.closest(":is(.text, .poll, .checklist, .evt) .at:not(button *)"); // (a click on a poll's answer votes)
     if (!at) return;
-    const s = rowMsg(at).s, uid = memberByName(s, at.textContent.slice(1));
-    if (uid) { e.stopPropagation(); openProfile(s, uid, at.textContent.slice(1), at); }
+    const s = rowMsg(at.closest(".msg") || at).s, who = atWho(s, at);
+    if (who) { e.stopPropagation(); openProfile(s, who.s, who.n, at); }
   });
 }

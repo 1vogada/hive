@@ -12,39 +12,41 @@ import { lsEmpty, lsRow, lsTabs, lsWait } from "../kit/list.js";
 import { dayText, dayValue, fmtIn, fmWhen, whenText } from "../kit/when.js";
 import { dialogBox } from "../kit/dialog.js";
 import { myMaxLen } from "../server/row-gate.js";
-import { slowLeft } from "../server/legacy-claim.js";
 import { realDelete } from "../protected/deletes.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
 import { canSee } from "../channels/private.js";
-import { threadSlowLeft } from "../channels/slowmode.js";
-import { ckBeforeSend } from "../channels/keys.js";
+import { slowLeft } from "../channels/slowmode.js";
 import { isPostChan } from "../channels/forums.js";
+import { chanInView } from "../channels/age-warning.js";
 import { boxFor, fxCame, insertSorted, mentionsMe } from "../chat/incoming.js";
 import { alertFor, away, updateTitle } from "../chat/notifications.js";
 import { snippet } from "../chat/files.js";
-import { uploadAttachments } from "../composer/attachments.js";
 import { bumpJump, markSeen, readSeen } from "../chat/read-markers.js";
-import { cur, renderSide, unreadDrawn } from "../render/render.js";
+import { renderSide, unreadDrawn } from "../render/render.js";
 import { fmtTime, renderMessage } from "../render/message.js";
 import { openServer } from "../ui/navigation.js";
 import { ask } from "../ui/dialogs.js";
-import { sendEvent } from "../chat/actions.js";
+import { canEdit, sendEvent } from "../chat/actions.js";
 import { shouldNotify } from "../channels/notify-types.js";
-import { curThread, T } from "../threads/rules.js";
+import { curThread } from "../threads/rules.js";
 import { sendThreadEvent } from "../threads/sending.js";
 import { refreshThreadBar, renderThreadMessage, renderThreadsBtn } from "../threads/panel.js";
+import { heldLocal } from "../chat/delivery.js";
 import { queueAck } from "../chat/acks.js";
 import { countMention, keywordHit } from "../settings/notify-levels.js";
 import { cbAnchor } from "../composer/drawer.js";
-import { DIS, goneSet, nowSrv, outExp } from "./disappearing.js";
+import { goneSet, nowSrv, outExp } from "./disappearing.js";
 import { voArrived } from "./view-once.js";
-import { boxShut, CMP, editingIn, sendNo } from "../chat/extras.js";
+import { growTa } from "../composer/box.js";
+import { BOX, draftPick } from "../composer/boxes.js";
+import { boxShut, sendNo } from "../chat/extras.js";
+import { draftFor, draftKey, draftWords } from "../composer/drafts.js";
+import { boxScan, moreToScan, scanMore } from "../chat/all-chats.js";
 import { inboxSoon } from "../chat/inbox.js";
 import { blockedMsg } from "../dm/friends.js";
 import { dmTitle } from "../dm/names.js";
 import { clearedId } from "../channels/clear.js";
 import { pluginMsgLive } from "../plugins/rpc.js";
-import { boxScan, moreToScan, scanMore } from "./tasks.js";
 import { splitChat, splitSees } from "./split.js";
 
 // ---------- send later (scheduled messages) ----------
@@ -65,7 +67,8 @@ import { splitChat, splitSees } from "./split.js";
 // expires_at is still at most 30 days ahead (the database), so at + timer must fit in 30 days (laterCheck).
 // View-once servers: scheduling is refused (its "gone after seen" clock would run while nobody can see it).
 // Forum and media channels: not for new posts (a post's thread would show before its message); their threads work.
-// Not scheduled: polls, GIFs, voice messages, forwards, edits (their own send paths, posted at once).
+// Everything that goes out of a message box can be scheduled: also a voice or video message, a GIF, a poll, a checklist and an event (picksInto,
+// composer/drafts.js). Not: forwards, edits, and what opens right away (a whiteboard, a game, a plugin's dice).
 // Older apps don't know at: they show the message right away (at its posting time).
 // Seen heads never sit on a delivered scheduled message (they go by row id, and its id is older than its place).
 // Only the last 200 rows of a channel load at first: a message scheduled more than 200 rows back shows only once
@@ -74,7 +77,7 @@ import { splitChat, splitSees } from "./split.js";
 const LATER_MIN = 60e3, LATER_DEMO_MIN = 10e3;
 export const LATER_MAX = 30 * 86400e3;
 const laterMin = () => (DEMO ? LATER_DEMO_MIN : LATER_MIN);
-const LATER = { next: { main: 0, thread: 0 }, timer: 0, at: Infinity };
+const LATER = { timer: 0, at: Infinity };
 // a message row's deliver-at time (0: none, or not a usable one)
 export function laterOf(row, p) {
   const at = p && p.at, c = Date.parse((row && row.created_at) || "");
@@ -83,9 +86,11 @@ export function laterOf(row, p) {
 }
 // where an outgoing message's timers start: its at, or now
 export const laterBase = (body) => (body && body.at > nowSrv() ? body.at : nowSrv());
+// when a message with the picks of d shows, on this device's clock (a poll's end counts from there)
+export const laterFrom = (d) => Math.max(Date.now(), d.later - CLOCK.off);
 // local time of a database-clock moment
 const laterLocal = (at) => new Date(at - CLOCK.off);
-const laterFmt = (at) => whenText(laterLocal(at).getTime());
+export const laterFmt = (at) => whenText(laterLocal(at).getTime());
 const laterTz = () => {
   const off = -new Date().getTimezoneOffset(), a = Math.abs(off);
   let zone = "";
@@ -153,27 +158,23 @@ export function laterWhy(v, partial) {
   return `"${v}" isn't a time: 10m, 3h, 20:00, tonight, tomorrow 9:00, mon 9:00 or 2026-12-24 18:00`;
 }
 const LATER_RE = /^\s*\/later(?:\s+|$)/i;
-const LATER_USAGE = "Send later: /later <when> <message>, e.g. /later 3h hi, /later tomorrow 9:00 hi, /later 2026-12-24 18:00 hi";
-// "/later <when> <text>" → {text, at}; otherwise the ⏰ button's pick for this box (or nothing)
-export function laterCmd(text, k) {
+// "/later <when> <text>" → {text, at}; anything else → {text, at: 0}
+export function laterCmd(text) {
   const m = LATER_RE.exec(text);
-  if (!m) return { text, at: LATER.next[k] || 0 };
+  if (!m) return { text, at: 0 };
   const rest = text.slice(m[0].length), w = laterParse(rest);
-  if (!w) throw quietError(LATER_USAGE);
-  const t = rest.slice(w.used).trim();
-  if (!t) throw quietError(LATER_USAGE);
-  return { text: t, at: w.at };
+  if (!w) throw quietError("Send later: /later <when> <message>, e.g. /later 3h hi, /later tomorrow 9:00 hi, /later 2026-12-24 18:00 hi");
+  return { text: rest.slice(w.used).trim(), at: w.at };
 }
-// may this go out with at, as it is? Throws why not (the text stays in the box)
-export function laterCheck(s, k, chId, t, payload) {
+// may this go out with at, as it is? Throws why not (the text stays in the box). late: it was asked when it was written, and has been on its way since
+export function laterCheck(s, chId, t, payload, late = false) {
   if (s.vo) throw quietError("Send later is off in this server: view-once mode is on");
   if (!t && isPostChan(s, chId)) throw quietError("Send later doesn't work for new posts here, only in their threads");
   const left = payload.at - nowSrv();
-  if (left < laterMin() - 2000) throw quietError(left <= 0 ? "Send later: that time has passed. Pick another one" : `Send later: at least ${DEMO ? "10 seconds" : "a minute"} ahead`);
+  if (left < laterMin() - 2000 && !late) throw quietError(left <= 0 ? "Send later: that time has passed. Pick another one" : `Send later: at least ${DEMO ? "10 seconds" : "a minute"} ahead`);
   if (left > LATER_MAX) throw quietError("Send later: at most 30 days ahead");
-  const pp = { ...payload };
-  if (k && pp.exp == null && DIS.next[k]) pp.exp = laterBase(pp) + DIS.next[k] * 1000;
-  outExp(s, chId, t, pp);
+  if (payload.evt && payload.evt.at <= payload.at) throw quietError("Send later: the event has started by then. Pick an earlier time");
+  const pp = outExp(s, chId, t, { ...payload });
   if (pp.exp && pp.exp > nowSrv() + LATER_MAX) throw quietError(`Send later: it would disappear ${fmtIn(pp.exp - payload.at)} after it shows, which is more than 30 days from now. Schedule it earlier or turn the timer down`);
 }
 
@@ -194,6 +195,7 @@ export function laterHold(s, box, chId, t, msg, row, p) {
   msg.lat = at;
   msg.at = new Date(at).toISOString();
   if (laterGone(s, msg)) return true; // (dropped: nothing shows, nothing notifies)
+  const here = msg.s === s.me && at > nowSrv() && heldLocal(s, box, msg, p.cn); // (it was on its way from here: chat/delivery.js)
   if (at <= nowSrv()) { if (!box.last || msg.at > box.last) box.last = msg.at; return false; } // "read up to" covers it
   if (msg.s === s.me) msg.lp = p; // mine: what Change the time, Edit the text and Send now post again
   msg.lch = chId;
@@ -202,6 +204,7 @@ export function laterHold(s, box, chId, t, msg, row, p) {
   fxCame(box, msg);
   laterTrack(at);
   if (msg.s === s.me) laterChips();
+  if (here) toast("⏰ Scheduled for " + laterFmt(at), { action: "Scheduled…", run: () => laterList({ s, chId, th: t }) });
   return true;
 }
 // one timer for the earliest at anywhere (like expTrack)
@@ -243,7 +246,7 @@ function laterLand(s, box, chId, t, m) {
   inboxSoon();
   const mine = m.s === s.me, see = canSee(s, chId);
   if (!t) {
-    const viewing = S.current === s.id && s.current === chId;
+    const viewing = chanInView(s, chId);
     if (viewing) renderMessage(s, chId, m);
     splitChat(s, chId); // (two chats side by side)
     if (see) pluginMsgLive(s, chId, m); // (plugins)
@@ -273,42 +276,17 @@ function laterLand(s, box, chId, t, m) {
   refreshThreadBar(s, t);
 }
 
-// ---- outgoing: sendOptimistic hands a message with at here (no "sending" copy in the log)
-export async function laterSend(s, where, payload, attach) {
-  const k = where.t ? "thread" : "main", chId = where.t ? where.t.chId : where.chId;
-  LATER.next[k] = 0; laterDraw(k);
-  try {
-    const no = sendNo(s, where, payload, attach);
-    if (no) throw quietError(no);
-    if (attach.length && !payload.f) {
-      await ckBeforeSend(s, chId);
-      payload.f = await uploadAttachments(s, s.channels.get(chId) || {}, attach);
-    }
-    if (where.t) await sendThreadEvent(s, where.t, payload); else await sendEvent(s, where.chId, payload);
-    laterChips();
-    toast("⏰ Scheduled for " + laterFmt(payload.at), { action: "Scheduled…", run: () => laterList(k) });
-  } catch (e) {
-    if (!e || !e.quiet) console.error(e);
-    const ta = $(CMP[k].ta);
-    if (ta && !ta.value.trim() && payload.t) { ta.value = payload.t; ta.dispatchEvent(new Event("input")); } // the text back in the box
-    toast("Couldn't schedule the message: " + String((e && (e.message || e.error)) || e || "error").slice(0, 200));
-  }
-}
-// my messages that are still waiting: in a box (and, for a channel, its loaded threads), or everywhere this app has loaded
+// ---- mine. They go out like every other message (chat/delivery.js)
+// the ones that are still waiting: in a box (and, for a channel, its loaded threads), or everywhere this app has loaded
 const laterIn = (box, s) => (box && box.later ? [...box.later.values()].filter((m) => m.s === s.me && !m.deleted) : []);
-function laterMine(s, k) {
+function laterMine({ s, chId, th }) {
   if (!s) return [];
-  const out = [];
-  if (k === "thread") { const t = curThread(); if (t && T.s === s) out.push(...laterIn(t.box, s)); }
-  else if (s.current) {
-    out.push(...laterIn(s.msgs.get(s.current), s));
-    if (s.thr) for (const t of s.thr.byId.values()) if (t.chId === s.current && !t.gone) out.push(...laterIn(t.box, s));
-  }
+  const out = th ? laterIn(th.box, s) : laterIn(s.msgs.get(chId), s);
+  if (!th && s.thr) for (const t of s.thr.byId.values()) if (t.chId === chId && !t.gone) out.push(...laterIn(t.box, s));
   return out.sort((a, b) => a.lat - b.lat);
 }
 const laterAll = () => [...S.servers.values()].flatMap((s) => [...[...s.msgs].filter(([ch]) => s.channels.has(ch)).map(([, box]) => box), ...(s.thr ? [...s.thr.byId.values()].filter((t) => !t.gone && s.channels.has(t.chId)).map((t) => t.box) : [])]
   .flatMap((box) => laterIn(box, s)).map((m) => ({ s, m }))).sort((a, b) => a.m.lat - b.m.lat);
-const laterSrv = (k) => (k === "thread" ? T.s : cur());
 // where m lives: post an event about it there
 function laterPost(s, m, payload) {
   if (!m.th) return sendEvent(s, m.lch, payload);
@@ -320,7 +298,7 @@ function laterStill(m) {
   if (m.deleted) throw quietError("it was deleted meanwhile");
   if (m.lat <= nowSrv()) throw quietError("it has gone out already");
 }
-async function laterCancel(s, m) {
+export async function laterCancel(s, m) {
   await laterPost(s, m, { k: "del", ref: m.id });
   if (!m.deleted) throw quietError("you can't see that channel any more"); // (then my delete doesn't count, and it will show there)
   if (s.g && s.g.prot) realDelete(s, m).catch((e) => console.warn("send later: the row stays in the database:", e.message || e)); // a moderator: the row goes too
@@ -334,30 +312,33 @@ async function laterRepost(s, m, at, text = m.t) {
   const p = m.lp || {}, t = m.th && s.thr ? s.thr.byId.get(m.th) : null;
   const body = { k: "msg", t: text };
   if (Array.isArray(p.f) && p.f.length) body.f = p.f;
-  for (const key of ["re", "rex", "ef", "poll", "fw"]) if (p[key] != null) body[key] = p[key]; // (all a composer puts in one: also f, sl, im, gt, exp and at)
+  for (const key of ["re", "rex", "ef", "poll", "cl", "evt", "fw"]) if (p[key] != null) body[key] = p[key]; // (all that a message box puts in one: also f, sl, im, gt, exp and at)
   if (m.sl) body.sl = true;
   if (m.im) body.im = true;
   if (m.gt) body.gt = true;
   if (at) body.at = at;
+  if (p.poll && p.poll.end && !p.evt) body.poll = { ...p.poll, end: p.poll.end + laterBase(body) - p.at }; // (it stays open as long as it was to)
   if (p.exp && p.at) body.exp = laterBase(body) + Math.max(60e3, p.exp - p.at); // its own timer, from the new time (the channel's is added again)
-  const wait = t ? threadSlowLeft(s, t) : slowLeft(s, m.lch), no = sendNo(s, t ? { t } : { chId: m.lch }, body) || (wait ? `Slowmode: you can send again in ${fmtLeft(wait)}` : "");
+  const wait = slowLeft(s, m.lch, t), no = sendNo(s, t ? { t } : { chId: m.lch }, body) || (wait ? `Slowmode: you can send again in ${fmtLeft(wait)}` : "");
   if (no) throw quietError(no);
-  if (at) laterCheck(s, null, m.lch, t, body); // (null: not the composer, its ⏱ pick doesn't count)
+  if (at) laterCheck(s, m.lch, t, body);
   const row = await laterPost(s, m, body);
   if (!(t ? t.box : boxFor(s, m.lch)).byId.has(String(row.id))) throw quietError("something changed here while it was on its way. Try again");
   await laterCancel(s, m);
 }
 
-// ---- the ⏰ button in both composers: the next message goes out later
-const laterBtn = (k) => $(k === "thread" ? "tLaterBtn" : "laterBtn");
+// ---- the ⏰ button: the next message goes out later
+const laterBtn = (k) => $({ main: "laterBtn", thread: "tLaterBtn" }[k]); // (the chat beside has none: its line says what was picked, features/split.js)
 export function laterDraw(k) {
-  const b = laterBtn(k), at = LATER.next[k];
-  const ta = $(CMP[k].ta), box = ta && ta.closest(".input-box"), on = !!ta && !editingIn(k) && (!!at || LATER_RE.test(ta.value));
-  if (box) box.classList.toggle("later", on);
+  const { ta, d, send: go } = BOX[k], b = laterBtn(k), at = d.later, on = !d.edit && (!!at || LATER_RE.test(ta.value));
+  ta.closest(".input-box").classList.toggle("later", on);
   // the button beside the box says that it doesn't go out now (the ⏰ is often behind the ^, where nobody sees its time)
-  const go = ta && ta.form && ta.form.querySelector(".send"), word = on ? "Schedule" : "Send";
-  if (go && go.getAttribute("aria-label") !== word) { go.setAttribute("aria-label", word); go.querySelector(".send-txt").textContent = word; go.querySelector(".send-ico").replaceChildren(icon(on ? "alarm" : "send")); }
-  if (go) go.title = on && at ? "Goes out " + laterFmt(at) : "";
+  const word = on ? "Schedule" : "Send";
+  if (go.getAttribute("aria-label") !== word) {
+    go.setAttribute("aria-label", word); go.querySelector(".send-txt").textContent = word; go.querySelector(".send-ico").replaceChildren(icon(on ? "alarm" : "send"));
+    growTa(ta); // (the longer word leaves the box less room)
+  }
+  go.title = on && at ? "Goes out " + laterFmt(at) : "";
   if (!b) return;
   b.classList.toggle("on", !!at);
   b.setAttribute("aria-pressed", String(!!at));
@@ -378,15 +359,14 @@ const laterPickItems = (title, pick, { at = 0, quote, ok } = {}) => [
   ...laterPicks().map(([label, when]) => ({ label, value: fmtTime(laterLocal(when())), icon: "clock", run: () => pick(when()) })),
   { label: "Pick a day and time…", icon: "calendar", run: async () => { const v = await laterCustom(title, { at, quote, ok }); if (v) pick(v); } },
 ];
-const laterSet = (k, at) => { LATER.next[k] = at; laterDraw(k); $(CMP[k].ta).focus(); }; // the next message from box k goes out then (0: right away)
-const laterWords = (k) => { const text = $(CMP[k].ta).value.trim(); return text && fmQuote({ icon: "chat", text }); }; // what is in the box already
+const laterWords = (d) => { const text = draftWords(d).trim(); return text && fmQuote({ icon: "chat", text }); }; // what is written already
 function laterMenu(k, b) {
-  if (boxShut($(CMP[k].ta))) return laterList(k); // (where I may not write there is no next message, only what I scheduled before)
-  const now = LATER.next[k], s = laterSrv(k), n = laterMine(s, k).length;
+  const { d, ta } = BOX[k], now = d.later, n = laterMine(d).length;
+  if (boxShut(ta)) return laterList(d); // (where I may not write there is no next message, only what I scheduled before)
   openMenu(cbAnchor(b), [ // (composer drawer: from ^ when it's in there)
-    ...laterPickItems("Send the next message later", (at) => laterSet(k, at), { at: now, quote: () => laterWords(k) }),
-    now > 0 && { label: "Send right away", icon: "x", hint: "Not scheduled any more", run: () => laterSet(k, 0) },
-    "-", { label: "Scheduled messages…", icon: "list", value: n ? String(n) : "", run: () => laterList(k) },
+    ...laterPickItems("Send the next message later", (at) => draftPick(d, { later: at }), { at: now, quote: () => laterWords(d) }),
+    now > 0 && { label: "Send right away", icon: "x", hint: "Not scheduled any more", run: () => draftPick(d, { later: 0 }) },
+    "-", { label: "Scheduled messages…", icon: "list", value: n ? String(n) : "", run: () => laterList(d) },
   ], { kind: "later", side: "top", head: { title: "Send the next message later", sub: now ? "Set for " + laterFmt(now) : "Hive sends it by itself", icon: "clock" } });
 }
 // a date and time in this device's time zone → database-clock ms, or 0. at: what it is set to now
@@ -400,11 +380,11 @@ function laterCustom(title, { at = 0, quote = null, ok = "Schedule" } = {}) {
     body: [quote && quote(), when, mkEl("span", { class: "fm-hint" }, "Your time zone: " + laterTz())],
     acts: [{ label: "Cancel", close: true }, { label: ok, primary: true, run: () => when.ok() && when.value }] }).done.then((v) => v || 0);
 }
-// my messages that wait: here (this channel with its threads, or this thread), or in every channel
-export function laterList(k) {
-  const s = laterSrv(k);
+// my messages that wait: in a chat {s, chId, th} (a channel with its threads, or one thread), or everywhere
+export function laterList(at) {
+  const { s, chId, th: t } = at;
   if (!s) return;
-  const c = k === "thread" ? null : s.channels.get(s.current), t = k === "thread" ? curThread() : null, state = new Map(); // state: message → what is happening to it, or went wrong
+  const c = s.channels.get(chId), state = new Map(); // state: message → what is happening to it, or went wrong
   const here = s.dm ? dmTitle(s) : t ? t.name : c ? "#" + c.name : "Here", box = mkEl("div", { class: "later-days" });
   let all = false;
   const say = (m, text, bad) => { if (text) state.set(m.id, { text, bad }); else state.delete(m.id); draw(); };
@@ -416,7 +396,7 @@ export function laterList(k) {
   const move = (x, m) => (at) => act(m, ["Moving…", "Moved to " + laterFmt(at), "Not moved"], () => laterRepost(x, m, at));
   const menu = (x, m) => () => [
     { label: "Change the time", icon: "clock", sub: () => laterPickItems("Change the time", move(x, m), { at: m.lat, quote: () => fmQuote({ icon: "alarm", when: laterFmt(m.lat), text: snippet(m, 240) }), ok: "Move it" }) },
-    { label: "Edit the text…", icon: "edit", run: () => ask({ title: "Edit the message", hint: "Shows " + laterFmt(m.lat), icon: "edit", label: "Message", value: m.t, rows: 3, max: myMaxLen(x, m.lch), emoji: true, ok: "Save", need: !(m.files && m.files.length), fb: { busy: "Saving…", done: "Saved", fail: "Not saved" }, run: (v) => (v === m.t ? true : laterRepost(x, m, m.lat, v)) }).then(draw) },
+    canEdit(x, m) && { label: "Edit the text…", icon: "edit", run: () => ask({ title: "Edit the message", hint: "Shows " + laterFmt(m.lat), icon: "edit", label: "Message", value: m.t, rows: 3, max: myMaxLen(x, m.lch), emoji: true, ok: "Save", need: !(m.files && m.files.length), fb: { busy: "Saving…", done: "Saved", fail: "Not saved" }, run: (v) => (v === m.t ? true : laterRepost(x, m, m.lat, v)) }).then(draw) },
     { label: "Send now", icon: "send", run: () => act(m, ["Sending…", "Sent", "Not sent"], () => laterRepost(x, m, 0)) },
     all && { label: "Go to the channel", icon: "arrow", run: () => { w.close(); openServer(x.id, m.lch); } },
     "-", { label: "Delete", icon: "trash", danger: true, run: () => act(m, ["Deleting…", "Deleted. Nobody gets it", "Not deleted"], async () => { laterStill(m); await laterCancel(x, m); }) },
@@ -427,10 +407,10 @@ export function laterList(k) {
     return { id: m.id, cls: "later-row", title: fmtTime(laterLocal(m.lat)), badges: [mkEl("span", { class: "ls-s" }, "in " + fmtIn(m.lat - nowSrv())), st && !st.bad && st.text], menu: menu(x, m),
       body: [mkEl("p", {}, snippet(m, 300)), where && mkEl("span", { class: "ls-s" }, th && !t && icon("thread"), where), st && st.bad && mkEl("p", { class: "fm-say bad" }, st.text)] };
   };
-  // the first one: a time for what is written next in this box
-  const first = async () => { const at = await laterCustom("Send the next message later", { at: LATER.next[k], quote: () => laterWords(k) }); if (at) { w.close(); laterSet(k, at); } };
+  // the first one: a time for what is written next there
+  const first = async () => { const d = draftFor(at), v = await laterCustom("Send the next message later", { at: d.later, quote: () => laterWords(d) }); if (v) { w.close(); draftPick(d, { later: v }); } };
   const draw = () => {
-    const list = all ? laterAll() : laterMine(s, k).map((m) => ({ s, m })), days = new Map(), spot = focusSpot(box), shut = boxShut($(CMP[k].ta));
+    const list = all ? laterAll() : laterMine(at).map((m) => ({ s, m })), days = new Map(), spot = focusSpot(box), b = Object.values(BOX).find((x) => x.d.key === draftKey(at)), shut = !b || boxShut(b.ta);
     for (const x of list) { const day = dayValue(laterLocal(x.m.lat)); if (!days.has(day)) days.set(day, []); days.get(day).push(x); }
     box.replaceChildren(...[...days].map(([day, l]) => fmGroup({ title: dayText(day) }, l.map((x) => lsRow(row(x))))),
       ...(list.length ? [] : box._scan ? [lsWait(2)] : [lsEmpty({ icon: "alarm", title: all ? "Nothing scheduled" : `Nothing scheduled in ${here}`, text: shut ? "What you send later waits here until it goes out." : "Pick when your next message goes out, or type /later 3h and the message.", act: !shut && { label: "Pick a time…", primary: true, run: first } })]),
@@ -445,29 +425,28 @@ export function laterList(k) {
   const timer = setInterval(() => { if (!menuEl) draw(); }, 15000); // (the time passes, and one of them goes out)
   draw();
 }
-// the "⏰ N messages scheduled here" lines above both composers
-function laterChips() {
-  for (const k of ["main", "thread"]) {
-    const chip = $(k === "thread" ? "tLaterChip" : "laterChip");
+// the "⏰ N messages scheduled here" lines above the message boxes
+export function laterChips() {
+  for (const [k, id] of [["main", "laterChip"], ["thread", "tLaterChip"], ["split", "splitLaterChip"]]) {
+    const chip = $(id);
     if (!chip) continue;
-    const n = laterMine(laterSrv(k), k).length;
+    const n = laterMine(BOX[k].d).length;
     chip.hidden = !n;
     chip.querySelector(".later-chip-txt").textContent = `${n} message${n > 1 ? "s" : ""} scheduled here · Show`;
     chip.title = n ? `${n} message${n > 1 ? "s" : ""} of yours scheduled here. Click to see, move or cancel` : "";
   }
 }
 export function wireLater() {
-  for (const k of ["main", "thread"]) {
-    if (laterBtn(k)) continue;
-    const b = mkEl("button", { type: "button", id: k === "thread" ? "tLaterBtn" : "laterBtn", class: "icon-btn later-btn", "aria-label": "Send later", "aria-pressed": "false" },
+  for (const [k, chipId, id] of [["main", "laterChip", "laterBtn"], ["thread", "tLaterChip", "tLaterBtn"], ["split", "splitLaterChip"]]) {
+    if ($(chipId)) continue;
+    // a line above the box and what is on top of it (not in it: the box has no room to spare)
+    BOX[k].bar.before(mkEl("div", { id: chipId, class: "later-bar", hidden: true },
+      mkEl("button", { type: "button", class: "link-btn", onclick: () => laterList(BOX[k].d) }, mkEl("span", { ico: "alarm" }), " ", mkEl("span", { class: "later-chip-txt" }))));
+    if (!id) continue;
+    const b = mkEl("button", { type: "button", id, class: "icon-btn later-btn", "aria-label": "Send later", "aria-pressed": "false" },
       mkEl("span", { class: "later-ico", ico: "alarm" }), mkEl("span", { class: "later-at" }));
     b.onclick = () => laterMenu(k, b);
-    $(CMP[k].btn).before(b);
-    // a line above the box (not in it: the box has no room to spare)
-    const chip = mkEl("div", { id: k === "thread" ? "tLaterChip" : "laterChip", class: "later-bar", hidden: true },
-      mkEl("button", { type: "button", class: "link-btn", onclick: () => laterList(k) }, mkEl("span", { ico: "alarm" }), " ", mkEl("span", { class: "later-chip-txt" })));
-    $(CMP[k].form).before(chip);
-    $(CMP[k].ta).addEventListener("input", () => laterDraw(k));
+    BOX[k].btn.before(b);
     laterDraw(k);
   }
   setInterval(laterChips, 1500); // channel / thread switches, deletes from my other devices

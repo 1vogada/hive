@@ -4,7 +4,7 @@ Protected servers (in addition to everything below):
 
 - **A removed member can't read anything new.** Each kick, ban or reset makes a random new server key (a new "key version"), wrapped (ECDH P-256 + AES-GCM) only to the members who stay. Every identity has an ECDH key pair next to its signing key for this, published in its signed roster entry and synced through your account like the signing key.
 - **A removed member can't post anymore.** The database takes a protected server's rows only through `hive_post` with a write token derived from the current key, an invite's lobby token (join requests in that invite's lobby, while the invite is valid) or the knock token (an old member asking for the key). The old write token stops working the moment the key changes. Anything they add directly under another server id, or sealed with an old key, is ignored by every app.
-- **Invites can expire, be used up or revoked.** The database only hands out an invite's encrypted details while it is valid, and counts each use. An invite doesn't contain the server key: it only lets you ask to join, and a member lets you in.
+- **Invites can expire, be used up or revoked.** The database only hands out an invite's encrypted details while it is valid, and counts each use. An invite doesn't contain the server key: it only lets you ask to join, and a member lets you in. A ban [ends all of them](invites.md#when-a-link-ends) in the same signed event: no app lets anyone in with one from then on, whatever the database still says about it.
 - **History for new members**: each new key carries the previous one, sealed with the new one, so members (and people let in later) can read back to the start.
 - The database still only sees hashes, ciphertext, key version numbers, expiry times and use counts.
 
@@ -13,7 +13,7 @@ What protected servers do NOT do:
 - **What someone already read, they keep.** Removing someone can't take back messages or files they saw (or saved) while they were in. The same goes for anyone who had the old secret link before the server was protected: they can read what was posted before then.
 - **Metadata stays visible**: the database (and anyone with the public key) still sees how many rows a server and its rooms get, when, how big they are, how many invites it has and how often they are used, and when the key changes.
 - **Notifications while Hive is closed** (off by default, per device) add some: the database and the push function see that a device with some push address wants some opaque tags, which devices share a tag, and when a tag is used; the browser's maker sees that a device got an empty push. No account, name, server or text is in it ([push](push.md)).
-- **Accounts**: the database sees when each device signed in and was last here. Device names, the "erase this device" order and the list of exports are sealed with the account's vault key ([devices](devices.md), [backup](backup.md)).
+- **Accounts**: the database sees when each device signed in and was last here. Device names (with the time a reminder was last changed there), the "erase this device" order and the list of exports are sealed with the account's vault key ([devices](devices.md), [backup](backup.md)).
 - **Joining needs someone online.** Nobody in the server has to be online for your request to wait, but you only get in when a member's Hive (or a moderator, with manual approval) is open.
 - **Members are trusted with the key.** Anyone in the server can forward what they read, or let someone in with a valid invite. Moderators can change the key and delete messages for real. Ownership hand-over and server deletion need the owner's token, which only the owner's devices have.
 - **Leaving doesn't change the key** (people who leave on their own keep the current one until the next kick, ban or reset). Taking someone's moderator role away doesn't either: use Reset server key.
@@ -23,7 +23,7 @@ What protected servers do NOT do:
 
 Private channels:
 
-- **Unprotected server: hidden, not secret.** Honest apps hide the channel from people who may not see it, but anyone with the server link has the key and could read it.
+- **Unprotected server: hidden, not secret.** Honest apps hide the channel from people who may not see it (and Hive's MCP server doesn't read it to Claude), but anyone with the server link has the key and could read it.
 - **Protected server: really private.** A channel that some member can't see gets its own key (with versions, like the server key), wrapped only to the members who can see it: not to moderators, unless they are allowed in (the owner and Administrators see every channel). When someone loses access (role taken away, override changed, minimum role, kicked, banned, left) the next app online that can see the channel makes a new version, and an app that is about to post there makes it first. People let in later get the current key, and older ones through a chain, so they can read the history.
 - **Its name isn't a secret inside the server.** A channel's name, topic, description and guidelines, and who is let in, stand in the server's settings log, sealed with the server key: every member's app has them and only doesn't show the channel, and whoever may view the audit log reads the name there.
 - What the database can't do for private channels: everyone in the server has the server's write token, so anyone in the server can still add rows to a private channel's room (every app drops them: they can't see the channel, so they have no permission there, and they don't have its key), and everyone in the server sees how many rows it gets, when and roughly how big. Messages posted before the channel got its first key stay sealed with the server key. What someone already read, they keep.
@@ -78,6 +78,17 @@ What it does not protect:
   database that hides the key changes can hold a DM on its newest key, not bring back an older one. The rows' `iv` shows
   which messages share a key. DM settings, names, typing and presence stay under the first key. Never go back to a
   Hive without `turns.js`: it can't open these messages. Check: `tools/bench/dm-turns.mjs`.
+- What a member's app sends is JSON of any shape: turning `{"toString": null}` into text throws, and a list with a key in it
+  passes a pattern for a key. A handler of settings events (`applyGov`, `applyMeta`) reads everything it needs before it
+  changes anything: then an event counts whole, with its line in the audit log and its permission snapshot (`authHist`),
+  or not at all, in every app and after every reload. The name in an event goes through `metaName`, a key through `keyOk`.
+  Check: the `others` cases in `tools/bench/flows.mjs` play every kind of event with odd values; a new kind goes on their
+  list.
+- Claude reads what people read. Any member can run a changed app, so whatever the apps leave out or cut (a message from
+  somebody who was kicked, one too soon for the slowmode, the end of a long edit), the MCP server (`mcp/`) has to leave out
+  too, and it has to take exactly the settings and key events they take: otherwise a member could write to Claude where no
+  person sees it, or give it a key and members that nobody else has. So these rules are one copy for both
+  (`src/shared/`: `rows.js`, `gov-check.js`, `keys.js`; src/README.md "src/shared/"). Checks: `mcp/test.mjs` 1j and 2e.
 - `script-src blob:` in the CSP is there for plugins: their sandbox frames inherit the page's policy and load the plugin
   as a blob script. `connect-src` names this Hive's own Supabase project, not `*.supabase.co`.
 - 22 Dec 2026 audit: `docs/reports/2026-12-22-secaudit.md` (what was found, fixed, and is still open).

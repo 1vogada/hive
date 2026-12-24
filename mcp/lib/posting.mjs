@@ -3,12 +3,14 @@ import { CT_MAX, enc, PLAIN_IV } from "../../src/shared/basics.js";
 import { chanOf, panicLinkNo } from "../../src/shared/gov-rules.js";
 import { P } from "../../src/shared/governance.js";
 import { isStale, KEY_KINDS } from "../../src/shared/keys.js";
+import { postsOnly } from "../../src/shared/rows.js";
 import { b64u, fail, log, UserError } from "./core.mjs";
 import { seal } from "./crypto.mjs";
 import { rest, rpc } from "./db.mjs";
 import { authAt, iCan, inRoster } from "./gov.mjs";
 import { noteClock, nowSrv, signEvent } from "./identity.mjs";
 import { chanLayer, ckKey, curEpoch, epochKey, gated, locked, writeToken } from "./keys.mjs";
+import { slowLeft } from "./messages.mjs";
 import { refreshMeta } from "./meta.mjs";
 import { label } from "./servers.mjs";
 import { sleep } from "./tool-args.mjs";
@@ -81,7 +83,7 @@ async function rowFor(srv, room, obj, layer) {
 }
 // seal + post one signed event, again with the newest key when the database says the key changed (sendSealed)
 export async function postEvent(ctx, srv, room, signed, layer, signal) {
-  const exp = layer !== "x" && Number.isFinite(signed.exp) ? signed.exp : null;
+  const exp = layer !== "x" && room !== srv.metaRoom && Number.isFinite(signed.exp) ? signed.exp : null; // (sendSealed in src/protected/keys.js says why not in the settings room)
   for (let i = 0; ; i++) {
     const { iv, ct } = await rowFor(srv, room, signed, layer);
     try { return await sendRow(ctx, srv, room, iv, ct, exp, signal); }
@@ -172,10 +174,18 @@ export async function insert(ctx, srv, ch, payload, signal) {
   await mayWrite(ctx, srv, signal);
   await ensureMember(ctx, srv, signal);
   if (["msg", "edit"].includes(payload.k || "msg") && panicLinkNo(srv.g, srv.me, ch.id, payload)) fail("The panic button is on in this server: nobody but its moderators can send links until it is lifted.");
+  const isMsg = (payload.k || "msg") === "msg";
+  if (isMsg) { // what every app would leave out isn't sent
+    if (postsOnly(srv.g, ch.id)) fail(`#${ch.name} is a ${chanOf(srv.g, ch.id).type} channel: the apps show only its posts there, and this MCP server can't start one. Nothing was sent.`);
+    const left = await slowLeft(ctx, srv, ch, signal);
+    if (left) fail(`Slowmode in #${ch.name}: nothing was sent, try again in ${Math.ceil(left / 1000)} s.`); // (tools/jira-bot.mjs reads the seconds)
+  }
   const body = { ...payload, n: ctx.name };
-  if ((body.k || "msg") === "msg") body.es = "native";
+  if (isMsg) body.es = "native";
   // ch only: the server's name must not appear in public plaintext
-  if (ch.plain && (body.k || "msg") === "msg") body.ch = ch.name;
+  if (ch.plain && isMsg) body.ch = ch.name;
   const signed = await signEvent(srv, ch.room, body, srv.who);
-  return postEvent(ctx, srv, ch.room, signed, ch.plain ? "plain" : { c: ch.id }, signal);
+  const row = await postEvent(ctx, srv, ch.room, signed, ch.plain ? "plain" : { c: ch.id }, signal);
+  if (isMsg && !payload.at) srv.sentAt.set(ch.id, Date.parse(row.created_at) || nowSrv());
+  return row;
 }

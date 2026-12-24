@@ -1,25 +1,22 @@
+import { isImage, isVideo, VIDEO_TYPES } from "../shared/messages.js";
 import { DEMO } from "../core/constants.js";
 import { isTouch, store, toast } from "../core/helpers.js";
 import { CLOCK } from "../core/identity.js";
-import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { fileCap } from "../account/trusted.js";
 import { nameOf } from "../server/rekey.js";
 import { quietError } from "../server/role-picker.js";
-import { closeViewer, isImage, viewerUp } from "../chat/files.js";
+import { otherName } from "../people/profiles.js";
+import { closeViewer, viewerUp } from "../chat/files.js";
 import { renderTray } from "../composer/attachments.js";
-import { cur } from "../render/render.js";
 import { fmtTime } from "../render/message.js";
 import { sendEvent } from "../chat/actions.js";
-import { curThread } from "../threads/rules.js";
 import { sendThreadEvent } from "../threads/sending.js";
 import { fmtTtl, nowSrv } from "./disappearing.js";
 import { voCheck, voLeftText, voRedraw, voState } from "./view-once.js";
 import { fileBytes } from "../chat/forwarding.js";
-import { isVideo, VIDEO_TYPES } from "./embeds.js";
 import { fpDecode, fpKind } from "./file-previews.js";
-import { SP } from "./split.js";
 
 // ---------- view-once attachments ("view once" on a picture, video or text file) ----------
 // The attach tray has a "1 View once" toggle (off by default, per message: it resets once the tray is empty).
@@ -89,32 +86,30 @@ export function vofMsg(s, msg, vf) {
 }
 
 // --- out: the composers (payload.vo1 until the upload, then the files go to vf: vofMove in deliverLocal)
-export function vofOut(s, chId, list, payload) {
-  if (!list.vo1 || !list.length) return;
-  const c = s.channels.get(chId), bad = list.find((a) => !vofKind(a));
-  if (c && c.plain) throw quietError("View once isn't available in open (unencrypted) channels");
-  if (payload.at) throw quietError("A view-once attachment can't be sent later");
-  if (bad) throw quietError(`View once works for pictures, videos and text files, not ${bad.name}`);
+// why files can't be seen once in channel chId, or ""
+function vofNo(s, chId, files) {
+  const c = s.channels.get(chId), bad = files.find((a) => !vofKind(a));
+  return c && c.plain ? "View once isn't available in open (unencrypted) channels" : bad ? `View once works for pictures, videos and text files, not ${bad.name}` : "";
+}
+export function vofOut(s, chId, { vo1, files }, payload) {
+  if (!vo1 || !files.length) return;
+  const no = vofNo(s, chId, files) || (payload.at ? "A view-once attachment can't be sent later" : "");
+  if (no) throw quietError(no); // (it doesn't go out as one that stays: that is up to them)
   payload.vo1 = true; // outExp: exp = at the latest 7 days from now
 }
 export function vofMove(p) { if (p.vo1) { p.vf = p.f; delete p.f; delete p.vo1; } }
 
-// --- the toggle, first in the attach tray (renderTray's hook)
-export function vofTray(tray, list) {
-  tray.classList.remove("vof-on");
-  if (!list.length) { list.vo1 = false; return; }
-  const sp = tray.id === "splitTray", s = sp ? S.servers.get(SP.sid) : cur(), t = tray.id === "tTray" ? curThread() : null, chId = sp ? SP.chId : t ? t.chId : s && s.current;
-  const c = s && chId ? s.channels.get(chId) : null, bad = list.find((a) => !vofKind(a));
-  const why = c && c.plain ? "View once isn't available in open (unencrypted) channels: anyone with the app's public key can read them."
-    : bad ? `View once works for pictures, videos and text files, not ${bad.name}.` : "";
-  if (why) list.vo1 = false;
-  const on = !!list.vo1;
-  tray.classList.toggle("vof-on", on);
-  const b = mkEl("button", { type: "button", class: "vof-tog" + (on ? " on" : ""), "aria-pressed": on ? "true" : "false", "aria-disabled": why ? "true" : null,
-    title: why || (on ? "View once is on: each person can open it one time, it's gone for them when they close it, and for everyone once all have opened it (at the latest after 7 days). "
-      : "View once: each person can open it one time only. ") + (why ? "" : VOF_LIMITS) },
-    mkEl("span", { class: "vof-one", "aria-hidden": "true", text: "1" }), mkEl("span", { class: "vof-tog-txt", text: on ? "View once: on" : "View once" }));
-  b.onclick = () => { if (why) return toast(why); list.vo1 = !list.vo1; renderTray(tray, list); };
+// --- the toggle, first in the attach tray (trayDraw's hook)
+export function vofTray(tray, d) {
+  tray.classList.toggle("vof-on", d.vo1);
+  if (!d.files.length) return;
+  // (it is on, and a file came that can't be seen once: it stays on, says so, and sending does too. It can only be switched off)
+  const why = vofNo(d.s, d.chId, d.files), on = d.vo1;
+  const b = mkEl("button", { type: "button", class: "vof-tog" + (on ? " on" : "") + (on && why ? " bad" : ""), "aria-pressed": on ? "true" : "false", "aria-disabled": why && !on ? "true" : null,
+    title: why ? why + (on ? ". Take that out, or click here to send all of it the usual way" : "") : (on ? "View once is on: each person can open it one time, it's gone for them when they close it, and for everyone once all have opened it (at the latest after 7 days). "
+      : "View once: each person can open it one time only. ") + VOF_LIMITS },
+    mkEl("span", { class: "vof-one", "aria-hidden": "true", text: "1" }), mkEl("span", { class: "vof-tog-txt", text: !on ? "View once" : why ? "View once: not all" : "View once: on" }));
+  b.onclick = () => { if (why && !on) return toast(why); d.vo1 = !on; renderTray(d); };
   tray.prepend(b);
 }
 
@@ -132,7 +127,7 @@ export function vofCard(s, box, m, body) {
   body.append(mkEl("div", { class: "files vof-files" }, b));
 }
 export function vofLine(s, box, m) {
-  const st = voState(s, box, m), mine = m.s === s.me, nm = (u) => (u === s.me ? "you" : nameOf(s, u));
+  const st = voState(s, box, m), mine = m.s === s.me, nm = (u) => (u === s.me ? "you" : otherName(u, nameOf(s, u)));
   const done = st.need.filter((u) => st.by.has(u)), wait = st.need.filter((u) => !st.by.has(u));
   const list = (l) => (l.length <= 3 ? l.map(nm).join(", ") : `${l.length} people`);
   let text;

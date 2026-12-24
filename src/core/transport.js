@@ -29,11 +29,17 @@ export function getSb() {
 // missing setup-servers.sql
 export async function dbRpc(fn, args) {
   if (DEMO) return demoServerRpc(fn, args);
-  let data, error;
-  try { ({ data, error } = await getSb().rpc(fn, args)); } catch (e) { error = { message: String((e && e.message) || e) }; }
-  if (error) throw Object.assign(new Error(error.message || "Something went wrong."), { code: error.code, hint: error.hint || "" });
+  let data, error, status;
+  try { ({ data, error, status } = await getSb().rpc(fn, args)); } catch (e) { error = { message: String((e && e.message) || e) }; }
+  if (error) { const { message, code, hint } = dbErr(error, status); throw Object.assign(new Error(message || "Something went wrong."), { code, hint: hint || "", status }); }
   return data;
 }
+// what went wrong with a request, with the status of the answer. Of a server that is down that says it all: its words are a web page then
+export function dbErr(error, status) {
+  if (status >= 500 && !error.code) error.message = `The server isn't answering right now (HTTP ${status}). Try again in a moment`;
+  return Object.assign(error, { status });
+}
+const dbRows = ({ data, error, status }) => { if (error) throw dbErr(error, status); return data; };
 
 // ---------- the database's brake ----------
 // Some answers are about the whole Supabase project, not one request: 402 (restricted, e.g. over its egress quota),
@@ -49,21 +55,21 @@ export function netBrakeText() {
 export async function netFetch(input, init) {
   const url = typeof input === "string" ? input : (input && input.url) || "";
   const ours = !!cfg.supabaseUrl && url.startsWith(cfg.supabaseUrl);
-  if (ours && netBraked()) { // answered here, without a request: the same status, a clear message
-    return new Response(JSON.stringify({ message: netBrakeText(), code: "hive-brake", hint: "hive-brake" }), { status: NET.status, headers: { "Content-Type": "application/json" } });
-  }
+  if (ours && netBraked()) return netPause();
   const r = await fetch(input, init);
-  if (ours) await netBrakeNote(r);
-  return r;
+  return ours && await netBrakeNote(r) ? netPause() : r;
 }
+// the answer to every request while it lasts, also to the one it began with: the same status, a clear message
+const netPause = () => new Response(JSON.stringify({ message: netBrakeText(), code: "hive-brake", hint: "hive-brake" }), { status: NET.status, headers: { "Content-Type": "application/json" } });
+// is r one of those answers? Then the pause begins
 async function netBrakeNote(r) {
   const st = r.status;
-  if (st !== 401 && st !== 402 && st !== 403 && st !== 429 && st !== 503) return;
+  if (st !== 401 && st !== 402 && st !== 403 && st !== 429 && st !== 503) return false;
   let body = "";
   try { body = await r.clone().text(); } catch {}
   // a refused row (row-level security) or an expired session token (the client refreshes it): that request only.
   // Only a refused API key pauses everything.
-  if ((st === 401 || st === 403) && !/api.?key/i.test(body)) return;
+  if ((st === 401 || st === 403) && !/api.?key/i.test(body)) return false;
   let ms = st === 402 ? NET_BRAKE_MS[402] : st === 429 ? NET_BRAKE_MS[429] : st === 503 ? NET_BRAKE_MS[503] : NET_BRAKE_MS.key;
   const ra = Number(r.headers.get("retry-after"));
   if (st === 429 && ra > 0) ms = Math.min(15 * 60e3, ra * 1000);
@@ -80,6 +86,7 @@ async function netBrakeNote(r) {
     try { renderStatus(); } catch {}
     if (Date.now() - NET.told > 10 * 60e3) { NET.told = Date.now(); try { toast(netBrakeText(), { ms: 9000 }); } catch {} }
   }
+  return true;
 }
 // realtime reconnects: quick at first (a phone waking up), then further apart while it keeps failing, and not before a
 // brake ends
@@ -123,31 +130,22 @@ export function supabaseConn(serverId, me, h, pid = null) {
       // only this server's rows (and its protected id's), like the live feed above: room ids are public, so junk added
       // under random server ids into my rooms would fill the pages and push real rows out (they'd be dropped anyway)
       let q = sb.from("messages").select(ROW_COLS).eq("room", room).in("server", pid && pid !== serverId ? [serverId, pid] : [serverId]);
-      if (afterId != null) {
-        const { data, error } = await q.gt("id", afterId).order("id", { ascending: true }).limit(PAGE);
-        if (error) throw error;
-        return data;
-      }
+      if (afterId != null) return dbRows(await q.gt("id", afterId).order("id", { ascending: true }).limit(PAGE));
       if (beforeId != null) q = q.lt("id", beforeId);
-      const { data, error } = await q.order("id", { ascending: false }).limit(HISTORY);
-      if (error) throw error;
-      return data.reverse();
+      return dbRows(await q.order("id", { ascending: false }).limit(HISTORY)).reverse();
     },
     // the first row of a room at or after a moment (ISO), or null (jump to a date)
     async idAt(room, iso) {
-      const { data, error } = await sb.from("messages").select("id").eq("room", room).in("server", pid && pid !== serverId ? [serverId, pid] : [serverId])
-        .gte("created_at", iso).order("id", { ascending: true }).limit(1);
-      if (error) throw error;
-      return data.length ? Number(data[0].id) : null;
+      const rows = dbRows(await sb.from("messages").select("id").eq("room", room).in("server", pid && pid !== serverId ? [serverId, pid] : [serverId])
+        .gte("created_at", iso).order("id", { ascending: true }).limit(1));
+      return rows.length ? Number(rows[0].id) : null;
     },
     // exp: a disappearing row's expiry (epoch ms) for expires_at (setup-disappearing.sql), see withExpiry
     async send(room, iv, ct, exp = null) {
       return withExpiry(exp, async (x) => {
         const row = { server: serverId, room, iv, ct };
         if (x != null) row.expires_at = new Date(x).toISOString();
-        const { data, error } = await sb.from("messages").insert(row).select(ROW_COLS).single();
-        if (error) throw error;
-        return data;
+        return dbRows(await sb.from("messages").insert(row).select(ROW_COLS).single());
       });
     },
     // now: joining or leaving a call, ahead of the pace

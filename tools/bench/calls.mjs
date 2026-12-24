@@ -261,6 +261,12 @@ if (ONLY === "stage") {
   await alice.waitForTimeout(1500);
   check("someone who speaks anyway isn't heard", await alice.evaluate((u) => { const c = hiveCalls.CALL.me, p = [...c.peers.values()].find((x) => x.uid === u); return !c.keyed.has(p.id); }, bId), await st(alice));
   check("and his own app puts him back", await until(bob, () => { const c = hiveCalls.CALL.me; return !c.speaks && !c.mic; }), await st(bob));
+  const late = await bob.evaluate(async () => {
+    const c = hiveCalls.CALL.me, lp = c.lk.localParticipant, up = lp.publishTrack.bind(lp), got = []; lp.publishTrack = async (t, o) => { got.push(t); await new Promise((r) => setTimeout(r, 2600)); return up(t, o); };
+    c.speaks = true; await Promise.all([hiveCalls.setMuted(false), hiveCalls.setCam(true)]); delete lp.publishTrack;
+    return { off: got.map((t) => t.kind + " " + t.mediaStreamTrack.readyState).sort().join(), up: lp.trackPublications.size, muted: c.muted, cam: c.cam, mic: !!c.mic };
+  });
+  check("also while his microphone and camera are still on their way up: both are off", late.off === "audio ended,video ended" && !late.up && late.muted && !late.cam && !late.mic, JSON.stringify(late));
   await bob.click('#callPanel [data-b="hand"]');
   check("the host sees the raised hand", await until(alice, () => !!document.querySelector("#callPanel .call-fan.hand button")), await alice.evaluate(() => document.getElementById("callPanel").innerText));
   await shot(alice, "12-stage"); await shot(bob, "13-listening");

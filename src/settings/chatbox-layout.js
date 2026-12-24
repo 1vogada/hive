@@ -1,4 +1,4 @@
-import { isTouch, store, toast } from "../core/helpers.js";
+import { isTouch, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
@@ -139,15 +139,14 @@ export function usChatbox(el) {
       sw("typing", "Show when you're typing", "Others see “… is typing” while you write.", "Off: you type unseen. You still see when others type.")),
     buttonsCard(),
     fmGroup({ title: "While you type" },
-      sw("mention", "@mention suggestions", "A list of names when you type @."),
+      sw("mention", "@name and #channel suggestions", "A list of people when you type @, of channels when you type #."),
       sw("emojiSug", ":emoji: suggestions", "A list of emoji when you type :name."),
       sw("slash", "Slash command hints", "The list of commands when you type /.", "The commands work either way."),
       sw("emojiType", "Turn :name: into emoji", "Typing or sending :fire: makes it 🔥."),
       sw("emoticons", "Turn :) into emoji", "Text faces become emoji when you send.", ":) 🙂  :D 😄  ;) 😉  :P 😛  :( 🙁  <3 ❤️. Not in `code`."),
       fmSwitch({ title: "Formatting preview under the box", desc: "How your **bold** and lists will look, while you type.", on: mdPreview.on, set: (on) => { if (mdPreview.on !== on) togglePreview(); } }),
       sw("spell", "Spellcheck", "Your browser underlines spelling mistakes."),
-      sw("drafts", "Keep drafts per channel", "Text you haven't sent waits in its channel or thread, in this browser.", "Off: the box empties when you switch, and saved drafts are deleted.",
-        { after: (on) => { if (!on) for (const key of store.keys("hive-draft-")) store.del(key); } })),
+      sw("drafts", "Keep drafts per channel", "Text you haven't sent waits in its channel or thread, in this browser.", "So does what it answers and what you picked for it (a time, an effect, a timer). An edit and attached files wait too, until you reload Hive. Off: the box empties when you switch, and saved drafts are deleted.")),
     previewCard(),
     fmGroup({ foot: keptWhere() },
       fmRow({ title: "How messages look", icon: "chat", desc: "Layout, bubbles, formatting, greentext and quick reactions", go: () => usGo("messages") }),

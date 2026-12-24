@@ -6,7 +6,8 @@ Forwarding, reminders, checklists, times, jumping to a date, exporting, message 
 
 - Right-click a message (or long-press it) → **Forward…**. Tick up to five places: the ones you wrote in last are on top, then your DMs, then every server with the channels you can write in. Type to find one (`#gen`, a server's name, a friend).
 - **Your own words** go as a message of yours right after the copy. Not in a channel with slowmode, which lets one message through at a time; the window says so.
-- The copy says where it came from and who wrote it; in the same server a click on that jumps to the original. Out of a DM it only says "a direct message". Attachments are downloaded, decrypted and encrypted again for each place.
+- The copy says where it came from and who wrote it; in the same server a click on that jumps to the original. There it names the channel as it is called now, and the author from the original itself when that is loaded on your device; a copy from another server says what the app that forwarded it said, which nobody can check. Out of a DM it only says "a direct message". Attachments are downloaded, decrypted and encrypted again for each place.
+- A [`#name`](servers-and-channels.md#a-new-channel) in the copy is a link as long as the text comes from this server. From another server, a DM or a group it is a word: it means a channel over there, also when the copy is forwarded on.
 - From an encrypted channel into one that isn't, the window warns and the button says **Forward anyway**. A disappearing message's copy disappears at the same time as the original; a view-once message can't be forwarded.
 - A poll goes as text without the voting, an event as text with its time, a checklist as it is now.
 - When it doesn't get through somewhere, the window stays open and says why: that place is still ticked, so **Forward** tries it again. One that was deleted meanwhile is marked as gone, and the others get it. Closing the window halfway stops it.
@@ -16,7 +17,8 @@ Forwarding, reminders, checklists, times, jumping to a date, exporting, message 
 ## Remind me about a message
 
 - Right-click a message (or long-press it) → **Remind me** → in 20 minutes, 1 hour, 3 hours, tomorrow morning, Monday morning, or **Pick a time…** (up to a year ahead).
-- It pops up on whichever device has Hive open at that time, with a notification when you allowed those. One that you moved to later or took away on another device meanwhile doesn't. Nothing wakes a closed Hive.
+- It pops up on whichever device has Hive open at that time, with a notification when you allowed those. One that you moved to later or took away on another device meanwhile doesn't ring. Nothing wakes a closed Hive.
+- With a Hive account that is also the device where you didn't set it. An open Hive hears that a reminder was set, moved or taken away on another device within five minutes, in a tab in the background within about ten, and at once when you come back to it. It hears it from the list of your devices, which it asks for anyway ([Your devices](devices.md)), and only then looks at your saved messages. If the database hasn't had [setup-devices.sql](setup.md), it looks at them when Hive starts and when you open Saved messages.
 - The message goes into Saved messages (the bookmark at the top right, on a phone in the ⋯ there) with the time on it; the alarm button there changes the reminder, and also adds one to a message you saved before. **Remove reminder** is in the same window and in the message's menu.
 - Not for view-once messages: a copy would outlive them. Code: `src/chat/saved.js`.
 
@@ -24,6 +26,7 @@ Forwarding, reminders, checklists, times, jumping to a date, exporting, message 
 
 - In the message box: **^ → the checklist button**, or `/checklist Before the release`. A title and 1 to 30 items: Enter goes to the next one, a list pasted from somewhere else becomes one item per line (its bullets, numbers and boxes are taken off), the dots at the end of a line move it. **Post checklist**.
 - Everyone who can post there can tick and untick items. **Everyone here can add items** (on by default) decides whether they can add some too: **+ Add items** under the list. You, and people with Manage messages in a server with an owner, can always add and remove items.
+- **✕** on an item takes it off the list, and **Undo** in the line that comes up (or Ctrl+Z, ⌘Z on a Mac) puts it back: at its place, with its tick and whose task it is. While the line is there, the next ✕ on that list joins it, and Undo brings them all back. What someone with Manage messages took off, only they and others with Manage messages can put back.
 - An item can be given to someone, with a day: [Tasks](tasks.md). Code: `src/features/checklists.js`.
 
 ## Times in everyone's own time zone
@@ -40,10 +43,14 @@ Forwarding, reminders, checklists, times, jumping to a date, exporting, message 
 - Everything between that day and what is loaded is read in one go, so there is no gap; the window stays open with a bar until it is there. Over about 10,000 messages back it asks for a later day first. Forums, post channels and the issue board don't have it.
 - Code: `src/chat/jump-date.js`, `loadBackTo` in `src/chat/incoming.js`, `idAt` in `src/core/transport.js`.
 
+## Go to the message a reply answers
+
+Click the line above a reply. When that message isn't loaded yet, Hive loads back until it is there (up to about 5,000 messages and reactions). The same goes for a link to a message, a search result and a pinned one. It works in a thread and in the [chat beside](split-view.md) too. Code: `src/chat/message-links.js`.
+
 ## Export messages
 
 - Right-click a channel or a DM → **Export messages…**. As **Text (.txt)**, easy to read, or **Data (.json)**, for programs; everything, or the last 7 days, 30 days or year.
-- Hive reads the history down to there, and 30 days further for [scheduled messages](send-later.md) that show in those days (the bar says how far it is; closing the window stops it), and saves the file on your device, **decrypted**: anyone who gets the file can read it.
+- Hive reads the history down to there, and 30 days further for [scheduled messages](send-later.md) that show in those days (the bar says how far it is; closing the window stops it), and saves the file on your device, **decrypted**: anyone who gets the file can read it. It is called like the server and the channel, in any alphabet, with the day.
 - Not in it: threads, and deleted, view-once or disappearing messages. Attachments are only named. A very long channel gives its newest messages, and says so.
 - Code: `src/chat/export.js`.
 

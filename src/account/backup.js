@@ -102,7 +102,7 @@ async function bkChats(say, go) {
     const c = s.channels.get(chId), box = boxFor(s, chId), where = s.dm ? dmTitle(s) : s.name;
     say(`Reading ${s.dm ? where : `#${c.name} in ${where}`} (${n + 1} of ${todo.length})`, n++ / todo.length);
     try {
-      if (!box.loaded) await loadChannel(s, chId);
+      await loadChannel(s, chId, true);
       if (!box.loaded || !(await bkOlder(s, c.room, box, "firstId", go))) bad.push(s.dm ? where : `#${c.name} in ${where}`);
       out.push({ id: s.id, where, ch: s.dm ? "" : c.name, dm: !!s.dm, m: pack(s, chId, box) });
       for (const t of threadsIn(s, chId)) {

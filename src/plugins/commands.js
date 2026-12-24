@@ -1,19 +1,19 @@
+import { plText } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
 import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { faceBy } from "../bots/changes.js";
 import { cur } from "../render/render.js";
-import { setCompose } from "../chat/actions.js";
 import { curThread, T } from "../threads/rules.js";
-import { setThreadCompose } from "../threads/composer.js";
-import { CMP, composeOf, updatePreview } from "../chat/extras.js";
+import { BOX } from "../composer/boxes.js";
+import { updatePreview } from "../chat/extras.js";
 import { SLASH } from "../composer/slash.js";
 import { sgUpdate } from "../composer/suggest.js";
+import { replyOff } from "../composer/drafts.js";
 import { dmTitle } from "../dm/names.js";
-import { PL, plGranted, plLine, plReg, plText, PLUGIN_BUILTIN, PLUGIN_BUILTIN_REG } from "./plugins.js";
+import { PL, plGranted, plLine, plReg, PLUGIN_BUILTIN, PLUGIN_BUILTIN_REG } from "./plugins.js";
 import { plName } from "./pictures.js";
 import { plEmit, plGrant, plStart } from "./runtime.js";
 import { plComposerOpen } from "./surfaces.js";
@@ -128,8 +128,8 @@ export function plSlashChanged() {
   clearTimeout(PL.slashT);
   PL.slashT = setTimeout(() => {
     for (const k of ["main", "thread"]) {
-      const ta = $(CMP[k].ta);
-      if (!ta || !/^\s*\//.test(ta.value)) continue;
+      const { ta } = BOX[k];
+      if (!/^\s*\//.test(ta.value)) continue;
       if (document.activeElement === ta) sgUpdate(k);
       updatePreview(k);
     }
@@ -141,8 +141,8 @@ export function plRunCommand(r, name, k, arg) {
   const thread = k === "thread", s = thread ? T.s : cur(), t = thread ? curThread() : null;
   const chId = thread ? t && t.chId : s && s.current;
   if (!s || !chId || (r.sid && s.id !== r.sid)) return;
-  const st = composeOf(k), re = st && st.mode === "reply" ? st.id : null;
-  if (re) { if (thread) setThreadCompose(null); else setCompose(null); }
+  const { d } = BOX[k], re = d.re ? d.re.id : null;
+  if (re) replyOff(d);
   plComposerOpen(r, k); // sending its command counts like a click on its entry: composer.insert into this box for 30 s
   r.clickUntil = Date.now() + 30000; // (plGesture: it may open its panel for it)
   const now = Date.now();

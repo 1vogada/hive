@@ -4,7 +4,7 @@ import { emojify } from "../ui/emoji-packs.js";
 import { icon, setIcon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { menuShift, openMenu } from "../kit/menu.js";
-import { fmBtn, focusBack, focusSpot } from "../kit/form.js";
+import { fmBtn, focusBack, focusSpot, msgSpot } from "../kit/form.js";
 import { lsEmpty, lsTabs, lsWait } from "../kit/list.js";
 import { account } from "../account/accounts.js";
 import { maxFile } from "../account/trusted.js";
@@ -15,6 +15,7 @@ import { cleanedFile } from "../composer/attachments.js";
 import { fillText } from "../render/highlight.js";
 import { fmtDay, fmtTime } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
+import { keyCombo } from "../settings/keys.js";
 import { keyHint } from "../settings/shortcuts.js";
 import { DM } from "../dm/friends.js";
 import {
@@ -25,6 +26,8 @@ import {
   hidReset, hidShow, hidUnlock,
 } from "./hidden.js";
 import { openHome } from "../dm/home.js";
+import { wireChat } from "../chat/row-keys.js";
+import { useBox } from "../chat/type-on.js";
 
 // ---- the view (in #homePage while Notes to self is open)
 function notesHead() {
@@ -34,7 +37,7 @@ function notesHead() {
   $("chanTopic").title = "";
 }
 function notesBuild() {
-  const log = mkEl("div", { class: "log notes-log", role: "log", "aria-label": "Your notes" });
+  const log = mkEl("div", { class: "log notes-log" });
   const ta = mkEl("textarea", { rows: 1, maxlength: NOTE_MAX, placeholder: "Note to self", "aria-label": "Note to self" });
   const bar = mkEl("div", { class: "compose-bar notes-edit-bar", hidden: true });
   const pick = mkEl("input", { type: "file", multiple: true, hidden: true });
@@ -60,6 +63,8 @@ function notesBuild() {
     mkEl("button", { class: "primary send", type: "submit", "aria-label": "Send" }, mkEl("span", { class: "send-txt", text: "Send" }), mkEl("span", { class: "send-ico" }, icon("send"))));
   const tabs = mkEl("div", { class: "home-top notes-top", hidden: true }); // (the hidden notes are open: notesTop)
   const el = mkEl("div", { class: "notes-view" }, tabs, log, bar, tray, form);
+  el._parts = [tabs, log, bar, tray, form];
+  wireChat(log, ta, "Your notes");
   el.addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files") && !form.hidden) e.preventDefault(); });
   el.addEventListener("drop", (e) => { if (e.dataTransfer && e.dataTransfer.files.length && !form.hidden) { e.preventDefault(); e.stopPropagation(); add(e.dataTransfer.files); } });
   const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight + 2, 180) + "px"; };
@@ -82,7 +87,7 @@ function notesBuild() {
   ta.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
     else if (e.key === "Escape" && NV.edit) { e.preventDefault(); e.stopPropagation(); NV.edit = null; ta.value = ""; grow(); notesDraw(); }
-    else if (e.key === "ArrowUp" && !ta.value) { // edit my last note, like in a chat
+    else if (keyCombo(e) === "ArrowUp" && !ta.value) { // edit my last note, like in a chat
       const last = noteList(NV.hid).filter((r) => !r.wait).pop();
       if (last) { e.preventDefault(); noteStartEdit(last.id); }
     }
@@ -147,6 +152,7 @@ function notesRow(r, prev) {
     mkEl("div", { class: "note-acts" },
       act("edit", "Edit", () => noteStartEdit(r.id)),
       act("more", "More", (e) => noteMenu(r.id, e.currentTarget))));
+  const more = row.querySelector(".note-acts").lastElementChild; more._at = () => (more.getClientRects().length ? null : row); // (with the flashlight on they don't show)
   return row;
 }
 // the bar on top while the hidden notes are open: both lists, the flashlight, and locking them again
@@ -179,9 +185,9 @@ export function notesDraw(toBottom = false) {
   if (!NV.el) NV.el = notesBuild();
   if (NV.el.parentNode !== page) { page.textContent = ""; page.append(NV.el); toBottom = true; }
   page.classList.add("notes");
-  const [tabs, log, bar, tray, form] = NV.el.children, ta = form.querySelector("textarea");
+  const [tabs, log, bar, tray, form] = NV.el._parts, ta = form.querySelector("textarea");
   notesTop(tabs);
-  const stick = toBottom || log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  const stick = toBottom || log.scrollHeight - log.scrollTop - log.clientHeight < 40, back = msgSpot(log);
   log.textContent = "";
   form.hidden = true;
   const msg = (o) => log.append(lsEmpty({ icon: "file-text", title: "Notes to self", ...o }));
@@ -210,6 +216,7 @@ export function notesDraw(toBottom = false) {
     log.append(rows);
     form.hidden = false;
     ta.placeholder = NV.hid ? "Hidden note" : "Note to self";
+    if (NV.again) { NV.again(); NV.again = null; }
   }
   const e = NV.edit && NV.rows.get(NV.edit);
   bar.hidden = !e;
@@ -217,6 +224,7 @@ export function notesDraw(toBottom = false) {
   if (e) bar.append(mkEl("span", { text: "Editing a note · Enter saves (empty deletes) · Esc cancels" }),
     mkEl("button", { type: "button", class: "icon-btn", ico: "x", title: "Cancel (Esc)", "aria-label": "Cancel", onclick: () => { NV.edit = null; ta.value = ""; ta.dispatchEvent(new Event("input")); notesDraw(); } }));
   emojify(log);
+  back();
   if (stick) log.scrollTop = log.scrollHeight;
   flashPaint();
 }
@@ -231,6 +239,12 @@ export function openNotes() {
   DM.view = "notes";
   openHome();
   $("app").classList.remove("show-side");
-  setTimeout(() => { const ta = NV.el && NV.el.querySelector("textarea"); if (ta && !ta.closest("[hidden]") && matchMedia("(hover: hover)").matches) ta.focus(); }, 0);
+}
+// they were opened by hand, or back led to them: their box takes the keys (chat/type-on.js). It is only there once they are loaded
+export function notesKeys() {
+  const ta = NV.el && NV.el.querySelector("textarea");
+  if (!ta || !notesOn()) return;
+  const again = useBox(ta);
+  NV.again = ta.form.hidden ? again : null;
 }
 if (DEMO) window.hiveNotes = { NV, hidRecord, openNotes, notesLoad }; // test handle (hidden notes password change)

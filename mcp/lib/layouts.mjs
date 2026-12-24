@@ -1,9 +1,9 @@
-import { clean } from "../../src/shared/basics.js";
+import { channelSlug, clean } from "../../src/shared/basics.js";
 import { propState } from "../../src/shared/bots.js";
-import { chanOf, OW_BITS, RP_GROUPS, rpGroups, SLOW_STEPS } from "../../src/shared/gov-rules.js";
+import { chanOf, orderIds, OW_BITS, RP_GROUPS, rpGroups, SLOW_STEPS } from "../../src/shared/gov-rules.js";
 import { aiModeOf, P } from "../../src/shared/governance.js";
 import { CH_MODES, TTL_STEPS } from "../../src/shared/messages.js";
-import { channelSlug, fail } from "./core.mjs";
+import { fail } from "./core.mjs";
 import { catName } from "./gov.mjs";
 import { nowSrv, rand, VO_GRACE, VO_MAX, voNow } from "./identity.mjs";
 import { actsWhy, permBits, permNames } from "./manage.mjs";
@@ -75,7 +75,7 @@ export function permActs(srv, id, cur, perms, visible, roleOf) {
   }
   return acts;
 }
-export const catOrderNow = (srv) => { const ids = [...srv.cats.keys()], seen = new Set(), out = []; for (const id of [...(srv.catPref || []), ...ids]) if (srv.cats.has(id) && !seen.has(id)) { seen.add(id); out.push(id); } return out; };
+export const catOrderNow = (srv) => orderIds(srv.catPref, srv.cats.keys(), (id) => srv.cats.has(id));
 // the given items take the places they have now, in the given order (everything else stays where it is)
 export function reorder(all, picked) {
   const set = new Set(picked), slots = all.map((x, i) => (set.has(x) ? i : -1)).filter((i) => i >= 0), out = all.slice();

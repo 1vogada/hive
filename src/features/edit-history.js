@@ -4,7 +4,7 @@ import { copy, toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { emojify, msgPack } from "../ui/emoji-packs.js";
-import { mkEl } from "../kit/el.js";
+import { actsAs, mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmGroup, fmLive, fmMore, fmNote, fmPick, fmPoints, fmPreview, fmRow, fmSwitch, fmTick } from "../kit/form.js";
 import { lsLong } from "../kit/list.js";
@@ -75,10 +75,9 @@ export function ehTag(s, box, m) {
   if (!s.eh) return e;
   if (!ehVersions(s, m).length) { e.title = "Edit history is on, but this edit was made while it was off: what it said before isn't shown."; return e; }
   e.classList.add("eh-link");
-  Object.assign(e, { role: "button", tabIndex: 0, title: "Edit history is on in this server: click to see what it said before" });
+  e.title = "Edit history is on in this server: click to see what it said before";
   e.onclick = (ev) => { ev.stopPropagation(); ehOpen(s, m, box); };
-  e.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); ehOpen(s, m, box); } };
-  return e;
+  return actsAs("button", e);
 }
 // ---- the window: every version that may be shown, the newest first, each with what was taken out and put in since the one
 // before it. "As written" shows them as the chat does. The rows are made as someone scrolls, EH_FEW at a time, and finding what
@@ -92,7 +91,7 @@ export function ehOpen(s, m, box = null) {
   let marks = true, may = { left: 0 };
   const written = (v) => {
     const txt = mkEl("div", { class: "text" });
-    fillText(txt, v.t, { ...msgFmt(s, box, m), gt: gtOf({ gt: v.gt }) });
+    fillText(txt, v.t, { ...msgFmt(s, box, m), gt: gtOf({ gt: v.gt }), s: null }); // (no links to channels: the window would lie over them)
     txt.dataset.es = msgPack(m); emojify(txt, txt.dataset.es, true);
     return txt;
   };
@@ -159,9 +158,8 @@ function ehDiff(a, b, may = { left: EH_WORK }) {
 export function ehHead(s, c) {
   let el = $("chanEh");
   if (!el) {
-    el = mkEl("span", { id: "chanEh", class: "chan-mode chan-eh", hidden: true, role: "button", tabindex: "0", ico: "edit" }, mkEl("span", { class: "eh-txt", text: "Edit history visible" }));
+    el = actsAs("button", mkEl("span", { id: "chanEh", class: "chan-mode chan-eh", hidden: true, ico: "edit" }, mkEl("span", { class: "eh-txt", text: "Edit history visible" })));
     el.onclick = () => { const sv = cur(); if (sv) openServerSettings(sv, "edithist"); };
-    el.onkeydown = (e) => { if (e.key === "Enter") el.onclick(); };
     ($("chanVo") || $("chanTtl") || $("chanMode")).after(el);
   }
   el.hidden = !(s && c && s.eh);

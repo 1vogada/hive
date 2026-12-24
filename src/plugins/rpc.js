@@ -2,7 +2,7 @@ import { S } from "../core/state.js";
 import { composerBlock } from "../server/legacy-claim.js";
 import { canSee } from "../channels/private.js";
 import { isPostChan } from "../channels/forums.js";
-import { nsfwBlocked } from "../channels/options.js";
+import { nsfwBlocked } from "../channels/age-warning.js";
 import { srvName } from "../people/profiles.js";
 import { cur, curChannel } from "../render/render.js";
 import { nowSrv } from "../features/disappearing.js";
@@ -115,7 +115,7 @@ export function plCurrent(r) {
   return { s, c };
 }
 export function plChanInfo(r, s, c) {
-  return { id: plId(r, "c|" + s.id + "|" + c.id), name: c.name, title: s.dm ? dmTitle(s) : "#" + c.name,
+  return { id: plId(r, "c|" + s.id + "|" + c.id), name: c.name, title: s.dm ? dmTitle(s, true) : "#" + c.name,
     server: s.dm ? (s.dm.kind === "group" ? s.name : "") : s.name, kind: s.dm ? s.dm.kind : "channel",
     canSend: !composerBlock(s, c) && !isPostChan(s, c.id), plain: !!c.plain };
 }
@@ -175,7 +175,7 @@ function plPresence() {
 export function pluginMsgLive(s, chId, m) {
   if (!PL.run.size) return;
   const c = s.channels.get(chId);
-  if (!c || !canSee(s, chId) || !plVisible(s, m)) return;
+  if (!c || !canSee(s, chId) || nsfwBlocked(s, c) || !plVisible(s, m)) return;
   const x = plCurrent(), open = !!x && x.s === s && x.c.id === chId;
   plEmit("message", (r) => (r.sid && r.sid !== s.id ? undefined // a server plugin: its own server's messages only
     : !plVisible(s, m, r) ? undefined // (ai:generate: no disappearing or not-yet-posted ones)

@@ -1,4 +1,4 @@
-import { enc } from "../shared/basics.js";
+import { enc, fitsRe } from "../shared/basics.js";
 import { EK_RE, HEX64 } from "../shared/keys.js";
 import { b64u, store, toast, unb64u } from "../core/helpers.js";
 import { aesKey, hkdfRaw } from "../core/crypto.js";
@@ -146,7 +146,7 @@ async function pairKeys(s, mine, d, theirs) {
 export function dmKeyWhy(s, m, actor) {
   if (!isDm1(s)) return "only in a direct message";
   if (!actor || (actor !== s.me && actor !== s.dm.uid)) return "not one of the two people";
-  return EK_RE.test(m.pub || "") ? null : "bad key";
+  return fitsRe(EK_RE, m.pub) ? null : "bad key";
 }
 // a dm-key row of the settings log, in order (also on every replay). s.g.dmk: {me, peer: the newest of each, all: theirs, kid, n}
 export async function dmKeyApply(s, e, actor) {

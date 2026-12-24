@@ -303,5 +303,5 @@ export function plOvSetOff(id, off) {
   plToolbar();
   if (usIsOpen()) usRefresh();
   const nm = plName(id);
-  if (off) toast(`${nm} is hidden. Settings → Plugins → ${nm} → Show on the chat brings it back.`, { action: "Undo", ms: 8000, run: () => plOvSetOff(id, false) });
+  if (off) toast(`${nm} is hidden. Settings → Plugins → ${nm} → Show on the chat brings it back.`, { action: "Undo", undo: true, ms: 8000, run: () => plOvSetOff(id, false) });
 }

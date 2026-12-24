@@ -1,8 +1,9 @@
+import { channelSlug } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
 import { ckCur } from "../shared/keys.js";
 import { $ } from "../core/constants.js";
-import { channelSlug, isTouch, rand, store, toast } from "../core/helpers.js";
+import { rand, store, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { CLOCK } from "../core/identity.js";
 import { S } from "../core/state.js";
@@ -10,10 +11,10 @@ import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { fmFacts, fmMore } from "../kit/form.js";
-import { lsEmpty, lsStats } from "../kit/list.js";
+import { lsStats } from "../kit/list.js";
 import { closePanel, panelOf, sidePanel } from "../kit/panel.js";
 import { muted } from "../features/gifs.js";
-import { catOf, sideGroups } from "../server/lifecycle.js";
+import { catOf } from "../server/lifecycle.js";
 import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { openInviteDialog } from "../protected/invite-dialog.js";
@@ -24,13 +25,13 @@ import { canSee, chanPrivate } from "./private.js";
 import { accEveryone } from "./access.js";
 import { typeInfo } from "./options-tab.js";
 import { CH_TYPES, isPostChan, isVoiceChan } from "./forums.js";
+import { nsfwBlocked } from "./age-warning.js";
 import { aiInfoLines } from "../server/ai-modes.js";
 import { dispName } from "../people/profiles.js";
-import { boxFor, loadChannel } from "../chat/incoming.js";
+import { boxFor } from "../chat/incoming.js";
 import { pinsMenu, pinsOf } from "../chat/read-markers.js";
 import { cur, curChannel } from "../render/render.js";
 import { shutDrawers } from "../render/panes.js";
-import { renderHead, renderLog } from "../render/log.js";
 import { fillText } from "../render/highlight.js";
 import { fmtWhen } from "../render/message.js";
 import { openChannel } from "../ui/navigation.js";
@@ -42,10 +43,9 @@ import { levelItems } from "../settings/notify-levels.js";
 import { chanTtl, fmtTtl } from "../features/disappearing.js";
 import { dmTitle } from "../dm/names.js";
 
-// --- channel options: NSFW, icon, auto-archive, default notifications, description, guidelines
+// --- channel options: NSFW (its warning: age-warning.js), icon, auto-archive, default notifications, description, guidelines
 // channel-settings {nsfw: bool, icon: one emoji | null, arch: seconds (ARCH_STEPS, 0 = never),
 //   notif: "all"|"mentions"|"none"|null, desc: text (1000), guide: text (2000)}
-export const ARCH_STEPS = [0, 3600, 86400, 259200, 604800];
 export const archLabel = (sec) => ({ 3600: "1 hour", 86400: "24 hours", 259200: "3 days", 604800: "1 week" })[sec] || "never";
 // a thread with no message (or reopen) for longer than its channel's auto-archive: archived, i.e. closed
 // (Manage threads or its starter reopen it; reopening counts as activity)
@@ -55,16 +55,6 @@ export function threadArchived(s, t) {
   const last = [threadLastAt(t), t.reopenAt || ""].sort().pop();
   return !!last && Date.now() + CLOCK.off - Date.parse(last) > c.arch * 1000;
 }
-// age-restricted: a click-through once per channel (this browser)
-const nsfwKey = (s, chId) => "hive-nsfw-ok-" + s.id + "-" + chId;
-export const nsfwBlocked = (s, c) => !!(s && s.g && c && (chanOf(s.g, c.id) || {}).nsfw && !store.get(nsfwKey(s, c.id)));
-export function renderNsfwGate(s, c, log) {
-  const other = s.dm ? null : sideGroups(s).flatMap((g) => g.chs).find((x) => x !== c.id && !nsfwBlocked(s, s.channels.get(x)));
-  log.append(lsEmpty({ icon: "age", title: s.dm ? "Age-restricted group" : "Age-restricted channel", text: `${s.dm ? "This group" : "#" + c.name} may contain content that isn't suitable for everyone. You must be 18 or older to continue.`,
-    act: [other && { label: "Go back", run: () => { openChannel(s, other); } },
-      { label: "Continue", primary: true, run: () => { store.set(nsfwKey(s, c.id), "1"); renderHead(); renderLog(); if (!isTouch) $("text").focus(); loadChannel(s, c.id).then(() => { if (curChannel() === c) renderLog(); }); } }] }));
-  emojify(log);
-}
 // a channel's default notification level (the person's own choice for the channel wins; a muted server stays muted)
 export function chanDefaultLevel(s, chId) {
   const n = s && s.g ? (chanOf(s.g, chId) || {}).notif : null;
@@ -73,13 +63,13 @@ export function chanDefaultLevel(s, chId) {
 const guideKey = (chId) => "hive-guide-closed-" + chId, guideSig = (t) => String(t.length) + t.slice(0, 40);
 export const guideRead = (chId, t) => store.get(guideKey(chId)) === guideSig(t); // this person folded these away: they know them
 // the guidelines, pinned above the channel's messages (folded away per channel until they change)
-// a channel's description or guidelines, formatted as a message is
-export function chSaid(t, cls = "") { const e = mkEl("div", { class: "text ch-says " + cls }); fillText(e, t); return e; }
+// a channel's description or guidelines, formatted as a message is. s: where #channels in it can be opened from it (not in a window)
+export function chSaid(t, cls = "", s = null) { const e = mkEl("div", { class: "text ch-says " + cls }); fillText(e, t, { s }); return e; }
 function chanGuideEl(s, c, banner = false) {
   const t = s && s.g ? (chanOf(s.g, c.id) || {}).guide : "";
   if (!t) return null;
   const k = guideKey(c.id), sig = guideSig(t);
-  const d = fmMore({ label: s.dm ? "Guidelines" : "Channel guidelines", icon: "rules", open: !banner || store.get(k) !== sig, toggle: banner && ((on) => { if (on) store.del(k); else store.set(k, sig); }) }, chSaid(t));
+  const d = fmMore({ label: s.dm ? "Guidelines" : "Channel guidelines", icon: "rules", open: !banner || store.get(k) !== sig, toggle: banner && ((on) => { if (on) store.del(k); else store.set(k, sig); }) }, chSaid(t, "", s));
   d.classList.add("chan-guide"); d.classList.toggle("banner", banner);
   emojify(d);
   return d;
@@ -116,7 +106,7 @@ function drawChanInfo() {
   if (!s || !c) return null;
   const g = s.g, x = chanOf(g, c.id) || {}, made = (s.metaLog || []).find((e) => e.m.k === "channel" && e.m.id === c.id), priv = g.secured && chanPrivate(g, c.id), post = isPostChan(s, c.id), mode = channelMode(s, c.id), ttl = chanTtl(s, c.id);
   const seeing = rosterAll(s).filter((m) => canSee(s, c.id, m.uid)).length, pins = boxFor(s, c.id).pins.size, threads = threadsIn(s, c.id).length;
-  const about = x.desc ? chSaid(x.desc, "info-desc") : null;
+  const about = x.desc ? chSaid(x.desc, "info-desc", s) : null;
   // a fact: its name and what it is; nothing when it isn't set
   const line = (label, value, icon) => (value ? { label, value: mkEl("span", { itext: value }), icon } : null);
   return mkEl("div", { class: "info" },

@@ -13,6 +13,7 @@
 //   text(who, selector)   the words of what is on the screen there;  click(who, selector, words)
 //   until(who, code)      waits until code gives something true (at most 6 s), gives it back
 //   ok(what, truth, got)  one check;  wait(ms)
+//   fine                  (set by a case) the errors that it makes itself, a pattern: every other one in the console fails the case
 //   phone                 (in a case's name "(phone)") the pages are a phone's
 import { readdirSync } from "node:fs";
 import { launch, context, open, settle, realErrors } from "./env.mjs";
@@ -22,19 +23,23 @@ if (!URL_) { console.error("usage: node tools/bench/flows.mjs <hive url> [area,a
 const DIR = new URL("./flows/", import.meta.url), areas = readdirSync(DIR).filter((f) => f.endsWith(".mjs")).map((f) => f.slice(0, -4)).filter((a) => !AREAS || AREAS.split(",").includes(a));
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, NAMES = { alice: "Alice", bob: "Bob", carol: "Carol", dave: "Dave" };
 let bad = 0, n = 0;
-const browser = await launch();
+const browser = await launch(["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--mute-audio"]); // (a microphone that beeps, and nothing is played)
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function kit(ctx, errors, name) {
   const p = {}, t = { p, wait, srv: null, phone: /\(phone\)/.test(name) };
   t.ok = (what, truth, got) => { n++; if (!truth) bad++; console.log(`${truth ? "ok  " : "FAIL"} ${name}: ${what}${truth || got === undefined ? "" : ": " + JSON.stringify(got)}`); };
   t.page = async (who) => p[who] || (p[who] = await (async () => { const page = (await open(ctx, URL_, who)).page; page.setDefaultTimeout(6000); await settle(page, 200); await page.evaluate((nm) => { hiveGov.setName(nm); for (const d of document.querySelectorAll("dialog[open]")) d.close(); }, NAMES[who]); return page; })());
-  t.ev = async (who, code, ms = 15000) => (await t.page(who)).evaluate(([code, id, ms]) => Promise.race([(async () => {
+  // the demo's database is the pages' localStorage, and a page hears a moment later what another one wrote there. So a page first
+  // waits until it has everything the others wrote (else its next row gets a number that is taken, and nobody sees it)
+  // (the code itself has to run at once: after a wait the page's CSP allows no eval any more)
+  const heard = (page) => page.evaluate(async (top) => { for (let i = 0; i < 100 && (Number(localStorage.getItem("hive-demo-seq-all")) || 0) < top; i++) await new Promise((r) => setTimeout(r, 5)); }, t.top || 0);
+  t.ev = async (who, code, ms = 15000) => { const page = await t.page(who); await heard(page); const [v, top] = await page.evaluate(([code, id, ms]) => Promise.race([(async () => {
     try {
       const v = await __e(`(async () => { const s = S.servers.get(${JSON.stringify(id)}) || cur(), uid = (x) => ([...s.g.roster.values()].find((r) => r.name === x) || {}).uid, rid = (x) => ([...s.g.roles].find(([, r]) => r.name === x) || [])[0], chan = (x) => [...s.channels.values()].find((c) => c.name === x); ${code} })()`);
       return v === undefined ? null : JSON.parse(JSON.stringify(v));
     } catch (e) { return "ERR " + (e && e.stack || e); }
-  })(), new Promise((r) => setTimeout(() => r("(still open)"), ms))]), [code, t.srv, ms]);
+  })(), new Promise((r) => setTimeout(() => r("(still open)"), ms))]).then((v) => [v, Number(localStorage.getItem("hive-demo-seq-all")) || 0]), [code, t.srv, ms]); t.top = Math.max(t.top || 0, top); return v; };
   t.until = async (who, code, ms = 6000) => { const t0 = Date.now(); let v; do { v = await t.ev(who, code); if (v && !/^ERR/.test(v)) return v; await wait(80); } while (Date.now() - t0 < ms); return v; };
   t.text = async (who, sel) => (await t.page(who)).evaluate((q) => [...document.querySelectorAll(q)].filter((e) => e.getClientRects().length).map((e) => e.innerText.replace(/\s*\n\s*/g, " | ").trim()), sel);
   t.click = async (who, sel, words) => { const l = (await t.page(who)).locator(sel); await (words ? l.filter({ hasText: words }) : l).first().click(); };
@@ -66,7 +71,7 @@ for (const a of areas) {
     await ctx.route(/\/app\.js(\?.*)?$/, async (r) => { if (r.request().method() === "HEAD") return r.continue().catch(() => {}); /* (is there a newer version? A case may end just then) */ const res = await r.fetch(), t = await res.text(), i = t.lastIndexOf("main();"); r.fulfill({ response: res, body: t.slice(0, i) + "window.__e = (c) => eval(c);\n" + t.slice(i) }); });
     const t = kit(ctx, errors, name);
     try { await play(t); } catch (e) { t.ok("goes through", false, String(e && e.message || e).split("\n").slice(0, 3).join(" ")); }
-    const e = realErrors(errors); if (e.length) t.ok("no page errors", false, e.slice(0, 4));
+    const e = realErrors(errors).filter((x) => !(t.fine && t.fine.test(x))); if (e.length) t.ok("no page errors", false, e.slice(0, 4));
     await ctx.close();
   }
 }

@@ -1,6 +1,6 @@
+import { oneEmoji } from "../shared/messages.js";
 import { QUICK } from "../core/constants.js";
 import { store } from "../core/helpers.js";
-import { oneEmoji } from "./emoji-packs.js";
 import { setEmojiDraw } from "../kit/menu-rows.js";
 import { cur } from "../render/render.js";
 import { normQr, prefs, savePrefs } from "../settings/prefs.js";

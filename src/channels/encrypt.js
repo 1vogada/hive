@@ -1,7 +1,8 @@
-import { clean, PLAIN_IV } from "../shared/basics.js";
-import { P, permsIn } from "../shared/governance.js";
+import { PLAIN_IV } from "../shared/basics.js";
+import { P } from "../shared/governance.js";
 import { setChan } from "../shared/gov-rules.js";
 import { rowPlain } from "../shared/messages.js";
+import { encWhy } from "../shared/gov-check.js";
 import { $, DEMO } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
@@ -13,7 +14,7 @@ import { menuAdd } from "../kit/menu-parts.js";
 import { fmBtn, fmBtns, fmCopyBtn, fmField, fmNote, fmPick, fmPoints, fmTick } from "../kit/form.js";
 import { dialogBox } from "../kit/dialog.js";
 import { enqueue } from "../server/lifecycle.js";
-import { iCan } from "../server/governance.js";
+import { iCan, metaName } from "../server/governance.js";
 import { sendSealed } from "../protected/keys.js";
 import { holdRow, unlockRows } from "../protected/wraps.js";
 import { quietError } from "../server/role-picker.js";
@@ -59,22 +60,12 @@ import { clearChannel, CLR, mayClear } from "./clear.js";
 export const allowPlain = () => { try { return localStorage.getItem("hive-allow-plain") === "1"; } catch { return false; } };
 export const encAtOf = (s, m) => { const c = s && m && m.vch ? s.channels.get(m.vch) : null; return (c && c.encAt) || 0; };
 const ENC = { held: 0 }; // rows held back (encHold), for the test handle
-// authorize's part
-export function encWhy(s, g, m, actor) {
-  if (s.dm) return "not in direct messages";
-  if (!g.prot) return "only in a protected server";
-  const c = typeof m.id === "string" ? s.channels.get(m.id) : null;
-  if (!c) return "no such channel";
-  if (!c.plain) return "the channel is encrypted already";
-  if (m.ai !== "members" && m.ai !== "none") return "bad AI mode";
-  return permsIn(g, actor, m.id) & P.MANAGE_CHANNELS ? null : "missing Manage channels";
-}
 // applyGov's part
 export function encApply(s, g, e, actor) {
   const m = e.m, c = s.channels.get(m.id);
   c.plain = false; c.encAt = e.id;
   setChan(g, m.id, { plain: false, ai: m.ai, encAt: e.id, aiAt: e.id, aiBy: actor }); // the AI notice shows (AI + users)
-  g.encLog.push({ ch: m.id, id: e.id, at: e.at, by: actor, n: clean(m.n, 30) || "someone", enc: m.ai });
+  g.encLog.push({ ch: m.id, id: e.id, at: e.at, by: actor, n: metaName(m), enc: m.ai });
 }
 // an encrypted row in a channel that is still open here: the switch may just not be known yet (protected servers:
 // only members can post at all). Handled again by encPurge once it is; a few hundred per channel at most
@@ -119,7 +110,7 @@ const mayEncrypt = (s, chId) => !encWhyNot(s, chId);
 // every page of the channel's history (so every thread start and every file), as far as it goes
 async function encLoadAll(s, chId) {
   const box = boxFor(s, chId);
-  if (!box.loaded) await loadChannel(s, chId);
+  await loadChannel(s, chId);
   for (let i = 0; box.more && i < 30; i++) { const was = box.firstId; await loadOlder(s, chId); if (box.firstId === was) break; }
   return box;
 }
@@ -137,7 +128,7 @@ async function encryptChannelFlow(s, chId) {
   const why = encWhyNot(s, chId);
   if (why) return toast(why);
   const box = boxFor(s, chId);
-  if (!box.loaded) await loadChannel(s, chId);
+  await loadChannel(s, chId);
   const auth = s.g.prot && (s.ks.m[s.g.epoch] || s.ks.o);
   const delWhy = !mayClear(s, chId) ? "You need Manage messages in #" + c.name + " to delete them." : !auth ? "This device doesn't have the server's moderator key." : CLR.sql === false ? "The database doesn't have setup-clear.sql." : "";
   const n = box.rows.filter((m) => !m.local).length, nt = threadsIn(s, chId).length;

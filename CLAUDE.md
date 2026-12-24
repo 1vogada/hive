@@ -39,7 +39,8 @@ node tools/test.mjs                            # check + Node tests; --all adds 
   to `src/kit/`, a menu or a window (docs/menu-style.md says how to build one; a new window gets a line in `windows.mjs`).
   `flows.mjs <url> [area] ['name']` plays what people do step by step, also several at once: a fault that someone could meet
   becomes a case in `flows/<area>.mjs`. `pickers.mjs`: the emoji and GIF pickers and the list while you type. `contrast.mjs
-  <url> all`: can every word, icon and edge be seen in every theme.
+  <url> all`: can every word, icon and edge be seen in every theme. `update.mjs <checkout of main>`: is what people have on
+  their device still there after the update, and do both versions understand each other: run it before a merge.
 - Known in a cloud container: claude-bot.test's "crash: a killed bot process" test and mcp/test's presence timing test
   can fail on unmodified main too; jsDelivr is unreachable, so serve supabase-js from `npm pack` (`HIVE_SB` in
   `tools/bench/env.mjs`).

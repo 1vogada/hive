@@ -1,17 +1,18 @@
-import { clean } from "../shared/basics.js";
+import { channelSlug, clean } from "../shared/basics.js";
 import { isBotIn, P, permsIn } from "../shared/governance.js";
 import { chanOf, normRole } from "../shared/gov-rules.js";
-import { EH_WARN } from "../shared/messages.js";
+import { dateMs, EH_WARN } from "../shared/messages.js";
 import {
   BOT_ABL, BOT_CMD, BOT_MGMT, botCfgNorm, botCfgWhy, botCmdWhy, botWhy, botWordOf, PROP_FIELDS, PROP_TTL, PROP_WHY,
   propNeed, propSelfWhy, propState,
 } from "../shared/bots.js";
 import { $, DEMO } from "../core/constants.js";
-import { channelSlug, quoted, toast } from "../core/helpers.js";
+import { quoted, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { refusalText, sendGov } from "../ui/save-bar.js";
 import { CLOCK } from "../core/identity.js";
 import { S } from "../core/state.js";
+import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { fmBtn, fmBtns, fmGroup, fmMore, fmNote, fmPoints, fmRow } from "../kit/form.js";
@@ -22,10 +23,10 @@ import { authorize, iCan, PERM_INFO } from "../server/governance.js";
 import { OW_INFO } from "../server/gov-apply.js";
 import { nameOf } from "../server/rekey.js";
 import { fmtSlow } from "../server/legacy-claim.js";
-import { rotateKey } from "../protected/wraps.js";
-import { banInvNote, banRevokeInvites, createInvite, revokeInvite } from "../protected/invites.js";
+import { BAN_ENDS, createInvite, revokeInvite, shutOut } from "../protected/invites.js";
 import { quietError } from "../server/role-picker.js";
 import { fmtDate, openServerSettings, renderServerSettings, SD, srvGo, uidTag } from "../server/settings-dialog.js";
+import { chanTwin } from "../channels/new-channel.js";
 import { canSee } from "../channels/private.js";
 import { ckSoon } from "../channels/keys.js";
 import { openProfile } from "../people/profile-card.js";
@@ -33,7 +34,7 @@ import { aiBots, chanAi } from "../server/ai-modes.js";
 import { botAsks, botCfgOf, botCmdMissing, botDefaults, botEvent, botSlash, botSummary } from "./settings.js";
 import { faceBy } from "./changes.js";
 import { BD } from "./settings-page.js";
-import { dispName } from "../people/profiles.js";
+import { dispName, otherName } from "../people/profiles.js";
 import { cur } from "../render/render.js";
 import { fmtTime } from "../render/message.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
@@ -137,7 +138,7 @@ function baStep(s, a, made = baMade()) {
     case "ban": return T(`Ban ${who(a.uid)}${why}${g.prot ? " · the server key changes" : ""}`, true);
     case "unban": return T(`Unban ${who(a.uid)}`);
     case "invite": return T(`Create an invite: ${a.exp ? "works for " + fmtTtl(a.exp) : "never expires"} · ${a.max ? "up to " + a.max + (a.max === 1 ? " person" : " people") : "no use limit"}${a.ch ? " · opens " + ch(a.ch) : ""}. The bot gets the link.`);
-    case "invite-revoke": { const inv = g.invites.get(a.id); return T(`Revoke ${inv && inv.by ? who(inv.by) + "'s" : "an"} invite${inv && inv.exp ? " (expires " + fmtDate(inv.exp) + ")" : ""}`); }
+    case "invite-revoke": { const inv = g.invites.get(a.id); return T(`Revoke ${inv && inv.by ? who(inv.by) + "'s" : "an"} invite${inv && inv.exp ? " (expires " + fmtDate(dateMs(inv.exp)) + ")" : ""}`); }
     case "nick": return T(clean(a.nick, 32) ? `Change ${who(a.uid)}'s nickname to ${quoted(clean(a.nick, 32))}` : `Reset ${who(a.uid)}'s nickname`);
     case "role-pick": return T(`Set the role picker: ${(Array.isArray(a.groups) ? a.groups : []).map((x) => `${clean(x && x.name, 40) || "Roles"}${x && x.one ? " (pick one)" : ""}: ${(x && Array.isArray(x.roles) ? x.roles : []).map(role).join(", ")}`).join(" · ") || "no groups (turns it off)"}`);
     case "rename-server": return T(`Rename the server to ${quoted(clean(a.name, 60))}`);
@@ -226,7 +227,7 @@ function baDryAll(s, p) {
 // a moment ago"
 function baLate(s, p) {
   const now = s.g.props.get(p.id), state = now ? propState(now, baNow()) : "gone", d = now && now.done, at = d ? baMyTime(d.at) : 0;
-  const who = d && (d.by === s.me ? "You" : baName(s, d.by)), when = Date.now() - at < 120e3 ? "a moment ago" : fmtAgo(at);
+  const who = d && (d.by === s.me ? "You" : otherName(d.by, baName(s, d.by))), when = Date.now() - at < 120e3 ? "a moment ago" : fmtAgo(at);
   return state === "pending" ? "" : state === "gone" ? "This request isn't there any more" : state === "expired" ? "It expired: nobody decided in 7 days"
     : `${who} ${{ approved: "approved it", rejected: "turned it down", withdrawn: "took it back" }[state]} ${when}`;
 }
@@ -249,10 +250,9 @@ async function baApprove(s, p) {
       if (a.k === "invite") { const out = {}; await createInvite(s, a.exp, a.max, a.ch && s.channels.has(a.ch) ? a.ch : null, out); if (out.row) rows.push(Number(out.row.id)); }
       else if (a.k === "invite-revoke") { const inv = s.g.invites.get(a.id); if (!inv) throw quietError("that invite is gone"); await revokeInvite(s, inv); }
       else {
-        const row = await sendGov(s, baEvent(a));
+        const row = await sendGov(s, { ...baEvent(a), ...(a.k === "ban" && s.g.prot ? BAN_ENDS : {}) });
         rows.push(Number(row.id));
-        if (a.k === "ban" && s.g.prot) ran.note += banInvNote(await banRevokeInvites(s));
-        if ((a.k === "kick" || a.k === "ban") && s.g.prot) { try { await rotateKey(s); } catch (e) { console.error(e); ran.note += ` The server key didn't change (${e.message}): Server settings → Overview → Reset server key.`; } }
+        if ((a.k === "kick" || a.k === "ban") && s.g.prot) { const { inv, err } = await shutOut(s, a.uid, a.k === "ban"); ran.note += inv + (err ? ` The server key didn't change (${err.message}): Server settings → Overview → Reset server key.` : ""); }
         if (a.k === "channel-settings" && "ai" in a) ckSoon(s, 300); // a new channel key for the new AI mode (AI modes)
       }
     } catch (e) { stop = e.refusal ? refusalText(e.refusal) : e.message || String(e); break; }
@@ -285,9 +285,21 @@ const baMyTime = (ms) => ms - CLOCK.off; // (a request's times are the database'
 const baName = (s, uid) => dispName(s, uid, nameOf(s, uid));
 const baFace = (s, uid) => faceBy(s, uid, baName(s, uid));
 const baAgain = (s) => { if (SD.s === s && SD.tab === "approvals") renderServerSettings(); };
-// the steps as rows, in the order they run. now: what each one would replace
-const baRows = (s, acts, { now = false, steps = baSteps(s, acts) } = {}) => steps.map((x, i, all) => {
-  const is = now && !x.odd && baIsNow(s, acts[i]), more = [x.says && mkEl("span", { class: "ba-says", text: x.says }), is && mkEl("span", { text: "Now: " + is })].filter(Boolean);
+// for each step the other channel that one would take for the one it makes or renames, in words ("" when there is none), as the steps before it leave the names
+function baTwins(s, acts, steps) {
+  const names = new Map([...s.channels.values()].map((c) => [c.id, { id: c.id, name: c.name }]));
+  return steps.map((x, i) => {
+    const a = acts[i];
+    if (a.k === "delete-channel") names.delete(a.id);
+    if (x.odd || a.k !== (names.has(a.id) ? "rename-channel" : "channel")) return "";
+    const name = channelSlug(a.name);
+    names.set(a.id, { id: a.id, name });
+    return chanTwin(names.values(), name, a.id);
+  });
+}
+// the steps as rows, in the order they run. now: what each one would replace, and names that are easy to mix up
+const baRows = (s, acts, { now = false, steps = baSteps(s, acts), twins = now ? baTwins(s, acts, steps) : [] } = {}) => steps.map((x, i, all) => {
+  const is = now && !x.odd && baIsNow(s, acts[i]), more = [x.says && mkEl("span", { class: "ba-says", text: x.says }), twins[i] && mkEl("span", { class: "ba-twin" }, icon("warn"), " " + twins[i]), is && mkEl("span", { text: "Now: " + is })].filter(Boolean);
   return fmRow({ icon: BA_ICON[acts[i].k] || "edit", title: mkEl("span", { text: (all.length > 1 ? `${i + 1}. ` : "") + x.text }), badge: x.danger && plCareful(), desc: more.length > 0 && more, cls: "ba-step" });
 });
 async function baYes(s, p, btn) {

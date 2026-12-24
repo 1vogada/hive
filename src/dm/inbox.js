@@ -1,4 +1,4 @@
-import { clean, CT_MAX, enc } from "../shared/basics.js";
+import { clean, CT_MAX, enc, fitsRe } from "../shared/basics.js";
 import { EK_RE } from "../shared/keys.js";
 import { DEMO, MAX_PAGES, PAGE } from "../core/constants.js";
 import { b64u, rand, secretFrom, store, toast, unb64u } from "../core/helpers.js";
@@ -147,7 +147,7 @@ async function frAllowed(uid, p) {
 async function socialEvent(from, p, live) {
   if (!DM.social) return;
   const r = peerOf(from, true), at = Number(p.ts) || 0, name = clean(p.n, 30);
-  if (EK_RE.test(p.ek || "") && at >= r.seen) { r.ek = p.ek; r.pk = String(p.pk || ""); r.seen = at; if (name) r.n = name; }
+  if (fitsRe(EK_RE, p.ek) && at >= r.seen) { r.ek = p.ek; r.pk = String(p.pk || ""); r.seen = at; if (name) r.n = name; }
   else if (name && !r.n) r.n = name;
   const was = r.st;
   switch (p.k) {
@@ -172,7 +172,7 @@ async function socialEvent(from, p, live) {
       break;
     case "dm": {
       if (r.blk) { blockTell(from, r, live); break; }
-      if (!EK_RE.test(p.ek || "") || !dmAllowed(from)) break;
+      if (!fitsRe(EK_RE, p.ek) || !dmAllowed(from)) break;
       if (!r.sec) r.sec = await dmSecretFor(r, typeof p.rek === "string" ? p.rek : null);
       r.lis = true; // listening; it shows in the list with its first message (dmRowOk)
       break;

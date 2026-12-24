@@ -4,6 +4,7 @@ import { saveHolds, unsaved } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { apart, mkEl } from "../kit/el.js";
+import { goBack } from "../kit/float.js";
 import { menuEl } from "../kit/menu.js";
 import { fmBtns, fmLive, focusBack, focusSpot } from "../kit/form.js";
 import { phoneLayout } from "../render/panes.js";
@@ -49,7 +50,7 @@ export function settingsDialog(id, label, onNew) {
     });
     const late = () => setTimeout(() => { if (dlg._news) frameNews(dlg, dlg._news, true); }, 0);
     dlg.addEventListener("focusout", late); dlg.addEventListener("saveclean", late);
-    dlg.addEventListener("close", () => { if (dlg._spot && !dlg.open && document.activeElement === document.body) focusBack(document.body, dlg._spot); });
+    dlg.addEventListener("close", () => { if (dlg._spot && !dlg.open && document.activeElement === document.body) goBack(() => focusBack(document.body, dlg._spot)); });
     document.body.append(dlg);
   }
   if (!dlg.open) dlg._spot = focusSpot(document.body);

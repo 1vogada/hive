@@ -1,11 +1,10 @@
-import { CT_MAX, enc, PLAIN_IV, UID_RE } from "../shared/basics.js";
-import { P, permsIn } from "../shared/governance.js";
-import { invExtra, invExtraWhy, invRoleGive } from "../shared/gov-rules.js";
-import { B64K, ckAt, HEX64, isStale, layerOf, MOD_PERMS } from "../shared/keys.js";
+import { CT_MAX, enc, PLAIN_IV } from "../shared/basics.js";
+import { permsIn } from "../shared/governance.js";
+import { ckAt, isStale, keyOk, layerOf, MOD_PERMS } from "../shared/keys.js";
 import { DEMO } from "../core/constants.js";
 import { b64u, store, unb64u } from "../core/helpers.js";
 import { aesKey, CAN_ZIP, deflateRaw, hkdfHex, seal, sha256hex, unseal } from "../core/crypto.js";
-import { dbRpc, getSb } from "../core/transport.js";
+import { dbErr, dbRpc, getSb } from "../core/transport.js";
 import { demoServerRpc } from "./deletes.js";
 import { quietError } from "../server/role-picker.js";
 import { chanLayer, ckKey, ckVerKey } from "../channels/keys.js";
@@ -61,20 +60,21 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // the database functions of setup-servers.sql (demo mode: demoServerRpc)
 export async function serverRpc(fn, args) {
-  let data, error;
+  let data, error, status;
   if (DEMO) {
     try { data = await demoServerRpc(fn, args); } catch (e) { error = { message: e.message, code: e.code, hint: e.hint }; }
   } else {
-    try { ({ data, error } = await getSb().rpc(fn, args)); } catch (e) { error = { message: String(e && e.message || e) }; }
+    try { ({ data, error, status } = await getSb().rpc(fn, args)); } catch (e) { error = { message: String(e && e.message || e) }; }
   }
   if (error) {
+    dbErr(error, status);
     const missing = error.code === "PGRST202" || error.code === "42883" || /could not find the function/i.test(error.message || "");
     if (missing) PROT.sql = false;
     else if (/isn.t protected \(or doesn.t exist\)/.test(error.message || "")) resetRecheck(30000); // gone: maybe the Hive was reset
     const offline = !error.code && /fetch|network/i.test(error.message || "");
     const e = new Error(missing ? "Server setup needed: setup-servers.sql hasn't been run on this Hive's database yet."
       : offline ? "Couldn't reach the server. Check your connection and try again." : error.message || "Something went wrong.");
-    e.code = missing ? "setup" : error.code; e.hint = error.hint || "";
+    e.code = missing ? "setup" : error.code; e.hint = error.hint || ""; e.status = status;
     throw e;
   }
   PROT.sql = true;
@@ -120,7 +120,7 @@ export const skidOf = (b64) => sha256hex("hive/srvkey|" + b64);
 // a key from an authorized key event, or a prev chain anchored in one. g: the state at that event (its
 // epochs carry the kid). Rotations from older apps have no kid: then the first key seen stays.
 export async function learnKey(s, g, e, b64) {
-  if (!(e >= 1) || !B64K.test(String(b64))) return false;
+  if (!(e >= 1) || !keyOk(b64)) return false;
   const ep = g && g.epochs.find((x) => x.e === e), kid = ep && ep.kid;
   if (kid && await skidOf(b64) !== kid) return false;
   if (s.ks.k[e] && (s.ks.k[e] === b64 || !kid)) return false;
@@ -132,7 +132,7 @@ export async function learnKey(s, g, e, b64) {
 // sent them (keyPrepass). They only open rows (a wrong one just fails the tag), never seal, post or
 // count as having the key: that takes the authorized event (absorbKeys with auth).
 export function candAdd(s, e, b64) {
-  if (!(e >= 1) || !B64K.test(String(b64))) return false;
+  if (!(e >= 1) || !keyOk(b64)) return false;
   const set = s.kc.get(e) || new Set();
   if (set.has(b64) || set.size >= 8) return false;
   set.add(b64); s.kc.set(e, set);
@@ -225,72 +225,6 @@ export function rowAllowed(s, row, L, chId = null, cv = 0) {
   if (need || L === "c") return L === "c" && cv >= need && need > 0;
   return L === "plain" || L >= epochAt(g, Number(row.id));
 }
-// authorize's part for PROT_KINDS (after: signed, not banned, the server has an owner)
-// a key event's wraps: a list of objects ({u, …}); a null or a string in it broke describeMeta and the replay
-export const wrapList = (w) => Array.isArray(w) && w.every((x) => x && typeof x === "object" && !Array.isArray(x));
-export function protWhy(s, g, e, actor) {
-  const m = e.m, k = m.k;
-  if (k === "protect") {
-    if (actor !== g.owner) return "only the owner can protect the server";
-    if (g.prot) return "already protected";
-    if (m.pid !== s.pid || e.srv !== s.pid) return "not this server";
-    return (m.e === 0 || m.e === 1) && wrapList(m.w) && (m.kid == null || HEX64.test(m.kid)) ? null : "bad key version";
-  }
-  if (!g.prot) return "the server isn't protected";
-  if (k === "keys") {
-    if (!Number.isInteger(m.e) || !wrapList(m.w) || typeof m.epk !== "string") return "bad key event";
-    if (m.rot) {
-      if (m.e !== g.epoch + 1) return "not the next key version";
-      if (m.kid != null && !HEX64.test(m.kid)) return "bad key commitment";
-      return actor === g.owner || (permsIn(g, actor) & MOD_PERMS) ? null : "missing Kick, Ban or Manage server";
-    }
-    if (m.e !== g.epoch) return "not the current key version";
-    const r = g.roster.get(actor);
-    return actor === g.owner || ((g.access.get(actor) ?? -1) >= g.epoch && r && !r.left) ? null : "doesn't have the server key";
-  }
-  if (k === "invite") {
-    if (!(permsIn(g, actor) & P.CREATE_INVITE)) return "missing Create invite";
-    const okExp = m.exp === null || Number.isFinite(m.exp), okMax = m.max === null || (Number.isInteger(m.max) && m.max > 0);
-    return HEX64.test(m.id || "") && B64K.test(m.i || "") && B64K.test(m.g || "") && okExp && okMax && !g.invites.has(m.id) ? invExtraWhy(g, actor, m) : "bad invite";
-  }
-  if (k === "invite-revoke") {
-    const inv = g.invites.get(m.id);
-    return inv && (inv.by === actor || (permsIn(g, actor) & P.MANAGE_SERVER)) ? null : "can't revoke that invite";
-  }
-  if (k === "join-deny") return permsIn(g, actor) & MOD_PERMS ? null : "missing Kick, Ban or Manage server";
-  return "unknown";
-}
-// applyGov's part for PROT_KINDS
-export function applyProt(g, e, actor) {
-  const m = e.m;
-  const noteWraps = () => {
-    for (const w of m.w.slice(0, 5000)) {
-      if (!w || !UID_RE.test(w.u)) continue;
-      g.access.set(w.u, Math.max(g.access.get(w.u) ?? -1, m.e));
-      if (w.m) g.maccess.set(w.u, Math.max(g.maccess.get(w.u) ?? -1, m.e));
-      if (w.o && actor === g.owner) g.oFrom.set(w.u, actor); // only the owner has it to give
-    }
-  };
-  const kid = HEX64.test(m.kid || "") ? m.kid : null; // what this version's key hashes to (learnKey); older apps sent none
-  switch (m.k) {
-    case "protect": g.prot = { pid: m.pid, at: e.id }; g.epoch = m.e; g.dbE = m.e; g.epochs = [{ e: m.e, at: e.id, kid }]; noteWraps(); break;
-    case "keys": {
-      // de: the database's key counter for this version, when it differs from e (a reset after an unfinished key change)
-      if (m.rot) { g.epoch = m.e; g.dbE = Number.isInteger(m.de) && m.de > 0 ? m.de : m.e; g.epochs = [...g.epochs, { e: m.e, at: e.id, kid }]; }
-      noteWraps();
-      const a = m.admit;
-      if (a && typeof a === "object" && typeof a.inv === "string" && UID_RE.test(a.u || "")) {
-        g.gave = invRoleGive(g, a, (g.admits.get(a.inv) || new Set()).size, Date.parse(e.at) || 0) ? e.id : 0; // (invites that give a role)
-        g.admits.set(a.inv, new Set([...(g.admits.get(a.inv) || []), a.u]));
-        if (a.req != null) g.reqDone.add(String(a.req));
-      }
-      break;
-    }
-    case "invite": g.invites.set(m.id, { id: m.id, i: m.i, g: m.g, exp: m.exp, max: m.max, by: actor, at: e.at, row: e.id, revoked: false, ...invExtra(m) }); break;
-    case "invite-revoke": g.invites.set(m.id, { ...g.invites.get(m.id), revoked: true }); break;
-    case "join-deny": g.reqDone.add(String(m.req)); break;
-  }
-}
 // a row through the gate when the server is protected (directly under s.id when it isn't)
 // exp: expires_at of a disappearing row (protected: through hive_post2 of setup-disappearing.sql)
 export async function postRow(s, room, iv, ct, token = null, exp = null) {
@@ -319,7 +253,9 @@ async function plainRow(payload, zip) {
 }
 // seal + post one event, again with the newest key when the database says the key changed
 export async function sendSealed(s, room, payload, layer = null) {
-  const exp = layer !== "x" && Number.isFinite(payload.exp) ? payload.exp : null; // a disappearing event: the row's expires_at
+  // a disappearing event: the row's expires_at. Never in the settings room: an invite that has ended stays there, for whoever came
+  // in with it has their role from it (the database deleted it, and the role was gone in every app that started after that)
+  const exp = layer !== "x" && room !== s.metaRoom && Number.isFinite(payload.exp) ? payload.exp : null;
   for (let i = 0; ; i++) {
     const { iv, ct } = await rowFor(s, room, payload, layer);
     try { return await s.conn.send(room, iv, ct, exp); }

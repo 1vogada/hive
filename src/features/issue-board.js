@@ -1,3 +1,4 @@
+import { ISS_ORDER } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
 import { colorFor, initials, isTouch, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
@@ -7,23 +8,24 @@ import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { memberAvatar } from "../server/settings-dialog.js";
-import { dispName } from "../people/profiles.js";
+import { saidBy, youOr } from "../people/profiles.js";
 import { boxFor, loadOlder } from "../chat/incoming.js";
+import { boxIn, olderBtn } from "../chat/loading.js";
 import { snippet } from "../chat/files.js";
 import { jumpState } from "../chat/read-markers.js";
 import { renderLog, scheduleRender } from "../render/log.js";
 import { fillText } from "../render/highlight.js";
 import { fmtWhen } from "../render/message.js";
 import { sendEvent } from "../chat/actions.js";
-import { loadThread, threadCount, threadOf } from "../threads/rules.js";
+import { countThread, threadCount, threadOf } from "../threads/rules.js";
 import { openThread } from "../threads/panel.js";
 import { msgFmt } from "../settings/chatbox.js";
 import { nowSrv } from "./disappearing.js";
 import { isBlocked } from "../dm/friends.js";
 import { cemoMsg } from "../server/emoji.js";
 import {
-  ISS, ISS_ORDER, ISS_ST, issFilter, issueArchiveOne, issueGive, issueHead, issueJump, issueMay, issueMayArchive,
-  issueMayGive, issueMode, issueOf, issueSet,
+  ISS, ISS_ST, issFilter, issueArchiveOne, issueGive, issueHead, issueJump, issueMay, issueMayArchive, issueMayGive,
+  issueMode, issueOf, issueSet,
 } from "./issues.js";
 import { taskChip, taskDialog } from "./tasks.js";
 import { diceOf } from "./dice.js";
@@ -96,7 +98,7 @@ export function renderIssueBoard(s, c, log, box, top) {
     const l = cols.get(k).reverse(); // newest first
     const list = mkEl("div", { class: "iss-col-list", role: "list", "aria-label": ISS_ST[k].label });
     for (const [m, i] of l) list.append(boardCard(s, c, box, m, i, replies.get(m.id) || 0));
-    if (!l.length) list.append(mkEl("p", { class: "iss-col-empty", text: box.loaded ? "No issues" : "Loading…" }));
+    if (!l.length) list.append(mkEl("p", { class: "iss-col-empty", text: boxIn(box) ? "No issues" : "Loading…" }));
     board.append(mkEl("section", { class: "iss-col iss-" + k, "data-st": k, "aria-label": `${ISS_ST[k].label}: ${l.length}` },
       mkEl("h3", { class: "iss-col-head" }, mkEl("i", { class: "iss-dot", "aria-hidden": "true" }), mkEl("span", { text: ISS_ST[k].label }), mkEl("span", { class: "n", text: String(l.length) })),
       list));
@@ -104,7 +106,7 @@ export function renderIssueBoard(s, c, log, box, top) {
   const foot = mkEl("div", { class: "iss-board-foot" },
     mkEl("p", { text: box.more ? `The columns cover the ${loaded} messages loaded so far.` : `The columns cover every message of #${c.name} (${loaded}).` }),
     mkEl("p", { id: "issBoardHint", class: "iss-board-hint", text: isTouch ? "Hold a card, then drag it to another column. Hold and let go for its menu." : "Drag a card to another column, or focus it and use ← →. Enter opens its menu." }));
-  if (box.more) foot.append(mkEl("button", { type: "button", class: "older", text: "Load older messages", onclick: (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = "Loading…"; loadOlder(s, c.id); } }));
+  if (box.more) foot.append(olderBtn(() => loadOlder(s, c.id)));
   log.append(mkEl("div", { class: "iss-board-wrap" }, board), foot); // (the wrapper: a container query, narrow → swipe)
   const key = s.id + "|" + c.id;
   board.scrollLeft = BOARD.left.get(key) || 0;
@@ -126,7 +128,7 @@ function boardText(t) {
   return cut ? out.replace(/\s+$/, "") + "…" : out;
 }
 function boardCard(s, c, box, m, i, nRe) {
-  const signed = m.v || m.local, name = signed ? dispName(s, m.s, m.n) : m.n, when = new Date(m.at);
+  const signed = m.v || m.local, name = saidBy(s, m), when = new Date(m.at);
   const blk = m.v && m.s !== s.me && isBlocked(m.s);
   const av = signed ? memberAvatar(name, m.s, "avatar xs", s) : mkEl("div", { class: "avatar xs", text: initials(m.n) });
   if (!signed) av.style.background = colorFor(m.s);
@@ -144,14 +146,14 @@ function boardCard(s, c, box, m, i, nRe) {
   if (nRe) foot.append(mkEl("span", { class: "iss-card-n", title: `${nRe} repl${nRe === 1 ? "y" : "ies"}` }, icon("reply"), String(nRe)));
   const t = threadOf(s, m.id);
   if (t) {
-    if (!t.box.loaded) loadThread(s, t);
-    const n = t.box.loaded ? threadCount(t) : null;
+    countThread(s, t);
+    const n = boxIn(t.box) ? threadCount(t) : null;
     foot.append(mkEl("button", { type: "button", class: "iss-card-n iss-card-btn", title: "Open thread: " + t.name, onclick: () => openThread(s, t.id) }, icon("thread"), n == null ? "" : String(n)));
   }
   const rx = m.reacts ? [...m.reacts].filter(([, w]) => w.size).sort((a, b) => b[1].size - a[1].size) : [];
   if (rx.length) {
     const el = mkEl("span", { class: "reacts iss-card-rx" });
-    for (const [e, who] of rx.slice(0, 3)) el.append(mkEl("span", { class: "react" + (who.has(s.me) ? " on" : ""), "data-e": e, title: [...who.values()].join(", ") }, mkEl("span", { text: e }), mkEl("span", { class: "n", text: String(who.size) })));
+    for (const [e, who] of rx.slice(0, 3)) el.append(mkEl("span", { class: "react" + (who.has(s.me) ? " on" : ""), "data-e": e, title: [...who].map(([uid, n]) => youOr(s, uid, n)).join(", ") }, mkEl("span", { text: e }), mkEl("span", { class: "n", text: String(who.size) })));
     if (rx.length > 3) el.append(mkEl("span", { class: "iss-card-more", text: "+" + (rx.length - 3) }));
     foot.append(el);
   }
@@ -198,7 +200,7 @@ function boardMenu(s, m, at, owner = at) {
     t && { label: "Open thread", icon: "thread", run: () => openThread(s, t.id) },
     { label: "Jump to message", icon: "external", run: () => boardJump(s, m.vch, m.id) },
     issueMayArchive(s, m) && { label: "Archive", icon: "archive", hint: "Out of the board, under View archived", run: () => issueArchiveOne(s, m, false) },
-  ], { kind: "issue", label: "Issue", owner, head: { title: m.v && m.s !== s.me && isBlocked(m.s) ? "Message from someone you blocked" : snippet(m, 60) || "Issue", sub: m.v ? dispName(s, m.s, m.n) : m.n, icon: "issue" } });
+  ], { kind: "issue", label: "Issue", owner, head: { title: m.v && m.s !== s.me && isBlocked(m.s) ? "Message from someone you blocked" : snippet(m, 60) || "Issue", sub: saidBy(s, m), icon: "issue" } });
 }
 // move a card: refused with the reason, else shown at once and sent; back where it was if the send fails
 async function boardMove(s, m, st) {

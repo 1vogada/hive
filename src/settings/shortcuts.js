@@ -3,12 +3,13 @@ import { toast } from "../core/helpers.js";
 import { saveHolds } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
-import { askClose, DLG_STACK, topDialog } from "../kit/float.js";
+import { askClose, DLG_STACK, goBack, topDialog } from "../kit/float.js";
 import { closeMenu, menuEl } from "../kit/menu.js";
 import { fmBtn, fmGroup, fmKeys, fmRow } from "../kit/form.js";
 import { lsEmpty, lsFind } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
 import { sideGroups } from "../server/lifecycle.js";
+import { chanInView } from "../channels/age-warning.js";
 import { markSeen } from "../chat/read-markers.js";
 import { cur } from "../render/render.js";
 import { sideDrag } from "../render/sidebar.js";
@@ -21,8 +22,11 @@ import { prefs, savePrefs } from "./prefs.js";
 import { railOrder } from "../ui/server-folders.js";
 import { quickSwitcher } from "../ui/quick-switcher.js";
 import { closeUserSettings, openUserSettings, usGo, usRenderSection } from "./page.js";
+import { BOX, composeCancel } from "../composer/boxes.js";
 import { sgOpen } from "../composer/suggest.js";
 import { NV } from "../notes/notes.js";
+import { boxNow } from "../chat/type-on.js";
+import { areasFree, areaStep } from "../chat/areas.js";
 
 // ---------- keyboard shortcuts ----------
 function stepChannel(dir) {
@@ -51,13 +55,16 @@ function stepUnread(dir) {
   }
   toast("No unread channels");
 }
-// Esc in the chat with nothing else to close: mark the channel read
+// Esc in the chat with nothing else to close: the edit or the answer in the box one is writing in (it says "Esc to cancel"), else mark the channel read
 function escMarkRead(e) {
   const s = cur();
-  if (!s || !s.current || menuEl || $("viewer") || sideDrag) return;
+  if (!s || !chanInView(s, s.current) || menuEl || $("viewer") || $("mfPanel") || sideDrag) return;
   const t = e.target;
   if (t && t.closest && t.closest("input, select, [contenteditable], textarea:not(#text)")) return;
-  if ($("text").value.trim() || S.compose || S.attach.length || sgOpen()) return;
+  const ta = t !== $("text") && boxNow(), k = ta && Object.keys(BOX).find((x) => BOX[x].ta === ta); // (from the box itself: it had nothing on, wireBox)
+  if (k && composeCancel(k)) return e.preventDefault();
+  const { d } = BOX.main;
+  if ($("text").value.trim() || d.re || d.edit || d.files.length || d.ready || sgOpen()) return;
   const marker = !!(S.marker && S.marker.chId === s.current && $("log").querySelector(".new-line"));
   if (!s.unread.get(s.current) && !marker) return;
   markRead(s, s.current);
@@ -67,7 +74,9 @@ function escMarkRead(e) {
 // ---- which keys do what: the defaults and what may be one are in settings/keys.js, my changes in prefs.keys
 const KEY_MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
 export const MOD_KEY = KEY_MAC ? "⌘" : "Ctrl"; // as it is called on this device
-const keyAct = (id) => (id === KEY_HIDDEN[0] ? KEY_HIDDEN : KEY_ACTS.find((a) => a[0] === id)), keyOf = (id) => prefs.keys[id] ?? keyAct(id)[1];
+const keyAct = (id) => (id === KEY_HIDDEN[0] ? KEY_HIDDEN : KEY_ACTS.find((a) => a[0] === id));
+// its keys now: the ones I gave it, else its own, unless something else has those from me (a shortcut that came later than my choice)
+const keyOf = (id) => prefs.keys[id] ?? (Object.values(prefs.keys).includes(keyAct(id)[1]) ? "" : keyAct(id)[1]);
 const keyActs = () => (NV.hk ? [...KEY_ACTS, KEY_HIDDEN] : KEY_ACTS); // those to show right now
 const keysMine = () => keyActs().filter(([id]) => id in prefs.keys).map(([id]) => id); // which of them I changed
 // is this key press the shortcut for id?
@@ -80,7 +89,9 @@ export function keyText(id) { const k = keyOf(id); return k ? keyParts(k, KEY_MA
 export const keyCaps = (id) => keyParts(keyOf(id), KEY_MAC);
 const keyTitle = (id) => keyAct(id)[2].split(": ")[0];
 // the page and the sheet show them in the same groups
-const KEY_GROUPS = [["Moving around", ["quick", "chUp", "chDown", "unUp", "unDown", "srvUp", "srvDown"]], ["Windows and lists", ["side", "settings", "list", "flash"]]];
+const KEY_GROUPS = [["Moving around", ["quick", "chUp", "chDown", "unUp", "unDown", "srvUp", "srvDown", "areaNext", "areaPrev"]], ["Windows and lists", ["side", "settings", "list", "flash"]]];
+// the way into the messages, in words. (Shift + Tab stops at the buttons in front of the message box first)
+const areaKeys = () => `From the message box: ${keyText("areaPrev").replace(/\+/g, " + ") || "Shift + Tab, a few times"}`;
 // what is always the same: [group, [[keys, what, when]]]. What Enter does is a setting (Chat box)
 export function keysFixed() {
   const mod = MOD_KEY, ctrl = prefs.chat.enter === "ctrl";
@@ -90,9 +101,17 @@ export function keysFixed() {
     [["↑"], "Edit your last message", "While the box is empty"],
     [["Tab"], "Take the marked command, name or emoji from the list", "Enter does it too, except for what follows a command: there it sends"],
     [["Esc"], "Cancel a reply, an edit or a popup", "Nothing to cancel: it marks the channel as read"],
+  ]], ["In the messages", [
+    [["↑", "↓"], "Go from message to message", `${areaKeys()}. ↑ on the first one loads older ones`],
+    [["Page up", "Page down"], "A screen further"],
+    [["Home", "End"], "The first message, the newest one"],
+    [["Tab"], "Go to the links and buttons in a message"],
+    [["Enter"], "Open the message's menu"],
+    [["Esc"], "Back to the message box", "So does any letter you type"],
   ]], ["Everywhere", [
-    [["Esc"], "Close what is on top", "A menu, a window, a picture"],
+    [["Esc"], "Close what is on top", "A menu, a window, a side panel, a picture"],
     [[mod, "Enter"], "Press a window's main button", "Also from a box with several lines"],
+    [[mod, "Z"], "Undo", "While the line at the bottom of the window offers it"],
     ...(KEY_MAC ? [] : [[["Shift", "F10"], "Open the menu of what has the focus", "The same as a right-click"]]),
   ]]];
 }
@@ -191,7 +210,7 @@ export function shortcutSheet() {
 export function wireDialogEsc() {
   const DP = window.HTMLDialogElement && HTMLDialogElement.prototype;
   if (!DP || !DP.showModal || DP.showModal.escStack) return;
-  const real = DP.showModal;
+  const real = DP.showModal, shut = DP.close;
   DP.showModal = function (...args) {
     const res = real.apply(this, args);
     const i = DLG_STACK.indexOf(this);
@@ -200,6 +219,7 @@ export function wireDialogEsc() {
     return res;
   };
   DP.showModal.escStack = true;
+  DP.close = function (...args) { return goBack(() => shut.apply(this, args)); }; // (the browser gives the focus back while it closes)
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
     if (menuEl || $("viewer") || document.querySelector(".ctx:not([aria-hidden=true])")) return; // a menu / picker / viewer over the dialog: theirs (a fading one is gone)
@@ -224,6 +244,7 @@ export function wireShortcuts() {
       chUp: () => !open && (() => stepChannel(-1)), chDown: () => !open && (() => stepChannel(1)),
       unUp: () => !open && (() => stepUnread(-1)), unDown: () => !open && (() => stepUnread(1)),
       srvUp: () => !open && (() => stepServer(-1)), srvDown: () => !open && (() => stepServer(1)),
+      areaNext: () => !open && areasFree() && (() => areaStep(1)), areaPrev: () => !open && areasFree() && (() => areaStep(-1)),
     }[act[0]]; // ("flash" is notes/hidden.js's)
     const go = run && run();
     if (!go) return;

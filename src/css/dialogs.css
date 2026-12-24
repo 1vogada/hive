@@ -172,19 +172,19 @@ html.m-ready button.fb-done { transition: background-color var(--m-in) var(--m-e
   .app, .app.no-members { grid-template-columns: 72px var(--side-w) minmax(0,1fr); }
   .members {
     position: fixed; right: 0; top: 0; bottom: 0; width: min(300px, 85vw); z-index: 30;
-    transform: translateX(100%); transition: transform .2s; display: flex; border-left: 1px solid var(--line);
+    transform: translateX(100%); visibility: hidden; transition: transform .2s, visibility 0s .2s; display: flex; border-left: 1px solid var(--line);
   }
-  .app.show-members .members { transform: none; }
+  .app.show-members .members { transform: none; visibility: visible; transition: transform .2s; } /* (closed it is beside the window, and the Tab key would still go through it) */
   .app.no-members .members { display: flex; }
   .mem-grip { display: none; }
   .app.show-members .scrim { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 20; }
 }
 @media (max-width: 680px) {
   .app, .app.no-members { grid-template-columns: minmax(0,1fr); }
-  .rail, .side { position: fixed; top: 0; bottom: 0; z-index: 30; transition: transform .2s; }
+  .rail, .side { position: fixed; top: 0; bottom: 0; z-index: 30; visibility: hidden; transition: transform .2s, visibility 0s .2s; }
   .rail { left: 0; width: 72px; transform: translateX(-100vw); }
   .side { left: 72px; width: min(240px, calc(100vw - 72px)); transform: translateX(-100vw); }
-  .app.show-side .rail, .app.show-side .side { transform: none; }
+  .app.show-side .rail, .app.show-side .side { transform: none; visibility: visible; transition: transform .2s; }
   .app.show-side .scrim { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 20; }
   .only-sm { display: inline-block; }
   .hide-sm { display: none; }

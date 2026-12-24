@@ -1,11 +1,12 @@
-import { LONG_MAX } from "../shared/basics.js";
+import { LONG_MAX, plText } from "../shared/basics.js";
 import { panicLinkNo } from "../shared/gov-rules.js";
+import { diceParse, diceText } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { myMaxLen } from "../server/row-gate.js";
-import { composerBlock, lastSent, slowLeft } from "../server/legacy-claim.js";
-import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
+import { composerBlock } from "../server/legacy-claim.js";
+import { slowLeft } from "../channels/slowmode.js";
 import { isPostChan } from "../channels/forums.js";
 import { boxFor } from "../chat/incoming.js";
 import { jumpState, markSeen } from "../chat/read-markers.js";
@@ -16,11 +17,11 @@ import { markRead } from "../ui/navigation.js";
 import { curThread, T } from "../threads/rules.js";
 import { sendOptimistic } from "../chat/delivery.js";
 import { openUserSettings } from "../settings/page.js";
-import { DIS, replyExp } from "../features/disappearing.js";
-import { CMP, postNo } from "../chat/extras.js";
-import { draftHere } from "../composer/drafts.js";
+import { replyExp } from "../features/disappearing.js";
+import { BOX } from "../composer/boxes.js";
+import { postNo } from "../chat/extras.js";
 import { VTX_LANG, vtxInstall, vtxLangOf, vtxSoon, vtxStatus } from "../features/voice-transcripts.js";
-import { AI_MAX_IN, PL, plErr, plGranted, plLine, plText, PLUGIN_MAX_DATA, PLUGIN_MAX_MSG } from "./plugins.js";
+import { AI_MAX_IN, PL, plErr, plGranted, plLine, PLUGIN_MAX_DATA, PLUGIN_MAX_MSG } from "./plugins.js";
 import { PL_MAGIC } from "./pictures.js";
 import { plPost, plStop } from "./runtime.js";
 import { plChanInfo, plCurrent, plEvery, plMsg, plOnline, plVisible } from "./rpc.js";
@@ -32,7 +33,7 @@ import { plActWatch } from "./activity.js";
 import { plNoteHide, plNoteShow } from "./notes.js";
 import { plGesture, plQuery, plRequest } from "./permissions.js";
 import { plAiGenerate, plAiStatus } from "./ai-provider.js";
-import { diceParse, diceRoll, diceText } from "../features/dice.js";
+import { diceRoll } from "../features/dice.js";
 
 // ---- the methods (API 1). Add new ones here; never change what an existing one means (PLUGINS.md, "Versions").
 export const PLUGIN_RPC = {
@@ -115,9 +116,7 @@ export const PLUGIN_RPC = {
         const payload = { k: "msg", t: text };
         if (re) { payload.re = re; replyExp(boxFor(s, c.id), payload); }
         r.sent.push(Date.now());
-        lastSent.set(c.id, Date.now());
-        const keep = DIS.next.main; DIS.next.main = 0; // the composer's ⏱ is for the person's own next message
-        try { sendOptimistic(s, { chId: c.id }, payload, []); } finally { DIS.next.main = keep; }
+        sendOptimistic(s, { chId: c.id }, payload, [], { picks: false }); // (what was picked is for the person's own next message)
         return { ok: true };
       } finally { r.sending = false; }
     },
@@ -201,8 +200,8 @@ export const PLUGIN_RPC = {
       // or clicked in its own panel or window), into that box, while it still writes to the same conversation
       const w = plComposerWin(r, fr);
       if (!w) throw plErr("needs_click");
-      const ta = $(CMP[w.k].ta);
-      if (!ta || ta.disabled || ta.readOnly || draftHere(w.k) !== w.here) throw plErr("no_channel");
+      const { ta, d } = BOX[w.k];
+      if (!d.key || ta.disabled || ta.readOnly || d.key !== w.here) throw plErr("no_channel");
       if (w.k === "main" ? $("composer").hidden || !plCurrent(r) : !curThread() || (r.sid && T.s.id !== r.sid)) throw plErr("no_channel");
       const t = plText(a.text, Math.min(LONG_MAX, ta.maxLength > 0 ? ta.maxLength : LONG_MAX));
       if (!t) return false;
@@ -281,15 +280,14 @@ export const PLUGIN_RPC = {
       const { s, chId, t } = tk, c = s.channels.get(chId);
       if ((r.sid && s.id !== r.sid) || !S.servers.has(s.id) || !c) throw plErr("no_channel");
       if (postNo(s, t, chId)) throw plErr("cant_send");
-      if (t ? threadSlowLeft(s, t) : slowLeft(s, chId)) throw plErr("slowmode");
+      if (slowLeft(s, chId, t)) throw plErr("slowmode");
       if (!S.name) throw plErr("no_name");
       tk.used = true;
       // Hive rolls, not the plugin; no preview or question in between, so nobody can re-roll a result (dice)
       const roll = diceRoll(d), box = t ? t.box : boxFor(s, chId);
       const payload = { k: "msg", t: diceText(roll), dice: roll };
       if (tk.re && box.byId.has(tk.re)) { payload.re = tk.re; replyExp(box, payload); }
-      if (t) lastSentThread.set(t.id, Date.now()); else lastSent.set(chId, Date.now());
-      sendOptimistic(s, t ? { t } : { chId }, payload);
+      sendOptimistic(s, t ? { t } : { chId }, payload, [], { live: true });
       return { spec: roll.spec, rolls: roll.rolls, mod: roll.mod, total: roll.total };
     },
   },

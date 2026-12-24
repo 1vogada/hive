@@ -5,6 +5,7 @@ import { mkEl } from "../kit/el.js";
 import { moreMarks } from "../kit/float.js";
 import { fmBtn, fmKeys } from "../kit/form.js";
 import { clsOf } from "../kit/list.js";
+import { channelView } from "../channels/names.js";
 import { mentionView } from "./mentions.js";
 import { emojiView, shortcodeTyped } from "../ui/shortcodes.js";
 import { prefs } from "../settings/prefs.js";
@@ -12,7 +13,7 @@ import { MOD_KEY } from "../settings/shortcuts.js";
 import { slashView } from "./slash-list.js";
 
 // ---------- what comes up while you type ----------
-// One list for all of it: commands after "/" and what can follow them, names after "@", emoji after ":". It sits right
+// One list for all of it: commands after "/" and what can follow them, names after "@", channels after "#", emoji after ":". It sits right
 // above the message box and the text box keeps the focus. Every message box has it: the channel's ("main"), the thread's
 // ("thread") and the second chat's ("split").
 //   sgWire(k, {ta, form, at, edit})   gives box k its list. at() → {s, chId}: where it writes; edit() → a message is being
@@ -20,7 +21,9 @@ import { slashView } from "./slash-list.js";
 //   sgUpdate(k)                       looks again at what is typed (what can be listed has changed)
 //   sgClose(k), sgOpen(k)             k left out: any of them
 //   putText(ta, text, from, to)       text in place of what is there, the way typing does it
-// What is in it comes from three sources: slashView (slash-list.js), mentionView (mentions.js), emojiView (ui/shortcodes.js).
+//   codeAt(text, i)                   is that in code: names and emoji have no list there
+// What is in it comes from four sources: slashView (slash-list.js), mentionView (mentions.js), channelView (channels/names.js),
+// emojiView (ui/shortcodes.js).
 // Each gets {k, text, caret, s, chId, edit} and gives back null (nothing to say here) or a view:
 //   key     what it is about and where that word starts: another key is another list. Esc closes the list for that key
 //   q       what is typed of it: another q starts at the first row again
@@ -60,17 +63,34 @@ export const sgOpen = (k) => (k ? [SG_BOX.get(k)] : [...SG_BOX.values()]).some((
 export function sgAgain(k) { const b = SG_BOX.get(k); if (b) { b.no = []; sgLook(b, true); } }
 
 // text in place of from..to (else of what is selected), with the caret after it. The way typing does it where that works, so
-// Ctrl+Z takes it back; the text box tells everyone (input) either way
+// Ctrl+Z takes it back; the text box tells everyone (input) either way. putTo: while that is going on, the end of what it replaces (undo.js), else -1
+let putting = -1;
+export const putTo = () => putting;
 export function putText(ta, text, from = ta.selectionStart ?? ta.value.length, to = ta.selectionEnd ?? from) {
   const want = ta.value.slice(0, from) + text + ta.value.slice(to);
-  ta.setSelectionRange(from, to);
-  if (text && !isTouch && document.activeElement === ta) {
-    try { document.execCommand("insertText", false, text); } catch {}
-    if (ta.value === want) return;
-  }
-  ta.value = want;
-  ta.setSelectionRange(from + text.length, from + text.length);
-  ta.dispatchEvent(new Event("input"));
+  putting = to;
+  try {
+    ta.setSelectionRange(from, to);
+    if (text && !isTouch && document.activeElement === ta) {
+      try { document.execCommand("insertText", false, text); } catch {}
+      if (ta.value === want) return;
+    }
+    ta.value = want;
+    ta.setSelectionRange(from + text.length, from + text.length);
+    ta.dispatchEvent(new Event("input"));
+  } finally { putting = -1; }
+}
+
+// what a row puts in ends with a space: 1 when one stands there already, so that it isn't two. (The end of a line stays)
+export const spaceAt = (text, i) => (/[^\S\n]/.test(text.charAt(i)) ? 1 : 0);
+// is place i of the text in code, where an @name, a #name and an :emoji: mean nothing: in a ``` block (one without an end is still
+// being written), between two ` on a line, or right behind a ` that opens now. A lone ` further back is only a ` in the message too
+export function codeAt(text, i) {
+  const blocks = text.slice(0, i).split("```"), before = blocks.at(-1).split("\n").at(-1), line = before + text.slice(i).split(/\n|```/)[0];
+  if (blocks.length % 2 === 0) return true;
+  let end = 0;
+  for (const m of line.matchAll(/`[^`]+`/g)) if (m.index < before.length) end = m.index + m[0].length;
+  return end > before.length || (end < before.length && before.endsWith("`"));
 }
 
 // ---- what is there to list for the text and the caret now. open: false: only what is already open follows (the text was put
@@ -80,7 +100,7 @@ function sgLook(b, open) {
   if (!open && !b.view) return;
   const caret = ta.selectionStart, off = caret !== ta.selectionEnd || ta.disabled || ta.readOnly;
   const c = off ? null : { k: b.k, text: ta.value, caret, edit: b.edit(), ...b.at() };
-  const cmd = c && slashView(c), word = c && !sgSeen(cmd) ? mentionView(c) || emojiView(c, () => { if (document.activeElement === ta) sgLook(b, true); }) : null;
+  const cmd = c && slashView(c), word = c && !sgSeen(cmd) ? mentionView(c) || channelView(c) || emojiView(c, () => { if (document.activeElement === ta) sgLook(b, true); }) : null;
   b.no = b.no.filter((x) => (cmd && cmd.key === x) || (word && word.key === x)); // (another word: Esc counted for the last one)
   const a = cmd && !b.no.includes(cmd.key) ? cmd : null, w = sgSeen(word) && !b.no.includes(word.key) ? word : null;
   if (!a && !w) return sgShut(b);
@@ -107,11 +127,15 @@ function sgMake(b) {
   addEventListener("resize", () => sgFit(b));
   if (window.visualViewport) visualViewport.addEventListener("resize", () => sgFit(b));
 }
-// no higher than what is free above the message box (a phone's keyboard leaves little)
+// It stands above the message box and what goes along with the message (the reply, its files, what was picked), and is no higher than what is
+// free there. A phone's keyboard leaves little: then it lies on those
+const SG_LOW = 170; // px
 function sgFit(b) {
   if (!b.view) return;
-  const vv = window.visualViewport, top = Math.max(vv ? vv.offsetTop : 0, b.form.parentElement.getBoundingClientRect().top);
-  b.el.style.setProperty("--sg-room", Math.max(110, Math.round(b.form.getBoundingClientRect().top - top - 12)) + "px");
+  const vv = window.visualViewport, pane = b.form.parentElement, top = Math.max(vv ? vv.offsetTop : 0, pane.getBoundingClientRect().top), y = b.form.getBoundingClientRect().top;
+  const along = [...pane.children].find((x) => x.matches(".compose-bar, .tray, .picks") && x.offsetHeight), up = along ? y - along.getBoundingClientRect().top : 0, on = y - up - top - 12 >= SG_LOW ? up : 0;
+  b.el.style.setProperty("--sg-up", Math.round(on) + "px");
+  b.el.style.setProperty("--sg-room", Math.max(110, Math.round(y - on - top - 12)) + "px");
 }
 function sgDraw(b, v) {
   if (!b.el) sgMake(b);

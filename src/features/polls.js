@@ -1,5 +1,5 @@
 import { clean } from "../shared/basics.js";
-import { POLL_GRACE, POLL_MAX } from "../shared/messages.js";
+import { POLL_MAX, voteFrom, voteKeep, voteLate, voteOf } from "../shared/messages.js";
 import { toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { anonVoteKey, CLOCK_WRONG, clockMissed, clockWrong, signEvent } from "../core/identity.js";
@@ -13,6 +13,8 @@ import { handleRow } from "../server/governance.js";
 import { sendSealed } from "../protected/keys.js";
 import { quietError } from "../server/role-picker.js";
 import { ckBeforeSend } from "../channels/keys.js";
+import { fillSaid } from "../channels/names.js";
+import { youOr } from "../people/profiles.js";
 import { scheduleRender } from "../render/log.js";
 import { fillInline } from "../render/markdown.js";
 import { patchMessage } from "../render/message.js";
@@ -20,6 +22,7 @@ import { ensureName } from "../chat/flows.js";
 import { sendFor } from "../threads/sending.js";
 import { scheduleThreadRender } from "../threads/panel.js";
 import { outExp } from "./disappearing.js";
+import { laterFrom } from "./send-later.js";
 import { postTarget, reactNo } from "../chat/extras.js";
 
 // ---- 5. polls: {k:"msg", t:"📊 <question>", poll:{q, a:[2-10 answers], multi, end: ms|null, anon?: true}}
@@ -34,16 +37,12 @@ import { postTarget, reactNo } from "../chat/extras.js";
 export function onVote(box, row, p, gate = null) {
   const ref = String(p.ref || ""), sender = String(p.s || "");
   if (!/^\d{1,18}$/.test(ref) || !sender) return false;
-  const answers = Array.isArray(p.answers) ? [...new Set(p.answers.filter((x) => Number.isInteger(x) && x >= 0 && x < POLL_MAX))] : [];
+  const m = box.byId.get(ref), poll = m ? m.poll : null;
+  if (m && (!poll || voteLate(poll, row.created_at))) return false;
   if (!box.votes) box.votes = new Map();
   let per = box.votes.get(ref);
   if (!per) { if (box.votes.size > 5000) return false; per = new Map(); box.votes.set(ref, per); }
-  const list = per.get(sender) || [];
-  if (list.length >= 50) list.shift();
-  const an = !!(gate && gate.anon); // an anonymous poll's vote: no name kept
-  list.push({ a: answers, rid: Number(row.id), at: row.created_at, n: an ? "" : clean(p.n, 30) || "someone", an });
-  list.sort((x, y) => x.rid - y.rid);
-  per.set(sender, list);
+  per.set(sender, voteKeep(per.get(sender) || [], voteFrom(p, row.id, row.created_at, !!(gate && gate.anon)), poll));
   return true;
 }
 const pollEnded = (poll) => !!poll.end && Date.now() >= poll.end;
@@ -51,17 +50,13 @@ const pollEnded = (poll) => !!poll.end && Date.now() >= poll.end;
 export function pollTally(s, box, m, poll, me = s.me) {
   const counts = poll.a.map(() => 0), voters = poll.a.map(() => []);
   let total = 0, mine = [];
-  const per = box.votes && box.votes.get(m.id), anon = !!poll.anon;
+  const per = box.votes && box.votes.get(m.id);
   if (per) for (const [sender, list] of per) {
-    let v = null;
-    for (let i = list.length - 1; i >= 0 && !v; i--) if (!!list[i].an === anon && (!poll.end || new Date(list[i].at).getTime() <= poll.end + POLL_GRACE)) v = list[i];
+    const v = voteOf(poll, list);
     if (!v) continue;
-    let a = v.a.filter((i) => i < poll.a.length);
-    if (!poll.multi) a = a.slice(0, 1);
-    if (!a.length) continue;
     total++;
-    for (const i of a) { counts[i]++; if (!anon) voters[i].push(v.n); }
-    if (me && sender === me) mine = a;
+    for (const i of v.a) { counts[i]++; if (!poll.anon) voters[i].push(youOr(s, sender, v.n)); }
+    if (me && sender === me) mine = v.a;
   }
   return { counts, voters, total, mine };
 }
@@ -85,7 +80,7 @@ export function renderPoll(s, box, m, poll, body, text, log) {
   const { counts, voters, total, mine } = pollTally(s, box, m, poll, me);
   const card = mkEl("div", { class: "poll" + (ended ? " ended" : "") + (poll.multi ? " multi" : "") + (poll.anon ? " anon" : "") });
   const q = mkEl("div", { class: "poll-q" });
-  fillInline(q, poll.q);
+  fillSaid(q, poll.q, s);
   card.append(poll.anon ? mkEl("div", { class: "poll-tag", title: POLL_ANON_INFO }, icon("lock"), " Anonymous poll") : mkEl("div", { class: "poll-tag" }, icon("poll"), " Poll"), q,
     mkEl("div", { class: "poll-sub", text: ended ? "Final results" : poll.multi ? "Select one or more answers" : "Select one answer" }));
   poll.a.forEach((ans, i) => {
@@ -163,14 +158,14 @@ export function openPollDialog(k, question) {
       fmPick({ title: "Ends after", look: "chips", value: opt.hours, set: (v) => { opt.hours = v; }, options: [[1, "1 hour"], [4, "4 hours"], [8, "8 hours"], [24, "1 day"], [72, "3 days"], [168, "1 week"], [0, "Never"]] }),
       fmGroup({}, fmSwitch({ title: "More than one answer", desc: "People can tick as many as they like.", set: (on) => { opt.multi = on; } }),
         // (off by default; not in a direct message: the other one would know)
-        !(s.dm && s.dm.kind === "dm") && fmSwitch({ title: "Anonymous poll", desc: "Names aren't shown or stored with the votes. Can't be changed after posting.", more: POLL_ANON_INFO, set: (on) => { opt.anon = on; } }))],
-    acts: [{ label: "Cancel", close: true }, { label: "Post poll", primary: true, fb: { fail: "Not posted" }, run: async (w) => {
+        !(s.dm && s.dm.kind === "dm") && fmSwitch({ title: "Anonymous poll", desc: "Names aren't shown or stored with the votes. Can't be changed after posting.", more: POLL_ANON_INFO, set: (on) => { opt.anon = on; } })), chat.note],
+    acts: [{ label: "Cancel", close: true }, { label: chat.word + " poll", primary: true, fb: { fail: "Not posted" }, run: async (w) => {
       const ask = clean(q.value, 300), a = answers.values().map((x) => clean(x, 100)).filter(Boolean);
       if (!ask) { q.err("Write a question"); q.input.focus(); return false; }
       if (a.length < 2) { w.say("A poll needs at least two answers."); answers.focus(); return false; }
       if (new Set(a.map((x) => x.toLowerCase())).size !== a.length) { w.say("Two answers are the same."); return false; }
       if (!(await ensureName())) return false;
-      const poll = { q: ask, a, multi: opt.multi, end: opt.hours ? Date.now() + opt.hours * 3600e3 : null, ...(opt.anon ? { anon: true } : {}) };
+      const poll = { q: ask, a, multi: opt.multi, end: opt.hours ? laterFrom(chat.had) + opt.hours * 3600e3 : null, ...(opt.anon ? { anon: true } : {}) };
       chat.post({ k: "msg", t: "📊 " + ask, poll });
       return true;
     } }] });

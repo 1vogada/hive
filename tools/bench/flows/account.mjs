@@ -52,7 +52,7 @@ const quit = async (t, who, words = "Leave server") => { await t.ev(who, words =
 // Hive open in a second tab of that person's browser, once it has the server
 const tab = async (t, who, id = t.srv) => { const p = await t.p[who].context().newPage(); await p.goto(t.p[who].url()); await p.waitForFunction(READY); for (let i = 0; i < 60 && !(await p.evaluate((v) => __e(`!!(S.servers.get("${v}") || {}).ready`), id)); i++) await t.wait(100); await t.wait(300); return p; };
 // what an open tab saves sooner or later; whose it is, and the servers it has
-const other = async (p) => { await p.waitForFunction(READY); await p.waitForTimeout(300); return p.evaluate(() => __e(`(() => { saveServers(); savePrefs(); stashDraft("main"); return account.user + "|" + [...S.servers.values()].map((v) => v.name).join(); })()`)); };
+const other = async (p) => { await p.waitForFunction(READY); await p.waitForTimeout(300); return p.evaluate(() => __e(`(() => { saveServers(); savePrefs(); draftsKeep(); return account.user + "|" + [...S.servers.values()].map((v) => v.name).join(); })()`)); };
 const befriend = (t, who) => t.ev(who, `const r = [...s.g.roster.values()].find((x) => x.name === "Alice"); await friendAdd(r.uid, r.ek, r.name); return r.uid;`);
 const gone = (t, who, id = t.srv) => t.until(who, `return !S.servers.has("${id}")`);
 const IMG = (n) => `({ p: "${"0123456789abcdef"[n].repeat(64)}/${"abcdefgh"}${n}", iv: "${"i".repeat(16)}", k: "${"k".repeat(43)}" })`;
@@ -197,12 +197,37 @@ export const cases = {
     t.ok("and the other one has both now", (await t.ev("bob", `return savedMsgs.items${words}`)) === "one (reminder), two", await t.ev("bob", `return savedMsgs.items${words}`));
     await turn("bob", "one"); await turn("alice", "three");
     t.ok("what was taken out stays out", (await list()) === "three, two", await list());
+    // a reminder that was set there rings here, on a Hive that has been open all the time
+    for (const who of ["alice", "bob"]) await t.ev(who, `await idVault.open(new Uint8Array(32).fill(7)); await devicesCheck(true); await savedMsgs.load(); return 0`);
+    await t.ev("bob", `window.__told = []; const was = toast; toast = (x, o) => { if (/Reminder/.test(x)) window.__told.push(x.split(": ").pop()); return was(x, o); }; return 0`);
+    await t.ev("alice", `await remindAt(s, boxFor(s, s.current).rows.find((r) => r.t === "three"), Date.now() + 5000, false); await savedMsgs.flush(); clearTimeout(remTimer); return 0`);
+    t.ok("the list of devices, which is looked at every five minutes, says that there is something new", await t.until("bob", `await devicesCheck(true); return savedMsgs.items.some((x) => x.rem)`, 4800)); await t.until("bob", `return window.__told.length`, 5000);
+    t.ok("a reminder from another device rings here too", (await t.ev("bob", `return window.__told.join()`)) === "three", await t.ev("bob", `return window.__told.join()`));
+    await t.ev("bob", `await savedMsgs.flush(); return 0`); await t.ev("alice", `await savedMsgs.load(); return 0`); t.ok("and the other one knows that it did", await t.ev("alice", `return savedMsgs.items.some((x) => x.remFired)`));
     const star = (who, x) => t.ev(who, `gifFavs.toggle({ url: "https://media.giphy.com/media/${x}/giphy.gif" }); await gifFavs.flush();`);
     const gifs = () => t.ev("alice", `return (await accountRpc("hive_get", { p_token: account.token, p_key: "gif_favs" })).map((f) => f.url.split("/")[4]).sort().join()`);
     await star("alice", "aa"); await star("bob", "bb"); await star("alice", "cc");
     t.ok("the same for GIFs", (await gifs()) === "aa,bb,cc", await gifs());
     await star("alice", "aa"); await star("bob", "dd");
     t.ok("and one that was taken out stays out", (await gifs()) === "bb,cc,dd", await gifs());
+  },
+  "a reminder set on one device rings on the other: 300 saved messages, and Hive there in the background": async (t) => {
+    const clock = (await t.page("dave")).context().clock; await clock.install(); // (for the pages that are opened after it: their time can be run on)
+    const on = async (min) => { for (let i = 0; i < min; i++) { await clock.fastForward(60e3); await t.wait(25); } await t.wait(150); };
+    await t.server({ people: ["bob"] }); await kim(t);
+    for (const who of ["alice", "bob"]) await t.ev(who, `await idVault.open(new Uint8Array(32).fill(7)); await savedMsgs.load(); await devicesCheck(true); return 0`);
+    await t.ev("alice", `await sendEvent(s, s.current, { k: "msg", t: "bring the tent" }); const x = await seal(s.key, "hive/saved/" + s.id, { n: "Bob", t: "a message", cn: "general", tn: "" });
+      savedMsgs.items = Array.from({ length: 290 }, (_, i) => ({ sv: s.id, ch: s.current, id: String(5000 + i), at: new Date().toISOString(), ts: Date.now() - i, ...x })); savedMsgs.save(); await savedMsgs.flush(); return 0`);
+    await t.ev("bob", `await savedMsgs.load(); Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      window.__told = []; const was = toast; toast = (x, o) => { if (/Reminder/.test(x)) window.__told.push(x.split(": ").pop()); return was(x, o); };
+      window.__asked = {}; const rpc = demoAccountRpc; demoAccountRpc = (fn, a) => { const k = fn + (a.p_key ? " " + a.p_key : ""); window.__asked[k] = (window.__asked[k] || 0) + 1; return rpc(fn, a); }; return 0`);
+    const asked = () => t.ev("bob", `const a = window.__asked; window.__asked = {}; return [a.hive_devices, a["hive_get saved"] || 0]`);
+    await on(60); const quiet = await asked(); t.ok("an hour without a change: the list of devices every ten minutes, the saved messages not at all", quiet[0] >= 5 && quiet[0] <= 7 && quiet[1] === 0, quiet);
+    await t.ev("alice", `await toggleSaved(s, boxFor(s, s.current).rows.at(-1), false); await savedMsgs.flush(); return 0`); await on(15); const only = await asked();
+    t.ok("nor when something is only saved", only[1] === 0, only);
+    await t.ev("alice", `await remindAt(s, boxFor(s, s.current).rows.at(-1), Date.now() + 20 * 6e4); await savedMsgs.flush(); return 0`); await on(12);
+    const got = [...await asked(), await t.ev("bob", `return savedMsgs.items.some((x) => x.rem)`)]; t.ok("a reminder is there after ten, with one look", got[1] === 1 && got[2], got);
+    await on(10); t.ok("and rings", (await t.ev("bob", `return window.__told.join()`)) === "bring the tent", await t.ev("bob", `return window.__told`));
   },
   "saved messages in two tabs, without an account": async (t) => {
     await t.server({ people: [] });

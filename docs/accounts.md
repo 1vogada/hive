@@ -29,7 +29,8 @@ What you change is on your account a moment later. Your other devices take it ov
 - A change made without a connection, or right before you close Hive, waits on that device and is saved as soon as it can be.
 - A mute or a custom status that runs out ends once the device has the account's newest settings.
 - Saved messages with their reminders, and favourite GIFs, go one by one: what one device saves or takes out never takes away
-  what another one saved meanwhile.
+  what another one saved meanwhile. A reminder is known on the others within minutes
+  ([Remind me about a message](message-tools.md#remind-me-about-a-message)).
 - Without an account there is nothing between devices, but two tabs of one browser share their settings: what you change in
   one is there in the other at once. Servers, friends, groups, private nicknames and notes about people from both are kept, too.
 

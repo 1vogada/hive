@@ -1,7 +1,9 @@
 import { clean } from "../shared/basics.js";
+import { ID_RE } from "../shared/messages.js";
 import { $ } from "../core/constants.js";
 import { isTouch, store, toast } from "../core/helpers.js";
 import { seal, unseal } from "../core/crypto.js";
+import { TS_SKEW } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
@@ -15,14 +17,16 @@ import { account, accountRpc } from "../account/accounts.js";
 import { sleep } from "../protected/keys.js";
 import { quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
-import { dispName } from "../people/profiles.js";
+import { threadName, wordsFrom } from "../channels/age-warning.js";
+import { saidBy } from "../people/profiles.js";
 import { snippet } from "./files.js";
 import { ding } from "../settings/sound-theme.js";
 import { fmtTime, fmtWhen } from "../render/message.js";
 import { mergeEntries, sameSettings } from "../settings/merge.js";
-import { expTrack, savedExpire } from "../features/disappearing.js";
-import { ID_RE, jumpToMessage, msgGone, whereOf } from "./message-links.js";
+import { expTrack, nowSrv, savedExpire } from "../features/disappearing.js";
+import { jumpToMessage, msgGone, whereOf } from "./message-links.js";
 import { dmTitle } from "../dm/names.js";
+import { devicesRemind } from "../account/devices.js";
 
 // ---- 8. saved messages: per account (hive_set 'saved'), or this browser while signed out.
 // An entry is {sv: server id, ch, id, th?, at, ts, iv, ct}: ids in the clear (they mean nothing without
@@ -31,7 +35,7 @@ import { dmTitle } from "../dm/names.js";
 const SAVED_KEY = "saved", SAVED_LOCAL = "hive-saved", SAVED_MAX = 300;
 const savedCopy = (l) => JSON.parse(JSON.stringify(l));
 export const savedMsgs = {
-  items: [], src: "", gen: 0, edits: 0, timer: 0, saving: null, loading: null,
+  items: [], src: "", gen: 0, edits: 0, timer: 0, saving: null, loading: null, asked: 0, // asked: when the account was asked for this one
   base: [], // a copy of the list as it was when it was last loaded or saved
   clean(l) {
     if (!Array.isArray(l)) return [];
@@ -48,7 +52,7 @@ export const savedMsgs = {
       for (;;) {
         while (this.timer || this.saving) await this.flush(); // (what was changed here a moment ago first: the answer would not have it)
         if (g !== this.gen) return;
-        const local = this.clean(store.json(SAVED_LOCAL, [])), n = this.edits;
+        const local = this.clean(store.json(SAVED_LOCAL, [])), n = this.edits, asked = nowSrv();
         const here = () => { this.items = local; this.base = savedCopy(local); this.src = "local"; };
         if (!account.token) return here();
         try {
@@ -57,7 +61,7 @@ export const savedMsgs = {
           if (n !== this.edits) continue; // (changed here while it was on its way)
           const remote = this.clean(v);
           this.items = this.clean([...local, ...remote].sort((a, b) => b.ts - a.ts));
-          this.src = "account"; this.base = savedCopy(remote);
+          this.src = "account"; this.base = savedCopy(remote); this.asked = asked;
           if (local.length) { store.del(SAVED_LOCAL); this.save(); }
         } catch (e) { console.error(e); if (g === this.gen && !this.src) here(); } // (what is on the screen stays there)
         return;
@@ -65,7 +69,7 @@ export const savedMsgs = {
     })().finally(() => { if (this.loading === p) this.loading = null; savedExpire([]); savedChanged(); remSoon(); }); // (one may have come due while Hive was closed)
     return p;
   },
-  reload() { clearTimeout(this.timer); this.timer = 0; this.loading = null; this.items = []; this.base = []; this.src = ""; this.load(); },
+  reload() { clearTimeout(this.timer); this.timer = 0; this.loading = null; this.items = []; this.base = []; this.src = ""; remSaid = null; this.load(); },
   save() { this.edits++; clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 300); }, // (a moment later, for several changes in a row)
   // what still waits goes out now; done when it is kept
   flush() {
@@ -84,6 +88,7 @@ export const savedMsgs = {
     const p = this.saving = Promise.resolve(this.saving).then(async () => {
       const theirs = this.clean(await accountRpc("hive_get", { p_token: token, p_key: SAVED_KEY })), next = into(base, l, theirs);
       if (!sameSettings(next, theirs)) await accountRpc("hive_set", { p_token: token, p_key: SAVED_KEY, p_value: next });
+      if (remComing(next) !== remComing(theirs)) devicesRemind();
       if (token === account.token && this.src === "account") kept(next);
     }).catch((e) => {
       console.error(e);
@@ -131,7 +136,7 @@ async function drawSaved(p) {
     const remove = { icon: "x", label: "Take it out of saved", run: () => { const i = savedMsgs.at(x); if (i >= 0) savedMsgs.items.splice(i, 1); savedMsgs.save(); savedChanged(); } };
     if (!s || !d) { out.push(pnItem({ icon: "bookmark", text: s ? "It can't be opened" : "From a server you're not in (any more)", where: s ? s.name : "", when: savedWhen(x.at), off: true, acts: [remove] })); continue; }
     const c = s.channels.get(x.ch), who = clean(d.n, 30), m = s.msgs.has(x.ch) && s.msgs.get(x.ch).byId.get(x.id); // (their picture only while the message itself is here)
-    out.push(pnItem({ pic: memberAvatar(who, m ? m.s : "", "avatar", s), who, where: `${s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : clean(d.cn, 40) || "?"}`}${d.tn ? " › " + clean(d.tn, 100) : ""}`, text: clean(d.t, 200), when: savedWhen(x.at),
+    out.push(pnItem({ pic: memberAvatar(who, m ? m.s : "", "avatar", s), who, where: `${s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : clean(d.cn, 40) || "?"}`}${d.tn ? " › " + threadName(s, { chId: x.ch }, clean(d.tn, 100)) : ""}`, text: wordsFrom(s, x.ch, clean(d.t, 200)), when: savedWhen(x.at),
       badges: remOk(x.rem) ? [mkEl("span", { class: "fm-pill" + (x.remFired ? "" : " accent") }, icon("alarm"), x.remFired ? " Reminded" : " " + whenText(x.rem))] : [],
       run: () => jumpToMessage(x.sv, x.ch, x.id, x.th), acts: [{ icon: "alarm", label: remOn(x) ? "Change the reminder" : "Remind me", run: () => remindDialog(s, m && !m.deleted ? m : { id: x.id, n: who, t: clean(d.t, 200), at: x.at, vch: x.ch, th: x.th }) }, remove] }));
   }
@@ -142,7 +147,7 @@ async function drawSaved(p) {
 }
 
 // a message as a quote, on top of the windows that are about one (remind me, forward, a new time for a message)
-export const msgQuote = (s, m) => { const who = m.v ? dispName(s, m.s, m.n) : m.n || "Someone"; return fmQuote({ pic: memberAvatar(who, m.s || "", "avatar", s), who, when: fmtWhen(m.at), text: snippet(m, 240) }); };
+export const msgQuote = (s, m) => { const who = saidBy(s, m) || "Someone"; return fmQuote({ pic: memberAvatar(who, m.s || "", "avatar", s), who, when: fmtWhen(m.at), text: wordsFrom(s, whereOf(s, m).ch, snippet(m, 240)) }); };
 
 // ---- reminders: "Remind me…" saves the message (see saved messages) with rem: when (ms). Every open
 // Hive checks them; a due one pops up (notification + toast) once, remFired syncs with the saved list.
@@ -150,6 +155,7 @@ export const msgQuote = (s, m) => { const who = m.v ? dispName(s, m.s, m.n) : m.
 const REM_MAX_AHEAD = 366 * 864e5;
 const remOk = (v) => Number.isFinite(v) && v > 0 && v < Date.now() + REM_MAX_AHEAD * 2;
 const remOn = (x) => remOk(x.rem) && !x.remFired;
+const remComing = (l) => l.filter((x) => remOn(x) && x.rem > Date.now()).map((x) => `${x.sv} ${x.id} ${x.rem}`).sort().join();
 export const remOf = (sv, id) => { const x = savedMsgs.items.find((y) => y.sv === sv && y.id === id); return x && remOn(x) ? x : null; };
 // the quick ones: [label, () => ms]
 function remChoices() {
@@ -198,6 +204,18 @@ export function remDrop(sv, id) {
   if (i >= 0) { savedMsgs.items.splice(i, 1); savedMsgs.save(); savedChanged(); }
 }
 function remClear(x) { const y = savedMsgs.items[savedMsgs.at(x)]; if (y) { delete y.rem; delete y.remFired; } savedMsgs.save(); savedChanged(); toast("Reminder removed"); }
+// Set, moved or taken away on another device (or in another tab): each of them says in its label when that was the last time there
+// (devicesRemind). The list, which can be long, is looked up once when one of them says something new, and not in between
+let remSaid = null; // device: what its label said when the list here was looked up
+export async function remNews(devices) {
+  await savedMsgs.loading;
+  const at = savedMsgs.asked, now = nowSrv();
+  // (the first time since the start the list here is from that start: only what was said since can be missing in it. The clocks of
+  // two devices may differ by some minutes)
+  const news = savedMsgs.src !== "account" || devices.some((d) => d.r && !d.mine && (remSaid ? remSaid.get(d.id) !== d.r : d.r > at - TS_SKEW && d.r < now + TS_SKEW));
+  if (news) { await savedMsgs.load(); if (savedMsgs.asked === at) return; } // (it didn't get through: the next time)
+  remSaid = new Map(devices.map((d) => [d.id, d.r]));
+}
 let remTimer = 0;
 function remSoon() {
   clearTimeout(remTimer);
@@ -219,7 +237,7 @@ async function remTick() {
       if (was && was.deleted) continue; // (an event that was called off, say)
       let d = null;
       if (s) { try { d = await unseal(s.key, "hive/saved/" + x.sv, x.iv, x.ct); } catch {} }
-      const who = d ? clean(d.n, 30) : "", text = d ? clean(d.t, 160) : "a saved message";
+      const who = d ? clean(d.n, 30) : "", text = d ? wordsFrom(s, x.ch, clean(d.t, 160)) : "a saved message";
       const where = s ? (s.dm ? dmTitle(s) : s.name) : "";
       const jump = () => { window.focus(); jumpToMessage(x.sv, x.ch, x.id, x.th); };
       toast(`⏰ Reminder${where ? " · " + where : ""}: ${who ? who + ": " : ""}${text}`, { action: "Jump", run: jump, ms: 15000 });

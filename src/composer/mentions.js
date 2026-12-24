@@ -13,7 +13,7 @@ import { paintName } from "../people/name-style.js";
 import { myNick } from "../people/nicknames.js";
 import { EVERYONE_RE } from "../chat/incoming.js";
 import { prefs } from "../settings/prefs.js";
-import { putText } from "./suggest.js";
+import { codeAt, putText, spaceAt } from "./suggest.js";
 
 // ---------- "@" in the message box: who can be mentioned (the list is suggest.js) ----------
 // Names that start with what is typed come first, then those with a word that does, then those that have it somewhere; among
@@ -37,7 +37,8 @@ function people(s, rows) {
   for (let i = rows.length - 1, n = 0; i >= 0 && n < LATELY; i--, n++) { const m = rows[i]; add(m.v ? srvName(s, m.s, m.n) : m.n, m.v ? m.s : null, n); }
   return [...names.values()];
 }
-const fits = (text, q) => { const t = text.toLowerCase(), i = t.indexOf(q); return i < 0 ? -1 : i === 0 ? 0 : new RegExp("(^|[^\\p{L}\\p{N}])" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "u").test(t) ? 1 : 2; };
+// where q starts in text: at its start (0), at the start of a word in it (1), in a word (2), nowhere (-1)
+export const fits = (text, q) => { const t = text.toLowerCase(), i = t.indexOf(q); return i < 0 ? -1 : i === 0 ? 0 : new RegExp("(^|[^\\p{L}\\p{N}])" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "u").test(t) ? 1 : 2; };
 const bestOf = (...x) => { const ok = x.filter((y) => y >= 0); return ok.length ? Math.min(...ok) : -1; };
 
 export function mentionView(c) {
@@ -45,7 +46,9 @@ export function mentionView(c) {
   if (!s || !prefs.chat.mention) return null; // (chat box settings)
   const before = text.slice(0, caret), one = /(^|\s)@([^\s@]{0,30})$/.exec(before), m = one || /(^|\s)@([^\s@][^@\n]{0,40}[^\s@])$/.exec(before);
   if (!m) return null;
-  const q = m[2].toLowerCase(), start = caret - m[2].length - 1, all = people(s, c.rows || []);
+  const q = m[2].toLowerCase(), start = caret - m[2].length - 1;
+  if (codeAt(text, start)) return null;
+  const all = people(s, c.rows || []);
   // "@Ivo P": a name with a space in it is still being typed, unless someone is called just "Ivo"
   if (!one && all.some((x) => q.startsWith(x.n.toLowerCase() + " ") || (x.my && q.startsWith(x.my.toLowerCase() + " ")))) return null;
   const on = (x) => (x.st && x.st !== "invisible" ? 0 : 1);
@@ -60,7 +63,7 @@ export function mentionView(c) {
   if (!rows.length) return null;
   const rest = text.slice(caret), word = one ? /^[\p{L}\p{N}_-]*/u.exec(rest)[0].length : 0, next = rest.slice(word);
   return { key: "at|" + start, q, label: "Members", many: (n) => `${n} ${n === 1 ? "name" : "names"}`, slim: true, rows,
-    pick: (r, b) => putText(b.ta, "@" + r.put + (/^[.,!?:;)\]}]/.test(next) ? "" : " "), start, caret + word + (/^\s/.test(next) ? 1 : 0)) };
+    pick: (r, b) => putText(b.ta, "@" + r.put + (/^[.,!?:;)\]}]/.test(next) ? "" : " "), start, caret + word + spaceAt(next, 0)) };
 }
 function person(s, x, q, blind, group, loud) {
   const shown = x.my || x.n, st = x.st && x.st !== "invisible" ? x.st : "";

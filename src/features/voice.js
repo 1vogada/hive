@@ -1,22 +1,24 @@
 import { MAX_FILE } from "../shared/basics.js";
-import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
-import { rand, toast } from "../core/helpers.js";
+import { isTouch, rand, toast } from "../core/helpers.js";
+import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
-import { iCan } from "../server/governance.js";
-import { composerExtras, lastSent, slowLeft } from "../server/legacy-claim.js";
+import { topDialog } from "../kit/float.js";
+import { menuEl } from "../kit/menu.js";
+import { composerExtras } from "../server/legacy-claim.js";
 import { fmtLeft } from "../server/role-picker.js";
-import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
-import { boxFor } from "../chat/incoming.js";
+import { slowLeft } from "../channels/slowmode.js";
 import { markSeen } from "../chat/read-markers.js";
 import { cur, curChannel } from "../render/render.js";
-import { setCompose } from "../chat/actions.js";
+import { inSight } from "../render/panes.js";
 import { ensureName } from "../chat/flows.js";
-import { curThread, T } from "../threads/rules.js";
-import { setThreadCompose } from "../threads/composer.js";
 import { sendOptimistic } from "../chat/delivery.js";
-import { replyExp } from "./disappearing.js";
-import { CMP, composeOf, postNo } from "../chat/extras.js";
+import { prefs } from "../settings/prefs.js";
+import { laterFmt } from "./send-later.js";
+import { BOX, draftDraw, inBox } from "../composer/boxes.js";
+import { attachNo, postNo } from "../chat/extras.js";
+import { toChat } from "../composer/submit.js";
+import { replyInto } from "../composer/drafts.js";
 import { fileBytes } from "../chat/forwarding.js";
 import { vtxDraw, vtxRecEditor, vtxRecEnd, vtxRecStart, vtxRecVoice } from "./voice-transcripts.js";
 import { vmsgSync } from "./video-message.js";
@@ -24,7 +26,9 @@ import { vmsgSync } from "./video-message.js";
 // ---------- voice messages ----------
 // The 🎤 button in both message boxes (only where I may attach files): click to record (MediaRecorder:
 // opus in webm, audio/mp4 on Safari), a timer and a level meter; Stop → a preview with Send / Discard.
-// VOICE_MAX seconds at most (it stops by itself), Esc or 🗑 throws it away. It goes out as an ordinary
+// VOICE_MAX seconds at most (it stops by itself), Esc or 🗑 throws it away, with Undo. It belongs to the draft of its chat
+// (d.voice, composer/drafts.js): when that chat leaves the message box, or a message is edited in it, the recording stops and
+// waits there, like words and files. So the microphone is never on without its panel in sight. It goes out as an ordinary
 // attachment (encrypted like every file, see uploadAttachments; the channel's or the message's exp like
 // any message, see sendOptimistic) whose file entry also carries
 //   voice: {d: seconds (0.1 steps, ≤ VOICE_MAX + 5), w: [1..128 integers 0..255]: the waveform's peaks}
@@ -32,11 +36,13 @@ import { vmsgSync } from "./video-message.js";
 //   tx: the sender's transcript (text, ≤ VOICE_TX_MAX characters; see "voice message transcripts" below)
 // which older apps drop. A voice message shows as a
 // small player that downloads and decrypts only when you press play (never by itself); one plays at a time.
-// Hooks: composerExtras / renderThreadHead (voiceSync), uploadAttachments, cleanFiles (voiceKeep),
+// Hooks: composerExtras / renderThreadHead (voiceSync), boxDraw (voiceDraw), draftsSweep (voiceDrop), uploadAttachments, cleanFiles (voiceKeep),
 // reuploadFiles (forwarding), renderFiles, snippet.
-export const VOICE_MAX = 300, VOICE_PEAKS = 64, VOICE_SPEEDS = [1, 1.5, 2], VOICE_TX_MAX = 4000;
+export const VOICE_MAX = 300, VOICE_MIN = 0.5, VOICE_PEAKS = 64, VOICE_SPEEDS = [1, 1.5, 2], VOICE_TX_MAX = 4000;
 const VOICE_TYPES = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm", "audio/ogg;codecs=opus"];
-export let vrec = null; // the recording: {id, k, s, chId, t, state: asking|rec|saving|ready, stream, mr, ctx, an, ...}
+// a recording, d.voice of its draft: {id, d, state: asking|rec|saving|ready, panel, seen: when that was last in sight, stream, mr, ctx, an, ...,
+// gone: it was thrown away or sent}
+let vrec = null; // the one that has the microphone, or asks for it
 const vplay = new Map(); // player key (file path, or "rec:<id>" for the preview) -> state, shared by its redraws
 export let vNow = null; // the player that's playing (only one at a time)
 export const fmtVoice = (sec) => { const t = Math.max(0, Math.round(sec)); return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"); };
@@ -67,20 +73,12 @@ export function voiceFile(s, f) {
 
 // where a voice message from this message box would go, or null (no box, can't post, can't attach)
 export function voiceTarget(k) {
-  if (k === "thread") {
-    const t = curThread(), s = T.s;
-    if (!t || !s || postNo(s, t, t.chId)) return null;
-    if (s.g && s.g.secured && !iCan(s, P.ATTACH, t.chId)) return null;
-    return { s, chId: t.chId, t };
-  }
-  const s = cur(), c = curChannel();
-  if (!s || !c || $("text").disabled) return null; // disabled: composerBlock (timed out, no Send, blocked DM…)
-  if (s.g && s.g.secured && !iCan(s, P.ATTACH, c.id)) return null;
-  return { s, chId: c.id, t: null };
+  const at = BOX[k].at();
+  return at && !BOX[k].ta.disabled && !postNo(at.s, at.th, at.chId) && !attachNo(at.s, at.chId) ? { s: at.s, chId: at.chId, t: at.th } : null;
 }
-// composerExtras / renderThreadHead hook: the 🎤 button there or not; a recording for somewhere else goes
+// composerExtras / renderThreadHead hook: the 🎤 button there or not
 export function voiceSync(k) {
-  const ta = $(CMP[k].ta);
+  const { ta } = BOX[k];
   if (!ta) return;
   const id = k === "thread" ? "tVoiceBtn" : "voiceBtn";
   let b = $(id);
@@ -88,10 +86,30 @@ export function voiceSync(k) {
     b = mkEl("button", { type: "button", id, class: "icon-btn voice-btn", title: "Record a voice message", "aria-label": "Record a voice message", ico: "mic", onclick: () => voiceStart(k) });
     ta.after(b);
   }
-  const tgt = voiceTarget(k);
-  b.hidden = !tgt;
+  b.hidden = !voiceTarget(k);
   vmsgSync(k); // 📹, under the same rules (video messages)
-  if (vrec && vrec.k === k && (!tgt || tgt.s !== vrec.s || tgt.chId !== vrec.chId || tgt.t !== vrec.t)) voiceDiscard(true);
+}
+// boxDraw's hook: the recorder lies on top of box k while its chat has a voice message
+export function voiceDraw(k) {
+  const { d, form, ta } = BOX[k], box = ta.closest(".input-box"), r = d.edit ? null : d.voice, was = box.querySelector(".voice-rec"), had = !!was && was.contains(document.activeElement);
+  if (was && !(r && r.panel === was)) { was.remove(); voiceHush(was); }
+  box.classList.toggle("voice-on", !!r); form.classList.toggle("voice-active", !!r); // (the form's own Send hides meanwhile)
+  if (r && r.panel.parentElement !== box) box.append(r.panel);
+  if (r) voiceWord(r);
+  if (had && !r && !ta.disabled && !isTouch) ta.focus();
+  if (vrec && vrec.d.edit) voiceAway(vrec);
+}
+// what its button does, with what was picked for the next message
+function voiceWord({ panel, d: { later } }) {
+  const b = panel.querySelector(".voice-send"), word = later ? "Schedule" : "Send";
+  if (b) { b.textContent = word; b.setAttribute("aria-label", word + " the voice message"); b.title = later ? "Goes out " + laterFmt(later) : ""; }
+}
+// its panel isn't in sight any more (voiceTick): the microphone goes off, and what was recorded waits in its chat
+function voiceAway(r) {
+  const { d } = r;
+  if (r.state !== "rec" || performance.now() - r.t0 < VOICE_MIN * 1000) return void voiceDrop(d);
+  voiceStop(r);
+  if (d.edit) toast("Recording stopped. Your voice message is back after the edit"); else if (prefs.chat.drafts) toChat(d, "Recording stopped. Your voice message waits in its chat", "");
 }
 function micError(e) {
   const n = e && e.name;
@@ -101,26 +119,28 @@ function micError(e) {
   return "Couldn't start the microphone";
 }
 async function voiceStart(k) {
-  if (vrec) { if (vrec.k !== k) toast("You're already recording a voice message"); return; }
-  const tgt = voiceTarget(k);
-  if (!tgt) return toast("You can't send files here");
+  const { d } = BOX[k];
+  if (vrec || d.voice) return toast("You're already recording a voice message");
+  if (!voiceTarget(k)) return toast("You can't send files here");
   const md = navigator.mediaDevices;
   if (typeof MediaRecorder === "undefined" || !md || !md.getUserMedia) return toast("This browser can't record voice messages");
-  const r = vrec = { id: rand(8), k, ...tgt, state: "asking", chunks: [], live: [] };
-  voicePanel(r);
+  const r = vrec = d.voice = { id: rand(8), d, state: "asking", chunks: [], live: [], panel: mkEl("div", { class: "voice-rec", role: "group", "aria-label": "Voice message" }) };
+  const failed = (why) => { if (!r.gone) { voiceDrop(d); toast(why); } };
+  voicePanel(r); voiceDraw(k);
   let stream;
   try { stream = await md.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
-  catch (e) { if (vrec === r) voiceDiscard(true); toast(micError(e)); return; }
-  if (vrec !== r) { for (const x of stream.getTracks()) x.stop(); return; } // thrown away meanwhile
+  catch (e) { return failed(micError(e)); }
+  if (!inBox(d)) voiceDrop(d);
+  if (r.gone) { for (const x of stream.getTracks()) x.stop(); return; } // thrown away meanwhile, or one is somewhere else
   r.stream = stream;
   const want = VOICE_TYPES.find((x) => { try { return MediaRecorder.isTypeSupported(x); } catch { return false; } }) || "";
   try { r.mr = new MediaRecorder(stream, want ? { mimeType: want, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 }); }
-  catch { try { r.mr = new MediaRecorder(stream); } catch (e) { console.error(e); voiceDiscard(true); return toast("This browser can't record voice messages"); } }
+  catch { try { r.mr = new MediaRecorder(stream); } catch (e) { console.error(e); return failed("This browser can't record voice messages"); } }
   r.type = ((r.mr.mimeType || want || "audio/webm").split(";")[0].trim().toLowerCase().replace(/^video\//, "audio/"));
   if (!/^audio\/(webm|mp4|ogg|aac|mpeg)$/.test(r.type)) r.type = "audio/webm";
   r.mr.ondataavailable = (e) => { if (e.data && e.data.size) r.chunks.push(e.data); };
   r.mr.onstop = () => voiceStopped(r);
-  r.mr.onerror = (e) => { console.error(e.error || e); if (vrec === r) { voiceDiscard(true); toast("Recording stopped: the microphone failed"); } };
+  r.mr.onerror = (e) => { console.error(e.error || e); failed("Recording stopped: the microphone failed"); };
   try { // the level meter: the microphone into an analyser, never to the speakers
     r.ctx = new (window.AudioContext || window.webkitAudioContext)();
     r.an = r.ctx.createAnalyser(); r.an.fftSize = 1024;
@@ -128,18 +148,20 @@ async function voiceStart(k) {
     r.ctx.resume().catch(() => {});
   } catch { r.ctx = null; r.an = null; }
   try { r.mr.start(1000); }
-  catch (e) { console.error(e); voiceDiscard(true); return toast("Couldn't start recording"); }
-  r.t0 = performance.now();
+  catch (e) { console.error(e); return failed("Couldn't start recording"); }
+  r.t0 = r.seen = performance.now();
   r.state = "rec";
   r.tick = setInterval(() => voiceTick(r), 60);
-  r.cap = setTimeout(() => { if (vrec === r && r.state === "rec") { voiceStop(); toast("Voice messages can be 5 minutes at most"); } }, VOICE_MAX * 1000);
+  r.cap = setTimeout(() => { if (r.state === "rec") { voiceStop(r); toast("Voice messages can be 5 minutes at most"); } }, VOICE_MAX * 1000);
   voicePanel(r);
   vtxRecStart(r).catch((e) => console.warn("transcript:", e && e.name)); // (voice transcripts: only with voice:attach)
 }
+const VOICE_HID = 400; // ms out of sight: another chat is open, its pane is hidden (a window too narrow for two), or something lies over it. It isn't just changing places
 function voiceTick(r) {
-  if (vrec !== r || r.state !== "rec") return;
-  const sec = (performance.now() - r.t0) / 1000;
-  if (sec >= VOICE_MAX) { voiceStop(); toast("Voice messages can be 5 minutes at most"); return; }
+  if (r.gone || r.state !== "rec") return;
+  const now = performance.now(), sec = (now - r.t0) / 1000;
+  if (inSight(r.panel)) r.seen = now; else if (now - r.seen > VOICE_HID) return voiceAway(r);
+  if (sec >= VOICE_MAX) { voiceStop(r); toast("Voice messages can be 5 minutes at most"); return; }
   let lvl = 0;
   if (r.an) {
     const buf = r.buf || (r.buf = new Float32Array(r.an.fftSize));
@@ -158,9 +180,8 @@ function voiceTick(r) {
     }
   }
 }
-function voiceStop() {
-  const r = vrec;
-  if (!r || r.state !== "rec") return;
+function voiceStop(r) {
+  if (r.state !== "rec") return;
   r.elapsed = (performance.now() - r.t0) / 1000;
   r.state = "saving";
   if (r.tx) r.tx.stop(); // (voice transcripts) the last words still come in
@@ -170,22 +191,24 @@ function voiceStop() {
 }
 // the microphone, the meter and the timers go (the recording itself stays)
 function voiceRelease(r) {
+  if (vrec === r) vrec = null;
   clearInterval(r.tick); clearTimeout(r.cap);
   if (r.stream) for (const x of r.stream.getTracks()) x.stop();
   if (r.ctx) r.ctx.close().catch(() => {});
   r.stream = null; r.ctx = null; r.an = null;
 }
 async function voiceStopped(r) {
-  if (vrec !== r || r.done) return;
+  if (r.gone || r.done) return;
   r.done = true;
+  const bad = (why) => { if (r.d.voice === r) { voiceDrop(r.d); toast(why); } else voiceFree(r); }; // (else: it was thrown away already)
   const blob = new Blob(r.chunks, { type: r.type });
   r.chunks = [];
-  if (!blob.size) { voiceDiscard(true); return toast("Nothing was recorded"); }
-  if (blob.size > MAX_FILE) { voiceDiscard(true); return toast("That recording is over 10 MB"); }
+  if (!blob.size) return bad("Nothing was recorded");
+  if (blob.size > MAX_FILE) return bad("That recording is over 10 MB");
   const voice = await voiceAnalyze(blob, r.live, r.elapsed || 0);
-  if (vrec !== r) return;
-  if (r.tx) { r.txText = await vtxRecEnd(r); if (vrec !== r) return; } // (voice transcripts)
-  if (voice.d < 0.5) { voiceDiscard(true); return toast("That was too short to send"); }
+  if (r.gone) return;
+  if (r.tx) { r.txText = await vtxRecEnd(r); if (r.gone) return; } // (voice transcripts)
+  if (voice.d < VOICE_MIN) return bad("That was too short to send");
   r.blob = blob; r.voice = voice; r.url = URL.createObjectURL(blob);
   r.state = "ready";
   voicePanel(r);
@@ -225,41 +248,53 @@ function voiceResample(list, n) {
   }
   return out;
 }
-function voiceDiscard(quiet = false) {
-  const r = vrec;
-  if (!r) return;
-  vrec = null;
+// ---- what becomes of it
+// nothing of it is needed any more
+function voiceFree(r) {
+  r.gone = true;
   voiceRelease(r);
   if (r.tx) r.tx.abort(); // (voice transcripts)
-  if (r.txEl) r.txEl.remove();
   try { if (r.mr && r.mr.state !== "inactive") r.mr.stop(); } catch {}
   const st = vplay.get("rec:" + r.id);
   if (st) { if (st.audio) { st.audio.pause(); st.audio.removeAttribute("src"); } if (vNow === st) vNow = null; vplay.delete(st.key); }
   if (r.url) URL.revokeObjectURL(r.url);
-  if (r.esc) document.removeEventListener("keydown", r.esc, true);
-  const box = r.panel && r.panel.closest(".input-box");
-  if (r.panel) r.panel.remove();
-  if (box) { box.classList.remove("voice-on"); box.parentNode.classList.remove("voice-active"); }
-  const ta = $(CMP[r.k].ta);
-  if (ta && !ta.disabled && ta.offsetParent) ta.focus();
-  if (!quiet) toast("Voice message discarded");
 }
+// draft d has none any more: it is sent, or its chat is gone. true when there was one
+export function voiceDrop(d) {
+  const r = d.voice;
+  if (!r) return false;
+  d.voice = null; voiceFree(r); draftDraw(d);
+  return true;
+}
+// by hand, with a moment to think better of it
+const VOICE_BACK = 7000; // ms
+function voiceDiscard(r) {
+  const { d } = r;
+  if (r.state === "asking" || (r.state === "rec" && performance.now() - r.t0 < VOICE_MIN * 1000)) { voiceDrop(d); return toast("Voice message discarded"); }
+  voiceStop(r);
+  d.voice = null; draftDraw(d);
+  const over = setTimeout(() => voiceFree(r), VOICE_BACK + 500);
+  toast("Voice message discarded", { action: "Undo", ms: VOICE_BACK, run: () => { if (d.voice || r.gone || S.servers.get(d.s.id) !== d.s) return; clearTimeout(over); d.voice = r; draftDraw(d); } });
+}
+// nobody hears its preview any more
+const voiceHush = (panel) => { const el = panel.querySelector("[data-vk]"), st = el && vplay.get(el.dataset.vk); if (st && st.audio) st.audio.pause(); };
+// Esc: the one in the box that has the focus, or the only one there is when nothing has it
+function voiceEsc(e) {
+  if (e.key !== "Escape" || menuEl || topDialog() || $("viewer")) return;
+  const a = document.activeElement, all = Object.values(BOX).filter(({ d, form }) => d.voice && !d.edit && d.voice.panel.offsetParent && (a === document.body || form.contains(a)));
+  if (all.length !== 1) return;
+  e.preventDefault(); e.stopPropagation();
+  const r = all[0].d.voice;
+  if (a.closest(".voice-tx-edit")) r.panel.querySelector(".voice-send").focus(); else voiceDiscard(r); // (out of the transcript first)
+}
+export function wireVoice() { document.addEventListener("keydown", voiceEsc, true); }
+
 // the recorder over the message box: waiting / recording (timer, meter, Stop) / the preview (Send)
 function voicePanel(r) {
-  if (vrec !== r) return;
-  if (!r.panel) {
-    const box = $(CMP[r.k].ta).closest(".input-box");
-    r.panel = mkEl("div", { class: "voice-rec", role: "group", "aria-label": "Voice message" });
-    box.classList.add("voice-on");
-    box.parentNode.classList.add("voice-active"); // the form: its own Send hides meanwhile
-    box.append(r.panel);
-    r.esc = (e) => { if (e.key === "Escape" && vrec === r && !document.querySelector("dialog[open]")) { e.preventDefault(); e.stopPropagation(); voiceDiscard(); } };
-    document.addEventListener("keydown", r.esc, true);
-  }
-  const p = r.panel;
+  const p = r.panel, a = document.activeElement, on = (b) => { if (a === document.body || p.contains(a) || (p.parentElement && p.closest("form").contains(a))) b.focus(); }; // (not away from something else)
   p.textContent = "";
   r.timeEl = r.meter = null;
-  const x = mkEl("button", { type: "button", class: "icon-btn voice-x", title: "Discard (Esc)", "aria-label": "Discard the voice message", ico: "trash", onclick: () => voiceDiscard() });
+  const x = mkEl("button", { type: "button", class: "icon-btn voice-x", title: "Discard (Esc)", "aria-label": "Discard the voice message", ico: "trash", onclick: () => voiceDiscard(r) });
   if (r.state === "asking" || r.state === "saving") {
     p.append(x, mkEl("span", { class: "voice-wait", text: r.state === "asking" ? "Waiting for the microphone…" : "Getting it ready…" }));
     return;
@@ -267,38 +302,32 @@ function voicePanel(r) {
   if (r.state === "rec") {
     r.timeEl = mkEl("span", { class: "voice-time", text: "0:00", "aria-live": "off" });
     r.meter = mkEl("span", { class: "voice-meter", "aria-hidden": "true" }, Array.from({ length: 32 }, () => mkEl("i")));
-    const stop = mkEl("button", { type: "button", class: "voice-stop", title: "Stop recording", onclick: () => voiceStop() }, mkEl("span", { class: "voice-stop-ico", "aria-hidden": "true" }), "Stop");
+    const stop = mkEl("button", { type: "button", class: "voice-stop", title: "Stop recording", onclick: () => voiceStop(r) }, mkEl("span", { class: "voice-stop-ico", "aria-hidden": "true" }), "Stop");
     p.append(x, mkEl("span", { class: "voice-dot", title: "Recording", "aria-label": "Recording" }), r.timeEl, mkEl("span", { class: "voice-max", text: "/ " + fmtVoice(VOICE_MAX) }), r.meter, stop);
-    stop.focus();
+    on(stop);
     return;
   }
-  const send = mkEl("button", { type: "button", class: "primary voice-send", text: "Send", "aria-label": "Send the voice message", onclick: () => voiceSend() });
+  const send = mkEl("button", { type: "button", class: "primary voice-send", onclick: () => voiceSend(r) });
   p.append(x, voicePlayer("rec:" + r.id, r.voice, async () => r.url), send);
+  voiceWord(r);
   vtxRecEditor(r); // (voice transcripts)
-  send.focus();
+  on(send);
 }
-async function voiceSend() {
-  const r = vrec;
-  if (!r || r.state !== "ready" || r.sending) return;
-  const tgt = voiceTarget(r.k);
-  if (!tgt || tgt.s !== r.s || tgt.chId !== r.chId || tgt.t !== r.t) { voiceDiscard(true); return toast("You can't send files here anymore"); }
+async function voiceSend(r) {
+  if (r.state !== "ready" || r.sending) return;
   r.sending = true;
-  const ok = await ensureName();
+  const ok = await ensureName(), { d } = r, { s, chId, th: t } = d;
   r.sending = false;
-  if (!ok || vrec !== r) return;
-  const { s, chId, t, k } = r;
-  const wait = t ? threadSlowLeft(s, t) : slowLeft(s, chId);
-  if (wait) return toast(`Slowmode: you can send again in ${fmtLeft(wait)}`);
-  const payload = { k: "msg", t: "" };
-  const comp = composeOf(k);
-  if (comp && comp.mode === "reply") { payload.re = comp.id; replyExp(t ? t.box : boxFor(s, chId), payload); }
+  if (!ok || d.voice !== r) return;
+  const no = postNo(s, t, chId) || attachNo(s, chId), wait = no ? 0 : slowLeft(s, chId, t);
+  if (no || wait) return toast(no || `Slowmode: you can send again in ${fmtLeft(wait)}`);
+  const payload = { k: "msg", t: "" }, out = replyInto(d, payload);
   const ext = { "audio/mp4": "m4a", "audio/aac": "aac", "audio/mpeg": "mp3", "audio/ogg": "ogg" }[r.type] || "webm";
   const a = { file: r.blob, name: "voice-message." + ext, type: r.type, size: r.blob.size, url: null, w: 0, h: 0, voice: vtxRecVoice(r) }; // (voice transcripts: with tx)
   try { sendOptimistic(s, t ? { t } : { chId }, payload, [a]); }
   catch (e) { if (!e || !e.quiet) console.error(e); return toast(e && e.quiet ? e.message : "Couldn't send the voice message"); }
-  if (t) lastSentThread.set(t.id, Date.now()); else lastSent.set(chId, Date.now());
-  voiceDiscard(true);
-  if (comp && comp.mode === "reply") { if (k === "thread") setThreadCompose(null); else setCompose(null); }
+  voiceDrop(d);
+  out();
   if (!t) { markSeen(s, chId); if (cur() === s && s.current === chId) composerExtras(s, curChannel()); }
 }
 

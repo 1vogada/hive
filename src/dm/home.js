@@ -11,7 +11,8 @@ import { muted } from "../features/gifs.js";
 import { createServer, sendMeta } from "../server/lifecycle.js";
 import { rotateKey } from "../protected/wraps.js";
 import { memberAvatar, renderServerBanner } from "../server/settings-dialog.js";
-import { avatarRef, dispName } from "../people/profiles.js";
+import { wordsFrom } from "../channels/age-warning.js";
+import { avatarRef, dispName, otherName } from "../people/profiles.js";
 import { myNick, myNickSet, myNickSync } from "../people/nicknames.js";
 import { paintImg } from "../people/pictures.js";
 import { boxFor } from "../chat/incoming.js";
@@ -22,13 +23,12 @@ import { sideDrag } from "../render/sidebar.js";
 import { applyPaneWidths } from "../render/panes.js";
 import { markRead, navNote, openServer } from "../ui/navigation.js";
 import { dmMenu, dmViewOnce, homeMenu } from "../menus/dm.js";
-import { setCompose } from "../chat/actions.js";
-import { submitComposer } from "../chat/sending.js";
+import { sendWords } from "../chat/sending.js";
 import { curThread } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
 import { mentionsOf } from "../settings/notify-levels.js";
 import { quickResults } from "../ui/quick-switcher.js";
-import { stashDraft } from "../composer/drafts.js";
+import { BOX, boxesFollow } from "../composer/boxes.js";
 import { DM, friendsList, normSocial, peerOf, pendingIn, SOCIAL_KEY, socialApply, socialSync } from "./friends.js";
 import {
   blockedBy, dmBlockNote, dmChan, dmClose, dmDbBlock, dmOpenFrom, dmOpenWith, dmServerOf, dmTokens,
@@ -42,19 +42,20 @@ import {
   dirPublish, friendAccept, friendAdd, friendBlock, friendByName, friendDrop, friendUnblock,
 } from "./friend-actions.js";
 import { groupCreate, groupInvite, groupLeave, groupRemove, groupRename } from "./groups.js";
-import { notesDraw, notesLeave, openNotes } from "../notes/view.js";
+import { notesDraw, notesKeys, notesLeave, openNotes } from "../notes/view.js";
 import { homeDraw, homeFresh } from "./friends-page.js";
 
-// --- Home: the button on the rail, the DM list, the friends page, the DM header
-export function openHome() {
-  stashDraft("main");
-  setCompose(null);
+// --- Home: the button on the rail, the DM list, the friends page, the DM header. (alone: a conversation went away by itself, nobody
+// asked for what is here instead)
+export function openHome(alone = false) {
   if (curThread()) closeThread();
   S.home = true; S.current = null;
+  boxesFollow(); // (what was being written waits in its chat)
   store.set("hive-last", "home");
   clearHash();
   navNote();
   renderAll();
+  if (!alone) notesKeys();
 }
 // the friends page, whatever Home showed last (it may have been Notes to self). tab: the part of it that shows ("online", "all",
 // "pending", "blocked", "add"), else the one from before. On a phone the list beside it gives way
@@ -211,7 +212,7 @@ export function homeSide() {
 function dmRow(s) {
   const unread = unreadOf(s), last = dmLast(s);
   const li = mkEl("li", { class: ["dm-row", S.current === s.id ? "active" : "", unread ? "unread" : "", muted.server(s.id) ? "muted-ch" : ""].join(" ").trim(), "data-dm": s.id });
-  const prev = last ? (last.s === s.me ? "You: " : s.dm.kind === "group" ? dispName(s, last.s, last.n) + ": " : "") + snippet(last, 60) : s.dm.kind === "group" ? groupSize(s) : "";
+  const prev = last ? wordsFrom(s, dmChan(s), (last.s === s.me ? "You: " : s.dm.kind === "group" ? otherName(last.s, dispName(s, last.s, last.n)) + ": " : "") + snippet(last, 60)) : s.dm.kind === "group" ? groupSize(s) : "";
   li.append(s.dm.kind === "dm" ? peerAvatarEl(s.dm.uid) : groupAvatarEl(s),
     mkEl("div", { class: "dm-text" }, mkEl("div", { class: "dm-name", text: dmTitle(s) }), prev ? mkEl("div", { class: "dm-prev", text: prev }) : null));
   if (unread) li.append(mkEl("span", { class: "badge", text: unread > 99 ? "99+" : String(unread) }));
@@ -300,4 +301,4 @@ export async function socialLoad() {
 }
 if (DEMO) window.hiveDm = { DM, S, ID, account, readSync, myNickSync, myNickSet, myNick, blockedBy, dmDbBlock, dmTokens, dmBlockNote, socialApply, friendAdd, friendAccept, friendDrop, friendBlock, friendUnblock, friendByName, dmOpenWith, dmOpenFrom, dmClose, dmList, friendsList,
   peerStatus, peerName, dmServerOf, dmChan, groupCreate, groupInvite, groupRemove, groupLeave, groupRename, inboxSend, dirPublish, socialSync, peerOf, openHome, homeDraw, dmkTest, dmkState, quickResults: (q) => quickResults(q),
-  createServer: (...a) => createServer(...a), openServer: (...a) => openServer(...a), submitComposer: (...a) => submitComposer(...a), boxFor, cur: () => cur(), rotateKey, dmViewOnce, sendMeta };
+  createServer: (...a) => createServer(...a), openServer: (...a) => openServer(...a), submitComposer: (text) => sendWords(BOX.main.d, text), boxFor, cur: () => cur(), rotateKey, dmViewOnce, sendMeta };

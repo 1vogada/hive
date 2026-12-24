@@ -1,23 +1,24 @@
 import { $ } from "../core/constants.js";
-import { clearHash, isTouch, store, toast } from "../core/helpers.js";
+import { clearHash, store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { backCloses, closeTop } from "../kit/float.js";
 import { closePanel } from "../kit/panel.js";
 import { sideGroups } from "../server/lifecycle.js";
 import { canSee } from "../channels/private.js";
-import { nsfwBlocked } from "../channels/options.js";
+import { afterWarning, gateFocus, nsfwBlocked } from "../channels/age-warning.js";
 import { boxFor, loadChannel, loadOlder, pastSilent } from "../chat/incoming.js";
+import { boxIn } from "../chat/loading.js";
 import { away, updateTitle } from "../chat/notifications.js";
 import { jumpState, markSeen, readAt } from "../chat/read-markers.js";
 import { cur, renderAll, renderRail, renderSide } from "../render/render.js";
 import { phoneLayout, shutDrawers } from "../render/panes.js";
 import { renderHead, renderLog } from "../render/log.js";
 import { renderMembers, renderTyping } from "../render/members.js";
-import { setCompose } from "../chat/actions.js";
 import { curThread, T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
-import { restoreDraft, stashDraft } from "../composer/drafts.js";
+import { boxesFollow, goneToast } from "../composer/boxes.js";
 import { openHome } from "../dm/home.js";
+import { boxLost, boxNone, useBox } from "../chat/type-on.js";
 import { splitMain } from "../features/split.js";
 
 // ---------- navigation ----------
@@ -28,12 +29,11 @@ export function pickChannel(s) {
 
 // on a phone, what lies over the chat goes (the lists of channels and of members, a side panel): what was opened is in front
 export function chatInFront() { shutDrawers(); if (phoneLayout()) closePanel(); }
-export async function openServer(id, chId) {
+export async function openServer(id, chId, to) { // (to: openChannel's)
   const s = S.servers.get(id);
   if (!s) return;
   if (chId || s.dm) shutDrawers(); else $("app").classList.remove("show-members"); // (a server alone: its channels stay in front, to pick one)
-  stashDraft("main");
-  if (S.current !== id) setCompose(null);
+  if (!to && $("app").classList.contains("show-side")) to = "here"; // (so its message box is under them)
   S.current = id;
   S.home = !!s.dm; // a DM: Home (friends and direct messages)
   store.set("hive-last", id); // reload reopens it from here, not from the address bar
@@ -45,42 +45,58 @@ export async function openServer(id, chId) {
   // log drawing would be thrown away at once (a server switch built every row of the log two times more)
   const opens = !!s.current && canSee(s, s.current);
   renderAll({ log: !opens });
-  if (s.current) await openChannel(s, s.current);
+  if (s.current) await openChannel(s, s.current, to);
 }
 
-export async function openChannel(s, chId) {
+// to: where the keys go (chat/type-on.js). "box": into its message box. "here": what has the focus keeps it (a jump puts it on its message).
+// "nowhere": the channel that was open is gone, nobody asked for this one, so what is typed now was meant for that one. "wait": something
+// in it was asked for that takes a moment longer (a thread), and what is typed is meant for that
+export async function openChannel(s, chId, to = "box") {
   if (!canSee(s, chId)) return toast("You don't have access to that channel");
-  stashDraft("main");
+  afterWarning(); // (what was asked for behind another one's)
   const t = curThread();
   if (t && (T.s !== s || t.chId !== chId)) closeThread(); // the thread panel belongs to its channel
-  if (s.current !== chId) setCompose(null);
   s.current = chId;
+  const shut = nsfwBlocked(s, s.channels.get(chId)); // (age-restricted: its warning first. Continue there opens it again)
   navNote(); // (before the first await: a click during loading is its own step)
   splitMain(s, chId); // (two chats side by side)
-  restoreDraft("main"); // this channel's unsent text and reply
+  boxesFollow(); // what I was writing here (composer/boxes.js)
   store.set("hive-chan-" + s.id, chId);
-  s.unread.delete(chId);
+  if (!shut) s.unread.delete(chId); else if (to !== "here") closePanel(); // (it would lie over the warning)
   S.marker = { chId, at: readAt(chId) };
   S.jumpNew = 0;
   renderRail(); renderSide(); renderHead(); renderTyping(); renderMembers(); // (member list tabs follow the channel)
-  // already loaded, or still loading from an earlier call: the renderLog right here draws all there is, so the log
-  // isn't drawn a second time below (that came a moment later, before any rows still loading were in). A channel
+  const again = ["nowhere", "wait"].includes(to) ? null : useBox($("text"), to === "box");
+  if (to === "nowhere") boxLost($("text")); else if (to === "wait") boxNone();
+  // already loaded: the renderLog right here draws all there is, so the log isn't drawn a second time below. A channel
   // switch used to build every row twice
-  const had = boxFor(s, chId).loaded;
+  const box = boxFor(s, chId), had = boxIn(box);
+  box.failed = false; // (asked for anew: loading.js)
   renderLog();
-  if (!nsfwBlocked(s, s.channels.get(chId))) await loadChannel(s, chId); // (age-restricted: after the click-through)
+  if (shut && to === "box") gateFocus();
+  if (!shut) await loadChannel(s, chId);
   const here = () => S.current === s.id && s.current === chId;
-  if (!had) await pastSilent(s, chId, boxFor(s, chId), () => here() && loadOlder(s, chId));
+  await pastSilent(s, chId, box, () => here() && loadOlder(s, chId));
   if (here()) {
     if (!had) renderLog();
     renderHead();
     const line = $("log").querySelector(".new-line");
     if (line) line.scrollIntoView({ block: "center" });
-    if (!away()) markSeen(s, chId);
+    if (!shut && !away()) markSeen(s, chId);
+    if (again) again();
   }
   jumpState();
   updateTitle();
-  if (!isTouch) $("text").focus();
+}
+
+// the same from anywhere: null when it is the open one already
+export const goToChannel = (s, chId, to) => (S.current !== s.id ? openServer(s.id, chId, to) : s.current !== chId ? openChannel(s, chId, to) : null);
+
+// the channel I was in was deleted, or is hidden from me now, and s.current is another one: that opens. words: what I was writing in it (writtenIn)
+export const goneWhy = (name, hidden) => (hidden ? `You can't see #${name} any more` : `#${name} was deleted`);
+export function channelGone(s, name, hidden = false, words = "") {
+  if (name) goneToast(goneWhy(name, hidden), words);
+  if (s.current) openChannel(s, s.current, "nowhere"); else { renderHead(); renderLog(); }
 }
 
 export function markRead(s, chId) {
@@ -172,7 +188,7 @@ export function wireNav() {
   $("navBack").onclick = () => { if (NAV.idx > 0) { NAV.own = true; history.back(); } }; // (own: this one means the place before)
   $("navFwd").onclick = () => { if (NAV.idx < NAV.max) history.forward(); };
   // on a phone, back first closes what covers the chat: a drawer, a thread (side panels and pictures see to it themselves)
-  const app = $("app"), open = { "show-side": shutDrawers, "show-members": shutDrawers, "thread-open": closeThread }, off = {};
+  const app = $("app"), open = { "show-side": shutDrawers, "show-members": shutDrawers, "thread-open": () => closeThread() }, off = {};
   new MutationObserver(() => {
     for (const k in open) {
       const on = app.classList.contains(k) && (k !== "thread-open" || phoneLayout());

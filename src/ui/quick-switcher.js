@@ -11,6 +11,7 @@ import { sideGroups } from "../server/lifecycle.js";
 import { memberAvatar, rosterAll } from "../server/settings-dialog.js";
 import { chanIcon, chanIconEl } from "../channels/settings.js";
 import { isPostChan } from "../channels/forums.js";
+import { nsfwBlocked } from "../channels/age-warning.js";
 import { createFlow, joinFlow } from "../server/new-server.js";
 import { openProfile } from "../people/profile-card.js";
 import { dispName } from "../people/profiles.js";
@@ -25,6 +26,7 @@ import { railOrder } from "./server-folders.js";
 import { openUserSettings, US_TABS, usTabOf } from "../settings/page.js";
 import { chFindEntries, setFind, srvFindEntries, usFinds } from "../settings/search.js";
 import { laterList } from "../features/send-later.js";
+import { BOX } from "../composer/boxes.js";
 import { boxShut } from "../chat/extras.js";
 import { openSearchPanel } from "../chat/search.js";
 import { peerOf } from "../dm/friends.js";
@@ -51,7 +53,7 @@ function quickPlaces() {
     for (const chId of chs) {
       const c = s.channels.get(chId);
       out.push({ kind: "channel", key: "c:" + chId, name: c.name, sub: s.name, pic: () => mkEl("span", { class: "ch-pic" }, chanIcon(s, c) ? chanIconEl(s, c) : icon("hash")), unread: s.unread.get(chId) || 0, ment: mentionsOf(s, chId), here: S.current === s.id && s.current === chId, at: { s, ch: chId }, go: () => openServer(s.id, chId) });
-      for (const t of threadsIn(s, chId)) out.push({ kind: "thread", key: "t:" + t.id, name: t.name, sub: `#${c.name} · ${s.name}${t.closed ? " · closed" : ""}`, icon: "thread", unread: t.unread || 0, ment: 0, go: () => openThread(s, t.id) });
+      if (!nsfwBlocked(s, c)) for (const t of threadsIn(s, chId)) out.push({ kind: "thread", key: "t:" + t.id, name: t.name, sub: `#${c.name} · ${s.name}${t.closed ? " · closed" : ""}`, icon: "thread", unread: t.unread || 0, ment: 0, go: () => openThread(s, t.id) });
     }
   }
   for (const it of dmQuickItems()) { if (it.uid) seen.add(it.uid); out.push(it); }
@@ -93,7 +95,7 @@ function quickActs() {
     { label: "Notes to self", icon: "file-text", words: "private notes", go: () => openNotes() },
     unreadAll() > 0 && { label: "Mark everything as read", icon: "checks", words: "mark all read unread servers", say: `${unreadAll()} new`, go: () => { for (const x of S.servers.values()) if (unreadOf(x)) { if (x.dm) dmMarkRead(x); else markRead(x); } } },
     btn("inboxBtn", "Inbox", "inbox", "mentions replies"), btn("savedBtn", "Saved messages", "bookmark", "bookmarks reminders"), btn("tasksBtn", "My tasks", "checklist", "to do"), btn("calBtn", "Calendar", "calendar", "events birthdays"),
-    s && s.current && { label: "Scheduled messages", icon: "alarm", words: "send later schedule", go: () => laterList("main") },
+    s && s.current && { label: "Scheduled messages", icon: "alarm", words: "send later schedule", go: () => laterList(BOX.main.d) },
     // (what the message box makes, where one can write)
     ...(s && s.current && !boxShut($("text")) ? [btn("pollBtn", "New poll", "poll", "vote question"), btn("eventBtn", "Plan an event", "calendar", "new date meeting"), btn("checklistBtn", "New checklist", "checklist", "list task to do")] : []),
     btn("searchBtn", "Search messages", "search", "find"), btn("threadsBtn", "Threads in this channel", "thread"), btn("toggleMembers", "Show or hide the members", "users", "member list"),

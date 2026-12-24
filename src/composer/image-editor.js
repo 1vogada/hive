@@ -1,12 +1,11 @@
-import { $ } from "../core/constants.js";
 import { mkEl } from "../kit/el.js";
+import { goBack } from "../kit/float.js";
 import { openPop } from "../kit/menu.js";
 import { fmBtn, fmPoints } from "../kit/form.js";
 import { lsEmpty } from "../kit/list.js";
 import { dialogBox } from "../kit/dialog.js";
 import { maxFile } from "../account/trusted.js";
 import { fmtSize } from "../chat/files.js";
-import { renderTray } from "./attachments.js";
 import { DRAW_COLS, drawBar, drawOp, drawStraight, drawView, newCanvas, rectIn, rectOf } from "./drawing.js";
 
 // ---------- edit a picture before sending ----------
@@ -33,8 +32,9 @@ function edApply(c, op) {
 }
 const edOpen = async (file) => { const bmp = await createImageBitmap(file), c = newCanvas(bmp.width, bmp.height); c.getContext("2d").drawImage(bmp, 0, 0); bmp.close(); return c; };
 export const canEditImage = (a) => /^image\/(png|jpeg|webp|avif|bmp)$/.test(a.type) && a.w > 0;
-// a: the attachment in the tray; its file, size and preview are replaced on Done
-export async function openImageEditor(a, tray, list) {
+// a: a picture that waits in list; its file, size and preview are replaced on Done, and drawn() shows it. back() gives the
+// focus back afterwards, when what had it is drawn anew
+export async function openImageEditor(a, list, drawn, back = null) {
   const ops = [], undone = [];
   let src = null, done = newCanvas(a.w, a.h), live = null, small = null, sel = null, shape = 0, drag = null;
   const W = () => done.width, H = () => done.height, whole = () => ({ x: 0, y: 0, w: W(), h: H() }), cut = () => !!sel && (sel.w < W() - 0.5 || sel.h < H() - 0.5);
@@ -200,7 +200,7 @@ export async function openImageEditor(a, tray, list) {
       if (a.url) URL.revokeObjectURL(a.url);
       if (!first) edFirst.set(a, a.file);
       Object.assign(a, { file: f, name: f.name, type: f.type, size: f.size, url: URL.createObjectURL(f), w: done.width, h: done.height });
-      renderTray(tray, list);
+      drawn();
     }
   };
   const w = dialogBox({
@@ -208,11 +208,11 @@ export async function openImageEditor(a, tray, list) {
     tools: [{ icon: "info", label: "What is sent", run: (_, b) => openPop(b, edAbout, { label: "What is sent", align: "end", cls: "dr-about" }) }],
     guard: () => (changed() ? "What you changed isn't in your message yet." : ""),
     acts: [{ label: "Cancel", close: true }, { label: "Done", primary: true, run: save, fb: { busy: "One moment", fail: "The picture couldn't be saved" } }],
-    onclose: () => { view.close(); $(tray.id === "tTray" ? "tText" : tray.id === "splitTray" ? "splitText" : "text").focus(); },
+    onclose: () => { view.close(); if (back) goBack(back); },
   });
   // Esc goes one step back: a stroke, the hand, what is marked; then it is the window's
-  const back = () => { if (view.esc()) return true; if (!cut()) return false; shape = 0; fresh(); return true; };
-  w.el.addEventListener("keydown", (e) => { if (e.key === "Escape" ? back() : bar.key(e)) { e.preventDefault(); e.stopPropagation(); } });
+  const stepBack = () => { if (view.esc()) return true; if (!cut()) return false; shape = 0; fresh(); return true; };
+  w.el.addEventListener("keydown", (e) => { if (e.key === "Escape" ? stepBack() : bar.key(e)) { e.preventDefault(); e.stopPropagation(); } });
   view.el.dataset.wait = "Opening the picture…";
   show();
   try { src = await edOpen(a.file); }

@@ -2,23 +2,25 @@ import { $, DEMO } from "../core/constants.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { msgSpot } from "../kit/form.js";
+import { lsWait } from "../kit/list.js";
 import { renderGovHead } from "../server/legacy-claim.js";
 import { chanIcon, chanIconEl } from "../channels/settings.js";
 import { isPostChan, renderPosts } from "../channels/forums.js";
-import { nsfwBlocked, renderNsfwGate } from "../channels/options.js";
+import { gateStays, nsfwBlocked, renderNsfwGate } from "../channels/age-warning.js";
 import { welcomeDraw } from "../server/new-server.js";
 import { aiHead, aiIntro } from "../server/ai-modes.js";
-import { boxFor, loadOlder } from "../chat/incoming.js";
+import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
+import { boxIn, loadFailed, olderBtn } from "../chat/loading.js";
 import { updateTitle } from "../chat/notifications.js";
 import { cur, curChannel } from "./render.js";
-import { appendMessage, pinDrop, pinWaits } from "./message.js";
-import { setCompose } from "../chat/actions.js";
+import { appendMessage, logPlace, pinDrop, pinWaits } from "./message.js";
 import { renderHeadExtras } from "../channels/notify-types.js";
 import { threadLock } from "../threads/panel.js";
 import { readSoon } from "../chat/acks.js";
 import { seenDraw } from "../chat/seen-heads.js";
 import { fxNewSeen, fxNewStart } from "../ui/channel-cards.js";
 import { appendTtlNote, ttlNotes } from "../features/disappearing.js";
+import { boxesFollow } from "../composer/boxes.js";
 import { dmIntro } from "../dm/names.js";
 import { homeHead } from "../dm/home.js";
 import { callHead } from "../calls/view.js";
@@ -30,6 +32,7 @@ import { splitDirty, splitHead } from "../features/split.js";
 import { topBarDraw } from "../ui/top-bar.js";
 
 export function renderHead() {
+  boxesFollow(); // (what is open may be something else than a moment ago)
   const s = cur();
   const c = curChannel();
   $("chanName").textContent = c ? c.name : s ? "no channels" : "welcome";
@@ -43,7 +46,6 @@ export function renderHead() {
   if (!s) welcomeDraw();
   $("log").hidden = !s;
   $("composer").hidden = !c;
-  if (!c) setCompose(null);
   if (c) $("text").placeholder = `Message ${chanIcon(s, c)}${c.name}${c.plain ? " (not encrypted)" : ""}`;
   aiHead(s, c); // the AI + users warning, the AI helper's buttons (AI modes)
   renderHeadExtras(s, c);
@@ -67,9 +69,10 @@ export function renderLog({ keep = false } = {}) {
   pluginsView(); // (plugins)
   if (boardHold()) return; // a card is being dragged: redrawn on the drop (issue board)
   const log = $("log");
+  if (gateStays(cur(), curChannel(), log)) return; // the warning of an age-restricted channel is on screen
   // where the log was: only a redraw in place (keep) goes back there, and reading it forces a layout of the old rows.
   // A pin waiting for this frame (pinLog) counts as at the bottom; this drawing places the log itself, so it goes
-  const atBottom = keep && (pinWaits(log) || log.scrollHeight - log.scrollTop - log.clientHeight < 150);
+  const put = keep && !pinWaits(log) && logPlace(log);
   const prevTop = keep ? log.scrollTop : 0;
   pinDrop(log);
   const back = msgSpot(log);
@@ -84,20 +87,18 @@ export function renderLog({ keep = false } = {}) {
   const box = c ? boxFor(s, s.current) : null;
   if (c && nsfwBlocked(s, c)) return renderNsfwGate(s, c, log); // age-restricted, not clicked through yet (channel features)
   if (c && isPostChan(s, c.id)) return renderPosts(s, c, log, box, keep ? prevTop : 0); // forum / media channel (channel features)
-  if (c && issueBoardOn(s, c.id)) return renderIssueBoard(s, c, log, box, keep ? prevTop : 0); // List | Board: the board (issue board)
-  if (box && box.more) {
-    const b = document.createElement("button");
-    b.className = "older"; b.textContent = "Load older messages";
-    b.onclick = () => { b.disabled = true; b.textContent = "Loading…"; loadOlder(s, s.current); };
-    log.append(b);
-  } else {
+  if (c && issueBoardOn(s, c.id) && !box.failed) return renderIssueBoard(s, c, log, box, keep ? prevTop : 0); // List | Board: the board (issue board)
+  if (box && box.failed) log.append(loadFailed(box, () => loadChannel(s, c.id), $("text")));
+  else if (box && box.more) log.append(olderBtn(() => loadOlder(s, c.id)));
+  else if (box && !boxIn(box)) log.append(lsWait(3));
+  else {
     const intro = document.createElement("div");
     intro.className = "intro";
     const h = document.createElement("h2");
     const p = document.createElement("p");
     if (c && s.dm) dmIntro(s, h, p);
     else if (c) {
-      h.textContent = `Welcome to ${chanIcon(s, c)}${c.name}`;
+      h.replaceChildren("Welcome to ", ...(chanIcon(s, c) === "#" ? ["#"] : [chanIconEl(s, c), " "]), c.name);
       p.textContent = aiIntro(s, c); // what the channel's mode means (AI modes)
     } else {
       h.textContent = "No channels yet";
@@ -119,6 +120,5 @@ export function renderLog({ keep = false } = {}) {
   readSoon(); // and what I can see now counts as read
   issueHead(s, c); // the filter's counts, the archived list (issue mode)
   back();
-  if (!keep || atBottom) log.scrollTop = log.scrollHeight;
-  else log.scrollTop = prevTop;
+  if (put) put(); else log.scrollTop = log.scrollHeight;
 }

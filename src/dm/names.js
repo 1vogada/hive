@@ -2,7 +2,8 @@ import { colorFor, initials } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { memberAvatar } from "../server/settings-dialog.js";
-import { avatarRef } from "../people/profiles.js";
+import { threadName } from "../channels/age-warning.js";
+import { avatarRef, saidBy } from "../people/profiles.js";
 import { myNick } from "../people/nicknames.js";
 import { boxFor } from "../chat/incoming.js";
 import { DM, dmOpen, groupOn, peerOf } from "./friends.js";
@@ -42,7 +43,7 @@ export function groupAvatarEl(s, cls = "avatar sm") {
 }
 export const groupMembers = (s) => (s.g ? [...s.g.roster.values()].filter((r) => !r.left && !s.g.bans.has(r.uid)) : []);
 export const groupSize = (s) => { const n = groupMembers(s).length; return n > 1 ? `${n} members` : "Only you so far"; };
-export function dmTitle(s) { return s.dm.kind === "dm" ? peerName(s.dm.uid) : s.name; }
+export function dmTitle(s, raw = false) { return s.dm.kind === "dm" ? peerName(s.dm.uid, raw) : s.name; } // (raw: without my nickname, for a file or a plugin)
 export function dmIntro(s, h, p) {
   if (s.dm.kind === "dm") {
     h.textContent = "@" + peerName(s.dm.uid);
@@ -52,7 +53,7 @@ export function dmIntro(s, h, p) {
     p.textContent = `This is the beginning of the group ${s.name}. Only its members have the key.` + (s.g && s.g.prot ? " When someone is removed or leaves, the key changes." : "");
   }
 }
-export const dmNotifyTitle = (s, msg, t) => (s.dm.kind === "dm" ? msg.n : `${msg.n} · ${s.name}`) + (t ? ` · 🧵 ${t.name}` : "");
+export const dmNotifyTitle = (s, msg, t) => (s.dm.kind === "dm" ? saidBy(s, msg) : `${saidBy(s, msg)} · ${s.name}`) + (t ? ` · 🧵 ${threadName(s, t)}` : "");
 export function dmLast(s) {
   const ch = dmChan(s), rows = ch ? boxFor(s, ch).rows : [];
   for (let i = rows.length - 1; i >= 0; i--) if (!rows[i].deleted) return rows[i];

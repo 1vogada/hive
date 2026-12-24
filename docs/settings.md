@@ -74,7 +74,7 @@ Right-click a channel, or press the gear beside its name, then **Settings**:
 
 - **Channel:** Overview (name, topic, description, guidelines, category, how it is set up, a copy, exporting, clearing,
   deleting), Type & options (the type, a forum's tags and order, who writes, slowmode, disappearing messages, notifications,
-  when quiet threads close, issue mode, age-restricted).
+  when quiet threads close, [issue mode](issue-mode.md), [age-restricted](age-restricted.md)).
 - **Who can see and post:** Access (private or not and [who can open it](servers-and-channels.md#who-can-open-a-channel), the
   lowest role, who is kept out, its own key), Permissions (read only, and what everyone, a role or one person may do here).
 - **AI:** who can read the channel, the AI helper, who is an AI member.

@@ -3,26 +3,29 @@ import { copy, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
+import { byKeys } from "../kit/float.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { canSee } from "../channels/private.js";
+import { nsfwBlocked, threadName, warnFirst } from "../channels/age-warning.js";
 import { boxFor, loadChannel, loadOlder } from "./incoming.js";
 import { jumpState } from "./read-markers.js";
 import { cur } from "../render/render.js";
 import { phoneLayout } from "../render/panes.js";
 import { jumpTo, pinDrop } from "../render/message.js";
-import { chatInFront, openChannel, openServer } from "../ui/navigation.js";
+import { chatInFront, goToChannel } from "../ui/navigation.js";
 import { curThread, initThreads, loadOlderThread } from "../threads/rules.js";
 import { closeThread, openThread } from "../threads/panel.js";
 import { goneSet, nowSrv, replyGone } from "../features/disappearing.js";
 import { clearedId } from "../channels/clear.js";
 import { boardJumpTo, issueBoardOn } from "../features/issue-board.js";
+import { rowLand } from "./row-keys.js";
+import { useBox } from "./type-on.js";
+import { splitJump } from "../features/split.js";
 
 // ---- 3. message links: <page>#msg=<first 16 hex of the server id>.<channel id>.<message id>[.<thread id>]
 // The server id is the public hash the database already sees; never the secret, so a link only works
 // for people who are already in that server. "msg=" can't be read as an invite (those are 43 base64 chars).
 export const MSG_HASH = /^#msg=([0-9a-f]{16})\.([A-Za-z0-9_-]{8,40})\.(\d{1,18})(?:\.([A-Za-z0-9_-]{8,40}))?$/;
-// a channel's or thread's id (forwards, saved messages)
-export const ID_RE = /^[A-Za-z0-9_-]{8,40}$/;
 export const pageBase = () => location.origin + location.pathname;
 export function msgLinkUrl(svId, ch, id, th) { return pageBase() + "#msg=" + svId.slice(0, 16) + "." + ch + "." + id + (th ? "." + th : ""); }
 export function parseMsgLink(href) {
@@ -57,11 +60,21 @@ export function msgChip(href) {
   else {
     const t = l.th && s.thr && s.thr.byId.get(l.th);
     label = c && !canSee(s, c.id) ? "🔒 A channel you don't have access to"
-      : (s !== cur() ? s.name + " › " : "") + (c ? (c.plain ? "🔓" : "#") + c.name : "#unknown") + (l.th ? " › 🧵 " + (t && !t.stub ? t.name : "thread") : "") + " › message";
+      : (s !== cur() ? s.name + " › " : "") + (c ? (c.plain ? "🔓" : "#") + c.name : "#unknown") + (l.th ? " › 🧵 " + (t && !t.stub ? threadName(s, t) : "a thread") : "") + " › message";
   }
   a.title = s ? "Jump to this message" : "You can only open links to servers you're in";
   a.append(mkEl("span", { class: "msg-chip-ico" }, icon("chat")), mkEl("span", { text: label }));
   return a;
+}
+// Older pages of box until message id is there, 25 at most (first: the field with the lowest row id it has). false: it can't go
+// on, there is no connection (load said so) or nobody is looking any more
+export async function olderTo(box, first, id, load, here) {
+  for (let i = 0; i < 25 && !box.byId.has(id) && box.more && box[first] != null && Number(id) < box[first]; i++) {
+    const was = box[first];
+    await load();
+    if (!here() || (box.more && box[first] === was)) return false;
+  }
+  return true;
 }
 // Opens the channel (or thread), loads older history until the message is there, then flashes it.
 export async function jumpToMessage(svId, ch, id, th) {
@@ -69,29 +82,26 @@ export async function jumpToMessage(svId, ch, id, th) {
   if (!s) return toast("You're not in that server");
   if (!s.channels.has(ch)) return toast("That channel doesn't exist anymore");
   if (!canSee(s, ch)) return toast("You don't have access to that channel");
-  if (S.current !== s.id) await openServer(s.id, ch);
-  else if (s.current !== ch) await openChannel(s, ch);
-  else await loadChannel(s, ch);
+  const to = byKeys() ? "here" : "box"; // (with the keys: they go to the message, rowLand)
+  await (goToChannel(s, ch, th ? "wait" : to) || loadChannel(s, ch));
   if (S.current !== s.id || s.current !== ch) return;
+  if (nsfwBlocked(s, s.channels.get(ch))) return warnFirst(() => jumpToMessage(svId, ch, id, th));
   const box = boxFor(s, ch);
   if (th) {
     await initThreads(s);
     const known = () => { const t = s.thr && s.thr.byId.get(th); return t && !t.stub && !t.lost ? t : null; };
-    for (let i = 0; i < 10 && !known() && box.more; i++) await loadOlder(s, ch); // its start event is further back
+    for (let i = 0; i < 10 && !known() && box.more; i++) { const was = box.firstId; await loadOlder(s, ch); if (box.more && box.firstId === was) return; } // its start event is further back
     const t = known();
-    if (!t) return toast("Couldn't find that thread");
-    await openThread(s, th);
-    for (let i = 0; i < 25 && !t.box.byId.has(id) && t.box.more && t.box.tFirstId != null && Number(id) < t.box.tFirstId; i++) await loadOlderThread(s, t);
+    if (!t) { useBox($("text"), to === "box"); return toast("Couldn't find that thread"); }
+    await openThread(s, th, to);
+    if (!(await olderTo(t.box, "tFirstId", id, () => loadOlderThread(s, t), () => curThread() === t))) return;
     const m = t.box.byId.get(id);
     if (!m) return toast("Couldn't find that message");
     if (m.deleted) return toast("That message was deleted");
     chatInFront(); setTimeout(() => flashTo(id, $("threadLog")), 60);
     return;
   }
-  for (let i = 0; i < 25 && !box.byId.has(id) && box.more && box.firstId != null && Number(id) < box.firstId; i++) {
-    await loadOlder(s, ch);
-    if (S.current !== s.id || s.current !== ch) return;
-  }
+  if (!(await olderTo(box, "firstId", id, () => loadOlder(s, ch), () => S.current === s.id && s.current === ch))) return;
   const m = box.byId.get(id);
   if (!m) return toast("Couldn't find that message");
   if (m.deleted) return toast("That message was deleted");
@@ -108,16 +118,16 @@ export function flashTo(id, log, block = "center") {
   el.scrollIntoView({ block });
   if (block === "start") log.scrollTop -= 60; // (jump to a date) its day line and a bit of what came before
   el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+  rowLand(log, el);
   jumpState();
 }
-// the message that m answers: in the same log, or loaded first when it is further back. (Beside the chat only what is there: a
-// jump goes to the main chat)
+// the message that m answers: in the same log, or loaded first when it is further back
 export function jumpToAnswered(s, m, log) {
-  if (log.id === "splitLog" || log.querySelector(`.msg[data-id="${CSS.escape(m.re)}"]`)) return jumpTo(m.re, log);
+  if (log.querySelector(`.msg[data-id="${CSS.escape(m.re)}"]`)) return jumpTo(m.re, log);
   const { ch, th } = whereOf(s, m);
   if (replyGone(s, { id: m.re, x: m.rex })) return toast("That message has disappeared");
   if (clearedId(s, ch, m.re)) return toast("That message was deleted");
-  return jumpToMessage(s.id, ch, m.re, th);
+  return log.id === "splitLog" ? splitJump(m.re) : jumpToMessage(s.id, ch, m.re, th);
 }
 export function jumpToLink(l) { return jumpToMessage(l.sv, l.ch, l.id, l.th); }
 // boot / hashchange: a message link opened in the address bar

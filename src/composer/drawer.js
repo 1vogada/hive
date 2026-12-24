@@ -1,12 +1,12 @@
 import { $ } from "../core/constants.js";
 import { isTouch, toast } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
-import { floatHost } from "../kit/float.js";
+import { floatHost, goBack } from "../kit/float.js";
 import { closeMenu, menuEl, openMenu } from "../kit/menu.js";
 import { cbLayNorm, prefs } from "../settings/prefs.js";
 import { openUserSettings } from "../settings/page.js";
 import { setChat } from "../settings/chatbox.js";
-import { CMP } from "../chat/extras.js";
+import { BOX, picksDraw } from "./boxes.js";
 
 // ---- composer drawer: the message box's buttons in a bar and a ^ drawer (like the Windows tray's hidden icons)
 // The buttons right of the text are slots (CB_SLOTS, plus the plugins' pinned buttons); 📎 attach and Send are not and
@@ -79,7 +79,7 @@ export function cbSlotEls(k) {
     const b = d[k === "thread" ? 1 : 0] && $(d[k === "thread" ? 1 : 0]);
     if (b) { b.dataset.slot = id; m.set(id, b); }
   }
-  const form = $(CMP[k].form);
+  const { form } = BOX[k];
   if (form) for (const b of form.querySelectorAll(".pl-pin")) if (b.dataset.slot) m.set(b.dataset.slot, b); // (plComposerBtn)
   return m;
 }
@@ -98,7 +98,7 @@ function cbPlace(parent, els, after = null) {
   }
 }
 export function cbFit(k) {
-  const st = CB_FIT[k], ui = st.ui, ta = $(CMP[k].ta), box = ta && ta.closest(".input-box");
+  const st = CB_FIT[k], ui = st.ui, { ta } = BOX[k], box = ta && ta.closest(".input-box");
   if (!box || !ui) return;
   const els = cbSlotEls(k), l = cbLay(), had = document.activeElement; // moving a button loses its focus: given back below
   for (const [id, b] of els) { cbWireSlot(k, b); b.dataset.short = (CB_SLOTS[id] || [])[4] || cbName(id, b); }
@@ -138,6 +138,7 @@ export function cbFit(k) {
   if (had && ui.dr.hidden && ui.dr.contains(had) && !ui.chev.hidden) ui.chev.focus({ preventScroll: true });
   else if (had && had !== document.activeElement && had.isConnected && cbShown(had) && (!document.activeElement || document.activeElement === document.body)) had.focus({ preventScroll: true });
   if (st.mo) st.mo.takeRecords(); // our own changes don't ask for another round
+  picksDraw(k); // (a button that shows what was picked went behind the ^, or came back)
 }
 export function cbFitSoon(k) { // once per batch of changes, before the next paint (a microtask, not a frame: no flash)
   const st = CB_FIT[k];
@@ -246,6 +247,7 @@ function cbWireSlot(k, b) {
   if (b._cbk) return;
   b._cbk = k;
   b.classList.add("cb-slot");
+  b._at = () => { const { dr, chev } = CB_FIT[k].ui; return !dr.hidden || !dr.contains(b) ? null : isTouch ? chev : BOX[k].ta; }; // (a menu that it opened closes: the drawer has by then. kit/float.js spotOf)
   cbDragWire(b, CB_FIT[k].drag);
   b.addEventListener("contextmenu", (e) => {
     e.preventDefault(); e.stopPropagation();
@@ -258,7 +260,7 @@ function cbWireSlot(k, b) {
 function cbComposerDrag(k) {
   return {
     zones: () => {
-      const ui = CB_FIT[k].ui, box = $(CMP[k].ta).closest(".input-box"), z = [];
+      const ui = CB_FIT[k].ui, box = BOX[k].ta.closest(".input-box"), z = [];
       const spill = [...ui.spill.children], first = spill.find(cbShown);
       if (!ui.dr.hidden) {
         if (first) z.push({ side: "bar", el: ui.spill, items: spill });
@@ -275,7 +277,7 @@ function cbComposerDrag(k) {
 }
 export function wireComposerDrawer() {
   for (const k of ["main", "thread"]) {
-    const st = CB_FIT[k], ta = $(CMP[k].ta), box = ta && ta.closest(".input-box"), form = $(CMP[k].form);
+    const st = CB_FIT[k], { ta, form } = BOX[k], box = ta && ta.closest(".input-box");
     if (!box || !form || st.ui) continue;
     const drId = k === "thread" ? "tCbDrawer" : "cbDrawer";
     const chev = mkEl("button", { type: "button", class: "icon-btn cb-chev", id: k === "thread" ? "tCbChev" : "cbChev", "aria-haspopup": "true",
@@ -311,7 +313,7 @@ export function wireComposerDrawer() {
       setTimeout(() => {
         cbDrawerShow(k, false);
         const d = [...document.querySelectorAll("dialog[open]")].pop();
-        if (d) d.addEventListener("close", () => { const at = document.activeElement; if (at === document.body || d.contains(at)) (isTouch ? chev : ta).focus({ preventScroll: true }); }, { once: true });
+        if (d) d.addEventListener("close", () => { const at = document.activeElement; if (at === document.body || d.contains(at)) goBack(() => (isTouch ? chev : ta).focus({ preventScroll: true })); }, { once: true });
       });
     });
     dr.addEventListener("focusout", (e) => {

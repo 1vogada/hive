@@ -3,7 +3,6 @@ import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { composerBlock } from "../server/legacy-claim.js";
 import { sendOptimistic } from "../chat/delivery.js";
-import { DIS } from "../features/disappearing.js";
 import { callsUrl } from "./core.js";
 import { joinCall } from "./room.js";
 
@@ -21,9 +20,7 @@ export function crSend(c) {
   if (!s.dm || !c.started || !S.servers.has(s.id) || !chan || composerBlock(s, chan)) return;
   const d = c.met ? Math.min(CR_MAX, Math.max(1, Math.round((c.lastMet - c.met) / 1000))) : 0;
   if (!d && Date.now() - c.since < 3000) return; // pressed by accident
-  const next = DIS.next.main;
-  DIS.next.main = 0; // (the message box's own ⏱ is for the message being written there)
-  try { sendOptimistic(s, { chId: ch }, { k: "msg", t: d ? "📞 Call, " + crTime(d) : "📞 Missed call", cr: { d } }); } finally { DIS.next.main = next; }
+  sendOptimistic(s, { chId: ch }, { k: "msg", t: d ? "📞 Call, " + crTime(d) : "📞 Missed call", cr: { d } }, [], { picks: false }); // (what was picked is for the message being written there)
 }
 // instead of the message's text (render/message.js)
 export function crCard(s, m, cr) {

@@ -1,5 +1,5 @@
 import { P } from "../shared/governance.js";
-import { chanOf } from "../shared/gov-rules.js";
+import { chanOf, invEnded } from "../shared/gov-rules.js";
 import { $ } from "../core/constants.js";
 import { isTouch } from "../core/helpers.js";
 import { S } from "../core/state.js";
@@ -21,6 +21,7 @@ import { KEY_ACTS } from "./keys.js";
 import { prefs } from "./prefs.js";
 import { keysFixed } from "./shortcuts.js";
 import { closeUserSettings, US_TABS, usGo, usId, usTabOf } from "./page.js";
+import { nowSrv } from "../features/disappearing.js";
 import { mayClear } from "../channels/clear.js";
 
 // ---- settings search (settings regroup): one box at the top of the nav in User, Server and Channel settings.
@@ -132,7 +133,7 @@ export const US_FIND = [
   ["chatbox", "Ask before sending long messages", "long message confirm"],
   ["chatbox", "Show when you're typing", "typing indicator is typing"],
   ["chatbox", "Preview before sending", "preview confirm before send"],
-  ["chatbox", "@mention suggestions", "mention autocomplete names while you type"],
+  ["chatbox", "@name and #channel suggestions", "mention autocomplete names people channels hashtag while you type"],
   ["chatbox", ":emoji: suggestions", "emoji autocomplete"],
   ["chatbox", "Turn :name: into emoji", "shortcodes emoji"],
   ["chatbox", "Turn :) into emoji", "emoticons smileys"],
@@ -202,7 +203,7 @@ export const SRV_FIND = [
   ["invites", "Invites", "invite link qr code expire share one link for everyone"],
   ["invites", "Asking to join", "join requests waiting let in turn down", (s) => srvProt(s) && (s.g.approval === "manual" || openJoins(s).length > 0)],
   ["invites", "Links that work", "invites list revoke", srvProt],
-  ["invites", "Links that stopped working|Links that work", "expired used up revoked invites", (s) => srvProt(s) && [...s.g.invites.values()].some((i) => i.revoked || (i.exp && i.exp <= Date.now()) || (i.max && (s.g.admits.get(i.id) || new Set()).size >= i.max))],
+  ["invites", "Links that stopped working|Links that work", "expired used up revoked invites", (s) => srvProt(s) && [...s.g.invites.values()].some((i) => invEnded(s.g, i, nowSrv()))],
   ["invites", "Who lets people in", "join approval approve manual automatic moderator", (s) => srvProt(s) && srvRuns(s)],
   ["emoji", "", "custom emoji upload add picture rename server emoji sticker"],
   ["sounds", "", "sound sounds soundboard upload add call voice"],

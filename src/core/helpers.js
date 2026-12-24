@@ -1,7 +1,9 @@
-import { clean } from "../shared/basics.js";
+import { channelSlug, clean, enc } from "../shared/basics.js";
 import { $, cfg, DEMO } from "./constants.js";
 import { floatHost } from "../kit/float.js";
 import { ask } from "../ui/dialogs.js";
+import { keyCombo } from "../settings/keys.js";
+import { MOD_KEY } from "../settings/shortcuts.js";
 
 // ---------- helpers ----------
 // (both run for every row's iv, ct, signature and key at load: a byte string in chunks / a plain loop is the same
@@ -59,7 +61,8 @@ export const store = {
     return out;
   },
 };
-// opt (optional): {action: button text, run(), ms: how long it stays}
+// opt (optional): {action: button text, run(), undo: true when the button takes back what was just done (Ctrl+Z does it too, while
+// the line is there and no text box has the focus), ms: how long it stays}
 export function toast(text, opt) {
   // kept by reference: a dialog that redraws (textContent = "") may have taken it out of the page
   const t = toast.el || (toast.el = $("toast"));
@@ -67,10 +70,12 @@ export function toast(text, opt) {
   const host = floatHost();
   if (t.parentNode !== host) host.append(t);
   t.textContent = text;
+  toast.opt = opt || null;
   t.classList.toggle("act", !!(opt && opt.action));
   if (opt && opt.action) {
     const b = document.createElement("button");
     b.type = "button"; b.className = "toast-act"; b.textContent = opt.action;
+    if (opt.undo && !isTouch && !inText()) { const k = document.createElement("kbd"); k.textContent = MOD_KEY + "+Z"; b.append(k); b.setAttribute("aria-label", `${opt.action}, ${k.textContent}`); }
     b.onclick = () => { t.classList.remove("show"); opt.run(); };
     t.append(" ", b);
   }
@@ -78,10 +83,22 @@ export function toast(text, opt) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => t.classList.remove("show"), Math.max((opt && opt.ms) || 2200, Math.min(9000, 900 + String(text).length * 50))); // (as long as it takes to read it)
 }
+// is that line, with this opt, still there?
+export const toastOn = (opt) => !!opt && toast.opt === opt && toast.el.classList.contains("show");
+const inText = () => document.activeElement.matches("textarea, [contenteditable], input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=button])");
+document.addEventListener("keydown", (e) => {
+  if (e.defaultPrevented || !toastOn(toast.opt) || !toast.opt.undo || keyCombo(e) !== "Mod+Z" || inText()) return;
+  e.preventDefault();
+  toast.el.querySelector(".toast-act").click();
+});
 // somebody else's words in a sentence of Hive's, in quotes. Their own quotation marks become single ones: else they could close
 // Hive's and go on as if Hive said the rest
 export const quoted = (text) => `“${String(text).replace(/["“”„‟″‶ʺ˝❝❞〝〞〟＂]/g, "'")}”`;
-export function channelSlug(s) { return clean(s, 40).toLowerCase().replace(/[^a-z0-9\-_ ]/g, "").replace(/ /g, "-") || "channel"; }
+// run(x) for each of a list, in its order and at most n at the same time
+export async function sideBySide(list, n, run) {
+  const left = [...list];
+  await Promise.all(Array.from({ length: Math.min(n, left.length) }, async () => { while (left.length) await run(left.shift()); }));
+}
 export function colorFor(id) {
   let h = 0;
   for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -91,6 +108,13 @@ export function initials(name) {
   const parts = clean(name, 40).split(" ").filter(Boolean);
   if (!parts.length) return "?";
   return ([...parts[0]][0] + (parts[1] ? [...parts[1]][0] : "")).toUpperCase();
+}
+// the name of a server or a channel in the name of a file, written like a channel's. At most 100 bytes: the file's whole name can
+// have 255, and there are two of these in it
+export function fileWord(name, none) {
+  let t = "", n = 0;
+  for (const c of channelSlug(name, "")) if ((n += enc.encode(c).length) <= 100) t += c;
+  return t.replace(/-+/g, "-").replace(/^-|-$/g, "") || none;
 }
 export function inviteUrl(secret) { return location.origin + location.pathname + "#" + secret; }
 // The secret never stays in the address bar (screen sharing, screenshots). The visit itself stays in the browser's

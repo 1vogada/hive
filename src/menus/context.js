@@ -2,7 +2,7 @@ import { UID_RE } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
 import { S } from "../core/state.js";
 import { menuJustOpened, openMenu } from "../kit/menu.js";
-import { memberByName } from "../people/profiles.js";
+import { atWho } from "../people/profiles.js";
 import { cur } from "../render/render.js";
 import { messageMenu } from "./message.js";
 import { memberMenu } from "./member.js";
@@ -22,6 +22,8 @@ function contextAt(target, at) {
   const s = cur(), near = (q) => target.closest(q);
   const msgEl = near(".msg"), bar = near(".thread-bar");
   if (bar && msgEl) { const { s: ms } = rowMsg(msgEl), open = ms && threadMenu(ms, ms.thr && ms.thr.byId.get(bar.dataset.thread), at); if (open) return open; } // (one that is gone: the message's menu)
+  const cl = near(".chan-link"), cs = cl && (msgEl ? rowMsg(msgEl).s : s); // a #channel in a text: that channel's menu
+  if (cs && cs.channels.has(cl.dataset.channel)) return channelMenu(cs, cl.dataset.channel, at);
   // a name or picture in a message, or an @mention: that member's menu (a signed message only)
   const pm = msgEl && personAt(target, msgEl);
   if (pm) return memberMenu(rowMsg(msgEl).s, pm, at, { into: msgEl.closest("#threadLog") ? true : msgEl.closest("#splitLog") ? "split" : false });
@@ -47,13 +49,8 @@ function contextAt(target, at) {
 function personAt(target, msgEl) {
   const { s: sv, m } = rowMsg(msgEl);
   if (!sv) return null;
-  const at = target.closest(".text .at");
-  if (at) {
-    // "@Carol," — the mention token can carry the punctuation after the name
-    const raw = at.textContent.slice(1), bare = raw.replace(/[.,!?;:)\]}'"]+$/, "");
-    const uid = memberByName(sv, raw) || memberByName(sv, bare);
-    return uid ? { s: uid, n: memberByName(sv, raw) ? raw : bare } : null;
-  }
+  const at = target.closest(":is(.text, .poll, .checklist, .evt) .at");
+  if (at) return atWho(sv, at);
   if (!target.closest(".meta .who, .gutter .avatar")) return null;
   return m && m.v && UID_RE.test(m.s || "") ? { s: m.s, n: m.n } : null;
 }

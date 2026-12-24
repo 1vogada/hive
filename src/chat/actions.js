@@ -13,18 +13,15 @@ import { ckBeforeSend } from "../channels/keys.js";
 import { boxFor } from "./incoming.js";
 import { updateTitle } from "./notifications.js";
 import { snippet } from "./files.js";
-import { cur, renderRail, renderSide } from "../render/render.js";
+import { renderRail, renderSide } from "../render/render.js";
 import { chatInFront } from "../ui/navigation.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { qrCount } from "../ui/quick-reactions.js";
-import { T } from "../threads/rules.js";
 import { sendFor } from "../threads/sending.js";
-import { setThreadCompose, threadStartEdit, threadStartReply } from "../threads/composer.js";
 import { outExp } from "../features/disappearing.js";
-import { laterDraw } from "../features/send-later.js";
-import { EH_EDIT_NOTE } from "../features/edit-history.js";
-import { answerBox, boxOff, lockNo, reactNo } from "./extras.js";
-import { inSplit, SP, splitCompose, splitEdit, splitReply } from "../features/split.js";
+import { answersIn, BOX, composeEdit, composeReply } from "../composer/boxes.js";
+import { boxOff, lockNo, reactNo } from "./extras.js";
+import { composeGone } from "../composer/drafts.js";
 
 // ---------- message actions ----------
 export async function sendEvent(s, chId, payload) {
@@ -47,8 +44,9 @@ export async function sendEvent(s, chId, payload) {
 }
 // A row that doesn't pass the gate (row-gate.js) counts in nobody's app, in mine neither. Whoever sent one of mine hears that
 // instead of "done": a window or a menu can have been open since before I was timed out
-export function rowLost(s, id) { const l = (s.lost ||= new Set()); if (l.size > 500) l.clear(); l.add(id); }
-export function rowTaken(s, t, chId, row, signed) { if (s.lost && s.lost.has(String(row.id))) throw quietError(lockNo(s, t, chId) || (clockWrong(signed, row) ? CLOCK_WRONG : "you may not do that here")); }
+// (why: when it isn't what I may do there now)
+export function rowLost(s, id, why = "") { const l = (s.lost ||= new Map()); if (l.size > 500) l.clear(); l.set(id, why); }
+export function rowTaken(s, t, chId, row, signed) { const id = String(row.id); if (s.lost && s.lost.has(id)) throw quietError(s.lost.get(id) || lockNo(s, t, chId) || (clockWrong(signed, row) ? CLOCK_WRONG : "you may not do that here")); }
 
 export async function react(s, m, e) {
   const no = reactNo(s, m);
@@ -61,7 +59,7 @@ export async function react(s, m, e) {
 
 // now: Shift+click in the menu, deleted straight away with no "are you sure?". Resolves true once it's deleted.
 export async function deleteMessage(s, m, now = false) {
-  const run = () => sendFor(s, m, { k: "del", ref: m.id });
+  const run = async () => { m.going = true; try { await sendFor(s, m, { k: "del", ref: m.id }); } finally { m.going = false; } };
   if (now) {
     try { await run(); }
     catch (err) { if (!err.quiet) console.error(err); toast(fbText(err, "Not deleted")); return false; }
@@ -69,9 +67,7 @@ export async function deleteMessage(s, m, now = false) {
     run, fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } }))) return false;
   // protected server, moderator: gone from the database too (the message, its edits, reactions and pins)
   if (s.g.prot) realDelete(s, m).then((n) => { if (n) toast("Deleted for good: removed from the database"); }).catch((e) => { console.error(e); toast("Hidden, but not removed from the database: " + e.message); });
-  if (S.compose && S.compose.id === m.id) setCompose(null);
-  if (T.compose && T.compose.id === m.id) setThreadCompose(null);
-  if (SP.compose && SP.compose.id === m.id) splitCompose(null);
+  composeGone(s, (id) => id === m.id);
   return true;
 }
 
@@ -96,39 +92,8 @@ export function insertMention(name, intoThread = false) {
   ta.dispatchEvent(new Event("input"));
 }
 
-export function setCompose(state) {
-  S.compose = state;
-  laterDraw("main"); // (an edit goes out at once, also with a time set for the next message)
-  const bar = $("composeBar"), txt = $("composeBarText");
-  if (!state) { bar.hidden = true; return; }
-  bar.hidden = false;
-  txt.textContent = "";
-  const b = document.createElement("b");
-  if (state.mode === "reply") { txt.append("Replying to "); b.textContent = state.n; txt.append(b); }
-  else { b.textContent = "Editing message"; txt.append(b, cur() && cur().eh ? " · " + EH_EDIT_NOTE : "", " · Esc to cancel"); } // (edit history)
-}
-export function startReply(m) {
-  if (m.local || boxOff(answerBox(m))) return;
-  if (m.th) return threadStartReply(m);
-  if (inSplit(S.servers.get(SP.sid), m)) return splitReply(m);
-  setCompose({ mode: "reply", id: m.id, n: m.n, x: m.exp || 0 });
-  $("text").focus();
-}
-export function startEdit(m) {
-  if (m.local || boxOff(answerBox(m))) return;
-  if (m.th) return threadStartEdit(m);
-  if (inSplit(S.servers.get(SP.sid), m)) return splitEdit(m);
-  setCompose({ mode: "edit", id: m.id, n: m.n, prev: $("text").value });
-  const ta = $("text");
-  ta.value = m.t;
-  ta.dispatchEvent(new Event("input"));
-  ta.focus();
-  ta.setSelectionRange(ta.value.length, ta.value.length);
-}
-export function cancelCompose() {
-  if (!S.compose) return false;
-  const ta = $("text");
-  if (S.compose.mode === "edit") { ta.value = S.compose.prev || ""; ta.dispatchEvent(new Event("input")); }
-  setCompose(null);
-  return true;
-}
+export function startReply(m) { const k = answersIn(m); if (!m.local && !boxOff(BOX[k].ta)) composeReply(k, m); }
+// can I edit m? It has words of its own, or a picture that can get some: those of a poll, a list or a game are only there for apps that
+// don't know it
+export const canEdit = (s, m) => m.s === s.me && !m.deleted && !m.local && (!!m.t || m.files.length > 0) && !(m.poll || m.cl || m.game || m.wb || m.dice || m.cr || m.rp || m.fw); // (forwarded: they are somebody else's words)
+export function startEdit(m) { const k = answersIn(m); if (!m.local && !boxOff(BOX[k].ta)) composeEdit(k, m); }

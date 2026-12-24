@@ -1,12 +1,15 @@
 import { clean, MAX_FILES } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
+import { IMG_TYPES, isImage, isVideo, THREAD_NAME_MAX, VIDEO_TYPES } from "../shared/messages.js";
+import { postsOnly } from "../shared/rows.js";
+import { TAG_ID } from "../shared/gov-check.js";
 import { $ } from "../core/constants.js";
 import { isTouch, rand, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { fbText } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
-import { emojify, oneEmoji } from "../ui/emoji-packs.js";
+import { emojify } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
 import { apart, mkEl } from "../kit/el.js";
 import { redrawMenu } from "../kit/menu.js";
@@ -16,18 +19,20 @@ import { dialogBox } from "../kit/dialog.js";
 import { maxFile } from "../account/trusted.js";
 import { iCan } from "../server/governance.js";
 import { myMaxLen, tooLongText } from "../server/row-gate.js";
-import { composerBlock, lastSent, slowLeft } from "../server/legacy-claim.js";
+import { composerBlock } from "../server/legacy-claim.js";
 import { needsWelcome } from "../server/welcome.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { chanIcon } from "./settings.js";
+import { lastSent, slowLeft } from "./slowmode.js";
 import { CK_MISSING, ckBeforeSend, ckMissing } from "./keys.js";
 import { archLabel, chSaid, guideRead, threadArchived } from "./options.js";
 import { panicNo } from "../server/panic.js";
 import { dispName } from "../people/profiles.js";
-import { boxFor, loadOlder } from "../chat/incoming.js";
+import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
+import { boxIn, loadFailed, olderBtn } from "../chat/loading.js";
 import { pushPing } from "../chat/push.js";
-import { fileUrl, fmtSize, IMG_TYPES, isImage, snippet } from "../chat/files.js";
+import { fileUrl, fmtSize, snippet } from "../chat/files.js";
 import { attachOf, uploadAttachments } from "../composer/attachments.js";
 import { cur } from "../render/render.js";
 import { renderLog } from "../render/log.js";
@@ -36,13 +41,12 @@ import { fmtTime } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { sendEvent } from "../chat/actions.js";
 import {
-  curThread, fmtAgo, loadThread, mayEditThread, THREAD_NAME_MAX, threadCount, threadLastAt, threadsIn,
+  countThread, curThread, fmtAgo, mayEditThread, threadCount, threadLastAt, threadsIn,
 } from "../threads/rules.js";
 import { openThread, renderThread } from "../threads/panel.js";
 import { prefs } from "../settings/prefs.js";
 import { attachNo } from "../chat/extras.js";
-import { draftCtx, stashDraft } from "../composer/drafts.js";
-import { isVideo, VIDEO_TYPES } from "../features/embeds.js";
+import { draftFor, draftPut, draftWords } from "../composer/drafts.js";
 import { cemoMsg } from "../server/emoji.js";
 import { canEditImage, openImageEditor } from "../composer/image-editor.js";
 
@@ -62,24 +66,10 @@ export const CH_TYPES = { // hint: for the channel itself, line: beside the othe
   stage: { icon: "🎤", label: "Stage", line: "A few people speak. Everyone else listens and can raise a hand.", hint: "A few people speak and everyone else listens. Listeners can raise a hand to be let up." },
 };
 Object.setPrototypeOf(CH_TYPES, null); // lookups with names from rows ("constructor", "__proto__") find nothing
-const TAG_ID = /^[A-Za-z0-9_-]{1,16}$/;
 const chanType = (s, chId) => { const c = s && s.g ? chanOf(s.g, chId) : null; return c && CH_TYPES[c.type] ? c.type : "text"; };
-export const isPostChan = (s, chId) => { const t = chanType(s, chId); return t === "forum" || t === "media"; };
+export const isPostChan = (s, chId) => !!s && postsOnly(s.g, chId);
 export const isVoiceChan = (s, chId) => ["voice", "stage"].includes(chanType(s, chId)); // (calls)
 export const isStageChan = (s, chId) => chanType(s, chId) === "stage"; // (calls/stage.js)
-// a channel's tags, or null when they're bad
-export function normTags(list) {
-  if (!Array.isArray(list) || list.length > 20) return null;
-  const out = [], ids = new Set();
-  for (const x of list) {
-    if (!x || typeof x !== "object" || !TAG_ID.test(x.id || "") || ids.has(x.id)) return null;
-    const n = clean(x.n, 24);
-    if (!n) return null;
-    ids.add(x.id);
-    out.push({ id: x.id, n, e: x.e ? oneEmoji(x.e) : null });
-  }
-  return out;
-}
 export const postTags = (x) => (Array.isArray(x) ? [...new Set(x.filter((v) => typeof v === "string" && TAG_ID.test(v)))].slice(0, 5) : []);
 const tagsOf = (s, chId) => (chanOf(s.g, chId) || {}).tags || [];
 export function postTagChips(s, t) {
@@ -115,30 +105,31 @@ export function renderPosts(s, c, log, box, top) {
   posts.sort((a, b) => postRank(s, a) - postRank(s, b) || (when(a) < when(b) ? 1 : when(a) > when(b) ? -1 : 0));
   const list = mkEl("div", { class: type === "media" ? "post-grid" : "post-list" });
   posts.forEach((t, i) => list.append(type === "media" ? mediaTile(s, t, box) : postCard(s, t, box, i < 40)));
-  log.append(posts.length ? list : !box.loaded ? lsWait(3) : v.tag ? lsEmpty({ icon: "tag", title: "No posts with that tag", act: { label: "Show all", run: () => { v.tag = null; again('.post-filter [data-tag=""]'); } } })
+  if (box.failed) log.append(loadFailed(box, () => loadChannel(s, c.id), null, "posts"));
+  log.append(posts.length ? list : box.failed ? "" : !boxIn(box) ? lsWait(3) : v.tag ? lsEmpty({ icon: "tag", title: "No posts with that tag", act: { label: "Show all", run: () => { v.tag = null; again('.post-filter [data-tag=""]'); } } })
     : ckMissing(s, c.id) ? lsEmpty({ icon: "lock", title: "Waiting for this channel's key", text: CK_MISSING })
     : lsEmpty({ icon: type === "media" ? "image" : "chat", title: "No posts yet", text: !may || no ? "What people post here shows in this place." : type === "media" ? "Post a picture or a video, and it hangs here for everyone." : "Start the first one: a title, and what it is about." }));
-  if (box.more) log.append(mkEl("button", { type: "button", class: "older", text: "Load older posts", onclick: (e) => { e.target.disabled = true; loadOlder(s, c.id); } }));
+  if (box.more) log.append(olderBtn(() => loadOlder(s, c.id), "Load older posts"));
   emojify(log);
   log.scrollTop = top || 0;
 }
 // archived and closed posts go below the open ones (see auto-archive)
 const postRank = (s, t) => (t.closed || threadArchived(s, t) ? 1 : 0);
 function postCard(s, t, box, load) {
-  if (load && !t.box.loaded) loadThread(s, t); // for the count and the last activity
+  if (load) countThread(s, t); // (and for the last activity)
   const op = box.byId.get(t.ref), n = Math.max(0, threadCount(t));
   const arch = threadArchived(s, t);
   const card = mkEl("button", { type: "button", class: "post-card" + (t.unread ? " unread" : "") + (t.closed || arch ? " closed" : ""), onclick: () => openThread(s, t.id) },
     mkEl("div", { class: "post-title" }, mkEl("b", { text: t.name }), t.closed ? mkEl("span", { class: "muted small" }, " ", icon("lock"), " closed") : arch ? mkEl("span", { class: "muted small" }, " ", icon("archive"), " archived") : null),
     postTagChips(s, t),
     op && !op.deleted ? mkEl("div", { class: "post-snip", text: snippet(op, 180) }) : null,
-    mkEl("div", { class: "post-meta muted small" }, apart([dispName(s, t.starter, t.starterN), t.box.loaded ? `${n}${t.box.more ? "+" : ""} repl${n === 1 ? "y" : "ies"}` : "", "active " + fmtAgo(threadLastAt(t)), t.unread ? `${t.unread} new` : ""].filter(Boolean).join(" · "))));
+    mkEl("div", { class: "post-meta muted small" }, apart([dispName(s, t.starter, t.starterN), boxIn(t.box) ? `${n}${t.box.more ? "+" : ""} repl${n === 1 ? "y" : "ies"}` : "", "active " + fmtAgo(threadLastAt(t)), t.unread ? `${t.unread} new` : ""].filter(Boolean).join(" · "))));
   const img = mediaOf(op);
   if (img && isImage(img)) { const th = mkEl("img", { class: "post-thumb", alt: "" }); fileUrl(s, img).then((u) => { th.src = u; }).catch(() => th.remove()); card.prepend(th); }
   return card;
 }
 function mediaTile(s, t, box) {
-  if (!t.box.loaded) loadThread(s, t);
+  countThread(s, t);
   const op = box.byId.get(t.ref), f = mediaOf(op);
   const tile = mkEl("button", { type: "button", class: "media-tile" + (t.unread ? " unread" : ""), title: t.name, onclick: () => openThread(s, t.id) });
   if (isImage(f)) { const im = mkEl("img", { alt: t.name }); fileUrl(s, f).then((u) => { im.src = u; }).catch(() => {}); tile.append(im); }
@@ -147,23 +138,21 @@ function mediaTile(s, t, box) {
   return tile;
 }
 // ---- a new post: title, text, tags, files (media: at least one picture or video). The first message, then the thread on it.
-// Nothing written gets lost: the words are the channel's own unsent text (composer/drafts.js, in the message box that is
-// hidden here; the title is its first line), so they outlive a reload. Its tags and files last as long as this tab.
+// Nothing written gets lost: the words are the channel's own draft (composer/drafts.js; the title is its first line), so they
+// outlive a reload. Its tags and files last as long as this tab.
 const NP_KEPT = new Map(); // server + channel → {title, text, tags: Set, files: [attachments]}
-const npBox = (s, c) => (draftCtx.main === s.id + "-" + c.id ? $("text") : null);
+const npDrafted = (s, c) => draftFor({ s, chId: c.id });
 const npAny = (d) => !!(d && (d.title.trim() || d.text.trim() || d.files.length));
 function npDraft(s, c) {
   const kept = NP_KEPT.get(s.id + c.id);
   if (kept) return kept;
-  const box = npBox(s, c), t = box ? box.value : "", cut = t.indexOf("\n"), first = cut < 0 ? t : t.slice(0, cut), fits = first.length <= THREAD_NAME_MAX;
+  const t = draftWords(npDrafted(s, c)), cut = t.indexOf("\n"), first = cut < 0 ? t : t.slice(0, cut), fits = first.length <= THREAD_NAME_MAX;
   return { title: fits ? first : "", text: fits ? (cut < 0 ? "" : t.slice(cut + 1)) : t, tags: new Set(), files: [] };
 }
 function npKeep(s, c, d) {
-  const box = npBox(s, c), any = npAny(d);
+  const any = npAny(d);
   if (any) NP_KEPT.set(s.id + c.id, d); else NP_KEPT.delete(s.id + c.id);
-  if (!box) return;
-  box.value = any && prefs.chat.drafts ? d.title + "\n" + d.text : "";
-  stashDraft("main");
+  draftPut(npDrafted(s, c), any && prefs.chat.drafts ? d.title + "\n" + d.text : "");
 }
 const npFree = (a) => { for (const u of [a.url, a.see]) if (u) URL.revokeObjectURL(u); };
 function npForget(s, c, d) {
@@ -248,7 +237,8 @@ function newPostDialog(s, c) {
     coming += take.length; drawFiles();
     adding = adding.then(async () => {
       for (const f of take) {
-        const a = await attachOf(f);
+        const a = attachOf(f);
+        await a.wait;
         coming--;
         if (a.why) why.push(a.why); else if (gone && !NP_KEPT.has(s.id + c.id)) npFree(a); else { a.no = rand(6); if (VIDEO_TYPES.has(a.type)) a.see = URL.createObjectURL(a.file); d.files.push(a); }
       }
@@ -257,8 +247,7 @@ function newPostDialog(s, c) {
       if (why.length) w.say(why.join("\n"));
     });
   };
-  // (the message box's picture editor changes the attachment, then draws the tray it was given)
-  const edit = (a) => { const tray = mkEl("div", {}); new MutationObserver((_, me) => { me.disconnect(); drawFiles(); focusRow(a.no, ".ls-act"); }).observe(tray, { childList: true }); openImageEditor(a, tray, d.files); };
+  const edit = (a) => openImageEditor(a, d.files, drawFiles, () => focusRow(a.no, ".ls-act"));
   const zone = fmFiles({ label: media ? "Add pictures or videos" : "Add files", icon: media ? "image" : "attach", many: true, accept: media ? "image/*,video/*" : null, add, hint: `${isTouch ? "" : "You can also drop or paste them. "}${fmtSize(maxFile()).replace(".0 ", " ")} each at most.` });
 
   const files = mayAttach && mkEl("div", { class: "np-part" }, list, zone);

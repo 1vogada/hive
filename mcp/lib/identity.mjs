@@ -31,13 +31,12 @@ export function laterOf(createdAt, p) {
   return at > c && at <= c + LATER_MAX + LATER_SKEW ? Math.round(at) : 0;
 }
 // view-once mode (see app.js, "view-once mode"): {k:"server-setting", key:"viewonce", value:"on"|"off", grace,
-// max} in the settings log (srv.voLog, by row id; any signed one counts here, there is no role replay). A
+// max} in the settings log (srv.voLog, by row id: the ones that count). A
 // message is view-once when the mode was on as of its row: exp also created_at + max (sent with that too). Seen
 // rows {k:"seen", ids, exp} (signed) say who saw what when. A view-once message is gone `grace` after everyone
-// in the roster (not left, joined before it, other than the sender) saw it, and for this MCP server `grace`
-// after it saw someone else's message itself. Reading one with hive_read / hive_wait_for_messages counts as
-// seeing it: a seen row goes out (the app's rule: what was on screen). Bans, kicks and channel access aren't
-// tracked here, so "everyone" may wait for more people than the app does: never earlier than the app.
+// in the roster (not left or banned, joined before it, sees the channel, other than the sender) saw it, and for
+// this MCP server `grace` after it saw someone else's message itself. Reading one with hive_read /
+// hive_wait_for_messages counts as seeing it: a seen row goes out (the app's rule: what was on screen).
 export const VO_GRACE = [10, 30, 60, 300], VO_MAX = [86400, 604800];
 export const voNorm = (m) => ({ grace: VO_GRACE.includes(m.grace) ? m.grace : 30, max: VO_MAX.includes(m.max) ? m.max : 86400 });
 export const voAt = (srv, rowId) => { let c = null; for (const e of srv.voLog || []) { if (e.id < rowId) c = e.cfg; else break; } return c; };

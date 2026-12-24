@@ -1,19 +1,22 @@
-import { clean } from "../../../src/shared/basics.js";
+import { channelSlug, clean } from "../../../src/shared/basics.js";
 import { propState } from "../../../src/shared/bots.js";
-import { chanOf, nickWhy, RP_GROUPS, RP_ROLES, rpSafe, SLOW_STEPS } from "../../../src/shared/gov-rules.js";
+import {
+  chanOf, INV_GRACE, invEnded, nickWhy, RP_GROUPS, RP_ROLES, rpSafe, SLOW_STEPS,
+} from "../../../src/shared/gov-rules.js";
 import { isBotIn, P, permsIn } from "../../../src/shared/governance.js";
 import { CH_MODES, TTL_STEPS } from "../../../src/shared/messages.js";
-import { channelSlug, fail } from "../core.mjs";
+import { fail } from "../core.mjs";
+import { memberName } from "../features.mjs";
 import { inRoster } from "../gov.mjs";
 import { nowSrv, rand, VO_GRACE, VO_MAX, voNow } from "../identity.mjs";
 import { catOrderNow, chanSetActs, layoutOf, layoutPlan, parseLayout, permActs, reorder } from "../layouts.mjs";
 import {
-  actText, findCat, findMember, findRole, isoOf, manage, memberName, MGMT_LABEL, MGMT_NOTE, mgmtServer, permBits,
-  permNames, propChunks, propOut, roleName, WHY,
+  actText, findCat, findMember, findRole, isoOf, manage, MGMT_LABEL, MGMT_NOTE, mgmtServer, permBits, permNames,
+  propChunks, propOut, roleName, WHY,
 } from "../manage.mjs";
 import { refreshMeta } from "../meta.mjs";
 import { ensureMember, insertMeta, mayWrite } from "../posting.mjs";
-import { findChannel, label, resolve } from "../servers.mjs";
+import { findChannel, label, PLAIN_ID, resolve } from "../servers.mjs";
 import { intArg } from "../tool-args.mjs";
 import { CHANNEL, RO, SERVER } from "./schema.mjs";
 
@@ -22,7 +25,7 @@ export const MANAGE_TOOLS = [
   // ---- server management (bot approvals): proposals a person approves in the app, unless "Apply without approval" is on
   {
     name: "hive_manage_info", title: "Server roles, members, categories, invites",
-    description: "What management tools need to know about a server: its roles (id, name, colour, position, permissions, member count), categories and their channels, members (id, name, roles, bot, timed out, banned), invites (protected servers), what this MCP server's own roles allow, its management abilities and whether \"Apply without approval\" is on (Server settings → Bots), and how many of its proposals wait for approval. Read-only.",
+    description: "What management tools need to know about a server: its roles (id, name, colour, position, permissions, member count), categories and their channels, members (id, name, nickname, roles, bot, timed out, banned), invites (protected servers; without revoked ones and those that ended more than a week ago), what this MCP server's own roles allow, its management abilities and whether \"Apply without approval\" is on (Server settings → Bots), and how many of its proposals wait for approval. Read-only.",
     inputSchema: { type: "object", properties: { server: SERVER }, additionalProperties: false }, annotations: RO,
     async run(ctx, a, { signal }) {
       const { srv } = await resolve(ctx, a, signal, { channel: false });
@@ -34,12 +37,12 @@ export const MANAGE_TOOLS = [
       const inCat = (id) => srv.chOrder.filter((x) => srv.chCat.get(x) === id).map((x) => "#" + srv.channels.get(x).name);
       const members = [...g.roster.values()].filter((r) => !r.left || g.bans.has(r.uid)).map((r) => {
         const to = g.timeouts.get(r.uid);
-        return { id: r.uid, name: r.name, roles: (g.memberRoles.get(r.uid) || []).filter((rid) => g.roles.has(rid)).map((rid) => g.roles.get(rid).name), ...(r.uid === g.owner ? { owner: true } : {}), ...(isBotIn(g, r.uid) ? { bot: true } : {}),
+        return { id: r.uid, name: r.name, ...(g.nicks.has(r.uid) ? { nickname: g.nicks.get(r.uid) } : {}), roles: (g.memberRoles.get(r.uid) || []).filter((rid) => g.roles.has(rid)).map((rid) => g.roles.get(rid).name), ...(r.uid === g.owner ? { owner: true } : {}), ...(isBotIn(g, r.uid) ? { bot: true } : {}),
           ...(to && to.until > now ? { timed_out_until: isoOf(to.until) } : {}), ...(g.bans.has(r.uid) ? { banned: true } : {}), ...(r.uid === srv.me ? { me: true } : {}) };
       });
-      const invites = g.prot ? [...g.invites.entries()].filter(([, v]) => !v.revoked).map(([id, v]) => ({ id, by: v.by ? memberName(srv, v.by) : null, expires_at: v.exp ? isoOf(v.exp) : null, max_uses: v.max || null, ...(v.exp && v.exp <= now ? { expired: true } : {}) })) : null;
+      const invites = g.prot ? [...g.invites.entries()].filter(([, v]) => !v.revoked && !(v.exp && v.exp <= now - INV_GRACE)).map(([id, v]) => ({ id, by: v.by ? memberName(srv, v.by) : null, expires_at: v.exp ? isoOf(v.exp) : null, max_uses: v.max || null, ...{ Expired: { expired: true }, "Used up": { used_up: true } }[invEnded(g, v, now)] })) : null; // (each stays in the settings log for good)
       const mine = [...g.props.values()].filter((p) => p.by === srv.me && propState(p, now) === "pending").length;
-      return { server: label(srv), owned: g.secured, protected: !!g.prot, roles, categories: [...srv.cats.values()].map((x) => ({ id: x.id, name: x.name, channels: inCat(x.id) })),
+      return { server: label(srv), owned: g.secured, protected: !!g.prot, roles, categories: [...srv.cats.values()].map((x) => ({ ...(PLAIN_ID.test(x.id) ? { id: x.id } : {}), name: x.name, channels: inCat(x.id) })),
         channels_without_category: srv.chOrder.filter((x) => !srv.cats.has(srv.chCat.get(x))).map((x) => "#" + srv.channels.get(x).name), members, invites,
         me: { id: srv.me, permissions: g.secured ? permNames(permsIn(g, srv.me, null, now)) : ["everything (nobody owns this server)"],
           management: c ? { channels: c.abl.channels, roles: c.abl.roles, moderate: c.abl.moderate, invites: c.abl.invites, server_settings: c.abl.server, apply_without_approval: !!c.direct, paused: !c.on } : { configured: false, note: "Management is off until someone saves this bot's settings with it on (Server settings → Bots)." },
@@ -238,7 +241,7 @@ export const MANAGE_TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     async run(ctx, a, { signal }) {
       const srv = await mgmtServer(ctx, a, ["invites"], signal);
-      const want = String(a.invite || "").trim().toLowerCase(), hits = [...srv.g.invites.keys()].filter((id) => want.length >= 8 && id.startsWith(want) && !srv.g.invites.get(id).revoked);
+      const want = String(a.invite || "").trim().toLowerCase(), hits = [...srv.g.invites.keys()].filter((id) => want.length >= 8 && String(id).startsWith(want) && !srv.g.invites.get(id).revoked);
       if (hits.length !== 1) fail(hits.length ? "More than one invite starts like that: give more of its id." : `No open invite "${a.invite}" in "${label(srv)}" (hive_manage_info lists them).`);
       return manage(ctx, srv, [{ k: "invite-revoke", id: hits[0] }], a.why, signal);
     },

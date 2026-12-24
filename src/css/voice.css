@@ -1,6 +1,6 @@
 /* ---------- voice messages: the 🎤 button, the recorder over the message box, the player (voice messages in app.js) ---------- */
 .voice-btn[hidden] { display: none; }
-.input-box.voice-on { position: relative; }
+.input-box.voice-on { position: relative; } .input-box.voice-on > :not(.voice-rec) { visibility: hidden; } /* (nobody types under it, and Tab passes it by) */
 .composer.voice-active > .send { display: none; }
 .voice-rec { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 2px; min-width: 0;
   border-radius: inherit; background: var(--box, var(--panel)); color: var(--box-text, var(--text)); }
@@ -26,9 +26,9 @@
   background: var(--accent); color: var(--on-accent); font-size: 12px; line-height: 1; cursor: pointer; }
 .voice-play:hover { filter: brightness(1.08); }
 .voice-play.busy { opacity: .7; cursor: progress; }
-.voice-wave { flex: 1; min-width: 0; height: 28px; display: flex; align-items: center; gap: 1px; cursor: pointer; border-radius: 4px; touch-action: manipulation; }
+.voice-wave { flex: 1; min-width: 0; overflow: hidden; height: 28px; display: flex; align-items: center; gap: 1px; cursor: pointer; border-radius: 4px; touch-action: manipulation; }
 .voice-wave:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
-.voice-wave i { flex: 1 1 0; min-width: 1px; border-radius: 1px; background: var(--muted); opacity: .45; pointer-events: none; }
+.voice-wave i { flex: 1 1 0; min-width: 0; border-radius: 1px; background: var(--muted); opacity: .45; pointer-events: none; }
 .voice-wave i.on { background: var(--accent); opacity: 1; }
 .voice-dur { flex: none; min-width: 30px; text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .voice-speed { flex: none; height: 22px; min-width: 34px; padding: 0 6px; border: 1px solid var(--line); border-radius: 11px;

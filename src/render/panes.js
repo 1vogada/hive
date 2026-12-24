@@ -50,6 +50,17 @@ export function toggleMemberList() {
   store.set("hive-members", app.classList.toggle("no-members") ? "0" : "1");
   applyPaneWidths();
 }
+// is el (a message box, the log of a chat) in front of me? In a narrow window a thread, the list of channels, the one of members or a side panel lies over
+// the chat. (A window or a menu doesn't count: from that one comes back to where one was)
+export function inSight(el) {
+  if (!el || !el.offsetParent) return false;
+  const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+  return ![...document.querySelectorAll("#rail, #side, #members, #threadPane, #mfPanel, .scrim")].some((o) => {
+    if (o.contains(el)) return false;
+    const r = o.getBoundingClientRect();
+    return r.width > 0 && r.left < x && r.right > x && r.top < y && r.bottom > y && getComputedStyle(o).visibility !== "hidden";
+  });
+}
 // what lies over the chat goes away: the list of channels on a phone, the member list
 export function shutDrawers() { $("app").classList.remove("show-side", "show-members"); updateSideBtn(); }
 function wireGrip(kind) {
