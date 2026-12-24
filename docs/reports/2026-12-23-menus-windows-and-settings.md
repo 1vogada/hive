@@ -158,8 +158,9 @@ After those two were live, most of what stood under "Left" was done as well:
 
 Then two agents that hadn't seen it went through it, one as somebody who uses it, one as somebody who wants to do harm. They
 found about fifty things, and fixing them turned up more. Two others did the same with what had changed by then: 22 more. Two more
-after those: 32, most of them small. And a last one: six, among them photos that went out in the chat one had gone on to. Much of it
-is older than this work:
+after those: 32, most of them small. Then one found that photos went out in the chat one had gone on to, and that led to the biggest
+change of this part: how a message is written and sent. Two more looked only at that: 35 points. Much of all this is older than this
+work:
 
 - **Letters in the wrong chat.** When a channel was deleted or hidden from me while I wrote in it, the rest of the sentence went
   into the channel that opened instead, and Enter sent it there. The same with a thread, the chat beside, a window. Now it goes
@@ -172,9 +173,22 @@ is older than this work:
   files, when the next message goes out, its effect, its timer. So files went out with the next message in another channel, an
   edit that wasn't finished was a new message after a look at Home, and a line meant to go out tomorrow took its time along into
   another chat. All of it belongs to the chat now, as the words did before: one draft for each
-  (`src/composer/drafts.js`), and three boxes that show the draft of the chat that is in them (`src/composer/boxes.js`). A
-  message goes out in the chat it was written in, whatever is open by the time its picture is ready, with what was there when
-  Enter was pressed; Esc stops it until then. [How it works](../chat-box-settings.md#what-you-are-writing).
+  (`src/composer/drafts.js`), and three boxes that show the draft of the chat that is in them (`src/composer/boxes.js`).
+  What was picked for the next message is said in words above the box when no button in sight shows it, and is kept over a reload.
+  [How it works](../chat-box-settings.md#what-you-are-writing).
+- **Enter, and on with the next one.** Enter right after picking a big photo sent the words alone, and the photo stayed in the box. A
+  message leaves the box at once now, with files that are still being made ready, and stands in the chat until they are up;
+  **Cancel** beside them puts all of it back. An edit shows its new words before they are saved. What can't
+  go any more (timed out meanwhile, a closed thread, slowmode, a file that can't be sent) says why where one is by then, and nothing
+  that was written is lost ([after Enter](../chat-box-settings.md#after-enter)).
+- **Two tabs** had a draft each for the same chat: what was sent in one still stood in the other's box, and went out a second time.
+  They have the same one now, as it is typed.
+- **Ctrl+Z** brought back what had been in the box of another chat, or what had just been sent. Every chat has its own history now
+  (`src/composer/undo.js`).
+- **A voice message** was gone after a look at another channel. It waits in its chat now, and the microphone is never on without its
+  panel in sight ([page](../voice-messages.md)).
+- **A low window or a narrow pane** left no room for one's own words: a reply, files, the list while one types and what was picked took
+  it all. The box keeps two lines, and the rest scrolls or folds.
 - **The chat beside** has the commands that make a message (`/me`, `/later 1h`, `/effect hearts`, the server's own ones), says what
   was picked for the next one, and its age warning looks like the one in the main chat.
 - **A moderator deletes the message I am answering or editing:** the answer isn't one any more, and the words of the edit can be
@@ -220,10 +234,11 @@ same events to both and compares. Beyond that:
   lists both and nothing is done.
 - Who did something is the name the server knows, with the id beside it.
 
-**Checked:** `tools/bench/flows.mjs` has over 1,600 checks now (`keys`, `others` and `drafts` are new); a new case has to fail on the code
-from before its fix. `flows/random.mjs` plays somebody who does everything around a message box in any order (30 things, from
-words and files to another tab), while somebody else deletes, hides, closes and throws out. After each step it compares every box and the
-messages of every chat with what should be there. It found six faults that nobody had thought of. The MCP server's own tests: 521. What decides who may do what was read once more against the code from before,
+**Checked:** `tools/bench/flows.mjs` has over 1,800 checks now (`keys`, `others`, `drafts`, `enter`, `undo`, `voice` and `boxes` are new); a new
+case has to fail on the code from before its fix. `flows/random.mjs` plays somebody who does everything around a message box in any order
+(over 40 things, from words and files that take a while to another tab), while somebody else deletes, hides, closes and throws out. After each
+step it compares every box and the messages of every chat with what should be there. It found eight faults that nobody had thought of. The MCP
+server's own tests: 521. What decides who may do what was read once more against the code from before,
 function by function.
 
 ## Left
